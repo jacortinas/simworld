@@ -235,9 +235,10 @@
    item thing-def id (== material keyword for the 1:1 content: :wood/:food/:stone).
    Returns the item."
   [def-id pos]
-  (let [item (entity/make-item def-id pos)]
-    (swap! world/world entity/add-entity item)
-    item))
+  ;; make-item is id-less (mint-at-add); recover the minted id atomically from
+  ;; the swapped-in world, matching world/spawn-pawn!.
+  (let [w' (swap! world/world entity/add-entity (entity/make-item def-id pos))]
+    (get-in w' [:entities (dec (long (:next-entity-id w')))])))
 
 (defn items-on-map
   "All items currently on the ground (not carried)."

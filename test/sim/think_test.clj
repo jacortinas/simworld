@@ -15,15 +15,14 @@
   "12x12 world with a pawn having `needs` at `pos`. Returns [world pawn-id]."
   [needs pos]
   (let [w (world/initial-world {:width 12 :height 12})
-        p (assoc (entity/make-pawn "p" pos) :needs needs)]
-    [(entity/add-entity w p) (:id p)]))
+        [w p] (entity/spawn w (assoc (entity/make-pawn "p" pos) :needs needs))]
+    [w (:id p)]))
 
 (deftest hungry-pawn-eats-nearby-food
   (testing "priority + conditional + eat giver: a hungry pawn near food gets an
             :eat job for it"
     (let [[w0 pid] (world+pawn {:food 0.1} [0 0])
-          food     (entity/make-item :food [3 0])
-          w        (entity/add-entity w0 food)
+          [w food] (entity/spawn w0 (entity/make-item :food [3 0]))
           j        (think/deliberate w (entity/entity w pid))]
       (is (= :eat (:type j)))
       (is (= (:id food) (:item-id j))))))
@@ -43,21 +42,17 @@
 
 (deftest eat-giver-picks-nearest-food
   (let [[w0 pid] (world+pawn {:food 0.1} [0 0])
-        far      (entity/make-item :food [9 0])
-        near     (entity/make-item :food [2 0])
-        w        (-> w0 (entity/add-entity far) (entity/add-entity near))
+        [w1 far]  (entity/spawn w0 (entity/make-item :food [9 0]))
+        [w  near] (entity/spawn w1 (entity/make-item :food [2 0]))
         j        (think/deliberate w (entity/entity w pid))]
     (is (= (:id near) (:item-id j)) "targets the nearer food by Manhattan distance")))
 
 (deftest eat-giver-skips-reserved-food
   (testing "food already claimed by another pawn is not offered -> wander"
     (let [[w0 a]  (world+pawn {:food 0.1} [0 0])
-          food    (entity/make-item :food [2 0])
-          other   (entity/make-pawn "other" [2 0])
-          w       (-> w0
-                      (entity/add-entity food)
-                      (entity/add-entity other)
-                      (entity/update-entity (:id other) assoc :job (job/eat (:id food))))
+          [w1 food]  (entity/spawn w0 (entity/make-item :food [2 0]))
+          [w2 other] (entity/spawn w1 (entity/make-pawn "other" [2 0]))
+          w       (entity/update-entity w2 (:id other) assoc :job (job/eat (:id food)))
           j       (think/deliberate w (entity/entity w a))]
       (is (= :go-to (:type j)) "the only food is reserved, so a wanders"))))
 
@@ -88,10 +83,8 @@
 (deftest haul-giver-yields-haul-job
   (testing "fed pawn + loose item + stockpile -> :haul job to a stockpile cell"
     (let [[w0 pid] (world+pawn {:food 1.0} [0 0])
-          item     (entity/make-item :wood [5 5])
-          w        (-> w0
-                       (entity/add-entity item)
-                       (zone/add-stockpile [8 8] [9 9]))
+          [w1 item] (entity/spawn w0 (entity/make-item :wood [5 5]))
+          w        (zone/add-stockpile w1 [8 8] [9 9])
           j        (think/deliberate w (entity/entity w pid))]
       (is (= :haul (:type j)))
       (is (= (:id item) (:item-id j)))
@@ -101,12 +94,9 @@
 (deftest haul-giver-picks-nearest-item
   (testing "nearest loose item to the pawn is chosen (Manhattan)"
     (let [[w0 pid] (world+pawn {:food 1.0} [0 0])
-          near     (entity/make-item :wood [2 2])
-          far      (entity/make-item :wood [9 9])
-          w        (-> w0
-                       (entity/add-entity far)
-                       (entity/add-entity near)
-                       (zone/add-stockpile [5 5] [6 6]))
+          [w1 far]  (entity/spawn w0 (entity/make-item :wood [9 9]))
+          [w2 near] (entity/spawn w1 (entity/make-item :wood [2 2]))
+          w        (zone/add-stockpile w2 [5 5] [6 6])
           j        (think/deliberate w (entity/entity w pid))]
       (is (= (:id near) (:item-id j)) "hauls the nearer item first"))))
 
@@ -140,11 +130,9 @@
 (deftest haul-giver-skips-reserved-item
   (testing "an item another pawn is already hauling is not offered -> wander"
     (let [[w0 a]  (world+pawn {:food 1.0} [0 0])
-          item    (entity/make-item :wood [5 5])
-          other   (entity/make-pawn "other" [5 5])
-          w       (-> w0
-                      (entity/add-entity item)
-                      (entity/add-entity other)
+          [w1 item]  (entity/spawn w0 (entity/make-item :wood [5 5]))
+          [w2 other] (entity/spawn w1 (entity/make-pawn "other" [5 5]))
+          w       (-> w2
                       (zone/add-stockpile [8 8] [9 9])
                       (entity/update-entity (:id other) assoc
                                             :job (job/haul (:id item) [8 8])))
@@ -154,12 +142,9 @@
 (deftest hunger-out-prioritizes-haul
   (testing "a hungry pawn eats even when haulable work exists (eat > haul)"
     (let [[w0 pid] (world+pawn {:food 0.1} [0 0])
-          food     (entity/make-item :food [2 2])
-          wood     (entity/make-item :wood [3 3])
-          w        (-> w0
-                       (entity/add-entity food)
-                       (entity/add-entity wood)
-                       (zone/add-stockpile [8 8] [9 9]))
+          [w1 food] (entity/spawn w0 (entity/make-item :food [2 2]))
+          [w2 _wood] (entity/spawn w1 (entity/make-item :wood [3 3]))
+          w        (zone/add-stockpile w2 [8 8] [9 9])
           j        (think/deliberate w (entity/entity w pid))]
       (is (= :eat (:type j)) "survival beats work")
       (is (= (:id food) (:item-id j))))))
@@ -181,9 +166,8 @@
 (deftest deliver-giver-yields-deliver-job
   (testing "a stone item + a wall blueprint that wants stone -> a :deliver job"
     (let [[w0 pid] (world+pawn {:food 1.0} [0 0])
-          bp       (entity/make-blueprint :wall [5 0])      ; :cost {:stone 5}
-          stone    (entity/make-item :stone [2 0])
-          w        (-> w0 (entity/add-entity bp) (entity/add-entity stone))
+          [w1 bp]    (entity/spawn w0 (entity/make-blueprint :wall [5 0]))   ; :cost {:stone 5}
+          [w  stone] (entity/spawn w1 (entity/make-item :stone [2 0]))
           j        (think/deliberate w (entity/entity w pid))]
       (is (= :deliver (:type j)))
       (is (= (:id stone) (:item-id j))      "carries the matching material")
@@ -213,13 +197,11 @@
             ;; blueprint at `delivered`/5 stone, a free stone for A, and pawn B
             ;; already carrying a stone mid-deliver to the same blueprint.
             (let [[w0 a] (world+pawn {:food 1.0} [0 0])
-                  bp     (assoc (entity/make-blueprint :wall [6 0]) :delivered {:stone delivered})
-                  free   (entity/make-item :stone [2 0])
-                  bstone (entity/make-item :stone [3 0])
-                  b      (entity/make-pawn "B" [3 0])
-                  w      (-> w0
-                            (entity/add-entity bp) (entity/add-entity free)
-                            (entity/add-entity bstone) (entity/add-entity b)
+                  [w1 bp]     (entity/spawn w0 (assoc (entity/make-blueprint :wall [6 0]) :delivered {:stone delivered}))
+                  [w2 _free]  (entity/spawn w1 (entity/make-item :stone [2 0]))
+                  [w3 bstone] (entity/spawn w2 (entity/make-item :stone [3 0]))
+                  [w4 b]      (entity/spawn w3 (entity/make-pawn "B" [3 0]))
+                  w      (-> w4
                             (entity/update-entity (:id b) assoc :carrying (:id bstone)
                                                   :job (assoc (job/deliver (:id bstone) (:id bp))
                                                               :state :in-progress :phase :go-to-dest))
@@ -250,8 +232,7 @@
 (deftest construct-giver-yields-for-a-ready-blueprint
   (testing "a fully-delivered blueprint yields a construct job at an adjacent cell"
     (let [[w0 pid] (world+pawn {:food 1.0} [0 0])
-          bp       (assoc (entity/make-blueprint :wall [5 5]) :delivered {:stone 5})
-          w        (entity/add-entity w0 bp)
+          [w bp]   (entity/spawn w0 (assoc (entity/make-blueprint :wall [5 5]) :delivered {:stone 5}))
           j        (think/deliberate w (entity/entity w pid))]
       (is (= :construct (:type j)))
       (is (= (:id bp) (:blueprint-id j)))
@@ -270,14 +251,11 @@
 (deftest construct-giver-skips-a-reserved-blueprint
   (testing "a site another pawn is already building is not re-claimed"
     (let [[w0 a] (world+pawn {:food 1.0} [0 0])
-          bp     (assoc (entity/make-blueprint :wall [5 5]) :delivered {:stone 5})
-          b      (entity/make-pawn "B" [6 5])
-          w      (-> w0
-                     (entity/add-entity bp)
-                     (entity/add-entity b)
-                     (entity/update-entity (:id b) assoc
-                                           :job (assoc (job/construct (:id bp) [6 5])
-                                                       :state :in-progress :phase :build)))
+          [w1 bp] (entity/spawn w0 (assoc (entity/make-blueprint :wall [5 5]) :delivered {:stone 5}))
+          [w2 b]  (entity/spawn w1 (entity/make-pawn "B" [6 5]))
+          w      (entity/update-entity w2 (:id b) assoc
+                                       :job (assoc (job/construct (:id bp) [6 5])
+                                                   :state :in-progress :phase :build))
           j      (think/deliberate w (entity/entity w a))]
       (is (not= :construct (:type j)) "the site is reserved by B's construct job"))))
 
@@ -302,11 +280,10 @@
 (deftest over-delivery-cap-holds-across-two-idle-pawns
   (testing "two idle pawns + a site needing one more unit -> exactly one delivery is minted"
     (let [w0 (world/initial-world {:width 12 :height 12})
-          a  (entity/make-pawn "A" [0 0])
-          b  (entity/make-pawn "B" [1 0])
-          bp (assoc (entity/make-blueprint :wall [6 0]) :delivered {:stone 4})  ; needs 1 more
-          w  (-> w0
-                 (entity/add-entity a) (entity/add-entity b) (entity/add-entity bp)
+          [wa a]  (entity/spawn w0 (entity/make-pawn "A" [0 0]))
+          [wb b]  (entity/spawn wa (entity/make-pawn "B" [1 0]))
+          [wc _bp] (entity/spawn wb (assoc (entity/make-blueprint :wall [6 0]) :delivered {:stone 4}))  ; needs 1 more
+          w  (-> wc
                  (entity/add-entity (entity/make-item :stone [2 0]))
                  (entity/add-entity (entity/make-item :stone [3 0])))
           ;; deliberate+assign both in sequence, as the redeliberate system would
@@ -329,8 +306,7 @@
                    [(+ 3 dx) (+ 3 dy)])
           w1     (reduce (fn [w c] (entity/add-entity w (entity/make-building c)))
                          (entity/add-entity w0 boxed) ring)
-          p      (entity/make-pawn "P" [0 0])
-          w      (entity/add-entity w1 p)
+          [w p]  (entity/spawn w1 (entity/make-pawn "P" [0 0]))
           j      (think/deliberate w (entity/entity w (:id p)))]
       (is (not= :construct (:type j)) "no reachable stand cell -> no construct (no busy-loop)"))))
 
@@ -343,8 +319,7 @@
                      (-> w0 (entity/add-entity bp)
                             (entity/add-entity (entity/make-item :stone [5 5])))
                      (range 7))
-          p  (entity/make-pawn "P" [0 0])                 ; near side
-          w  (entity/add-entity w1 p)
+          [w p] (entity/spawn w1 (entity/make-pawn "P" [0 0]))   ; near side
           j  (think/deliberate w (entity/entity w (:id p)))]
       (is (not= :deliver (:type j)) "the only stone is unreachable, so no delivery is attempted"))))
 
@@ -356,13 +331,14 @@
 
 (defn- build-and-haul-world
   "A 12x12 world with a READY wall site, a stockpile, and a loose haulable item,
-   so BOTH build work and haul work are available. Returns [world add-pawn-fn]."
+   so BOTH build work and haul work are available. Returns [world spawn-pawn-fn],
+   where the fn is (fn [w pawn] -> [w' stamped-pawn]) for mint-at-add ids."
   []
   (let [w (-> (world/initial-world {:width 12 :height 12})
               (entity/add-entity (assoc (entity/make-blueprint :wall [5 5]) :delivered {:stone 5}))
               (zone/add-stockpile [9 9] [10 10])
               (entity/add-entity (entity/make-item :wood [2 2])))]
-    [w (fn [w pawn] (entity/add-entity w pawn))]))
+    [w (fn [w pawn] (entity/spawn w pawn))]))
 
 (deftest pawn-priorities-merges-over-defaults
   (is (= think/default-priorities (think/pawn-priorities {})) "no overrides -> the defaults")
@@ -372,33 +348,29 @@
 
 (deftest default-pawn-builds-before-hauling
   (testing "an un-customized pawn reproduces the old fixed Build-then-Haul order"
-    (let [[w add] (build-and-haul-world)
-          p  (entity/make-pawn "P" [0 0])                 ; no :work-priorities
-          w  (add w p)
+    (let [[w0 add] (build-and-haul-world)
+          [w p] (add w0 (entity/make-pawn "P" [0 0]))     ; no :work-priorities
           j  (think/deliberate w (entity/entity w (:id p)))]
       (is (= :construct (:type j)) "default order finishes the ready build first"))))
 
 (deftest disabling-a-work-type-skips-its-jobs
   (testing "a pawn with Build OFF ignores the ready site and hauls instead"
-    (let [[w add] (build-and-haul-world)
-          p  (assoc (entity/make-pawn "P" [0 0]) :work-priorities {:build 0 :haul 3})
-          w  (add w p)
+    (let [[w0 add] (build-and-haul-world)
+          [w p] (add w0 (assoc (entity/make-pawn "P" [0 0]) :work-priorities {:build 0 :haul 3}))
           j  (think/deliberate w (entity/entity w (:id p)))]
       (is (= :haul (:type j)) "Build disabled -> the build site is not this pawn's job"))))
 
 (deftest raising-a-priority-reorders-work
   (testing "Haul at priority 1 beats Build at 3, so the pawn hauls before it builds"
-    (let [[w add] (build-and-haul-world)
-          p  (assoc (entity/make-pawn "P" [0 0]) :work-priorities {:build 3 :haul 1})
-          w  (add w p)
+    (let [[w0 add] (build-and-haul-world)
+          [w p] (add w0 (assoc (entity/make-pawn "P" [0 0]) :work-priorities {:build 3 :haul 1}))
           j  (think/deliberate w (entity/entity w (:id p)))]
       (is (= :haul (:type j)) "a lower priority NUMBER is more urgent"))))
 
 (deftest all-work-disabled-falls-to-wander
   (testing "a pawn with every work type off still wanders (idle), never stalls"
-    (let [[w add] (build-and-haul-world)
-          p  (assoc (entity/make-pawn "P" [0 0]) :work-priorities {:build 0 :haul 0})
-          w  (add w p)
+    (let [[w0 add] (build-and-haul-world)
+          [w p] (add w0 (assoc (entity/make-pawn "P" [0 0]) :work-priorities {:build 0 :haul 0}))
           j  (think/deliberate w (entity/entity w (:id p)))]
       (is (= :go-to (:type j)) "no enabled work -> wander"))))
 

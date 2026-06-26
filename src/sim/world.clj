@@ -36,6 +36,7 @@
      :kinds        (entity/empty-kinds)
      :zones        []          ; stockpile zones (see sim.zone); plain saved state
      :next-zone-id 1           ; monotonic zone-id counter
+     :next-entity-id 1         ; monotonic entity-id counter (mint-at-add; see sim.entity)
      :events       []
      :log          log/empty-log
      :rng-seed     seed}))
@@ -69,9 +70,11 @@
    it never perturbs a same-seed run (was `(rand-int 1000)`)."
   ([pos] (spawn-pawn! (str "pawn-" (count (entity/pawns @world))) pos))
   ([name pos]
-   (let [p (entity/make-pawn name pos)]
-     (swap! world entity/add-entity p)
-     p)))
+   ;; make-pawn is now id-less (mint-at-add); recover the minted id from the
+   ;; swapped-in world atomically. (dec :next-entity-id) is the just-minted id
+   ;; after a single add, so we never read-then-reset (which would race).
+   (let [w' (swap! world entity/add-entity (entity/make-pawn name pos))]
+     (get-in w' [:entities (dec (long (:next-entity-id w')))]))))
 
 (defn snapshot
   "Return the current world value. Equivalent to @world; named for clarity in

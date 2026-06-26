@@ -16,7 +16,7 @@
     (let [t (entity/make-tree [4 5])]
       (is (= :tree (:kind t)))
       (is (= [4 5] (:pos t)))
-      (is (some? (:id t))))))
+      (is (nil? (:id t)) "id is minted at add (mint-at-add), not at construction"))))
 
 (deftest footprint-default-is-a-single-cell
   (let [b {:kind :building :pos [3 4]}]
@@ -59,16 +59,14 @@
 
 (deftest add-entity-maintains-schedule-index
   (testing "adding a :long item registers it in its long home bucket"
-    (let [item (entity/make-item :wood [3 3])
-          w    (-> {:entities {} :schedule (schedule/empty-index)}
-                   (entity/add-entity item))]
+    (let [[w item] (entity/spawn {:entities {} :schedule (schedule/empty-index) :next-entity-id 1}
+                                 (entity/make-item :wood [3 3]))]
       (is (contains? (get-in w [:schedule :long (schedule/home-bucket (:id item) 1000)])
                      (:id item)))))
   (testing "removing it clears the bucket"
-    (let [item (entity/make-item :wood [3 3])
-          w    (-> {:entities {} :schedule (schedule/empty-index)}
-                   (entity/add-entity item))
-          w'   (entity/remove-entity w (:id item))]
+    (let [[w item] (entity/spawn {:entities {} :schedule (schedule/empty-index) :next-entity-id 1}
+                                 (entity/make-item :wood [3 3]))
+          w'       (entity/remove-entity w (:id item))]
       (is (empty? (get-in w' [:schedule :long (schedule/home-bucket (:id item) 1000)]))))))
 
 (deftest make-thing-stamps-def-backref-and-template
@@ -80,7 +78,7 @@
       (is (= 15 (:move-ticks p)))
       (is (= {:food 1.0 :rest 1.0 :recreation 1.0} (:needs p)))
       (is (= [3 4] (:pos p)))
-      (is (some? (:id p)))))
+      (is (nil? (:id p)) "id is minted at add (mint-at-add), not at construction")))
   (testing "an item thing copies its material from the def"
     (let [w (entity/make-thing :wood [1 1])]
       (is (= :item (:kind w)))
@@ -127,11 +125,9 @@
 
 (deftest add-entity-maintains-kinds-index
   (testing "add-entity inserts the id into the matching kind set; remove-entity clears it"
-    (let [pawn (entity/make-pawn "P" [0 0])
-          tree (entity/make-tree [1 1])
-          w    (-> {:entities {} :kinds (entity/empty-kinds)}
-                   (entity/add-entity pawn)
-                   (entity/add-entity tree))]
+    (let [w0        {:entities {} :kinds (entity/empty-kinds) :next-entity-id 1}
+          [w1 pawn] (entity/spawn w0 (entity/make-pawn "P" [0 0]))
+          [w  tree] (entity/spawn w1 (entity/make-tree [1 1]))]
       (is (contains? (get-in w [:kinds :pawn]) (:id pawn)))
       (is (contains? (get-in w [:kinds :tree]) (:id tree)))
       (is (not (contains? (get-in w [:kinds :item]) (:id pawn))) "wrong-kind sets untouched")
@@ -140,19 +136,19 @@
 
 (deftest add-entity-indexes-without-preexisting-kinds
   (testing "add-entity fnil-creates the kind set on a world lacking :kinds"
-    (let [pawn (entity/make-pawn "P" [0 0])
-          w    (entity/add-entity {:entities {}} pawn)]
+    (let [[w pawn] (entity/spawn {:entities {} :next-entity-id 1} (entity/make-pawn "P" [0 0]))]
       (is (contains? (get-in w [:kinds :pawn]) (:id pawn))))))
 
 (deftest kind-queries-return-ascending-by-id
   (testing "pawns iterate ascending by id regardless of insertion order"
-    (let [lo  (entity/make-pawn "lo" [0 0])    ; constructed first -> lower id
-          hi  (entity/make-pawn "hi" [1 1])    ; -> higher id
-          w   (-> {:entities {} :kinds (entity/empty-kinds)}
-                  (entity/add-entity hi)        ; insert the higher id FIRST
-                  (entity/add-entity lo))
+    ;; Ids are minted at ADD now, so we honor explicit ids (add-entity's
+    ;; honor-existing-id branch) to insert a HIGHER id before a lower one and
+    ;; prove the sorted-set query re-sorts regardless of insertion order.
+    (let [w   (-> {:entities {} :kinds (entity/empty-kinds) :next-entity-id 1}
+                  (entity/add-entity (assoc (entity/make-pawn "hi" [1 1]) :id 5))   ; higher id, added FIRST
+                  (entity/add-entity (assoc (entity/make-pawn "lo" [0 0]) :id 2)))  ; lower id, added SECOND
           ids (map :id (entity/pawns w))]
-      (is (= [(:id lo) (:id hi)] ids) "lowest id first, even though added last"))))
+      (is (= [2 5] ids) "ascending by id, even though the higher id was added first"))))
 
 (deftest reindex-kinds-rebuilds-equals-incremental-and-idempotent
   (testing "reindex-kinds rebuilds :kinds from :entities, == incremental, idempotent"
@@ -166,7 +162,7 @@
 
 (deftest kind-queries-read-only-the-index
   (testing "an entity in :entities but absent from :kinds is invisible until reindex"
-    (let [pawn (entity/make-pawn "ghost" [0 0])
+    (let [pawn (assoc (entity/make-pawn "ghost" [0 0]) :id 1)   ; hand-placed, so give it an id
           w    {:entities {(:id pawn) pawn} :kinds (entity/empty-kinds)}]
       (is (empty? (entity/pawns w)) "the index is authoritative for kind queries")
       (is (= [(:id pawn)] (map :id (entity/pawns (entity/reindex-kinds w))))

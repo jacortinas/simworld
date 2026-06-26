@@ -38,10 +38,12 @@
    slot))
 
 (defn load!
-  "Thaw saves/<slot>.npy, rebuild the derived indexes (:schedule and :kinds), and
-   re-seed the process-global entity id counter past the loaded ids. Returns the
-   world value (does NOT touch the WORLD atom — but DOES advance the id counter,
-   the one entity invariant a frozen save can't carry; see entity/seed-id-counter!).
+  "Thaw saves/<slot>.npy and rebuild the derived indexes (:schedule and :kinds).
+   Returns the world value (does NOT touch the WORLD atom) and has NO side effect:
+   the entity id counter now lives IN the world (:next-entity-id, mint-at-add), so
+   it round-trips through the save like any plain key, no process-global atom to
+   re-seed. An OLD save lacking the key gets it defaulted to
+   (inc (max-entity-id world)) so the next mint cannot collide with a loaded id.
    Handles both new (stripped) saves and older saves lacking the derived indexes.
    Throws if the file is missing or corrupt."
   ([] (load! "autosave"))
@@ -49,5 +51,6 @@
    (let [world (-> (nippy/thaw-from-file (path slot))
                    schedule/reindex
                    entity/reindex-kinds)]
-     (entity/seed-id-counter! world)
-     world)))
+     (cond-> world
+       (nil? (:next-entity-id world))
+       (assoc :next-entity-id (inc (entity/max-entity-id world)))))))

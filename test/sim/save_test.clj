@@ -1,10 +1,12 @@
 (ns sim.save-test
-  "sim.save freezes the world to nippy and thaws it back, restoring the two
-   invariants a frozen save can't carry: the DERIVED :schedule index and the
-   PROCESS-GLOBAL entity id counter. These tests round-trip a world through a
-   temp save dir and assert both data fidelity and those restored invariants.
+  "sim.save freezes the world to nippy and thaws it back. The DERIVED :schedule
+   and :kinds indexes are stripped on save and rebuilt on load; everything else
+   round-trips, INCLUDING the :next-entity-id counter, which is now plain world
+   state (mint-at-add) rather than a process-global atom. These tests assert data
+   fidelity, that the derived indexes rebuild, and that the id counter round-trips
+   (with an old-save back-compat default).
 
-   Headless: no GL, no clock thread — just the pure world map through nippy."
+   Headless: no GL, no clock thread, just the pure world map through nippy."
   (:require
    [clojure.test :refer [deftest is testing]]
    [sim.entity   :as entity]
@@ -35,19 +37,32 @@
           (is (= (:kinds w) (:kinds loaded))
               "the rebuilt kinds index matches the incrementally-maintained one"))))))
 
-(deftest load-reseeds-id-counter
-  (testing "a save loaded into a fresh process (counter at 0) can't reuse a loaded id"
+(deftest id-counter-round-trips
+  (testing "the entity id counter rides the save; no process-global atom to reseed"
     (let [w      (-> (world/initial-world {:width 10 :height 10})
                      (entity/add-entity (entity/make-pawn "Ada" [1 1]))
                      (entity/add-entity (entity/make-pawn "Bel" [2 2])))
           max-id (entity/max-entity-id w)]
       (binding [save/*save-dir* (temp-dir)]
         (save/save! w "ids")
-        ;; Simulate a fresh JVM: drop the process-global counter below the saved
-        ;; ids. (Reach the private atom through its var — test-only.)
-        (reset! @#'entity/id-counter 0)
-        (save/load! "ids")
-        (is (>= @@#'entity/id-counter max-id)
-            "load advanced the counter past the loaded max id")
-        (is (> (:id (entity/make-pawn "Cyd" [3 3])) max-id)
-            "the next spawned entity gets a fresh id — no collision with a loaded one")))))
+        (let [loaded (save/load! "ids")]
+          (is (= (:next-entity-id w) (:next-entity-id loaded))
+              "the counter round-trips as plain world state")
+          (is (> (:next-entity-id loaded) max-id)
+              "the counter sits past every loaded id, so the next mint cannot collide")
+          (let [[_ minted] (entity/spawn loaded (entity/make-pawn "Cyd" [3 3]))]
+            (is (> (:id minted) max-id)
+                "the next minted entity gets a fresh id, no collision with a loaded one")))))))
+
+(deftest old-save-without-counter-key-gets-default
+  (testing "a save lacking :next-entity-id (pre-counter shape) loads with the counter past max id"
+    (let [w      (-> (world/initial-world {:width 8 :height 8})
+                     (entity/add-entity (entity/make-pawn "Ada" [1 1]))
+                     (entity/add-entity (entity/make-pawn "Bel" [2 2]))
+                     (dissoc :next-entity-id))   ; simulate an old save shape
+          max-id (entity/max-entity-id w)]
+      (binding [save/*save-dir* (temp-dir)]
+        (save/save! w "old")
+        (let [loaded (save/load! "old")]
+          (is (= (inc max-id) (:next-entity-id loaded))
+              "absent key defaults to (inc max-entity-id) on load"))))))

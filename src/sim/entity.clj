@@ -21,10 +21,6 @@
 
 (set! *warn-on-reflection* true)
 
-(def ^:private id-counter (atom 0))
-
-(defn- next-id! [] (swap! id-counter inc))
-
 (def ^:private template-keys
   "Thing-def keys copied verbatim onto a constructed entity (construction-time
    content — designer-tunable). Engine fields (:id/:def/:pos) and runtime
@@ -38,19 +34,21 @@
 (defn make-thing
   "Construct an entity instance of thing-def `def-id` at [x y]. Reads the
    immutable def for construction-time content (kind, ticker-type, needs,
-   move-ticks, material, traits, skills) and stamps the engine fields (id, :def
-   back-ref, pos). Pure — does NOT insert into the world (use sim.world/spawn-pawn
-   or sim.entity/add-entity).
+   move-ticks, material, traits, skills) and stamps the engine fields (:def
+   back-ref, pos). The :id is NOT stamped here: it is minted later, at insertion,
+   by add-entity (mint-at-add), so the id counter can live in the world rather
+   than a process-global atom. Pure: does NOT insert into the world (use
+   sim.world/spawn-pawn, sim.entity/add-entity, or sim.entity/spawn).
 
    Throws if `def-id` is unknown: constructing an undefined type is a caller bug,
    not a degraded runtime reference (contrast defs/terrain, which falls back to
    grass). This fail-fast asymmetry is what makes construction-time def reads
-   safe — a silent fallback would spawn the wrong entity."
+   safe: a silent fallback would spawn the wrong entity."
   [def-id [x y]]
   (let [d (or (defs/thing def-id)
               (throw (ex-info (str "Unknown thing-def: " def-id) {:def-id def-id})))]
     (-> (select-keys d template-keys)
-        (assoc :id (next-id!) :def def-id :pos [x y]))))
+        (assoc :def def-id :pos [x y]))))
 
 ;; ---------------------------------------------------------------------------
 ;; Typed constructors — thin wrappers over make-thing. They add only runtime
@@ -291,20 +289,48 @@
           (assoc world :kinds (empty-kinds))
           (vals (:entities world))))
 
+;; max-entity-id is defined BEFORE its caller add-entity so a cold-start compile
+;; (clj -M, top-to-bottom, no forgiving reload) resolves it: add-entity's mint
+;; fallback calls it when a world lacks :next-entity-id.
+(defn max-entity-id
+  "Highest entity id in `world`, or 0 if there are none. Pure."
+  ^long [world]
+  (reduce max 0 (keys (:entities world))))
+
 ;; ---------------------------------------------------------------------------
-;; Updates — return modified world maps
+;; Updates: return modified world maps
 ;; ---------------------------------------------------------------------------
 
 (defn add-entity
   "Insert an entity and register it in the derived indexes (the lifecycle
    chokepoint): the :kinds set for its kind and the schedule bucket for its
    ticker-type. index-kind fnil-creates a missing :kinds; schedule/register is a
-   no-op on a world without :schedule."
+   no-op on a world without :schedule.
+
+   The id MINT POINT (mint-at-add): an entity arriving WITHOUT an :id is minted a
+   fresh one from the world's :next-entity-id counter. The counter lives in the
+   world (like :next-zone-id), so it saves for free and needs no process-global
+   atom. An entity that ALREADY carries an :id is honored as-is and mints nothing:
+   that is promote-blueprint (which reuses the blueprint id) and every entity
+   thawed from a save. The :id is stamped BEFORE index-kind/schedule/register,
+   both of which read it. On a world lacking :next-entity-id (an old save, or a
+   defonce'd world surviving a code reload), the mint self-heals to
+   (inc (max-entity-id world)): derive the id once and set the counter FROM it, so
+   the absent-key case lands at max+2 (monotonic, collision-free) rather than
+   resetting."
   [world entity]
-  (-> world
-      (assoc-in [:entities (:id entity)] entity)
-      (index-kind entity)
-      (schedule/register entity)))
+  (if (:id entity)
+    (-> world
+        (assoc-in [:entities (:id entity)] entity)
+        (index-kind entity)
+        (schedule/register entity))
+    (let [id (or (:next-entity-id world) (inc (max-entity-id world)))
+          e  (assoc entity :id id)]
+      (-> world
+          (assoc :next-entity-id (inc id))
+          (assoc-in [:entities id] e)
+          (index-kind e)
+          (schedule/register e)))))
 
 (defn remove-entity
   "Remove an entity and unregister it from both derived indexes."
@@ -328,23 +354,14 @@
   [world id pos]
   (update-entity world id assoc :pos pos))
 
-;; ---------------------------------------------------------------------------
-;; Id-counter maintenance. The id counter is the ONE piece of entity state that
-;; lives outside the world map (it's process-global; contrast :next-zone-id,
-;; which sim.zone keeps IN the world and so saves for free). Because the counter
-;; isn't frozen into a save, a save loaded into a fresh process starts the
-;; counter at 0 while the loaded entities already hold high ids — the next spawn
-;; would collide. Re-seed past the loaded ids on load (see sim.save/load!).
-;; ---------------------------------------------------------------------------
-
-(defn max-entity-id
-  "Highest entity id in `world`, or 0 if there are none. Pure."
-  ^long [world]
-  (reduce max 0 (keys (:entities world))))
-
-(defn seed-id-counter!
-  "Advance the global id counter past every id already in `world`, never
-   backward. Returns the new counter value. Call after loading a save into a
-   fresh process so the next constructed entity can't reuse a loaded id."
-  [world]
-  (reset! id-counter (max @id-counter (max-entity-id world))))
+(defn spawn
+  "Alloc + stamp + insert `entity` into `world`, returning [world' stamped-entity].
+   For setup/REPL/test callers that need the id-bearing value back (add-entity
+   alone returns only the world, since the tick path never needs the value).
+   Robust to either add-entity branch: an id-less entity is minted (the just-minted
+   id is (dec (:next-entity-id world')) after a single add); a pre-stamped entity
+   (promotion/thawed) is honored and recovered by its own :id."
+  [world entity]
+  (let [w' (add-entity world entity)
+        id (or (:id entity) (dec (long (:next-entity-id w'))))]
+    [w' (get-in w' [:entities id])]))

@@ -128,8 +128,8 @@
                      (:grid w0) (range 5))
         base (assoc w0 :grid grid)
         w1   (if mid-fn (entity/add-entity base (mid-fn [2 1])) base)
-        pawn (entity/make-pawn "p" [0 1])]
-    [(entity/add-entity w1 pawn) (:id pawn)]))
+        [w2 pawn] (entity/spawn w1 (entity/make-pawn "p" [0 1]))]
+    [w2 (:id pawn)]))
 
 (defn- ticks-to-reach [world pid target cap]
   (loop [w world, n 0]
@@ -159,8 +159,8 @@
                        (:grid w0) (range 6))
           base (assoc w0 :grid grid)
           door (assoc (entity/make-door [2 1]) :size [2 1])      ; gate over [2 1]+[3 1]
-          pawn (entity/make-pawn "p" [0 1])
-          w    (-> base (entity/add-entity door) (entity/add-entity pawn))
+          [w pawn] (entity/spawn (entity/add-entity base door)
+                                 (entity/make-pawn "p" [0 1]))
           pid  (:id pawn)
           w    (job/assign w pid (job/go-to [5 1]) job/forced-by-player)]
       (is (some? (ticks-to-reach w pid [5 1] 300))

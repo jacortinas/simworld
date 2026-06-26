@@ -14,8 +14,7 @@
   "Add a pawn carrying `jobv` (or no job) to world `w`; return [w' pawn-id]."
   ([w] (with-pawn w nil))
   ([w jobv]
-   (let [p (entity/make-pawn "p" [0 0])
-         w (entity/add-entity w p)
+   (let [[w p] (entity/spawn w (entity/make-pawn "p" [0 0]))
          w (if jobv (entity/update-entity w (:id p) assoc :job jobv) w)]
      [w (:id p)])))
 

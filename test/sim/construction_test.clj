@@ -34,13 +34,13 @@
 
 (deftest place-deliver-build-vertical-slice
   (let [w0   (world/initial-world {:width 14 :height 8})
-        pawn (entity/make-pawn "Builder" [0 0])
-        bp   (entity/make-blueprint :wall [7 4])           ; :cost {:stone 5}
+        [w1 pawn] (entity/spawn w0 (entity/make-pawn "Builder" [0 0]))
+        [w2 bp]   (entity/spawn w1 (entity/make-blueprint :wall [7 4]))   ; :cost {:stone 5}
         pid  (:id pawn)
         bid  (:id bp)
         ;; 5 loose stone scattered for the pawn to ferry
         w    (reduce (fn [w pos] (entity/add-entity w (entity/make-item :stone pos)))
-                     (-> w0 (entity/add-entity pawn) (entity/add-entity bp))
+                     w2
                      [[1 1] [2 5] [3 2] [5 6] [4 3]])
         built? (fn [w] (seq (filter entity/built? (entity/buildings w))))
         wf   (drive-colony w [pid] 5000 built?)

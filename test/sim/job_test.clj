@@ -17,12 +17,10 @@
   "Build a 12x12 all-grass world with a hauler pawn and one :wood item.
    Returns [world pawn-id item-id]."
   [pawn-pos item-pos]
-  (let [w    (world/initial-world {:width 12 :height 12})
-        pawn (entity/make-pawn "hauler" pawn-pos)
-        item (entity/make-item :wood item-pos)]
-    [(-> w (entity/add-entity pawn) (entity/add-entity item))
-     (:id pawn)
-     (:id item)]))
+  (let [w0        (world/initial-world {:width 12 :height 12})
+        [w1 pawn] (entity/spawn w0 (entity/make-pawn "hauler" pawn-pos))
+        [w2 item] (entity/spawn w1 (entity/make-item :wood item-pos))]
+    [w2 (:id pawn) (:id item)]))
 
 (defn- drive
   "Call job/advance until the pawn's job is done? (or max-steps hit). Re-fetches
@@ -110,12 +108,11 @@
   "12x12 grass world with a builder pawn, a :stone item, and a :wall blueprint.
    Returns [world pawn-id item-id blueprint-id]."
   [pawn-pos item-pos bp-pos]
-  (let [w    (world/initial-world {:width 12 :height 12})
-        pawn (entity/make-pawn "builder" pawn-pos)
-        item (entity/make-item :stone item-pos)
-        bp   (entity/make-blueprint :wall bp-pos)]
-    [(-> w (entity/add-entity pawn) (entity/add-entity item) (entity/add-entity bp))
-     (:id pawn) (:id item) (:id bp)]))
+  (let [w0        (world/initial-world {:width 12 :height 12})
+        [w1 pawn] (entity/spawn w0 (entity/make-pawn "builder" pawn-pos))
+        [w2 item] (entity/spawn w1 (entity/make-item :stone item-pos))
+        [w3 bp]   (entity/spawn w2 (entity/make-blueprint :wall bp-pos))]
+    [w3 (:id pawn) (:id item) (:id bp)]))
 
 (deftest deliver-happy-path
   (let [[w0 pid iid bid] (setup-deliver [0 0] [3 0] [6 0])
@@ -170,11 +167,10 @@
   "12x12 grass world with a builder pawn and a READY wall blueprint (its 5 stone
    already delivered). Returns [world pawn-id blueprint-id]."
   [pawn-pos bp-pos]
-  (let [w    (world/initial-world {:width 12 :height 12})
-        pawn (entity/make-pawn "builder" pawn-pos)
-        bp   (assoc (entity/make-blueprint :wall bp-pos) :delivered {:stone 5})]
-    [(-> w (entity/add-entity pawn) (entity/add-entity bp))
-     (:id pawn) (:id bp)]))
+  (let [w0        (world/initial-world {:width 12 :height 12})
+        [w1 pawn] (entity/spawn w0 (entity/make-pawn "builder" pawn-pos))
+        [w2 bp]   (entity/spawn w1 (assoc (entity/make-blueprint :wall bp-pos) :delivered {:stone 5}))]
+    [w2 (:id pawn) (:id bp)]))
 
 (deftest construct-happy-path
   (let [[w0 pid bid] (setup-construct [0 0] [5 5])
@@ -228,9 +224,8 @@
 (deftest construct-defers-promotion-while-footprint-occupied
   (testing "a finished build holds rather than sealing a pawn standing on the cell"
     (let [[w0 pid bid] (setup-construct [4 5] [5 5])
-          other (entity/make-pawn "passer" [5 5])             ; standing ON the ghost cell
-          w1 (-> w0
-                 (entity/add-entity other)
+          [wa other]   (entity/spawn w0 (entity/make-pawn "passer" [5 5]))  ; standing ON the ghost cell
+          w1 (-> wa
                  (entity/update-entity pid assoc :job
                                        (assoc (job/construct bid [4 5]) :phase :build :state :in-progress))
                  (entity/update-entity bid assoc :work-done 119))   ; one tick from done
@@ -246,11 +241,10 @@
 (deftest construct-door-blueprint-promotes-with-portal-and-size
   (testing "a multi-cell door blueprint builds into a portal door, flags + :size restored"
     (let [w0   (world/initial-world {:width 12 :height 12})
-          pawn (entity/make-pawn "builder" [0 5])
-          bp   (-> (entity/make-blueprint :door [4 5]) (assoc :size [3 1] :delivered {:wood 3}))
+          [wa pawn] (entity/spawn w0 (entity/make-pawn "builder" [0 5]))
+          [wb bp]   (entity/spawn wa (-> (entity/make-blueprint :door [4 5]) (assoc :size [3 1] :delivered {:wood 3})))
           pid  (:id pawn) bid (:id bp)
-          w1   (-> w0 (entity/add-entity pawn) (entity/add-entity bp)
-                   (entity/update-entity pid assoc :job (job/construct bid [3 5])))
+          w1   (entity/update-entity wb pid assoc :job (job/construct bid [3 5]))
           wf   (drive w1 pid 400)
           door (entity/entity wf bid)]
       (is (entity/built? door)          "the door is built")
@@ -388,13 +382,14 @@
   (testing "a wall built on a walking pawn's next path cell nils the path so it
             replans rather than gliding onto the wall"
     (let [g    (tile/make-grid 3 3)
-          pawn (-> (entity/make-pawn "p" [1 0])
-                   (assoc :job {:type :go-to :state :in-progress :target [2 0]
-                                :path [[1 0] [2 0]] :path-index 0 :move nil}))
-          w    (-> {:grid g :entities {(:id pawn) pawn} :kinds (entity/empty-kinds)}
-                   (entity/add-entity (entity/make-building [2 0])))
-          w'   (job/advance w (entity/entity w (:id pawn)))
-          p'   (entity/entity w' (:id pawn))]
+          base {:grid g :entities {} :kinds (entity/empty-kinds) :next-entity-id 1}
+          [w0 pawn] (entity/spawn base (-> (entity/make-pawn "p" [1 0])
+                                           (assoc :job {:type :go-to :state :in-progress :target [2 0]
+                                                        :path [[1 0] [2 0]] :path-index 0 :move nil})))
+          pid  (:id pawn)
+          w    (entity/add-entity w0 (entity/make-building [2 0]))
+          w'   (job/advance w (entity/entity w pid))
+          p'   (entity/entity w' pid)]
       (is (not= [2 0] (:pos p')) "pawn did not step onto the wall cell")
       (is (nil? (get-in p' [:job :path])) "stale path dropped for a free replan"))))
 
@@ -486,10 +481,8 @@
   (testing "an auto (non-forced) haul of an item another pawn already hauls is
             refused: no job set, world logs :job/blocked"
     (let [[w0 a iid] (setup [0 0] [3 0])
-          b   (entity/make-pawn "b" [1 1])
-          w1  (-> w0
-                  (entity/add-entity b)
-                  (entity/update-entity a assoc :job (job/haul iid [6 0]))) ; a claims iid
+          [w0b b] (entity/spawn w0 (entity/make-pawn "b" [1 1]))
+          w1  (entity/update-entity w0b a assoc :job (job/haul iid [6 0])) ; a claims iid
           w2  (job/assign w1 (:id b) (job/haul iid [6 0]))]                 ; auto -> blocked
       (is (nil? (:job (entity/entity w2 (:id b)))) "b gets no job")
       (is (seq (log/of-type w2 :job/blocked))      "a :job/blocked entry was logged"))))
@@ -497,10 +490,8 @@
 (deftest assign-forced-overrides-reservation
   (testing "a forced player order takes a claimed target anyway (player is boss)"
     (let [[w0 a iid] (setup [0 0] [3 0])
-          b   (entity/make-pawn "b" [1 1])
-          w1  (-> w0
-                  (entity/add-entity b)
-                  (entity/update-entity a assoc :job (job/haul iid [6 0])))
+          [w0b b] (entity/spawn w0 (entity/make-pawn "b" [1 1]))
+          w1  (entity/update-entity w0b a assoc :job (job/haul iid [6 0]))
           w2  (job/assign w1 (:id b) (job/haul iid [6 0]) job/forced-by-player)]
       (is (= :haul (get-in (entity/entity w2 (:id b)) [:job :type]))
           "forced haul is assigned despite the existing claim"))))
@@ -509,12 +500,11 @@
   (testing "two pawns ordered to haul the same item: exactly one carries it to
             the destination, the other fails — never a double-grab"
     (let [w0   (world/initial-world {:width 12 :height 12})
-          a    (entity/make-pawn "a" [2 0])
-          b    (entity/make-pawn "b" [4 0])     ; symmetric distance -> same-tick arrival
-          it   (entity/make-item :wood [3 0])
+          [wa a]  (entity/spawn w0 (entity/make-pawn "a" [2 0]))
+          [wb b]  (entity/spawn wa (entity/make-pawn "b" [4 0]))   ; symmetric distance -> same-tick arrival
+          [wc it] (entity/spawn wb (entity/make-item :wood [3 0]))
           dest [6 0]
-          w1   (-> w0
-                   (entity/add-entity a) (entity/add-entity b) (entity/add-entity it)
+          w1   (-> wc
                    (entity/update-entity (:id a) assoc :job (job/haul (:id it) dest))
                    (entity/update-entity (:id b) assoc :job (job/haul (:id it) dest)))
           wf   (drive-all w1 [(:id a) (:id b)] 100)
@@ -534,11 +524,10 @@
   "12x12 world, a hungry pawn (food need 0.1) at pawn-pos, a :food item at
    food-pos. Returns [world pawn-id food-id]."
   [pawn-pos food-pos]
-  (let [w    (world/initial-world {:width 12 :height 12})
-        pawn (assoc (entity/make-pawn "eater" pawn-pos) :needs {:food 0.1})
-        food (entity/make-item :food food-pos)]
-    [(-> w (entity/add-entity pawn) (entity/add-entity food))
-     (:id pawn) (:id food)]))
+  (let [w0        (world/initial-world {:width 12 :height 12})
+        [w1 pawn] (entity/spawn w0 (assoc (entity/make-pawn "eater" pawn-pos) :needs {:food 0.1}))
+        [w2 food] (entity/spawn w1 (entity/make-item :food food-pos))]
+    [w2 (:id pawn) (:id food)]))
 
 (deftest eat-happy-path
   (let [[w0 pid fid] (setup-food [0 0] [3 0])
