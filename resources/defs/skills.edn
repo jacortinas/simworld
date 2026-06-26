@@ -1,0 +1,14 @@
+;; Skill defs: the list of skills a pawn carries. Each pawn rolls a level (0-20)
+;; and a passion per skill at generation. :governs lists the work types this
+;; skill speeds (read by the Work tab / stats layer later); flavor + forward
+;; content today. Pure content: edit + (reload-defs!).
+{:shooting     {:label "Shooting"     :governs #{:hunt}}
+ :melee        {:label "Melee"        :governs #{}}
+ :construction {:label "Construction" :governs #{:build}}
+ :mining       {:label "Mining"       :governs #{:mine}}
+ :cooking      {:label "Cooking"      :governs #{:cook}}
+ :plants       {:label "Plants"       :governs #{:grow}}
+ :crafting     {:label "Crafting"     :governs #{:craft}}
+ :medicine     {:label "Medicine"     :governs #{:doctor}}
+ :social       {:label "Social"       :governs #{:warden}}
+ :intellectual {:label "Intellectual" :governs #{:research}}}

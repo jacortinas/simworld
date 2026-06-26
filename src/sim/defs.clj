@@ -80,13 +80,35 @@
                           ::anim ::directional ::facings])
          one-source?))
 
+;; --- pawn-generation content: names, traits, skills, backstories (sim.pawngen) ---
+(s/def ::names      (s/coll-of string? :kind vector? :min-count 1))
+(s/def ::name-pool  (s/keys :req-un [::names]))
+
+(s/def ::label        string?)
+(s/def ::conflicts    (s/coll-of keyword? :kind set?))
+(s/def ::mood-offset  (s/and number? #(<= -1.0 (double %) 1.0)))
+(s/def ::stat-offsets (s/map-of keyword? number?))
+(s/def ::trait-entry  (s/keys :req-un [::label] :opt-un [::conflicts ::mood-offset ::stat-offsets]))
+
+(s/def ::governs     (s/coll-of keyword? :kind set?))
+(s/def ::skill-entry (s/keys :req-un [::label] :opt-un [::governs]))
+
+(s/def ::slot            #{:childhood :adulthood})
+(s/def ::title           string?)
+(s/def ::skill-gains     (s/map-of keyword? int?))
+(s/def ::backstory-entry (s/keys :req-un [::slot ::title] :opt-un [::skill-gains]))
+
 (def ^:private entry-spec
   "Category -> the spec each of its entries must satisfy."
-  {:terrain  ::terrain-entry
-   :material ::material-entry
-   :need     ::need-entry
-   :thing    ::thing-entry
-   :graphic  ::graphic-entry})
+  {:terrain   ::terrain-entry
+   :material  ::material-entry
+   :need      ::need-entry
+   :thing     ::thing-entry
+   :graphic   ::graphic-entry
+   :name-pool ::name-pool
+   :trait     ::trait-entry
+   :skill     ::skill-entry
+   :backstory ::backstory-entry})
 
 ;; ---------------------------------------------------------------------------
 ;; Default content sources. Category -> ordered resource paths; later files win
@@ -94,11 +116,15 @@
 ;; ---------------------------------------------------------------------------
 
 (def default-sources
-  {:terrain  ["defs/terrain.edn"]
-   :material ["defs/materials.edn"]
-   :need     ["defs/needs.edn"]
-   :thing    ["defs/things.edn"]
-   :graphic  ["defs/graphics.edn"]})
+  {:terrain   ["defs/terrain.edn"]
+   :material  ["defs/materials.edn"]
+   :need      ["defs/needs.edn"]
+   :thing     ["defs/things.edn"]
+   :graphic   ["defs/graphics.edn"]
+   :name-pool ["defs/names.edn"]
+   :trait     ["defs/traits.edn"]
+   :skill     ["defs/skills.edn"]
+   :backstory ["defs/backstories.edn"]})
 
 (def ^:const ^:private default-decay
   "Fallback decay rate for a need lacking a def (keeps decay graceful, never 0)."
@@ -211,6 +237,32 @@
    construction fail-fast)."
   [k]
   (get-in @db [:graphic k]))
+
+(defn all
+  "The whole {id -> entry} map registered under `category` (nil if unknown).
+   Used by sim.pawngen to enumerate/filter a category (e.g. backstories by slot)."
+  [category]
+  (get @db category))
+
+(defn name-pool
+  "Name pool `k` (:male/:female/:family) -> {:names [...]}, or nil."
+  [k]
+  (get-in @db [:name-pool k]))
+
+(defn trait
+  "Trait def for `k`, or nil."
+  [k]
+  (get-in @db [:trait k]))
+
+(defn skill
+  "Skill def for `k`, or nil."
+  [k]
+  (get-in @db [:skill k]))
+
+(defn backstory
+  "Backstory def for `k`, or nil."
+  [k]
+  (get-in @db [:backstory k]))
 
 ;; ---------------------------------------------------------------------------
 ;; Populate at load. Define-before-use: everything above must exist first

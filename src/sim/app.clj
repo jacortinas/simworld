@@ -167,9 +167,6 @@
               (.printStackTrace t))
             (swap! app next-app-state :worldgen-failed t)))))))
 
-(def ^:private starter-names
-  ["Alice" "Bob" "Cleo" "Dave" "Erin"])
-
 (defn- walkable-tiles-near-center
   "Walkable [x y] coords in row-major order starting from map center,
    spiraling outward. Returns a (lazy) seq."
@@ -187,8 +184,11 @@
       [x y])))
 
 (defn seed-colony!
-  "Place 3 starter pawns on walkable tiles starting from map center and
-   spiraling outward. Throws if fewer than 3 walkable tiles exist."
+  "Place 3 GENERATED starter colonists on walkable tiles from map center,
+   spiraling outward. Throws if fewer than 3 walkable tiles exist. Each colonist
+   is fully generated (name/gender/age/backstory/traits/skills) from ONE rng stream
+   seeded by the world's :rng-seed (set by worldgen) and threaded across the three,
+   so the same seed makes the same colony, not a global shuffle."
   []
   (let [grid  (:grid @world/world)
         tiles (vec (take 3 (distinct (walkable-tiles-near-center grid))))]
@@ -196,13 +196,10 @@
       (throw (ex-info "seed-colony!: not enough walkable tiles"
                       {:grid-size [(:width grid) (:height grid)]
                        :found     (count tiles)})))
-    ;; Seed the name shuffle from the world's :rng-seed (set by worldgen) so the
-    ;; same seed assigns the same names — colony setup is reproducible, not a
-    ;; global `shuffle`.
-    (let [seed  (:rng-seed @world/world 0)
-          names (vec (take 3 (first (rng/shuffle seed starter-names))))]
-      (dotimes [i 3]
-        (world/spawn-pawn! (nth names i) (nth tiles i))))))
+    (loop [i 0 s (rng/derive-seed (:rng-seed @world/world 0) :colony)]
+      (when (< i 3)
+        (let [[_ s'] (world/spawn-generated-pawn! s (nth tiles i))]
+          (recur (inc i) s'))))))
 
 (defn enter-play!
   "Called by the :worldgen screen on the GL thread when it observes

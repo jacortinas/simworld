@@ -1,0 +1,12 @@
+;; Name pools for pawn generation (sim.pawngen). Three pools, keyed like a def
+;; category: gendered first names + a shared family pool. Pure content: edit and
+;; (reload-defs!) to retune. Grow these freely; the generator just picks.
+{:male   {:names ["Jonah" "Marcus" "Idris" "Tobias" "Bram" "Cass" "Dmitri" "Ezra"
+                  "Finn" "Gideon" "Hassan" "Ivo" "Klaus" "Leon" "Mateo" "Niko"
+                  "Osric" "Pavel" "Rashid" "Soren" "Tariq" "Viktor" "Wells" "Yusuf"]}
+ :female {:names ["Ada" "Briar" "Cira" "Dahlia" "Esme" "Faye" "Greer" "Hana"
+                  "Imara" "Juno" "Kira" "Lena" "Mira" "Nadia" "Orla" "Petra"
+                  "Quinn" "Rosa" "Sable" "Tamsin" "Uma" "Vesna" "Wren" "Zara"]}
+ :family {:names ["Vance" "Okafor" "Reyes" "Holt" "Sato" "Bauer" "Cole" "Drake"
+                  "Ferro" "Greaves" "Kade" "Lang" "Mercer" "Novak" "Pike" "Quill"
+                  "Roux" "Stein" "Tran" "Ueda" "Varga" "Wolfe" "Xiang" "Zima"]}}

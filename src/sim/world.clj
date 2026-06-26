@@ -9,6 +9,7 @@
   (:require
    [sim.entity   :as entity]
    [sim.log      :as log]
+   [sim.pawngen  :as pawngen]
    [sim.schedule :as schedule]
    [sim.tile     :as tile]
    [sim.worldgen :as worldgen]))
@@ -75,6 +76,17 @@
    ;; after a single add, so we never read-then-reset (which would race).
    (let [w' (swap! world entity/add-entity (entity/make-pawn name pos))]
      (get-in w' [:entities (dec (long (:next-entity-id w')))]))))
+
+(defn spawn-generated-pawn!
+  "Generate a colonist from rng `state` at `pos`, add it to the live world, and
+   return [stamped-pawn state']. The deterministic colony-setup spawn: the caller
+   seeds `state` from the world's :rng-seed and threads the returned state across
+   the colony, so a whole colony is one reproducible stream. Contrast spawn-pawn!
+   (an explicitly-named REPL/setup spawn that generates no traits/skills)."
+  [state pos]
+  (let [[p state'] (pawngen/pawn state pos)
+        w'         (swap! world entity/add-entity p)]
+    [(get-in w' [:entities (dec (long (:next-entity-id w')))]) state']))
 
 (defn snapshot
   "Return the current world value. Equivalent to @world; named for clarity in

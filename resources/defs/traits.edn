@@ -1,0 +1,17 @@
+;; Trait defs for pawn generation (sim.pawngen) and, later, the stats + mood
+;; layers. For now each trait is a label + its conflict set (generation rejects a
+;; pick that conflicts with one already chosen). :stat-offsets and :mood-offset
+;; are read by Phase 1 sub-increments 2 (stats) and 4 (mood); harmless content
+;; today. Pure content: edit + (reload-defs!).
+{:optimist    {:label "Optimist"    :conflicts #{:pessimist} :mood-offset 0.06}
+ :pessimist   {:label "Pessimist"   :conflicts #{:optimist}  :mood-offset -0.06}
+ :hard-worker {:label "Hard Worker" :conflicts #{:lazy}      :stat-offsets {:work-speed-global 0.15}}
+ :lazy        {:label "Lazy"        :conflicts #{:hard-worker} :stat-offsets {:work-speed-global -0.15}}
+ :tough       {:label "Tough"       :conflicts #{}}
+ :nimble      {:label "Nimble"      :conflicts #{}           :stat-offsets {:move-speed 0.12}}
+ :slowpoke    {:label "Slowpoke"    :conflicts #{:nimble}    :stat-offsets {:move-speed -0.12}}
+ :kind        {:label "Kind"        :conflicts #{:abrasive}}
+ :abrasive    {:label "Abrasive"    :conflicts #{:kind}}
+ :brave       {:label "Brave"       :conflicts #{:nervous}}
+ :nervous     {:label "Nervous"     :conflicts #{:brave}}
+ :green-thumb {:label "Green Thumb" :conflicts #{}           :stat-offsets {:work-speed-global 0.05}}}
