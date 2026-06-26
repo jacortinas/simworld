@@ -85,14 +85,36 @@
                        (str/join ", "))]
     (str "  " (if (seq mats) (str mats ", ") "") "built " wpct "%")))
 
+(defn- pawn-identity-lines
+  "Identity sub-lines for a generated pawn, indented two spaces to read under the
+   name: 'gender, age', then 'Childhood / Adulthood', then the trait labels. Each
+   is skipped when its field is absent, so a bare (un-generated) pawn yields none
+   and shows just its name."
+  [ent]
+  (let [g   (some-> (:gender ent) name)
+        age (:age ent)
+        cb  (some-> (defs/backstory (get-in ent [:backstory :childhood])) :title)
+        ab  (some-> (defs/backstory (get-in ent [:backstory :adulthood])) :title)
+        trs (->> (:traits ent) (keep #(:label (defs/trait %))) sort (str/join ", "))]
+    (cond-> []
+      (and g age) (conj (str "  " g ", " age))
+      (or cb ab)  (conj (str "  " (str/join " / " (remove nil? [cb ab]))))
+      (seq trs)   (conj (str "  " trs)))))
+
 (defn- entity-lines
-  "Concept line(s) for one selectable entity: its label, plus a progress sub-line
-   for a blueprint. Most entities yield one line; a blueprint yields two."
+  "Concept line(s) for one selectable entity: its label, plus sub-lines for a
+   blueprint (build progress) or a pawn (its generated identity). Most non-pawn
+   entities yield one line."
   [ent]
   (let [label (truncate (entity-label ent))]
-    (if (and (= :building (:kind ent)) (entity/blueprint? ent))
+    (cond
+      (and (= :building (:kind ent)) (entity/blueprint? ent))
       [label (truncate (blueprint-progress-line ent))]
-      [label])))
+
+      (= :pawn (:kind ent))
+      (into [label] (map truncate) (pawn-identity-lines ent))
+
+      :else [label])))
 
 (defn describe-tile
   "Vector of concept-line strings for tile [x y]: the terrain line first, then the

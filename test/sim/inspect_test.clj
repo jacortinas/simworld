@@ -2,9 +2,15 @@
   "Pure inspect logic — no GL. Builds tiny worlds from sim.tile/sim.entity
    and asserts the concept-line strings and selectable filtering."
   (:require
-   [clojure.test :refer [deftest is testing]]
+   [clojure.test :refer [deftest is testing use-fixtures]]
+   [sim.defs    :as defs]
    [sim.tile    :as tile]
    [sim.inspect :as inspect]))
+
+;; Reload bundled defs before each test so a sibling ns swapping def sources can't
+;; leave the registry partial (the pawn identity lines read trait/backstory defs).
+;; Mirrors sim.defs-test / sim.entity-test.
+(use-fixtures :each (fn [t] (defs/load!) (t)))
 
 ;; A 5x5 grass grid with a few terrain pokes; entities added per-test.
 (defn- world-with
@@ -49,6 +55,26 @@
           w    (world-with [] [tree pawn item])]
       (is (= ["Grass 100%" "Wood" "Tree" "Dave"]
              (inspect/describe-tile w [3 3]))))))
+
+(deftest generated-pawn-shows-identity-sublines
+  (testing "a generated pawn yields its name plus gender/age, backstory, and trait sub-lines"
+    (let [pawn {:id 1 :kind :pawn :name "Mira Kade" :pos [2 2]
+                :gender :female :age 43
+                :backstory {:childhood :colony-kid :adulthood :cook}
+                :traits #{:brave :kind}}
+          w    (world-with [] [pawn])]
+      (is (= ["Grass 100%"
+              "Mira Kade"
+              "  female, 43"
+              "  Colony Kid / Line Cook"
+              "  Brave, Kind"]
+             (inspect/describe-tile w [2 2]))))))
+
+(deftest bare-pawn-shows-only-its-name
+  (testing "an un-generated pawn (no identity fields) yields just its name, no sub-lines"
+    (let [pawn {:id 1 :kind :pawn :name "Dave" :pos [2 2]}
+          w    (world-with [] [pawn])]
+      (is (= ["Grass 100%" "Dave"] (inspect/describe-tile w [2 2]))))))
 
 (deftest selectable-at-filters-and-sorts
   (testing "only selectable kinds, at the tile, sorted by id; carried items excluded"
