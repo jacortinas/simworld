@@ -1,38 +1,42 @@
 (ns sim.ai
   "Pawn decision-making, split into the two cadences the scheduler drives:
-   `advance-job` (job execution, runs every tick) and `redeliberate` (idle
-   choice, which the caller sub-throttles to the rare band). Both are pure
-   (world, pawn) -> world; the return is a *world* (not a pawn) because some
-   jobs mutate multiple entities — see sim.job/advance."
+   `advance-job-delta` (job execution, runs every tick) and `redeliberate` (idle
+   choice, sub-throttled by the caller to the rare band).
+
+   advance-job-delta returns a sim.tick-delta DELTA (the pawn's writes for this
+   tick), not a world, so per-pawn deltas reconcile deterministically and, later,
+   in parallel over a fixed snapshot. redeliberate stays (world, pawn) -> world:
+   it is assignment (through job/assign's reservation gate + path priming + log),
+   not execution, and is reshaped to a delta in a later increment."
   (:require
-   [sim.entity :as entity]
-   [sim.job    :as job]
-   [sim.think  :as think]))
+   [sim.job        :as job]
+   [sim.think      :as think]
+   [sim.tick-delta :as td]))
 
 (set! *warn-on-reflection* true)
 
-(defn advance-job
-  "Job-execution step for one pawn — runs every tick. Clears a finished job;
-   otherwise advances it one tick. There is NO speed gate here: move speed lives
-   in sim.movement/segment-cost (ticks per cell), so the glide accumulates smoothly,
-   one tick at a time. (The old 15-tick gate complected walk speed with the
-   scheduler's deliberation cadence — two unrelated concerns.) Pure:
-   (world, pawn) -> world."
+(defn advance-job-delta
+  "Job-execution step for one pawn, runs every tick, returns a DELTA. Clears a
+   finished job (pawn goes idle this tick); otherwise delegates to
+   job/advance-delta. There is NO speed gate: move speed lives in
+   sim.movement/segment-cost (ticks per cell), so the glide accumulates one tick
+   at a time. (The old 15-tick gate complected walk speed with the scheduler's
+   deliberation cadence, two unrelated concerns.)"
   [world pawn]
   (cond
-    ;; Clean up a finished job — pawn is idle starting this tick.
+    ;; Clean up a finished job: pawn is idle starting this tick.
     (and (:job pawn) (job/done? (:job pawn)))
-    (entity/update-entity world (:id pawn) assoc :job nil)
+    (td/delta [(td/update-op (:id pawn) {:job nil})])
 
     (:job pawn)
-    (job/advance world pawn)
+    (job/advance-delta world pawn)
 
-    :else world))
+    :else td/empty-delta))
 
 (defn redeliberate
   "Idle-pawn deliberation: walk the think-tree (sim.think) to pick a behavior,
    then assign the resulting job through the one chokepoint. The assignment is
-   AUTO (not forced), so the reservation gate applies — a pawn won't be handed a
+   AUTO (not forced), so the reservation gate applies: a pawn won't be handed a
    target another pawn already claims. No job yielded -> the pawn stays idle this
    pass. The CALLER sub-throttles this to the rare band. Pure: (world,pawn)->world."
   [world pawn]

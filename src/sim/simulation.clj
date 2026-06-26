@@ -6,13 +6,14 @@
    registered band systems. Most things do NOT run every tick — only :normal
    systems do; :rare/:long work runs over the staggered bucket due this tick."
   (:require
-   [sim.ai       :as ai]
-   [sim.defs     :as defs]
-   [sim.door     :as door]
-   [sim.entity   :as entity]
-   [sim.events   :as events]
-   [sim.schedule :as schedule]
-   [sim.store    :as store]))
+   [sim.ai         :as ai]
+   [sim.defs       :as defs]
+   [sim.door       :as door]
+   [sim.entity     :as entity]
+   [sim.events     :as events]
+   [sim.schedule   :as schedule]
+   [sim.store      :as store]
+   [sim.tick-delta :as tick-delta]))
 
 (set! *warn-on-reflection* true)
 
@@ -60,14 +61,13 @@
     (store/assoc-column world :needs decayed)))
 
 (defn advance-jobs-system
-  "Normal: every pawn with a job advances it (clearing finished jobs)."
+  "Normal: every pawn advances its job for one tick. Each pawn's advance PROPOSES
+   a delta (sim.tick-delta); reconcile applies them ascending-by-id into the
+   threaded world, so the result is bit-identical to the old per-pawn
+   world-threading reduce while each per-pawn step is now snapshot-pure (the seam
+   the future parallel tick needs: fan out advance-job-delta, reconcile the deltas)."
   [world _due]
-  (reduce (fn [w stale]
-            (if-let [pawn (entity/entity w (:id stale))]
-              (ai/advance-job w pawn)
-              w))
-          world
-          (entity/pawns world)))
+  (tick-delta/reconcile world ai/advance-job-delta))
 
 (defn redeliberate-idle-system
   "Normal + sub-throttled: idle pawns pick behavior on their staggered rare tick.

@@ -10,9 +10,10 @@
    [sim.defs     :as defs]
    [sim.world    :as world]
    [sim.entity   :as entity]
-   [sim.ai       :as ai]
-   [sim.pathgrid :as pathgrid]
-   [sim.regions  :as regions]))
+   [sim.ai         :as ai]
+   [sim.pathgrid   :as pathgrid]
+   [sim.regions    :as regions]
+   [sim.tick-delta :as tick-delta]))
 
 (use-fixtures :each (fn [t] (defs/load!) (t)))
 
@@ -28,7 +29,7 @@
                        (let [p (entity/entity w pid)
                              w (if (:job p) w (ai/redeliberate w p))
                              p (entity/entity w pid)]
-                         (if (:job p) (ai/advance-job w p) w)))
+                         (if (:job p) (tick-delta/apply-delta w (ai/advance-job-delta w p)) w)))
                      w pawn-ids)
              (inc n)))))
 

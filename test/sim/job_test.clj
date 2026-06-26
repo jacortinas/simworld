@@ -11,7 +11,16 @@
    [sim.log      :as log]
    [sim.movement :as movement]
    [sim.pathgrid :as pathgrid]
+   [sim.tick-delta :as tick-delta]
    [sim.job      :as job]))
+
+(defn- step
+  "Drive one job-execution tick for `pawn`: propose its delta (job/advance-delta)
+   and apply it (tick-delta/apply-delta). The test-side mirror of one pawn's slot
+   in advance-jobs-system's reconcile, so the existing assertions double as the
+   sequential-equivalence gate for the delta reshape."
+  [world pawn]
+  (tick-delta/apply-delta world (job/advance-delta world pawn)))
 
 (defn- setup
   "Build a 12x12 all-grass world with a hauler pawn and one :wood item.
@@ -23,20 +32,20 @@
     [w2 (:id pawn) (:id item)]))
 
 (defn- drive
-  "Call job/advance until the pawn's job is done? (or max-steps hit). Re-fetches
-   the pawn each step: advance returns a *world*, and the pawn's job/pos mutate
-   between calls — this mirrors how sim.ai/decide drives a job."
+  "Step the pawn's job (via `step`: advance-delta + apply-delta) until done? (or
+   max-steps hit). Re-fetches the pawn each step: the pawn's job/pos mutate between
+   calls, mirroring how advance-jobs-system's reconcile drives a job."
   [world pid max-steps]
   (loop [w world n 0]
     (let [j (:job (entity/entity w pid))]
       (if (or (nil? j) (job/done? j) (>= n max-steps))
         w
-        (recur (job/advance w (entity/entity w pid)) (inc n))))))
+        (recur (step w (entity/entity w pid)) (inc n))))))
 
 (defn- drive-n
-  "Call job/advance exactly `n` times, re-fetching the pawn each step."
+  "Step the pawn's job exactly `n` times, re-fetching the pawn each step."
   [world pid n]
-  (reduce (fn [w _] (job/advance w (entity/entity w pid))) world (range n)))
+  (reduce (fn [w _] (step w (entity/entity w pid))) world (range n)))
 
 ;; ---------------------------------------------------------------------------
 ;; Haul — full lifecycle
@@ -67,7 +76,7 @@
     (let [[w0 pid iid] (setup [3 0] [3 0])   ; pawn standing on the item
           w1   (entity/update-entity w0 pid assoc :job
                                      (assoc (job/haul iid [6 0]) :phase :pickup))
-          w2   (job/advance w1 (entity/entity w1 pid))
+          w2   (step w1 (entity/entity w1 pid))
           pawn (entity/entity w2 pid)
           item (entity/entity w2 iid)]
       (is (= iid (:carrying pawn))   "pawn now carries the item")
@@ -83,7 +92,7 @@
                                          :carrying iid
                                          :job (assoc (job/haul iid [6 0]) :phase :drop))
                    (entity/update-entity iid assoc :carried-by pid :pos nil))
-          w2   (job/advance w1 (entity/entity w1 pid))
+          w2   (step w1 (entity/entity w1 pid))
           pawn (entity/entity w2 pid)
           item (entity/entity w2 iid)]
       (is (job/complete? (:job pawn))  "job completes on drop")
@@ -96,7 +105,7 @@
     (let [[w0 pid iid] (setup [0 0] [3 0])
           w1   (entity/update-entity w0 pid assoc :job (job/haul iid [6 0]))
           w2   (entity/remove-entity w1 iid)            ; item despawns
-          w3   (job/advance w2 (entity/entity w2 pid))]
+          w3   (step w2 (entity/entity w2 pid))]
       (is (job/failed? (:job (entity/entity w3 pid))))
       (is (seq (log/of-type w3 :job/failed)) "failure was logged"))))
 
@@ -134,7 +143,7 @@
                                          :job (assoc (job/deliver iid bid) :phase :deposit))
                    (entity/update-entity iid assoc :carried-by pid :pos nil)
                    (entity/update-entity bid assoc :delivered {:stone 2}))   ; pre-seeded tally
-          w2   (job/advance w1 (entity/entity w1 pid))
+          w2   (step w1 (entity/entity w1 pid))
           pawn (entity/entity w2 pid)
           bp   (entity/entity w2 bid)]
       (is (job/complete? (:job pawn)))
@@ -147,14 +156,14 @@
     (let [[w0 pid iid bid] (setup-deliver [0 0] [3 0] [6 0])
           w1   (entity/update-entity w0 pid assoc :job (job/deliver iid bid))
           w2   (entity/remove-entity w1 bid)            ; blueprint cancelled mid-haul
-          w3   (job/advance w2 (entity/entity w2 pid))]
+          w3   (step w2 (entity/entity w2 pid))]
       (is (job/failed? (:job (entity/entity w3 pid)))))))
 
 (deftest deliver-fails-when-item-vanishes
   (let [[w0 pid iid bid] (setup-deliver [0 0] [3 0] [6 0])
         w1   (entity/update-entity w0 pid assoc :job (job/deliver iid bid))
         w2   (entity/remove-entity w1 iid)
-        w3   (job/advance w2 (entity/entity w2 pid))]
+        w3   (step w2 (entity/entity w2 pid))]
     (is (job/failed? (:job (entity/entity w3 pid))))))
 
 ;; ---------------------------------------------------------------------------
@@ -200,7 +209,7 @@
   (let [[w0 pid bid] (setup-construct [4 5] [5 5])
         w1   (entity/update-entity w0 pid assoc :job (job/construct bid [4 5]))
         w2   (entity/remove-entity w1 bid)
-        w3   (job/advance w2 (entity/entity w2 pid))]
+        w3   (step w2 (entity/entity w2 pid))]
     (is (job/failed? (:job (entity/entity w3 pid))))))
 
 (deftest deliver-failure-drops-carried-material-not-leaks-it
@@ -212,7 +221,7 @@
                                                      :phase :go-to-dest :state :in-progress))
                    (entity/update-entity iid assoc :carried-by pid :pos nil)
                    (entity/remove-entity bid))               ; blueprint built/cancelled out from under it
-          w2   (job/advance w1 (entity/entity w1 pid))
+          w2   (step w1 (entity/entity w1 pid))
           pawn (entity/entity w2 pid)
           item (entity/entity w2 iid)]
       (is (job/failed? (:job pawn))  "the job fails")
@@ -229,12 +238,12 @@
                  (entity/update-entity pid assoc :job
                                        (assoc (job/construct bid [4 5]) :phase :build :state :in-progress))
                  (entity/update-entity bid assoc :work-done 119))   ; one tick from done
-          w2 (reduce (fn [w _] (job/advance w (entity/entity w pid))) w1 (range 5))]
+          w2 (reduce (fn [w _] (step w (entity/entity w pid))) w1 (range 5))]
       (is (entity/blueprint? (entity/entity w2 bid)) "still a blueprint; not sealed over the pawn")
       (is (pathgrid/passable? (pathgrid/for-world w2) 5 5) "cell stays passable while occupied")
       (testing "once the occupant steps off, it promotes"
         (let [w3 (entity/move-entity w2 (:id other) [5 6])
-              w4 (job/advance w3 (entity/entity w3 pid))]
+              w4 (step w3 (entity/entity w3 pid))]
           (is (entity/built? (entity/entity w4 bid)) "promotes once the cell clears")
           (is (not (pathgrid/passable? (pathgrid/for-world w4) 5 5))))))))
 
@@ -269,7 +278,7 @@
           w1   (-> w0
                    (update :grid tile/set-tile 5 5 :wall)
                    (entity/update-entity pid assoc :job (job/go-to [5 5])))
-          w2   (job/advance w1 (entity/entity w1 pid))]
+          w2   (step w1 (entity/entity w1 pid))]
       (is (job/failed? (:job (entity/entity w2 pid)))))))
 
 ;; ---------------------------------------------------------------------------
@@ -388,7 +397,7 @@
                                                         :path [[1 0] [2 0]] :path-index 0 :move nil})))
           pid  (:id pawn)
           w    (entity/add-entity w0 (entity/make-building [2 0]))
-          w'   (job/advance w (entity/entity w pid))
+          w'   (step w (entity/entity w pid))
           p'   (entity/entity w' pid)]
       (is (not= [2 0] (:pos p')) "pawn did not step onto the wall cell")
       (is (nil? (get-in p' [:job :path])) "stale path dropped for a free replan"))))
@@ -472,7 +481,7 @@
       (recur (reduce (fn [w pid]
                        (let [p (entity/entity w pid)]
                          (if (and p (:job p) (not (job/done? (:job p))))
-                           (job/advance w p)
+                           (step w p)
                            w)))
                      w pids)
              (inc n)))))
@@ -544,7 +553,7 @@
     (let [[w0 pid fid] (setup-food [3 0] [3 0])
           w1   (entity/update-entity w0 pid assoc :job
                                      (assoc (job/eat fid) :phase :consume))
-          w2   (job/advance w1 (entity/entity w1 pid))
+          w2   (step w1 (entity/entity w1 pid))
           pawn (entity/entity w2 pid)]
       (is (job/complete? (:job pawn))          "job completes on consume")
       (is (= 1.0 (get-in pawn [:needs :food])) "need refilled")
@@ -555,6 +564,6 @@
     (let [[w0 pid fid] (setup-food [0 0] [3 0])
           w1   (entity/update-entity w0 pid assoc :job (job/eat fid))
           w2   (entity/remove-entity w1 fid)
-          w3   (job/advance w2 (entity/entity w2 pid))]
+          w3   (step w2 (entity/entity w2 pid))]
       (is (job/failed? (:job (entity/entity w3 pid))))
       (is (seq (log/of-type w3 :job/failed)) "failure was logged"))))
