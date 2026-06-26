@@ -31,6 +31,7 @@
    (3) every op routes through the sim.entity chokepoint, so :kinds/:schedule stay
    coherent and a stale id degrades to a no-op (never an NPE)."
   (:require
+   [clojure.core.reducers :as r]
    [sim.entity :as entity]
    [sim.log    :as log]))
 
@@ -88,12 +89,12 @@
     (reduce apply-op w (or ops []))
     (reduce log/append w (or log []))))
 
-(defn reconcile
+(defn reconcile-sequential
   "Drive every pawn ascending-by-id, applying each delta to the THREADED
    world-so-far before the next pawn proposes. `(advance-fn world pawn) -> delta`.
-   Sequential and threaded, so each pawn observes earlier pawns' same-tick writes
-   exactly as the old reduce-threading did => bit-identical. Re-fetches each pawn
-   from the world-so-far (an earlier delta may have changed it); a pawn removed
+   Each pawn observes earlier pawns' same-tick writes, so this is the REFERENCE
+   semantics (bit-identical to the old reduce-threading). Re-fetches each pawn from
+   the world-so-far (an earlier delta may have changed it); a pawn removed
    mid-reconcile is skipped."
   [world advance-fn]
   (reduce (fn [w stale]
@@ -102,3 +103,57 @@
               w))
           world
           (entity/pawns world)))
+
+(defn reconcile-parallel
+  "PROPOSE in parallel over a FROZEN snapshot, then apply the deltas in
+   ascending-id order. Every pawn reads the SAME snapshot (start-of-tick state),
+   not the world-so-far, so this is RimWorld's model: pawns act on the world as it
+   was when the tick began.
+
+   Correctness rests on DISJOINT WRITE-SETS. Reservations give one claimant per
+   target (lowest id), and a guard-loser (a contested pickup) writes only itself,
+   so no two pawns' deltas touch the same entity. With disjoint writes the
+   per-entity result is order-independent, and the fixed ascending-id apply order
+   pins the log order, so the result is deterministic. Execution is RNG-free (the
+   only in-tick RNG, wander, lives in redeliberate, which stays sequential on the
+   rare band), so no per-worker substreams are needed. pmap preserves input order,
+   so the deltas arrive id-ascending.
+
+   The memoized pathgrid/regions caches a parallel propose reads are size-1 atoms
+   rebuilt idempotently: a concurrent miss recomputes the SAME value, so a worker
+   always gets a correct grid and determinism holds (at worst a one-off redundant
+   rebuild on the first tick after a grid change).
+
+   INVARIANT: if a future job ever writes a target it did not reserve, two deltas
+   could touch one entity and the later-applied (higher-id) write would clobber the
+   earlier; parallel would then diverge from sequential (though it stays
+   deterministic). reconcile-parallel-equals-sequential guards this in the suite.
+
+   Fan-out is a CHUNKED fork-join (r/foldcat over a pawn vector, ~512 pawns per
+   task), NOT pmap: per-pawn advance is cheap (a primed go-to is a glide step, no
+   A*), so per-element futures would cost more coordination than they parallelize.
+   r/foldcat preserves order, so the deltas stay id-ascending for a deterministic
+   apply."
+  [world advance-fn]
+  (let [pawns  (vec (entity/pawns world))
+        deltas (r/foldcat (r/map (fn [pawn] (advance-fn world pawn)) pawns))]
+    (reduce apply-delta world deltas)))
+
+(def ^:const parallel-threshold
+  "Pawn count at or above which `reconcile` fans out in parallel. Set to r/fold's
+   chunk size: below it the fork-join would not split anyway, so the sequential
+   path is both faster (no wrapper overhead) and the reference semantics, keeping
+   small-world ticks (every test, ordinary colonies) bit-identical. Microbench
+   (10 cores): parallel is ~1.5x on a cheap 10k-pawn glide tick and ~2.5x on a
+   heavy 10k-pawn re-path tick, so the win grows with per-pawn work (the regime
+   Phase 2/3 health + combat create). Revisit as per-pawn cost changes."
+  512)
+
+(defn reconcile
+  "Drive every pawn's advance for one tick. Dispatches on pawn count: sequential
+   (threaded, reference semantics) below parallel-threshold, parallel (frozen
+   snapshot, propose then apply) at or above it. advance-jobs-system calls this."
+  [world advance-fn]
+  (if (< (count (get-in world [:kinds :pawn] #{})) (long parallel-threshold))
+    (reconcile-sequential world advance-fn)
+    (reconcile-parallel world advance-fn)))

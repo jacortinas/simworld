@@ -10,6 +10,7 @@
    [sim.tick-delta :as td]
    [sim.world  :as world]
    [sim.entity :as entity]
+   [sim.ai     :as ai]
    [sim.job    :as job]
    [sim.log    :as log]))
 
@@ -93,3 +94,36 @@
           "the completed segment's :move is cleared even though the door stalls")
       (is (= [2 1] (:pos p1)) "pawn settled on the cell before the door, not past it")
       (is (not (job/complete? (:job p1))) "still walking, waiting for the door to open"))))
+
+;; ---------------------------------------------------------------------------
+;; Parallel execution: propose over a frozen snapshot, apply disjoint deltas in
+;; id order. It must equal the sequential reference and be deterministic.
+;; ---------------------------------------------------------------------------
+
+(defn- world-with-go-to-jobs
+  "A world with `n` pawns, each assigned a go-to to a distinct, reachable cell in
+   its own column, so their per-tick writes are DISJOINT (each writes only its own
+   job/pos)."
+  [n]
+  (reduce (fn [w i]
+            (let [[w p] (entity/spawn w (entity/make-pawn (str "p" i) [i 0]))]
+              (job/assign w (:id p) (job/go-to [i 14]))))
+          (world/initial-world {:width (+ n 2) :height 16})
+          (range n)))
+
+(deftest reconcile-parallel-equals-sequential
+  (testing "with disjoint write-sets, frozen-snapshot parallel == threaded sequential"
+    (let [w (world-with-go-to-jobs 6)]
+      (is (= (td/reconcile-sequential w ai/advance-job-delta)
+             (td/reconcile-parallel   w ai/advance-job-delta))
+          "one reconcile: parallel matches sequential")
+      (let [seqf (nth (iterate #(td/reconcile-sequential % ai/advance-job-delta) w) 40)
+            parf (nth (iterate #(td/reconcile-parallel   % ai/advance-job-delta) w) 40)]
+        (is (= seqf parf) "still equal after 40 reconciles (pawns walk, arrive, idle)")))))
+
+(deftest reconcile-parallel-is-deterministic
+  (testing "the same frozen snapshot reconciles to the same world every run"
+    (let [w (world-with-go-to-jobs 6)]
+      (is (= (td/reconcile-parallel w ai/advance-job-delta)
+             (td/reconcile-parallel w ai/advance-job-delta))
+          "parallel propose-reconcile is a pure function of the snapshot"))))
