@@ -11,7 +11,8 @@
    [sim.door     :as door]
    [sim.entity   :as entity]
    [sim.events   :as events]
-   [sim.schedule :as schedule]))
+   [sim.schedule :as schedule]
+   [sim.store    :as store]))
 
 (set! *warn-on-reflection* true)
 
@@ -28,28 +29,35 @@
   (let [[evs world'] (events/drain world)]
     (events/apply-events world' evs)))
 
-(defn- decay-needs
-  "Decrement each need toward 0 by one rare-tick's worth. The per-need rate is
-   content (sim.defs/need-decay, from resources/defs/needs.edn); all needs ship
-   at the same 0.0125 so behavior is unchanged."
-  [pawn]
-  (update pawn :needs
-          (fn [needs]
-            (reduce-kv
-             (fn [m k v] (assoc m k (max 0.0 (- (double v) (defs/need-decay k)))))
-             {} needs))))
+(defn- decay-needs-map
+  "Decrement each need toward 0 by one rare-tick's worth. Pure needs-map ->
+   needs-map. The per-need rate is content (sim.defs/need-decay, from
+   resources/defs/needs.edn); all needs ship at the same 0.0125 so behavior is
+   unchanged."
+  [needs]
+  (reduce-kv
+   (fn [m k v] (assoc m k (max 0.0 (- (double v) (defs/need-decay k)))))
+   {} needs))
 
 (defn decay-needs-system
-  "Normal + sub-throttled: decay each pawn's needs on its staggered rare tick."
+  "Normal + sub-throttled: decay each pawn's needs on its staggered rare tick.
+   Expressed COLUMNARLY (sim.store): read the :needs column over pawns, decay the
+   due ones into a {id needs'} map, then bulk-write it back in one pass. Behavior
+   is identical to the old per-pawn update-entity reduce -- needs decay is
+   independent per pawn, so the columnar gather/scatter commutes -- but the hot
+   path now speaks columns, ready for an array-backed :needs to slide in behind
+   sim.store with no change here."
   [world _due]
   (let [clock    (long (:clock world))
-        interval (long (:rare schedule/bands))]
-    (reduce (fn [w pawn]
-              (if (schedule/due? clock interval (:id pawn))
-                (entity/update-entity w (:id pawn) decay-needs)
-                w))
-            world
-            (entity/pawns world))))
+        interval (long (:rare schedule/bands))
+        decayed  (store/reduce-column
+                  world :pawn :needs
+                  (fn [m id needs]
+                    (if (schedule/due? clock interval id)
+                      (assoc m id (decay-needs-map needs))
+                      m))
+                  {})]
+    (store/assoc-column world :needs decayed)))
 
 (defn advance-jobs-system
   "Normal: every pawn with a job advances it (clearing finished jobs)."
