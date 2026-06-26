@@ -6,6 +6,8 @@
    [clojure.test :refer [deftest is testing]]
    [clojure.set  :as set]
    [sim.defs    :as defs]
+   [sim.entity  :as entity]
+   [sim.world   :as world]
    [sim.pawngen :as pawngen]))
 
 (deftest generate-is-deterministic
@@ -63,3 +65,21 @@
       (is (string? (:name p)))
       (is (seq (:traits p)) "generated traits overwrote the empty template")
       (is (seq (:skills p)) "generated skills overwrote the empty template"))))
+
+(deftest seed-colony-generates-reproducible-colonists
+  (testing "the PURE world/seed-colony adds one generated colonist per tile from a
+            NUMERIC seed, deterministically (regression: the seed must be a number,
+            not a keyword, or rng/derive-seed-style casts blow up)"
+    (let [w0    (world/initial-world {:width 20 :height 20 :seed 123})
+          tiles [[5 5] [6 6] [7 7]]
+          w1    (world/seed-colony w0 123 tiles)
+          w2    (world/seed-colony w0 123 tiles)
+          pawns (entity/pawns w1)]
+      (is (= 3 (count pawns)) "one colonist per tile")
+      (is (every? :name pawns))
+      (is (every? #(seq (:traits %)) pawns) "each colonist is generated (has traits)")
+      (is (every? #(seq (:skills %)) pawns) "each colonist has skills")
+      (is (= (map :name pawns) (map :name (entity/pawns w2)))
+          "same seed reproduces the same colony")
+      (is (not= (map :name pawns) (map :name (entity/pawns (world/seed-colony w0 999 tiles))))
+          "a different seed produces a different colony"))))

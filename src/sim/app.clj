@@ -13,7 +13,6 @@
    the *logic* lives in the pure fn."
   (:require
    [sim.clock    :as clock]
-   [sim.rng      :as rng]
    [sim.tile     :as tile]
    [sim.world    :as world]
    [sim.worldgen :as worldgen])
@@ -185,10 +184,11 @@
 
 (defn seed-colony!
   "Place 3 GENERATED starter colonists on walkable tiles from map center,
-   spiraling outward. Throws if fewer than 3 walkable tiles exist. Each colonist
-   is fully generated (name/gender/age/backstory/traits/skills) from ONE rng stream
-   seeded by the world's :rng-seed (set by worldgen) and threaded across the three,
-   so the same seed makes the same colony, not a global shuffle."
+   spiraling outward. Throws if fewer than 3 walkable tiles exist. A thin atom
+   wrapper over the PURE world/seed-colony: it picks the tiles, then swaps in a
+   colony generated from the world's :rng-seed (set by worldgen). Each colonist is
+   fully generated (name/gender/age/backstory/traits/skills); the same seed makes
+   the same colony, not a global shuffle."
   []
   (let [grid  (:grid @world/world)
         tiles (vec (take 3 (distinct (walkable-tiles-near-center grid))))]
@@ -196,10 +196,7 @@
       (throw (ex-info "seed-colony!: not enough walkable tiles"
                       {:grid-size [(:width grid) (:height grid)]
                        :found     (count tiles)})))
-    (loop [i 0 s (rng/derive-seed (:rng-seed @world/world 0) :colony)]
-      (when (< i 3)
-        (let [[_ s'] (world/spawn-generated-pawn! s (nth tiles i))]
-          (recur (inc i) s'))))))
+    (swap! world/world world/seed-colony (:rng-seed @world/world 0) tiles)))
 
 (defn enter-play!
   "Called by the :worldgen screen on the GL thread when it observes
