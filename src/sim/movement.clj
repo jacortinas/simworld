@@ -24,6 +24,7 @@
    [sim.door        :as door]
    [sim.pathfinding :as pathfinding]
    [sim.pathgrid    :as pathgrid]
+   [sim.stats       :as stats]
    [sim.tick-delta  :as td]))
 
 (set! *warn-on-reflection* true)
@@ -43,10 +44,14 @@
    decision D2) and record the from/to/cost it must glide across. Pure: reads the
    snapshot pawn map + grid, emits ops."
   [world pawn next-i]
-  (let [pid  (:id pawn)
-        from (:pos pawn)
-        to   ((get-in pawn [:job :path]) next-i)
-        cost (segment-cost (:grid world) (:move-ticks pawn) from to)]
+  (let [pid       (:id pawn)
+        from      (:pos pawn)
+        to        ((get-in pawn [:job :path]) next-i)
+        ;; Effective move-ticks: base / move-speed, so a faster pawn crosses a cell
+        ;; in fewer ticks. A trait-less pawn has move-speed 1.0, leaving base
+        ;; unchanged (so existing movement timing is bit-identical).
+        eff-ticks (/ (double (:move-ticks pawn)) (stats/stat pawn :move-speed))
+        cost      (segment-cost (:grid world) eff-ticks from to)]
     [(td/assoc-in-op pid [:pos] to)
      (td/assoc-in-op pid [:job :path-index] next-i)
      (td/assoc-in-op pid [:job :move] {:from from :to to :elapsed 0 :cost cost})]))

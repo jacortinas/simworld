@@ -1,0 +1,45 @@
+(ns sim.stats
+  "Derived pawn stats: a stat is a PURE function of the pawn, recomputed on read,
+   never stored (so there is nothing to keep in sync and nothing to save). A stat
+   is `base + Sum(applicable offsets)`, floored to a small positive value. Bases
+   live in a tiny registry; the offset SOURCES are code that reads the pawn (its
+   traits today, its health capacities + apparel in later phases) via sim.defs.
+
+   Two consumers today: :move-speed feeds sim.movement (effective move-ticks =
+   base-move-ticks / move-speed, so a higher speed crosses a cell in fewer ticks)
+   and :work-speed-global feeds construction. Grow the registry only as a stat
+   gains a real consumer, the value-per-cost rule: do not pre-build a stat nothing
+   reads.
+
+   1.0-centered: a stat is a multiplier on its consumer, so 1.0 is 'no change' and
+   a trait-less pawn is unaffected (every existing movement/construction test stays
+   bit-identical). Trait :stat-offsets nudge around 1.0."
+  (:require [sim.defs :as defs]))
+
+(set! *warn-on-reflection* true)
+
+(def ^:private stat-bases
+  "Stat -> base value (1.0 = neutral multiplier)."
+  {:move-speed        1.0
+   :work-speed-global 1.0})
+
+(def ^:private ^:const stat-floor
+  "Lower clamp so stacked negative offsets can't drive a stat to zero or negative
+   (which would divide-by-zero in the move-ticks consumer)."
+  0.1)
+
+(defn- trait-offsets
+  "Summed :stat-offsets for `stat-key` across the pawn's traits (0.0 if none)."
+  ^double [pawn stat-key]
+  (reduce (fn [^double acc t]
+            (+ acc (double (get-in (defs/trait t) [:stat-offsets stat-key] 0.0))))
+          0.0
+          (:traits pawn)))
+
+(defn stat
+  "Derived value of `stat-key` for `pawn`: base + Sum(trait offsets), floored.
+   Pure. An unknown stat-key defaults to a base of 1.0 (a neutral multiplier)."
+  ^double [pawn stat-key]
+  (max (double stat-floor)
+       (+ (double (get stat-bases stat-key 1.0))
+          (trait-offsets pawn stat-key))))

@@ -25,6 +25,7 @@
    [sim.movement    :as movement]
    [sim.pathfinding :as pathfinding]
    [sim.reservation :as reservation]
+   [sim.stats       :as stats]
    [sim.tick-delta  :as td]))
 
 (set! *warn-on-reflection* true)
@@ -477,7 +478,10 @@
         ;; memo rebuilds and the finished wall blocks paths). remove-before-add is
         ;; the ops vector order.
         (let [work-to (long (:work-to-build (defs/thing (:def bp)) 1))
-              done    (inc (long (:work-done bp 0)))]
+              ;; one tick of work scaled by the builder's work speed (1.0 for a
+              ;; trait-less pawn, so the tick count is unchanged); a hard-worker
+              ;; accumulates faster. :work-done becomes a double accumulator.
+              done    (+ (double (:work-done bp 0)) (stats/stat pawn :work-speed-global))]
           (cond
             (< done work-to)
             (td/delta [(td/update-op bp-id {:work-done done})])
