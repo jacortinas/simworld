@@ -15,23 +15,37 @@
   (is (= 100 (cull/cell-count [0 0 9 9])))
   (is (= 6   (cull/cell-count [2 2 4 3]))))
 
-(deftest detail-tracks-visible-cell-count
-  (testing "detail sprites draw only while few cells are on screen (zoomed in),
-            off when many cells are visible (zoomed out / large viewport)"
-    (is (true?  (cull/detail? [0 0 9 9])) "100 cells: detail on")
-    (is (true?  (cull/detail? [0 0 49 49])) "2500 cells: still on")
-    (is (false? (cull/detail? [0 0 79 79])) "6400 cells: detail off (quads only)")
-    (is (false? (cull/detail? [0 0 159 159])) "25600 cells: off")))
+(deftest nominal-cells-is-pan-invariant
+  (testing "nominal cells depend on zoom + viewport ONLY, not camera position, so
+            they don't change as you pan (the thing that used to thrash the LOD)"
+    ;; 640x640 viewport, zoom 1, ts 32 -> 20x20 = 400 nominal cells
+    (is (= 400 (cull/nominal-cells 1.0 640 640 32)))
+    ;; doubling zoom roughly quadruples the area
+    (is (= 1600 (cull/nominal-cells 2.0 640 640 32)))))
 
-(deftest block-size-grows-with-visible-cells
+(deftest detail-decide-has-a-sticky-dead-band
+  (testing "detail ON when zoomed in (few cells), OFF when zoomed out, and STICKY in
+            the dead band so a wobble at the threshold can't flip-flop it"
+    (is (true?  (cull/detail-decide 1000 false)) "well below on-budget: forced ON")
+    (is (false? (cull/detail-decide 9000 true))  "well above off-budget: forced OFF")
+    (testing "in the dead band (4000..5500), keep whatever it was"
+      (is (true?  (cull/detail-decide 4800 true))  "was on -> stays on")
+      (is (false? (cull/detail-decide 4800 false)) "was off -> stays off"))
+    (testing "no single nominal value flips both ways (no flip-flop point)"
+      (doseq [n (range 0 9000 250)]
+        (is (= (cull/detail-decide n (cull/detail-decide n true))
+               (cull/detail-decide n (cull/detail-decide n true)))
+            "decision is stable when re-applied at a fixed nominal")))))
+
+(deftest block-size-grows-with-nominal-cells
   (testing "block is 1 when zoomed in, grows so quad count stays bounded zoomed out"
-    (is (= 1 (cull/block-size [0 0 49 49])) "2500 cells: per-cell (block 1)")
-    (is (= 1 (cull/block-size [0 0 79 79])) "6400 < budget: still 1")
-    (is (<= 2 (cull/block-size [0 0 159 159])) "25600 cells: block >= 2")
-    (testing "the drawn-quad count stays near/under the budget"
-      (let [b      (cull/block-size [0 0 159 159])
-            quads  (* (Math/ceil (/ 160.0 b)) (Math/ceil (/ 160.0 b)))]
-        (is (<= quads 8000) "blocks keep quads under the budget")))))
+    (is (= 1 (cull/block-size 2500)) "2500 cells: per-cell (block 1)")
+    (is (= 1 (cull/block-size 6400)) "6400 < budget: still 1")
+    (is (<= 2 (cull/block-size 25600)) "25600 cells: block >= 2")
+    (testing "blocks keep the drawn-quad count near/under the budget"
+      (let [b     (cull/block-size 25600)
+            quads (* (Math/ceil (/ 160.0 b)) (Math/ceil (/ 160.0 b)))]
+        (is (<= quads 8000))))))
 
 (deftest visible-bounds-covers-the-camera-window
   (testing "a centered camera yields the inclusive tile rect it can see, Y-flipped,

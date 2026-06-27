@@ -18,37 +18,57 @@
   (/ (double tile-size) (double zoom)))
 
 (defn cell-count
-  "Number of cells in the inclusive [x0 y0 x1 y1] bounds (how much terrain is on
-   screen, the real driver of draw cost, independent of display resolution)."
+  "Number of cells in the inclusive [x0 y0 x1 y1] bounds (the actual draw set after
+   clamping to the grid). NOT used for the LOD decision, that uses nominal-cells, so
+   it stays pan-stable, see below."
   ^long [[x0 y0 x1 y1]]
   (* (inc (- (long x1) (long x0)))
      (inc (- (long y1) (long y0)))))
 
-(def ^:const ^:private detail-cell-budget
-  "Draw per-tile DETAIL sprites only while fewer than this many cells are visible
-   (i.e. zoomed in). The sprites are the expensive textured draws, so capping them
-   by on-screen count keeps panning smooth at any zoom/viewport."
+(defn nominal-cells
+  "Pan-INVARIANT estimate of how many cells are on screen, from zoom + viewport
+   ONLY (not the clamped visible-bounds, which gain/lose a row as you pan across a
+   tile boundary and would make the LOD decision oscillate). Constant during a pan;
+   changes only when you zoom, so detail/block don't flicker while you move."
+  ^long [zoom vw vh tile-size]
+  (let [ts (double tile-size)]
+    (* (long (Math/ceil (/ (* (double vw) (double zoom)) ts)))
+       (long (Math/ceil (/ (* (double vh) (double zoom)) ts))))))
+
+(def ^:const ^:private detail-on-cells
+  "At/below this many (nominal) cells, terrain detail sprites are ON (zoomed in)."
   4000)
+(def ^:const ^:private detail-off-cells
+  "At/above this many (nominal) cells, detail sprites are OFF. BETWEEN the two is a
+   sticky dead band (hysteresis): a small zoom wobble can't flip detail back and
+   forth, killing the high/low-detail jitter at the threshold."
+  5500)
 
 (def ^:const ^:private quad-budget
-  "Target ceiling on base-color quads per frame. When more cells than this are
-   visible, terrain draws in NxN blocks (block-size) so the cheap quads stay bounded
-   too, the LOD that keeps far zoom-out fast."
+  "Target ceiling on base-color quads per frame. Above it, terrain draws in NxN
+   blocks (block-size) so the cheap quads stay bounded when zoomed far out."
   8000)
 
-(defn detail?
-  "Should per-tile DETAIL sprites be drawn for these visible `bounds`? Only when few
-   enough cells are on screen that the textured draws stay cheap (zoomed in)."
-  [bounds]
-  (< (cell-count bounds) (long detail-cell-budget)))
+(defn detail-decide
+  "Hysteresis LOD decision: detail ON at/below detail-on-cells, OFF at/above
+   detail-off-cells, else keep `prev?` (sticky, the dead band). Pure; the caller
+   threads prev? through a per-frame atom. Fed by nominal-cells (pan-invariant), the
+   result is stable while panning and only a deliberate zoom across the band can
+   change it, once, not a flip-flop."
+  [nominal prev?]
+  (cond
+    (<= (long nominal) (long detail-on-cells))  true
+    (>= (long nominal) (long detail-off-cells)) false
+    :else (boolean prev?)))
 
 (defn block-size
-  "Terrain-draw block edge (in cells) for these visible `bounds`: 1 when zoomed in
-   (per-cell), growing so the drawn quad count stays near `quad-budget` when zoomed
-   out. ceil(sqrt(cells / budget)), floored at 1. A block draws as ONE color quad
-   sampling its corner cell, invisible loss at far zoom."
-  ^long [bounds]
-  (max 1 (long (Math/ceil (Math/sqrt (/ (double (cell-count bounds)) (double quad-budget)))))))
+  "Terrain-draw block edge (in cells) for `nominal` visible cells: 1 when zoomed in,
+   growing so the drawn quad count stays near quad-budget when zoomed out.
+   ceil(sqrt(nominal / budget)), floored at 1. Pan-invariant (takes nominal), so the
+   block size doesn't change as you pan. A block draws as ONE color quad sampling its
+   corner cell, invisible loss at far zoom."
+  ^long [nominal]
+  (max 1 (long (Math/ceil (Math/sqrt (/ (double nominal) (double quad-budget)))))))
 
 (defn visible-bounds
   "Inclusive [x0 y0 x1 y1] TILE range the camera can see, clamped to the grid, with

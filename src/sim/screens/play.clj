@@ -44,6 +44,13 @@
 ;; pull it in here via the ctx map rather than re-requiring gdx (would be a
 ;; circular dep).
 
+(defonce ^{:private true
+           :doc "Frame-to-frame memory for the terrain detail LOD, so
+                 cull/detail-decide can apply hysteresis (a sticky dead band) and
+                 not flip-flop at the threshold. defonce: survives reloads."}
+  lod-detail?
+  (atom true))
+
 (defn draw
   "Render :play. ctx provides GL resources + world/app snapshots + tile-size."
   [{:keys [^SpriteBatch        batch
@@ -59,16 +66,17 @@
         ;; clock, so water ripples while paused; captured once so all animated
         ;; tiles share one frame.
         now-ms (System/currentTimeMillis)
-        ;; Viewport culling + LOD inputs (sim.render.cull): the terrain layer is
-        ;; O(cells), so on a 160x160 map it must draw only the visible rect, cap the
-        ;; base quads via NxN blocks when zoomed out, and draw detail sprites only
-        ;; while few cells are on screen (zoomed in). All derived from the visible
-        ;; bounds, recomputed each frame.
+        ;; Viewport culling + LOD inputs (sim.render.cull): cull to the visible rect,
+        ;; and decide detail/block from a PAN-INVARIANT nominal cell count (zoom x
+        ;; viewport, not the clamped bounds) so panning doesn't flip the LOD. The
+        ;; detail decision runs through a hysteresis dead band (lod-detail? holds the
+        ;; previous frame's choice) so a zoom wobble can't jitter it either.
         grid    (:grid world)
         bounds  (cull/visible-bounds cam (.viewportWidth world-cam) (.viewportHeight world-cam)
                                      tile-size (:width grid) (:height grid))
-        detail? (cull/detail? bounds)
-        block   (cull/block-size bounds)]
+        nominal (cull/nominal-cells (:zoom cam) (.viewportWidth world-cam) (.viewportHeight world-cam) tile-size)
+        detail? (swap! lod-detail? #(cull/detail-decide nominal %))
+        block   (cull/block-size nominal)]
     ;; --- Sync world cam from ui-state data, then draw world layers ---
     (.set (.position world-cam) (float (:x cam)) (float (:y cam)) (float 0.0))
     (set! (.zoom world-cam) (float (:zoom cam)))
