@@ -11,6 +11,7 @@
    [sim.door       :as door]
    [sim.entity     :as entity]
    [sim.events     :as events]
+   [sim.flora      :as flora]
    [sim.schedule   :as schedule]
    [sim.store      :as store]
    [sim.tick-delta :as tick-delta]))
@@ -107,11 +108,12 @@
 ;; ordering. tick-doors runs AFTER advance-jobs so a pawn that stalls at a closed
 ;; door THIS tick is seen as waiting THIS tick and the door starts opening at once.
 ;;
-;; Only :normal systems are registered. No entity type does rare-banded work
-;; yet, and deterioration (:long) isn't implemented; since run* skips a band
-;; with no registered system, the scheduler does ZERO work for :rare/:long
-;; while their buckets stay maintained (items live in :long, ready). Register a
-;; :rare/:long system the moment one has real work — no other wiring changes.
+;; The :rare band now carries flora growth (trees are :ticker-type :rare): only
+;; the rare bucket firing this tick is matured/propagated, so growth is true
+;; O(active trees). Deterioration (:long) still isn't implemented; run* skips a
+;; band with no registered system, so :long costs ZERO per tick while its buckets
+;; stay maintained (items live in :long, ready). Register a :long system the
+;; moment one has real work, no other wiring changes.
 ;; ---------------------------------------------------------------------------
 
 (schedule/register-system! :normal ::process-events process-events-system)
@@ -119,6 +121,7 @@
 (schedule/register-system! :normal ::advance-jobs   advance-jobs-system)
 (schedule/register-system! :normal ::tick-doors     door/tick-doors-system)
 (schedule/register-system! :normal ::redeliberate   redeliberate-idle-system)
+(schedule/register-system! :rare   ::grow-trees     flora/grow-trees-system)
 
 ;; ---------------------------------------------------------------------------
 

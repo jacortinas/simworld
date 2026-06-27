@@ -6,6 +6,7 @@
    [sim.world    :as world]
    [sim.ui-state :as ui]
    [sim.tile     :as tile]
+   [sim.defs     :as defs]
    [sim.entity   :as entity]
    [sim.command  :as command]))
 
@@ -178,6 +179,41 @@
     (command/build-wall-line! [2 2] [5 2])
     (is (= #{[2 2] [4 2] [5 2]} (set (map :pos (entity/blueprints @world/world))))
         "the occupied cell is skipped; the rest are placed")))
+
+(deftest build-wood-wall-line-places-wood-blueprints
+  (testing "the wood-wall tool paints wood-wall blueprints whose bill is WOOD,
+            the sink that closes the chop loop"
+    (world/reset-world!)
+    (command/build-wood-wall-line! [2 2] [4 2])
+    (let [bps (entity/blueprints @world/world)]
+      (is (= 3 (count bps)) "one blueprint per cell")
+      (is (every? #(= :wood-wall (:def %)) bps))
+      (is (every? #(= {:wood 5} (:cost (defs/thing (:def %)))) bps) "the material bill is wood"))))
+
+(deftest designate-chop-marks-trees-in-the-rect
+  (testing "the chop marquee marks trees inside it (:chop?), leaves trees outside
+            it, and the shift-cancel twin clears the marks"
+    (world/reset-world!)
+    (swap! world/world #(-> %
+                            (entity/add-entity (entity/make-tree [3 3]))
+                            (entity/add-entity (entity/make-tree [4 4]))
+                            (entity/add-entity (entity/make-tree [9 9]))))
+    (command/designate-chop! [2 2] [5 5])
+    (let [marked (set (map :pos (filter :chop? (entity/trees @world/world))))]
+      (is (= #{[3 3] [4 4]} marked) "only trees in the rect are marked")
+      (is (not (contains? marked [9 9])) "a tree outside the rect is untouched"))
+    (command/cancel-chop! [2 2] [5 5])
+    (is (not-any? :chop? (entity/trees @world/world)) "shift-cancel clears the marks")))
+
+(deftest designate-mine-marks-only-rock-cells
+  (testing "the mine marquee marks ROCK cells inside it, ignores non-rock, and the
+            shift-cancel twin clears them"
+    (world/reset-world!)
+    (swap! world/world update :grid #(-> % (tile/set-tile 3 3 :stone) (tile/set-tile 4 4 :stone)))
+    (command/designate-mine! [2 2] [5 5])     ; rect covers [3 3] [4 4] rock + grass cells
+    (is (= #{[3 3] [4 4]} (:mine-cells @world/world)) "only rock cells in the rect are marked")
+    (command/cancel-mine! [2 2] [5 5])
+    (is (empty? (:mine-cells @world/world)) "shift-cancel clears the marks")))
 
 (deftest cycle-work-priority-advances-a-pawns-priority
   (testing "clicking a Work-tab cell cycles that pawn's priority for a work type"

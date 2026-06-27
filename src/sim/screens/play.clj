@@ -1,6 +1,6 @@
 (ns sim.screens.play
-  "The :play screen. Draws the world (terrain -> zones -> flora -> items ->
-   buildings -> blueprints -> pawns -> selection box -> debug overlay ->
+  "The :play screen. Draws the world (terrain -> zones -> flora -> chop-overlay ->
+   items -> buildings -> blueprints -> pawns -> selection box -> debug overlay ->
    debug-regions -> debug-pathgrid -> debug-rooms -> build-cursor) under the world
    cam, then the HUD + hover inspect panel under the UI cam.
    This is the body that USED to live in sim.render.gdx/render.
@@ -18,9 +18,12 @@
    [sim.ui.build-menu                   :as build-menu]
    [sim.ui.work-tab                     :as work-tab]
    [sim.ui.inspect-panel                :as inspect-panel]
+   [sim.render.cull                     :as cull]
    [sim.render.layers.terrain           :as terrain]
    [sim.render.layers.zones             :as zones-layer]
    [sim.render.layers.flora             :as flora-layer]
+   [sim.render.layers.chop-overlay      :as chop-overlay-layer]
+   [sim.render.layers.mine-overlay      :as mine-overlay-layer]
    [sim.render.layers.items             :as items-layer]
    [sim.render.layers.buildings         :as buildings-layer]
    [sim.render.layers.blueprints        :as blueprints-layer]
@@ -55,7 +58,17 @@
         ;; (graphic-region, sim.render.graphic/frame). On real-time, NOT the sim
         ;; clock, so water ripples while paused; captured once so all animated
         ;; tiles share one frame.
-        now-ms (System/currentTimeMillis)]
+        now-ms (System/currentTimeMillis)
+        ;; Viewport culling + LOD inputs (sim.render.cull): the terrain layer is
+        ;; O(cells), so on a 160x160 map it must draw only the visible rect, cap the
+        ;; base quads via NxN blocks when zoomed out, and draw detail sprites only
+        ;; while few cells are on screen (zoomed in). All derived from the visible
+        ;; bounds, recomputed each frame.
+        grid    (:grid world)
+        bounds  (cull/visible-bounds cam (.viewportWidth world-cam) (.viewportHeight world-cam)
+                                     tile-size (:width grid) (:height grid))
+        detail? (cull/detail? bounds)
+        block   (cull/block-size bounds)]
     ;; --- Sync world cam from ui-state data, then draw world layers ---
     (.set (.position world-cam) (float (:x cam)) (float (:y cam)) (float 0.0))
     (set! (.zoom world-cam) (float (:zoom cam)))
@@ -63,11 +76,16 @@
     (.setProjectionMatrix batch (.combined world-cam))
     (.begin batch)
     (.setColor batch Color/WHITE)
-    (terrain/draw     world batch tile-size pixel now-ms)
+    (terrain/draw     world batch tile-size pixel now-ms bounds detail? block)
     ;; Stockpile-zone floor overlay + live drag preview: above terrain, below
     ;; flora/items/pawns so stored items show on top of the zone.
     (zones-layer/draw world batch tile-size pixel)
     (flora-layer/draw world batch tile-size now-ms)
+    ;; Chop-designation tint: a translucent marker on every :chop? tree, just above
+    ;; flora so the mark sits on the tree the player queued for felling.
+    (chop-overlay-layer/draw world batch tile-size pixel)
+    ;; Mine-designation tint: a translucent marker on every :mine-cells rock cell.
+    (mine-overlay-layer/draw world batch tile-size pixel)
     (items-layer/draw world batch tile-size now-ms)
     ;; Buildings (walls) above items and below pawns: occlude the floor but not
     ;; colonists.

@@ -55,7 +55,7 @@
 (deftest ticker-type-defaults
   (is (= :never (:ticker-type (entity/make-pawn "P" [0 0]))))
   (is (= :long  (:ticker-type (entity/make-item :stone [0 0]))))
-  (is (= :never (:ticker-type (entity/make-tree [0 0])))))
+  (is (= :rare  (:ticker-type (entity/make-tree [0 0])))))   ; trees grow on the rare band (sim.flora)
 
 (deftest add-entity-maintains-schedule-index
   (testing "adding a :long item registers it in its long home bucket"

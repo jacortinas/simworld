@@ -26,7 +26,8 @@
    [sim.pathfinding :as pathfinding]
    [sim.reservation :as reservation]
    [sim.stats       :as stats]
-   [sim.tick-delta  :as td]))
+   [sim.tick-delta  :as td]
+   [sim.tile        :as tile]))
 
 (set! *warn-on-reflection* true)
 
@@ -103,6 +104,38 @@
    :phase        :go-to-site    ; :go-to-site | :build
    :path         nil
    :path-index   0})
+
+(defn chop
+  "A job to FELL tree `tree-id`: walk onto its cell (a tree is passable, so the
+   pawn stands ON it like :eat stands on food) and accumulate chop work on the
+   TREE (so an interrupted chop never loses progress, RimWorld keeps it on the
+   plant) until it is felled into wood. Reserves the tree, so one chopper per tree."
+  [tree-id]
+  {:type       :chop
+   :state      :pending
+   :priority   :normal
+   :source     :auto-assigned
+   :tree-id    tree-id
+   :phase      :go-to-tree    ; :go-to-tree | :chop
+   :path       nil
+   :path-index 0})
+
+(defn mine
+  "A job to MINE rock cell `cell`: walk to adjacent passable `stand` (rock is
+   impassable, so the miner works from OUTSIDE the cell), accumulate mine work on
+   the JOB, then break the rock into floor (:mine-floor) and a stone stack
+   (:yield). Progress banks on the job; mining is uninterruptible today, so it runs
+   to completion. Reserves the cell (one miner per cell)."
+  [cell stand]
+  {:type       :mine
+   :state      :pending
+   :priority   :normal
+   :source     :auto-assigned
+   :cell       cell
+   :stand      stand
+   :phase      :go-to-rock    ; :go-to-rock | :mine
+   :path       nil
+   :path-index 0})
 
 ;; ---------------------------------------------------------------------------
 ;; Assignment — the ONE path every job assignment routes through (player
@@ -256,6 +289,32 @@
   [world b]
   (let [cells (set (entity/footprint b))]
     (boolean (some #(cells (:pos %)) (entity/pawns world)))))
+
+(defn- yield-ops
+  "Add-ops dropping a felled tree's wood as STACKS on the tree's cell. For each
+   material in the def's :yield, ONE item stack of round(units * :growth) (min 1 so
+   a sapling still drops something), so the wood is hauled/delivered in a single
+   trip (a stack), not unit-by-unit. The new items are id-less, so they mint
+   deterministically when the reconcile applies the ops in id order. Yield scaling
+   by :growth is the sustainability incentive: felling saplings wastes."
+  [tree]
+  (let [growth (double (:growth tree 1.0))
+        pos    (:pos tree)
+        yield  (:yield (defs/thing (:def tree)) {})]
+    (into []
+          (map (fn [[material base]]
+                 (let [n (max 1 (long (Math/round (* (double base) growth))))]
+                   (td/add-op (entity/make-item material pos n)))))
+          yield)))
+
+(defn- mine-yield-ops
+  "Add-ops dropping a mined rock's stone as a stack on the now-open `cell`. Reads
+   the rock terrain def's :yield (material -> units); one stack per material. The
+   items are id-less, minted in id order when the reconcile applies the ops."
+  [cell tdef]
+  (into []
+        (map (fn [[material n]] (td/add-op (entity/make-item material cell (long n)))))
+        (:yield tdef {})))
 
 ;; ---------------------------------------------------------------------------
 ;; advance-delta: the public dispatch. (world, pawn) -> delta. Each method reads
@@ -429,15 +488,17 @@
             :walking d))
 
         :deposit
-        ;; Consume the carried material INTO the blueprint: remove the item and
-        ;; bump the blueprint's :delivered tally for that material via the
-        ;; COMMUTATIVE :tally verb (the one un-reserved multi-writer field), so a
-        ;; future parallel reconcile can merge concurrent deposits with no lost
-        ;; update.
+        ;; Consume the carried material STACK into the blueprint: remove the item
+        ;; and bump the blueprint's :delivered tally for that material by the whole
+        ;; stack :count, via the COMMUTATIVE :tally verb (the one un-reserved multi-
+        ;; writer field), so a future parallel reconcile merges concurrent deposits
+        ;; with no lost update. Depositing the stack is what lets one trip fill a
+        ;; wall; an over-deliver (stack > the outstanding bill) just lands :delivered
+        ;; above :cost, and material-needs floors the remainder at 0.
         (td/cat-delta
          {:ops [(td/update-op pid {:carrying nil})
                 (td/remove-op item-id)
-                (td/tally-op bp-id [:delivered (:material item)] 1)]
+                (td/tally-op bp-id [:delivered (:material item)] (long (:count item 1)))]
           :log [{:type      :job/deliver
                  :pawn      pid
                  :item      item-id
@@ -500,4 +561,96 @@
                      :blueprint bp-id
                      :building  (:def bp)
                      :at        (:pos bp)}]}
+             (mark-state-delta pawn :complete))))))))
+
+(defmethod advance-delta :chop
+  [world pawn]
+  (let [job     (:job pawn)
+        pid     (:id pawn)
+        tree-id (:tree-id job)
+        tree    (entity/entity world tree-id)]
+    (cond
+      (done? job) td/empty-delta
+
+      ;; Tree gone (already felled), or the player cancelled the chop designation
+      ;; (:chop? cleared): stop cleanly. A chopper carries nothing, so a plain fail
+      ;; suffices (no drop-carried).
+      (or (nil? tree) (not (:chop? tree)))
+      (mark-state-delta pawn :failed)
+
+      :else
+      (case (:phase job)
+        :go-to-tree
+        ;; Walk onto the tree's cell (passable), exactly like :eat walks to food.
+        (let [[result d] (movement/walk-toward world pawn (:pos tree))]
+          (case result
+            :arrived (td/cat-delta d (next-phase-delta pid :chop))
+            :failed  (td/cat-delta d (mark-state-delta pawn :failed))
+            :walking (td/cat-delta d (mark-in-progress-delta pawn))))
+
+        :chop
+        ;; Accumulate one tick of chop labor on the TREE (scaled by the pawn's work
+        ;; speed); at :work-to-chop, FELL it: remove the tree and drop its wood
+        ;; (yield-ops, scaled by :growth). Progress lives on the reserved tree, so a
+        ;; mid-chop interruption (hunger) resumes where it left off.
+        (let [work-to (long (:work-to-chop (defs/thing (:def tree)) 1))
+              done    (+ (double (:chop-progress tree 0)) (stats/stat pawn :work-speed-global))]
+          (if (< done work-to)
+            (td/delta [(td/update-op tree-id {:chop-progress done})])
+            (td/cat-delta
+             {:ops (into [(td/remove-op tree-id)] (yield-ops tree))
+              :log [{:type  :job/chopped
+                     :pawn  pid
+                     :tree  tree-id
+                     :at    (:pos tree)
+                     :yield (:yield (defs/thing (:def tree)) {})}]}
+             (mark-state-delta pawn :complete))))))))
+
+(defmethod advance-delta :mine
+  [world pawn]
+  (let [job   (:job pawn)
+        pid   (:id pawn)
+        cell  (:cell job)
+        [cx cy] cell
+        grid  (:grid world)
+        terr  (tile/tile-at grid cx cy)]
+    (cond
+      (done? job) td/empty-delta
+
+      ;; The cell was de-designated (player cancel) or is already broken to floor
+      ;; (mined out): stop. A miner carries nothing, so a plain fail suffices.
+      (or (not (contains? (:mine-cells world) cell))
+          (tile/passable? terr))
+      (mark-state-delta pawn :failed)
+
+      :else
+      (case (:phase job)
+        :go-to-rock
+        ;; Walk to the adjacent standing cell (rock is impassable, so NOT onto it).
+        (let [[result d] (movement/walk-toward world pawn (:stand job))]
+          (case result
+            :arrived (td/cat-delta d (next-phase-delta pid :mine))
+            :failed  (td/cat-delta d (mark-state-delta pawn :failed))
+            :walking (td/cat-delta d (mark-in-progress-delta pawn))))
+
+        :mine
+        ;; Accumulate one tick of mine labor on the JOB (scaled by work speed); at
+        ;; :mine-work, BREAK the rock: set the cell to :mine-floor, drop its stone
+        ;; (:yield), and clear it from :mine-cells. The set-terrain op makes a new
+        ;; grid, so the pathgrid/region memos rebuild and the opened cell is pathable.
+        (let [tdef    (defs/terrain terr)
+              work-to (long (:mine-work tdef 100))
+              done    (+ (double (:mine-progress job 0)) (stats/stat pawn :work-speed-global))
+              floor   (:mine-floor tdef :gravel)]
+          (if (< done work-to)
+            (td/delta [(td/assoc-in-op pid [:job :mine-progress] done)])
+            (td/cat-delta
+             {:ops (into [(td/set-terrain-op cell floor)
+                          (td/disj-world-op [:mine-cells] cell)]
+                         (mine-yield-ops cell tdef))
+              :log [{:type  :job/mined
+                     :pawn  pid
+                     :cell  cell
+                     :floor floor
+                     :yield (:yield tdef {})}]}
              (mark-state-delta pawn :complete))))))))

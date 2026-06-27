@@ -17,7 +17,10 @@
 (set! *warn-on-reflection* true)
 
 (def ^:const min-zoom 0.25)
-(def ^:const max-zoom 4.0)
+;; max-zoom raised so the larger default map (160x160 = 5120px wide) fits on
+;; screen when zoomed fully out; the terrain LOD (sim.render.cull) drops detail
+;; sprites past ~zoom 8, so a far overview stays cheap.
+(def ^:const max-zoom 10.0)
 
 (defonce ui-state
   ;; zoom < 1.0 zooms IN (OrthographicCamera semantics). 0.8 is a slightly

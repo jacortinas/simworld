@@ -20,8 +20,8 @@
 (deftest item-column-shows-the-open-category-only
   (is (= [] (bm/item-column-rects nil)) "collapsed -> no items")
   (let [items (bm/item-column-rects :structure)]
-    (is (= [:wall :door] (map :id items)))
-    (is (= [:build :build-door] (map :mode items)) "each item carries the mode it arms")
+    (is (= [:wall :wood-wall :door] (map :id items)))
+    (is (= [:build :build-wood-wall :build-door] (map :mode items)) "each item carries the mode it arms")
     (testing "items stack upward above the category row"
       (let [ys (map (comp second :rect) items)]
         (is (apply < ys) "y strictly increases upward")

@@ -76,6 +76,18 @@
           w    (world-with [] [pawn])]
       (is (= ["Grass 100%" "Dave"] (inspect/describe-tile w [2 2]))))))
 
+(deftest tree-shows-growth-and-chop-mark
+  (testing "a real tree shows its growth, and a designated tree adds a chop line"
+    (let [growing {:id 1 :kind :tree :pos [2 2] :growth 0.6}
+          mature  {:id 1 :kind :tree :pos [2 2] :growth 1.0}
+          marked  {:id 1 :kind :tree :pos [2 2] :growth 1.0 :chop? true}]
+      (is (= ["Grass 100%" "Tree" "  Growing 60%"]
+             (inspect/describe-tile (world-with [] [growing]) [2 2])))
+      (is (= ["Grass 100%" "Tree" "  Mature"]
+             (inspect/describe-tile (world-with [] [mature]) [2 2])))
+      (is (= ["Grass 100%" "Tree" "  Mature" "  Marked: chop"]
+             (inspect/describe-tile (world-with [] [marked]) [2 2]))))))
+
 (deftest selectable-at-filters-and-sorts
   (testing "only selectable kinds, at the tile, sorted by id; carried items excluded"
     (let [tree    {:id 2 :kind :tree :pos [1 1]}

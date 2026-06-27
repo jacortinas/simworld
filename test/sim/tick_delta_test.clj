@@ -10,9 +10,26 @@
    [sim.tick-delta :as td]
    [sim.world  :as world]
    [sim.entity :as entity]
+   [sim.tile   :as tile]
    [sim.ai     :as ai]
    [sim.job    :as job]
    [sim.log    :as log]))
+
+(deftest set-terrain-op-mutates-grid-with-new-identity
+  (testing "the world-level :set-terrain op sets a cell and makes a NEW grid, so the
+            identity-keyed pathgrid/region memos rebuild (a mined cell turns pathable)"
+    (let [w  (world/initial-world {:width 6 :height 6})
+          w' (td/apply-op w (td/set-terrain-op [2 3] :stone))]
+      (is (= :stone (tile/tile-at (:grid w') 2 3)))
+      (is (= :grass (tile/tile-at (:grid w) 2 3)) "the original grid is unchanged (pure)")
+      (is (not (identical? (:grid w) (:grid w'))) "new grid identity busts the memo"))))
+
+(deftest disj-world-op-drops-from-a-world-set
+  (testing "the :disj-world op removes a value from a world-level set (clears a mined
+            cell from :mine-cells)"
+    (let [w  (assoc (world/initial-world {}) :mine-cells #{[1 1] [2 2]})
+          w' (td/apply-op w (td/disj-world-op [:mine-cells] [1 1]))]
+      (is (= #{[2 2]} (:mine-cells w'))))))
 
 (defn- world-with-pawns
   "A fresh 8x8 world with two pawns (consecutive ids, ascending)."

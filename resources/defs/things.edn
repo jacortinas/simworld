@@ -8,7 +8,21 @@
 {:colonist {:kind :pawn :ticker-type :never :move-ticks 15
             :needs {:food 1.0 :rest 1.0 :recreation 1.0}
             :traits #{} :skills {} :graphic :colonist}
- :tree     {:kind :tree :ticker-type :never :graphic :tree}
+ ;; A tree is living flora that GROWS and SELF-SEEDS (sim.flora), so it is now a
+ ;; :rare ticker (matured/propagated on its staggered rare bucket, true O(active)).
+ ;; Instance carries a :growth 0.0-1.0 (worldgen forest starts mature 1.0; sprouts
+ ;; start low). These are use-time reads (system/job), never copied to the instance:
+ ;;   :growth-rate      growth gained per rare tick (~4.2s) while immature
+ ;;   :reproduce-chance per-rare-tick chance a MATURE tree sprouts a sapling
+ ;;   :reproduce-radius how far (Chebyshev) a sprout may land on empty grass
+ ;;   :crowd-limit      a mature tree will NOT sprout if it already has this many
+ ;;                     trees within :reproduce-radius (keeps forests from packing)
+ ;;   :sprout-growth    a new sapling's starting :growth
+ ;;   :yield            wood dropped when fully chopped (scaled by :growth at fell)
+ ;;   :work-to-chop     ticks of chop labor to fell it
+ :tree     {:kind :tree :ticker-type :rare :graphic :tree
+            :growth-rate 0.02 :reproduce-chance 0.006 :reproduce-radius 4
+            :crowd-limit 4 :sprout-growth 0.05 :yield {:wood 6} :work-to-chop 60}
  :wood     {:kind :item :ticker-type :long :material :wood  :graphic :wood}
  :food     {:kind :item :ticker-type :long :material :food  :graphic :apple}
  :stone    {:kind :item :ticker-type :long :material :stone :graphic :rock}
@@ -20,6 +34,12 @@
  :wall     {:kind :building :ticker-type :long :material :stone
             :graphic :wall :blocks-path? true
             :cost {:stone 5} :work-to-build 120}
+ ;; A wooden wall: same blocker as the stone wall, but its bill is WOOD, so it is
+ ;; the sink that closes the chop-wood loop. Faster to build (wood is light work)
+ ;; and cheaper, the early-game structure before stone. Reuses the wall graphic.
+ :wood-wall {:kind :building :ticker-type :long :material :wood
+             :graphic :wall :blocks-path? true
+             :cost {:wood 5} :work-to-build 90}
  ;; A door: a PASSABLE building (no path block) that the region layer treats as
  ;; its own 1-cell portal region. Passable for A* (pawns walk through), but a
  ;; flood barrier for regions, so the rooms it bounds stay distinct. :portal? is

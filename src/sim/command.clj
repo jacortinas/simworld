@@ -141,13 +141,14 @@
   [tx ty]
   (place-building! tx ty #(entity/make-blueprint :door %)))
 
-(defn build-wall-line!
-  "Designate a LINE of wall blueprints along the dragged line (start..current,
-   clamped to a dominant-axis line by door-span). Unlike a door span (ONE sized
-   entity), each cell becomes its OWN 1x1 wall blueprint, and each is placed only
-   where can-build? holds, so dragging across an obstacle fills the buildable cells
-   and silently skips the rest. A click (zero-length drag) designates one wall."
-  [start current]
+(defn- build-blueprint-line!
+  "Swap in a LINE of blueprints of buildable `def-id` along the dragged line
+   (start..current, clamped to a dominant-axis line by door-span). Each cell becomes
+   its OWN 1x1 blueprint, placed only where can-build? holds, so dragging across an
+   obstacle fills the buildable cells and silently skips the rest. A click (zero-
+   length drag) designates one. Shared by the stone-wall and wood-wall tools, which
+   differ ONLY in def-id (the material bill rides the def's :cost)."
+  [def-id start current]
   (let [[[ox oy] [w h]] (door-span start current)
         ox (long ox) oy (long oy)
         cells (for [dy (range h) dx (range w)] [(+ ox (long dx)) (+ oy (long dy))])]
@@ -155,11 +156,24 @@
            (fn [wd]
              (reduce (fn [wd' cell]
                        (if (can-build? wd' cell)
-                         (entity/add-entity wd' (entity/make-blueprint :wall cell))
+                         (entity/add-entity wd' (entity/make-blueprint def-id cell))
                          wd'))
                      wd
-                     cells))))
-  nil)
+                     cells)))
+    nil))
+
+(defn build-wall-line!
+  "Designate a LINE of STONE wall blueprints along the dragged line. See
+   build-blueprint-line!."
+  [start current]
+  (build-blueprint-line! :wall start current))
+
+(defn build-wood-wall-line!
+  "Designate a LINE of WOOD wall blueprints (:cost {:wood 5}) along the dragged
+   line. The sink that closes the chop-wood loop: felled wood is delivered here and
+   built into a wall. Same placement rule as build-wall-line!, only the def differs."
+  [start current]
+  (build-blueprint-line! :wood-wall start current))
 
 (defn build-door-span!
   "Designate ONE door spanning the dragged line (start..current, clamped to a line
@@ -219,6 +233,66 @@
            (if-let [b (building-at w tx ty)]
              (remove-building w b)
              w)))
+  nil)
+
+(defn mark-chop
+  "Pure: set (`on?` true) or clear (`on?` false) the :chop? designation on every
+   tree whose cell falls inside the rectangle spanned by `start`..`current`. World
+   -> world. A chop-marked tree is what give-chop offers to pawns with Chop work;
+   the mark is plain tree state, so it saves for free and a felled tree takes its
+   mark with it."
+  [w start current on?]
+  (let [cells (zone/cells-in-rect start current)]
+    (reduce (fn [w t]
+              (cond
+                (not (cells (:pos t))) w
+                on?                    (entity/update-entity w (:id t) assoc :chop? true)
+                :else                  (entity/update-entity w (:id t) dissoc :chop?)))
+            w
+            (entity/trees w))))
+
+(defn designate-chop!
+  "Mark every tree in the dragged rectangle for chopping. The world-side of the
+   chop designator tool (a drag marquee, like stockpile zoning)."
+  [start current]
+  (swap! world/world mark-chop start current true)
+  nil)
+
+(defn cancel-chop!
+  "Clear the chop designation on every tree in the dragged rectangle: the shift-
+   drag erase twin of designate-chop!."
+  [start current]
+  (swap! world/world mark-chop start current false)
+  nil)
+
+(defn mark-mine
+  "Pure: add (`on?` true) / remove (false) :mine-cells for every ROCK (:stone) cell
+   in the rect spanned by `start`..`current`. Only stone is minable, so non-rock
+   cells in the drag are ignored. World -> world. The mark is plain world state, so
+   it saves for free, and a mined-out cell is cleared by the :mine job."
+  [w start current on?]
+  (let [{:keys [width height] :as grid} (:grid w)]
+    (reduce (fn [w [x y :as cell]]
+              (cond
+                (not (and (tile/in-bounds? width height x y)
+                          (= :stone (tile/tile-at grid x y)))) w
+                on?   (update w :mine-cells (fnil conj #{}) cell)
+                :else (update w :mine-cells (fnil disj #{}) cell)))
+            w
+            (zone/cells-in-rect start current))))
+
+(defn designate-mine!
+  "Mark every rock cell in the dragged rectangle for mining. The world-side of the
+   mine designator tool (a drag marquee, like the chop designator)."
+  [start current]
+  (swap! world/world mark-mine start current true)
+  nil)
+
+(defn cancel-mine!
+  "Clear the mine designation on every cell in the dragged rectangle: the shift-drag
+   erase twin of designate-mine!."
+  [start current]
+  (swap! world/world mark-mine start current false)
   nil)
 
 (defn cycle-work-priority!

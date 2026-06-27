@@ -70,19 +70,26 @@
       (assoc :name name :job nil :carrying nil)))
 
 (defn make-item
-  "Construct an item of thing-def `def-id` at [x y]. `def-id` is the item
-   thing-def id (== material keyword for the current 1:1 content:
-   :wood/:food/:stone)."
-  [def-id pos]
-  (assoc (make-thing def-id pos) :carried-by nil))
+  "Construct an item of thing-def `def-id` at [x y], a STACK of `count` units
+   (default 1). `def-id` is the item thing-def id (== material keyword for the
+   current 1:1 content: :wood/:food/:stone). The :count is the stack size: a pawn
+   hauls/delivers the whole stack in ONE trip, so a 6-wood stack fills a 5-wood
+   wall in a single haul (RimWorld's stack model). A count-1 item behaves exactly
+   as a pre-stack item, so existing callers and saves are unaffected."
+  ([def-id pos] (make-item def-id pos 1))
+  ([def-id pos count]
+   (assoc (make-thing def-id pos) :carried-by nil :count (long count))))
 
-;; Trees are passable flora — A* reads only terrain, so they never affect
-;; pathfinding (RimWorld's model: walk through, chop later). Inert until a
-;; future chop job; rendered now.
+;; Trees are passable flora: A* reads only terrain, so they never affect
+;; pathfinding (RimWorld's model: walk through, chop later). They GROW and
+;; self-seed (sim.flora) and can be felled for wood (sim.job :chop).
 (defn make-tree
-  "Construct a tree (the :tree thing-def) at [x y]. Pure — does NOT insert."
-  [pos]
-  (make-thing :tree pos))
+  "Construct a tree (the :tree thing-def) at [x y]. Stamps :growth (runtime
+   state, like a pawn's :job) defaulting to 1.0 = MATURE, so the worldgen forest
+   is established and choppable; sim.flora sprouts saplings at a low :growth.
+   Pure: does NOT insert."
+  ([pos] (make-tree pos 1.0))
+  ([pos growth] (assoc (make-thing :tree pos) :growth (double growth))))
 
 ;; A built structure: the finished form of a buildable def, with its path flags
 ;; (:blocks-path? / :portal? / :open-ticks) intact from the def. A door (any def

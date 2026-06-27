@@ -38,6 +38,7 @@
      :zones        []          ; stockpile zones (see sim.zone); plain saved state
      :next-zone-id 1           ; monotonic zone-id counter
      :next-entity-id 1         ; monotonic entity-id counter (mint-at-add; see sim.entity)
+     :mine-cells   #{}         ; rock cells designated for mining (see sim.command/sim.job :mine)
      :events       []
      :log          log/empty-log
      :rng-seed     seed}))
@@ -99,7 +100,7 @@
     (if (>= i (count tiles))
       w
       (let [[p s'] (pawngen/pawn s (nth tiles i))]
-        (recur (entity/add-entity w p) (inc i) s')))))
+        (recur (entity/add-entity w p) (inc i) (long s'))))))
 
 (defn snapshot
   "Return the current world value. Equivalent to @world; named for clarity in

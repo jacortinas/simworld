@@ -9,6 +9,7 @@
    [sim.entity   :as entity]
    [sim.job      :as job]
    [sim.think    :as think]
+   [sim.tile     :as tile]
    [sim.zone     :as zone]))
 
 (defn- world+pawn
@@ -380,3 +381,77 @@
   (is (= 1 (think/next-priority 0)) "off -> 1 (highest)")
   (is (= 2 (think/next-priority 1)))
   (is (= 4 (think/next-priority nil)) "absent is treated as the default (3) -> 4"))
+
+;; ---------------------------------------------------------------------------
+;; Chop WorkGiver (give-chop): the supply side of the wood loop
+;; ---------------------------------------------------------------------------
+
+(deftest chop-giver-targets-designated-tree
+  (testing "a fed pawn with a chop-DESIGNATED tree in reach gets a :chop job for it"
+    (let [[w0 pid]  (world+pawn {:food 1.0} [0 0])
+          [w  tree] (entity/spawn w0 (assoc (entity/make-tree [3 0]) :chop? true))
+          j         (think/deliberate w (entity/entity w pid))]
+      (is (= :chop (:type j)))
+      (is (= (:id tree) (:tree-id j))))))
+
+(deftest chop-giver-ignores-undesignated-tree
+  (testing "an unmarked tree is NOT work, so the fed pawn wanders past it"
+    (let [[w0 pid] (world+pawn {:food 1.0} [0 0])
+          w        (entity/add-entity w0 (entity/make-tree [3 0]))   ; no :chop?
+          j        (think/deliberate w (entity/entity w pid))]
+      (is (= :go-to (:type j)) "no chop designation -> nothing to chop -> wander"))))
+
+(deftest chop-giver-picks-nearest-designated
+  (let [[w0 pid]  (world+pawn {:food 1.0} [0 0])
+        [w1 far]  (entity/spawn w0 (assoc (entity/make-tree [9 0]) :chop? true))
+        [w  near] (entity/spawn w1 (assoc (entity/make-tree [2 0]) :chop? true))
+        j         (think/deliberate w (entity/entity w pid))]
+    (is (= (:id near) (:tree-id j)) "targets the nearer designated tree by Manhattan distance")))
+
+(deftest chop-giver-skips-reserved-tree
+  (testing "a tree already claimed by another pawn's chop job is not double-felled"
+    (let [[w0 pid]   (world+pawn {:food 1.0} [0 0])
+          [w1 tree]  (entity/spawn w0 (assoc (entity/make-tree [3 0]) :chop? true))
+          [w2 other] (entity/spawn w1 (entity/make-pawn "other" [3 0]))
+          w          (entity/update-entity w2 (:id other) assoc :job (job/chop (:id tree)))
+          j          (think/deliberate w (entity/entity w pid))]
+      (is (not= :chop (:type j)) "the reserved tree is skipped (this pawn wanders)"))))
+
+;; ---------------------------------------------------------------------------
+;; Mine WorkGiver (give-mine): the dig-into-the-mountain supply
+;; ---------------------------------------------------------------------------
+
+(defn- world-with-rock
+  "A 12x12 grass world with a designated ROCK (:stone) cell at `rock`."
+  [rock]
+  (-> (world/initial-world {:width 12 :height 12})
+      (update :grid tile/set-tile (first rock) (second rock) :stone)
+      (update :mine-cells (fnil conj #{}) rock)))
+
+(deftest mine-giver-targets-designated-rock
+  (testing "a fed pawn with a designated reachable rock cell gets a :mine job that
+            stands at an adjacent passable cell"
+    (let [w0      (world-with-rock [3 0])
+          [w p]   (entity/spawn w0 (assoc (entity/make-pawn "p" [0 0]) :needs {:food 1.0}))
+          j       (think/deliberate w (entity/entity w (:id p)))]
+      (is (= :mine (:type j)))
+      (is (= [3 0] (:cell j)))
+      (is (some? (:stand j)) "stands adjacent (rock is impassable)")
+      (is (not= [3 0] (:stand j)) "does not stand on the rock itself"))))
+
+(deftest mine-giver-ignores-undesignated-rock
+  (testing "rock not in :mine-cells is not work, so the fed pawn wanders"
+    (let [w0    (-> (world/initial-world {:width 12 :height 12})
+                    (update :grid tile/set-tile 3 0 :stone))   ; rock, but NOT designated
+          [w p] (entity/spawn w0 (assoc (entity/make-pawn "p" [0 0]) :needs {:food 1.0}))
+          j     (think/deliberate w (entity/entity w (:id p)))]
+      (is (= :go-to (:type j)) "no mine designation -> nothing to mine -> wander"))))
+
+(deftest mine-giver-skips-reserved-cell
+  (testing "a rock cell already claimed by another pawn's mine job is not double-mined"
+    (let [w0      (world-with-rock [3 0])
+          [w1 p]  (entity/spawn w0 (assoc (entity/make-pawn "p" [0 0]) :needs {:food 1.0}))
+          [w2 o]  (entity/spawn w1 (entity/make-pawn "other" [4 0]))
+          w       (entity/update-entity w2 (:id o) assoc :job (job/mine [3 0] [4 0]))
+          j       (think/deliberate w (entity/entity w (:id p)))]
+      (is (not= :mine (:type j)) "the reserved cell is skipped (this pawn wanders)"))))

@@ -38,7 +38,12 @@
 (s/def ::color (s/coll-of (s/and number? #(<= 0.0 (double %) 1.0))
                           :kind vector? :count 3))
 
-(s/def ::terrain-entry  (s/keys :req-un [::move-cost ::passable?] :opt-un [::char ::color ::graphic]))
+;; mining content lives on the rock terrain def (:stone): work to break it, the
+;; stone it yields, and the floor it leaves. ::yield is shared with thing-defs.
+(s/def ::mine-work  (s/and int? pos?))
+(s/def ::mine-floor keyword?)
+(s/def ::terrain-entry  (s/keys :req-un [::move-cost ::passable?]
+                                :opt-un [::char ::color ::graphic ::mine-work ::yield ::mine-floor]))
 (s/def ::material-entry (s/keys :opt-un [::weight ::char]))
 (s/def ::need-entry     (s/keys :req-un [::decay] :opt-un [::seek-below]))
 
@@ -55,8 +60,17 @@
 (s/def ::size         (s/tuple (s/and int? pos?) (s/and int? pos?)))   ; building footprint [w h]
 (s/def ::work-to-build (s/and int? pos?))                              ; construction: ticks of labor to finish a blueprint
 (s/def ::cost         (s/map-of keyword? (s/and int? pos?)))           ; construction: material-keyword -> unit count (one item per unit)
+;; --- flora: tree growth/propagation/harvest content (sim.flora, sim.job :chop) ---
+(s/def ::growth-rate      (s/and number? #(<= 0.0 (double %) 1.0)))    ; growth gained per rare tick while immature
+(s/def ::reproduce-chance (s/and number? #(<= 0.0 (double %) 1.0)))    ; per-rare-tick chance a mature tree sprouts
+(s/def ::reproduce-radius (s/and int? pos?))                           ; Chebyshev reach a sprout may land on grass
+(s/def ::crowd-limit      (s/and int? pos?))                           ; max trees within radius before a tree stops sprouting
+(s/def ::sprout-growth    (s/and number? #(<= 0.0 (double %) 1.0)))    ; a new sapling's starting :growth
+(s/def ::yield        (s/map-of keyword? (s/and int? pos?)))           ; harvest: material-keyword -> unit count dropped
+(s/def ::work-to-chop (s/and int? pos?))                              ; harvest: ticks of chop labor to fell a tree
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
-                             :opt-un [::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::portal? ::open-ticks ::size ::cost ::work-to-build]))
+                             :opt-un [::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::portal? ::open-ticks ::size ::cost ::work-to-build
+                                      ::growth-rate ::reproduce-chance ::reproduce-radius ::crowd-limit ::sprout-growth ::yield ::work-to-chop]))
 
 ;; --- graphic defs: sprite selection as content (the render-side axis) ---
 (s/def ::cell        (s/tuple keyword? nat-int? nat-int?))   ; [sheet col row]

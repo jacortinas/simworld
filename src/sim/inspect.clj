@@ -64,7 +64,9 @@
   [ent]
   (case (:kind ent)
     :pawn (:name ent)
-    :item (str/capitalize (name (:material ent)))
+    :item (let [nm (str/capitalize (name (:material ent)))
+                c  (long (:count ent 1))]
+            (if (> c 1) (str nm " x" c) nm))   ; show the stack size
     :tree "Tree"
     :building (let [base (str/capitalize (name (:def ent :building)))]   ; "Wall" / "Door"
                 (if (entity/blueprint? ent) (str base " (blueprint)") base))
@@ -101,10 +103,23 @@
       (or cb ab)  (conj (str "  " (str/join " / " (remove nil? [cb ab]))))
       (seq trs)   (conj (str "  " trs)))))
 
+(defn- tree-info-lines
+  "Sub-line(s) for a tree: its growth ('Mature' or 'Growing N%') when it carries a
+   :growth, then 'Marked: chop' when designated for felling. Indented two spaces
+   like the pawn/blueprint sub-lines; a bare (growth-less) tree yields neither, so
+   only real trees show the status."
+  [ent]
+  (let [g (:growth ent)]
+    (cond-> []
+      (some? g)    (conj (str "  " (if (>= (double g) 1.0)
+                                     "Mature"
+                                     (str "Growing " (long (Math/round (* 100.0 (double g)))) "%"))))
+      (:chop? ent) (conj "  Marked: chop"))))
+
 (defn- entity-lines
   "Concept line(s) for one selectable entity: its label, plus sub-lines for a
-   blueprint (build progress) or a pawn (its generated identity). Most non-pawn
-   entities yield one line."
+   blueprint (build progress), a pawn (its generated identity), or a tree (growth +
+   chop mark). Most non-pawn/tree entities yield one line."
   [ent]
   (let [label (truncate (entity-label ent))]
     (cond
@@ -113,6 +128,9 @@
 
       (= :pawn (:kind ent))
       (into [label] (map truncate) (pawn-identity-lines ent))
+
+      (= :tree (:kind ent))
+      (into [label] (map truncate) (tree-info-lines ent))
 
       :else [label])))
 
@@ -124,6 +142,8 @@
   (let [{:keys [width height] :as grid} (:grid world)]
     ;; guard: off-map -> nil; also keeps tile-at from handing terrain-line a nil
     (when (tile/in-bounds? width height x y)
-      (into [(truncate (terrain-line (tile/tile-at grid x y)))]
+      (into (cond-> [(truncate (terrain-line (tile/tile-at grid x y)))]
+              ;; a rock cell queued for mining shows a sub-line, like a chop mark
+              (contains? (:mine-cells world) [x y]) (conj "  Marked: mine"))
             (mapcat entity-lines)
             (selectable-at world [x y])))))

@@ -151,6 +151,24 @@
       (is (nil? (entity/entity w2 iid))           "item consumed")
       (is (= 3 (get-in bp [:delivered :stone]))   "tally incremented 2 to 3, not replaced"))))
 
+(deftest deliver-deposits-the-whole-stack-in-one-trip
+  (testing "a 6-wood STACK fills a 5-wood-wall bill in a single deposit (the
+            build-speed fix: one trip, not five)"
+    (let [w0        (world/initial-world {:width 12 :height 12})
+          [w1 pawn] (entity/spawn w0 (entity/make-pawn "builder" [3 0]))
+          [w2 item] (entity/spawn w1 (entity/make-item :wood [3 0] 6))      ; a 6-stack
+          [w3 bp]   (entity/spawn w2 (entity/make-blueprint :wood-wall [3 0]))
+          pid (:id pawn) iid (:id item) bid (:id bp)
+          w4  (-> w3
+                  (entity/update-entity pid assoc :carrying iid
+                                        :job (assoc (job/deliver iid bid) :phase :deposit))
+                  (entity/update-entity iid assoc :carried-by pid :pos nil))
+          w5  (step w4 (entity/entity w4 pid))
+          bp' (entity/entity w5 bid)]
+      (is (job/complete? (:job (entity/entity w5 pid))))
+      (is (nil? (entity/entity w5 iid)) "the whole stack is consumed in one deposit")
+      (is (= 6 (get-in bp' [:delivered :wood])) "all 6 units land at once (>= the 5 bill)"))))
+
 (deftest deliver-fails-when-blueprint-vanishes
   (testing "a cancelled or already-built blueprint fails the delivery, no NPE"
     (let [[w0 pid iid bid] (setup-deliver [0 0] [3 0] [6 0])
@@ -263,6 +281,120 @@
       (is (= 0 (:open door))            "starts closed")
       (is (= [3 1] (:size door))        "multi-cell footprint preserved")
       (is (false? (:blocks-path? door)) "a door does not block paths"))))
+
+;; ---------------------------------------------------------------------------
+;; Chop: the renewable supply, fell a designated tree into wood
+;; ---------------------------------------------------------------------------
+
+(defn- setup-chop
+  "12x12 grass world with a chopper pawn at `pawn-pos` and a chop-DESIGNATED tree
+   (:growth `growth`, default mature 1.0) at `tree-pos`. Returns [world pid tid]."
+  ([pawn-pos tree-pos] (setup-chop pawn-pos tree-pos 1.0))
+  ([pawn-pos tree-pos growth]
+   (let [w0        (world/initial-world {:width 12 :height 12})
+         [w1 pawn] (entity/spawn w0 (entity/make-pawn "lumberjack" pawn-pos))
+         [w2 tree] (entity/spawn w1 (assoc (entity/make-tree tree-pos growth) :chop? true))]
+     [w2 (:id pawn) (:id tree)])))
+
+(defn- wood-count
+  "Total WOOD UNITS on the ground (summing stack :count), not the entity count."
+  [w]
+  (reduce + 0 (map #(long (:count % 1))
+                   (filter #(= :wood (:material %)) (entity/items w)))))
+
+(deftest chop-happy-path
+  (let [[w0 pid tid] (setup-chop [4 5] [5 5])
+        w1   (entity/update-entity w0 pid assoc :job (job/chop tid))
+        wf   (drive w1 pid 600)
+        pawn (entity/entity wf pid)
+        wood (filter #(= :wood (:material %)) (entity/items wf))]
+    (is (job/complete? (:job pawn))         "chop reaches :complete")
+    (is (nil? (entity/entity wf tid))       "the tree is felled (removed)")
+    (is (= 1 (count wood))                  "wood drops as ONE stack, not 6 entities (hauled in one trip)")
+    (is (= 6 (:count (first wood)))         "the stack holds the full mature :yield (6)")
+    (is (every? #(some? (:pos %)) wood)     "the wood lies on the ground (haulable)")
+    (is (every? #(nil? (:carried-by %)) wood) "no one is carrying it")
+    (is (seq (log/of-type wf :job/chopped)) "the fell was logged")))
+
+(deftest chop-yield-scales-with-growth
+  (testing "round(yield * growth), floored at 1, so felling saplings is wasteful"
+    (let [fell (fn [growth]
+                 (let [[w0 pid tid] (setup-chop [4 5] [5 5] growth)]
+                   (wood-count (drive (entity/update-entity w0 pid assoc :job (job/chop tid)) pid 600))))]
+      (is (= 6 (fell 1.0))  "mature gives the full 6")
+      (is (= 3 (fell 0.5))  "half-grown gives round(3)")
+      (is (= 1 (fell 0.05)) "a sapling gives the 1 floor, never 0"))))
+
+(deftest chop-accumulates-progress-on-the-tree
+  (testing "chop work banks on the TREE, so an interruption resumes (not restarts)"
+    (let [[w0 pid tid] (setup-chop [5 5] [5 5])         ; pawn already on the tree cell
+          w1  (entity/update-entity w0 pid assoc :job (assoc (job/chop tid) :phase :chop))
+          w2  (drive-n w1 pid 10)]
+      (is (= 10.0 (:chop-progress (entity/entity w2 tid))) "progress banked on the tree")
+      (is (not (job/done? (:job (entity/entity w2 pid))))  "not yet felled (work-to-chop 60)")
+      (is (zero? (wood-count w2)) "no wood until the tree actually falls"))))
+
+(deftest chop-fails-when-designation-cancelled
+  (testing "clearing :chop? mid-chop (the player cancels) fails the job, tree survives"
+    (let [[w0 pid tid] (setup-chop [5 5] [5 5])
+          w1 (entity/update-entity w0 pid assoc :job (assoc (job/chop tid) :phase :chop))
+          w2 (entity/update-entity w1 tid dissoc :chop?)
+          w3 (step w2 (entity/entity w2 pid))]
+      (is (job/failed? (:job (entity/entity w3 pid))))
+      (is (some? (entity/entity w3 tid)) "a cancelled chop leaves the tree standing"))))
+
+(deftest chop-fails-when-tree-vanishes
+  (let [[w0 pid tid] (setup-chop [5 5] [5 5])
+        w1 (entity/update-entity w0 pid assoc :job (assoc (job/chop tid) :phase :chop))
+        w2 (entity/remove-entity w1 tid)
+        w3 (step w2 (entity/entity w2 pid))]
+    (is (job/failed? (:job (entity/entity w3 pid))))))
+
+;; ---------------------------------------------------------------------------
+;; Mine: break a designated rock cell into floor + stone
+;; ---------------------------------------------------------------------------
+
+(defn- setup-mine
+  "12x12 grass world with a miner pawn at `pawn-pos` and a designated ROCK (:stone)
+   cell at `rock`. Returns [world pid rock]."
+  [pawn-pos rock]
+  (let [w0        (-> (world/initial-world {:width 12 :height 12})
+                      (update :grid tile/set-tile (first rock) (second rock) :stone)
+                      (update :mine-cells (fnil conj #{}) rock))
+        [w1 pawn] (entity/spawn w0 (entity/make-pawn "miner" pawn-pos))]
+    [w1 (:id pawn) rock]))
+
+(deftest mine-happy-path
+  (let [[w0 pid rock] (setup-mine [4 5] [5 5])
+        [rx ry] rock
+        w1   (entity/update-entity w0 pid assoc :job (job/mine rock [4 5]))   ; stand adjacent
+        wf   (drive w1 pid 600)
+        pawn (entity/entity wf pid)
+        stone (filter #(= :stone (:material %)) (entity/items wf))]
+    (is (job/complete? (:job pawn))                      "mine reaches :complete")
+    (is (tile/passable? (tile/tile-at (:grid wf) rx ry)) "the rock is broken to passable floor")
+    (is (= :gravel (tile/tile-at (:grid wf) rx ry))      "leaves the :mine-floor (gravel)")
+    (is (not (contains? (:mine-cells wf) rock))          "the cell is cleared from :mine-cells")
+    (is (= 1 (count stone))                              "drops one stone stack")
+    (is (= 10 (:count (first stone)))                    "the full :yield (10)")
+    (is (= rock (:pos (first stone)))                    "on the opened cell")
+    (is (seq (log/of-type wf :job/mined))                "the dig was logged")))
+
+(deftest mine-accumulates-progress-on-the-job
+  (let [[w0 pid rock] (setup-mine [4 5] [5 5])
+        w1 (entity/update-entity w0 pid assoc :job (assoc (job/mine rock [4 5]) :phase :mine))
+        w2 (drive-n w1 pid 10)]
+    (is (= 10.0 (:mine-progress (:job (entity/entity w2 pid)))) "progress banks on the job")
+    (is (= :stone (tile/tile-at (:grid w2) 5 5))               "not yet broken (mine-work 100)")))
+
+(deftest mine-fails-when-designation-cancelled
+  (testing "clearing the cell from :mine-cells mid-dig fails the job, rock survives"
+    (let [[w0 pid rock] (setup-mine [4 5] [5 5])
+          w1 (entity/update-entity w0 pid assoc :job (assoc (job/mine rock [4 5]) :phase :mine))
+          w2 (update w1 :mine-cells disj rock)
+          w3 (step w2 (entity/entity w2 pid))]
+      (is (job/failed? (:job (entity/entity w3 pid))))
+      (is (= :stone (tile/tile-at (:grid w3) 5 5)) "a cancelled dig leaves the rock standing"))))
 
 (deftest go-to-completes
   (let [[w0 pid _] (setup [0 0] [0 0])

@@ -33,6 +33,15 @@
                    (command/deconstruct-span! start current)
                    (command/build-wall-line! start current)))}
 
+   ;; Wood walls DRAG to paint a line, exactly like the stone-wall tool but a wood
+   ;; bill (:cost {:wood 5}); each cell is its own 1x1 blueprint. SHIFT+drag erases.
+   :build-wood-wall
+   {:drag?     true
+    :on-commit (fn [start current erase?]
+                 (if erase?
+                   (command/deconstruct-span! start current)
+                   (command/build-wood-wall-line! start current)))}
+
    ;; Doors DRAG to span a gate (a click = a 1-cell drag = a 1x1 door); the drag's
    ;; length becomes the door's footprint (ONE sized entity). SHIFT+drag erases.
    :build-door
@@ -41,6 +50,24 @@
                  (if erase?
                    (command/deconstruct-span! start current)
                    (command/build-door-span! start current)))}
+
+   ;; Chop DRAGs a marquee over trees to designate them for felling. SHIFT+drag
+   ;; cancels the designation. A pawn with Chop work then fells the marked trees.
+   :chop
+   {:drag?     true
+    :on-commit (fn [start current erase?]
+                 (if erase?
+                   (command/cancel-chop! start current)
+                   (command/designate-chop! start current)))}
+
+   ;; Mine DRAGs a marquee over rock to designate cells for mining. SHIFT+drag
+   ;; cancels. A pawn with Mine work then digs the marked rock into floor + stone.
+   :mine
+   {:drag?     true
+    :on-commit (fn [start current erase?]
+                 (if erase?
+                   (command/cancel-mine! start current)
+                   (command/designate-mine! start current)))}
 
    :zone-stockpile
    {:drag?     true

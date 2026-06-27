@@ -70,17 +70,19 @@
                    cost))))
 
 (defn- in-flight-deliveries
-  "Map of [blueprint-id material] -> count of active :deliver jobs carrying that
-   material toward that blueprint. This is the OVER-DELIVERY guard reservations
-   can't give: a claim is per-item, so without this two pawns would both fetch
-   stone for a blueprint that needs only one more unit."
+  "Map of [blueprint-id material] -> total UNITS of that material in active :deliver
+   jobs heading to that blueprint (summing each carried stack's :count). This is the
+   OVER-DELIVERY guard reservations can't give: a claim is per-item, so without this
+   two pawns would both fetch wood for a blueprint that needs only one more unit. It
+   sums :count, not job-count, so a single in-flight STACK of 6 satisfies a 5-unit
+   bill and no second pawn is dispatched."
   [world]
   (reduce (fn [m p]
             (let [j (:job p)]
               (if (and j (= :deliver (:type j))
                        (not (#{:complete :failed} (:state j))))
-                (if-let [mat (:material (entity/entity world (:item-id j)))]
-                  (update m [(:blueprint-id j) mat] (fnil inc 0))
+                (if-let [item (entity/entity world (:item-id j))]
+                  (update m [(:blueprint-id j) (:material item)] (fnil + 0) (long (:count item 1)))
                   m)
                 m)))
           {}
@@ -175,6 +177,60 @@
       (let [[bp stand] (first (sort-by (fn [[b _]] [(manhattan pos (:pos b)) (:id b)]) candidates))]
         (job/construct (:id bp) stand)))))
 
+(defn- give-chop
+  "Among chop-DESIGNATED trees (:chop? set by the player's chop designator) this
+   pawn can reserve and reach, pick the nearest (Manhattan, ties by :id) and mint
+   a :chop job. Nil when nothing is marked or reachable, so the tree falls through.
+   The :chop reservation then keeps two pawns off one tree. RimWorld's PlantCut/
+   Fell WorkGiver, the SUPPLY side of the wood loop."
+  [world pawn]
+  (let [pos    (:pos pawn)
+        claims (reservation/claims world)
+        marked (->> (entity/trees world)
+                    (filter #(and (:chop? %)
+                                  (reservation/reservable? claims (:id %) (:id pawn))
+                                  (regions/reachable? world pos (:pos %)))))]
+    (when (seq marked)
+      (let [target (first (sort-by (juxt #(manhattan pos (:pos %)) :id) marked))]
+        (job/chop (:id target))))))
+
+(defn- adjacent-passable
+  "Passable, in-bounds cells 8-adjacent to rock `cell` where a miner can stand
+   (rock is impassable, so mining is done from outside)."
+  [world [x y]]
+  (let [{:keys [width height] :as grid} (:grid world)
+        x (long x) y (long y)]
+    (for [dx [-1 0 1] dy [-1 0 1]
+          :let [nx (+ x dx) ny (+ y dy)]
+          :when (and (not (and (zero? dx) (zero? dy)))
+                     (tile/in-bounds? width height nx ny)
+                     (tile/passable? (tile/tile-at grid nx ny)))]
+      [nx ny])))
+
+(defn- give-mine
+  "Among designated rock cells (:mine-cells, still :stone) this pawn can reserve and
+   reach via a passable adjacent stand cell, pick the nearest and mint a :mine job
+   standing at the nearest reachable adjacent cell. Cells with no reachable stand
+   (sealed deep in rock) are dropped, so a miner never targets an unreachable face.
+   RimWorld's Mining WorkGiver, the way you carve into a mountain."
+  [world pawn]
+  (let [pos    (:pos pawn)
+        claims (reservation/claims world)
+        grid   (:grid world)
+        cells  (->> (:mine-cells world)
+                    (filter #(and (= :stone (tile/tile-at grid (first %) (second %)))
+                                  (reservation/reservable? claims % (:id pawn)))))
+        candidates (keep (fn [cell]
+                           (when-let [stand (->> (adjacent-passable world cell)
+                                                 (filter #(regions/reachable? world pos %))
+                                                 (sort-by (juxt #(manhattan pos %) identity))
+                                                 first)]
+                             [cell stand]))
+                         cells)]
+    (when (seq candidates)
+      (let [[cell stand] (first (sort-by (fn [[c _]] [(manhattan pos c) c]) candidates))]
+        (job/mine cell stand)))))
+
 (def ^:const ^:private wander-radius 5)
 
 (defn- wander-target
@@ -228,6 +284,8 @@
   {::eat       give-eat
    ::construct give-construct
    ::deliver   give-deliver
+   ::mine      give-mine
+   ::chop      give-chop
    ::haul      give-haul
    ::wander    give-wander})
 
@@ -252,6 +310,8 @@
    (RimWorld's WorkType -> WorkGivers). Add a work type here (then add its giver):
    Mine/Grow/Cook slot in unchanged."
   [{:id :build :label "Build" :givers [::construct ::deliver]}
+   {:id :mine  :label "Mine"  :givers [::mine]}
+   {:id :chop  :label "Chop"  :givers [::chop]}
    {:id :haul  :label "Haul"  :givers [::haul]}])
 
 (def ^:const default-priority 3)   ; 1 = highest .. 4 = lowest; 0 / absent = disabled

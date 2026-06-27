@@ -26,11 +26,14 @@
 (def categories
   [{:id :structure :label "Structure"
     :items [{:id :wall :label "Wall" :mode :build}
+            {:id :wood-wall :label "Wood Wall" :mode :build-wood-wall}
             {:id :door :label "Door" :mode :build-door}]}
    {:id :zone :label "Zone"
     :items [{:id :stockpile :label "Stockpile" :mode :zone-stockpile}]}
    {:id :orders :label "Orders"
-    :items [{:id :deconstruct :label "Deconstruct" :mode :deconstruct}]}])
+    :items [{:id :chop :label "Chop" :mode :chop}
+            {:id :mine :label "Mine" :mode :mine}
+            {:id :deconstruct :label "Deconstruct" :mode :deconstruct}]}])
 
 (def ^:const ^:private cw 92)    ; button width
 (def ^:const ^:private bh 22)    ; button height
