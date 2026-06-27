@@ -53,11 +53,12 @@
           pawn {:id 9 :kind :pawn :name "Dave" :pos [3 3]}
           item {:id 4 :kind :item :material :wood :pos [3 3]}
           w    (world-with [] [tree pawn item])]
-      (is (= ["Grass 100%" "Wood" "Tree" "Dave"]
+      (is (= ["Grass 100%" "Wood" "Tree" "Dave" "  Mood 50%"]
              (inspect/describe-tile w [3 3]))))))
 
 (deftest generated-pawn-shows-identity-sublines
-  (testing "a generated pawn yields its name plus gender/age, backstory, and trait sub-lines"
+  (testing "a generated pawn yields its name plus gender/age, backstory, trait, and
+            mood sub-lines (mood last, as current state under the identity)"
     (let [pawn {:id 1 :kind :pawn :name "Mira Kade" :pos [2 2]
                 :gender :female :age 43
                 :backstory {:childhood :colony-kid :adulthood :cook}
@@ -67,14 +68,26 @@
               "Mira Kade"
               "  female, 43"
               "  Colony Kid / Line Cook"
-              "  Brave, Kind"]
+              "  Brave, Kind"
+              "  Mood 50%"]
              (inspect/describe-tile w [2 2]))))))
 
-(deftest bare-pawn-shows-only-its-name
-  (testing "an un-generated pawn (no identity fields) yields just its name, no sub-lines"
+(deftest bare-pawn-shows-name-and-mood
+  (testing "an un-generated pawn (no identity fields) yields its name and a neutral
+            mood line, but no identity sub-lines"
     (let [pawn {:id 1 :kind :pawn :name "Dave" :pos [2 2]}
           w    (world-with [] [pawn])]
-      (is (= ["Grass 100%" "Dave"] (inspect/describe-tile w [2 2]))))))
+      (is (= ["Grass 100%" "Dave" "  Mood 50%"] (inspect/describe-tile w [2 2]))))))
+
+(deftest mood-line-reflects-hunger-and-traits
+  (testing "a hungry pessimist's mood line drops and names the situational thought"
+    (let [pawn {:id 1 :kind :pawn :name "Glum" :pos [2 2]
+                :traits #{:pessimist} :needs {:food 0.2}}      ; hungry band + -0.06 trait
+          w    (world-with [] [pawn])]
+      ;; 0.5 base - 0.12 hungry - 0.06 pessimist = 0.32 -> 32%, tagged (Hungry);
+      ;; the Pessimist trait still contributes its identity sub-line above mood.
+      (is (= ["Grass 100%" "Glum" "  Pessimist" "  Mood 32% (Hungry)"]
+             (inspect/describe-tile w [2 2]))))))
 
 (deftest tree-shows-growth-and-chop-mark
   (testing "a real tree shows its growth, and a designated tree adds a chop line"

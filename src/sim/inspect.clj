@@ -10,6 +10,7 @@
   (:require
    [clojure.string :as str]
    [sim.defs   :as defs]
+   [sim.mood   :as mood]
    [sim.tile   :as tile]
    [sim.entity :as entity]))
 
@@ -103,6 +104,15 @@
       (or cb ab)  (conj (str "  " (str/join " / " (remove nil? [cb ab]))))
       (seq trs)   (conj (str "  " trs)))))
 
+(defn- pawn-mood-line
+  "Mood sub-line for a pawn: 'Mood NN%' plus the top situational thought driving it
+   (e.g. 'Mood 38% (Hungry)'), indented like the identity lines. Shows for every
+   pawn (mood is a pure read; mood/mood handles a bare pawn)."
+  [world ent]
+  (let [pct (long (Math/round (* 100.0 (mood/mood world ent))))
+        top (first (mood/active-thoughts world ent))]
+    (str "  Mood " pct "%" (when top (str " (" (:label top) ")")))))
+
 (defn- tree-info-lines
   "Sub-line(s) for a tree: its growth ('Mature' or 'Growing N%') when it carries a
    :growth, then 'Marked: chop' when designated for felling. Indented two spaces
@@ -118,16 +128,18 @@
 
 (defn- entity-lines
   "Concept line(s) for one selectable entity: its label, plus sub-lines for a
-   blueprint (build progress), a pawn (its generated identity), or a tree (growth +
-   chop mark). Most non-pawn/tree entities yield one line."
-  [ent]
+   blueprint (build progress), a pawn (its generated identity + mood), or a tree
+   (growth + chop mark). Most non-pawn/tree entities yield one line. Takes `world`
+   because a pawn's mood line is a pure read over (world, pawn)."
+  [world ent]
   (let [label (truncate (entity-label ent))]
     (cond
       (and (= :building (:kind ent)) (entity/blueprint? ent))
       [label (truncate (blueprint-progress-line ent))]
 
       (= :pawn (:kind ent))
-      (into [label] (map truncate) (pawn-identity-lines ent))
+      (into [label] (map truncate) (conj (pawn-identity-lines ent)
+                                         (pawn-mood-line world ent)))
 
       (= :tree (:kind ent))
       (into [label] (map truncate) (tree-info-lines ent))
@@ -145,5 +157,5 @@
       (into (cond-> [(truncate (terrain-line (tile/tile-at grid x y)))]
               ;; a rock cell queued for mining shows a sub-line, like a chop mark
               (contains? (:mine-cells world) [x y]) (conj "  Marked: mine"))
-            (mapcat entity-lines)
+            (mapcat #(entity-lines world %))
             (selectable-at world [x y])))))
