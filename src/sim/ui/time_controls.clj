@@ -31,10 +31,10 @@
 ;; multiplier it selects (nil for pause). The cluster width is DERIVED from
 ;; this, so adding a 4th speed is one entry here and nothing else.
 (def ^:private specs
-  [{:id :pause   :label "||" :speed nil :w pw}
-   {:id :speed-1 :label "1"  :speed 1.0 :w sw}
-   {:id :speed-2 :label "2"  :speed 2.0 :w sw}
-   {:id :speed-3 :label "3"  :speed 3.0 :w sw}])
+  [{:id :pause   :label "||" :speed nil  :w pw}
+   {:id :speed-1 :label "1"  :speed 1.0  :w sw}
+   {:id :speed-2 :label "5"  :speed 5.0  :w sw}
+   {:id :speed-3 :label "15" :speed 15.0 :w sw}])
 
 (def ^:private cluster-w
   (+ (reduce + (map :w specs)) (* gap (dec (count specs)))))
@@ -73,16 +73,14 @@
 
 (defn- active-id
   "Which button is highlighted right now: :pause when paused, else the speed
-   button matching the live multiplier. Reads sim.clock (a draw-side helper,
-   not pure geometry)."
+   button whose :speed matches the live multiplier. Derived from `specs` (not a
+   hardcoded 1/2/3 case), so changing the speed values needs no edit here. Reads
+   sim.clock (a draw-side helper, not pure geometry)."
   []
   (if (clock/paused?*)
     :pause
-    (case (long (clock/speed*))
-      1 :speed-1
-      2 :speed-2
-      3 :speed-3
-      nil)))
+    (let [s (double (clock/speed*))]
+      (some (fn [{:keys [id speed]}] (when (and speed (= s (double speed))) id)) specs))))
 
 (defn draw
   "Draw the top-right time cluster. The active button gets the highlighted fill;

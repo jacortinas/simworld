@@ -16,7 +16,7 @@
   (let [rects (tc/button-rects 800 600)]
     (testing "four buttons, pause then the three speeds, in order"
       (is (= [:pause :speed-1 :speed-2 :speed-3] (mapv :id rects)))
-      (is (= [nil 1.0 2.0 3.0] (mapv :speed rects))))
+      (is (= [nil 1.0 5.0 15.0] (mapv :speed rects))))
     (testing "anchored top-right: last button's right edge sits pad from the edge"
       (let [[x _ w _] (:rect (last rects))]
         (is (= 792.0 (+ (double x) (double w))))))

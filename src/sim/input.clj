@@ -110,11 +110,12 @@
               ;; importing sim.clock. The debug toggle is called DIRECTLY because
               ;; we already depend on sim.ui-state (zoom/pan) -- no new coupling.
               Input$Keys/SPACE  (do (when on-toggle-pause (on-toggle-pause)) true)
-              ;; 1/2/3 set sim speed. Injected (on-set-speed) for the same reason
-              ;; space is: keep this proxy from importing sim.clock.
-              Input$Keys/NUM_1  (do (when on-set-speed (on-set-speed 1.0)) true)
-              Input$Keys/NUM_2  (do (when on-set-speed (on-set-speed 2.0)) true)
-              Input$Keys/NUM_3  (do (when on-set-speed (on-set-speed 3.0)) true)
+              ;; 1/2/3 set sim speed (1x / 5x / 15x, matching the time-controls
+              ;; buttons). Injected (on-set-speed) for the same reason space is:
+              ;; keep this proxy from importing sim.clock.
+              Input$Keys/NUM_1  (do (when on-set-speed (on-set-speed 1.0))  true)
+              Input$Keys/NUM_2  (do (when on-set-speed (on-set-speed 5.0))  true)
+              Input$Keys/NUM_3  (do (when on-set-speed (on-set-speed 15.0)) true)
               Input$Keys/GRAVE  (do (ui/toggle-debug!) true)   ; backtick ` : debug overlay
               Input$Keys/F1     (do (ui/toggle-debug-regions?) true)     ; toggle region overlay
               Input$Keys/F2     (do (ui/toggle-debug-pathgrid?) true)    ; toggle pathgrid overlay
