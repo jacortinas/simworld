@@ -29,6 +29,14 @@
   [terrain-key]
   (:passable? (terrain-info terrain-key)))
 
+(defn opaque?
+  "True iff this terrain blocks vision: natural rock you must mine into. Drives the
+   rock fog of war (sim.fog) -- an interior of opaque cells is hidden until exposed
+   by mining. Distinct from (not passable?): a player :wall is impassable but NOT
+   opaque (you know what is behind your own wall). Defaults false (absent flag)."
+  [terrain-key]
+  (boolean (:opaque? (terrain-info terrain-key))))
+
 (defn move-cost
   ^double [terrain-key]
   (double (:move-cost (terrain-info terrain-key))))

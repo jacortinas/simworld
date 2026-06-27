@@ -1,8 +1,9 @@
 (ns sim.screens.play
-  "The :play screen. Draws the world (terrain -> zones -> flora -> chop-overlay ->
-   items -> buildings -> blueprints -> pawns -> selection box -> debug overlay ->
-   debug-regions -> debug-pathgrid -> debug-rooms -> build-cursor) under the world
-   cam, then the HUD + hover inspect panel under the UI cam.
+  "The :play screen. Draws the world (terrain -> fog -> zones -> flora ->
+   chop-overlay -> mine-overlay -> items -> buildings -> blueprints -> pawns ->
+   selection box -> debug overlay -> debug-regions -> debug-pathgrid -> debug-rooms
+   -> build-cursor) under the world cam, then the HUD + hover inspect panel under
+   the UI cam.
    This is the body that USED to live in sim.render.gdx/render.
 
    make-processor wraps sim.input/make-processor with one extra injected
@@ -20,6 +21,7 @@
    [sim.ui.inspect-panel                :as inspect-panel]
    [sim.render.cull                     :as cull]
    [sim.render.layers.terrain           :as terrain]
+   [sim.render.layers.fog               :as fog-layer]
    [sim.render.layers.zones             :as zones-layer]
    [sim.render.layers.flora             :as flora-layer]
    [sim.render.layers.chop-overlay      :as chop-overlay-layer]
@@ -85,6 +87,10 @@
     (.begin batch)
     (.setColor batch Color/WHITE)
     (terrain/draw     world batch tile-size pixel now-ms bounds detail? block)
+    ;; Rock fog of war: opaque dark over buried-rock interiors (sim.fog), culled to
+    ;; the same visible bounds. Just above terrain because nothing else legitimately
+    ;; sits on solid rock, so the mine overlay / cursor / dev overlays read on top.
+    (fog-layer/draw   world batch tile-size pixel bounds)
     ;; Stockpile-zone floor overlay + live drag preview: above terrain, below
     ;; flora/items/pawns so stored items show on top of the zone.
     (zones-layer/draw world batch tile-size pixel)

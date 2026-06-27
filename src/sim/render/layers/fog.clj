@@ -1,0 +1,48 @@
+(ns sim.render.layers.fog
+  "Rock fog of war overlay: paints an opaque dark quad over every FOGGED cell in the
+   visible bounds (sim.fog/fogged?), so the interior of natural rock reads as solid
+   black until mining exposes it. Pure `fogged-cells` (the geometry) is headless-
+   tested; the GL fill mirrors mine-overlay and is not unit-tested.
+
+   Drawn just above terrain: nothing else legitimately occupies a solid-rock cell
+   (items/pawns/buildings/blueprints all require passable ground), so painting fog
+   early is visually equivalent to painting it last, and lets the mine-designation
+   overlay, the build cursor, and dev overlays still read on top of the dark."
+  (:require
+   [sim.fog :as fog])
+  (:import
+   (com.badlogic.gdx.graphics Color Texture)
+   (com.badlogic.gdx.graphics.g2d SpriteBatch)))
+
+(set! *warn-on-reflection* true)
+
+(def ^:private fog-color
+  "Near-black, fully opaque: hides the terrain beneath while staying a hair off pure
+   black so a fogged mountain still reads as 'rock' against the black window clear."
+  (Color. 0.03 0.03 0.045 1.0))
+
+(defn fogged-cells
+  "Seq of [x y] fogged cells within the inclusive visible bounds [x0 y0 x1 y1].
+   Bounds come from sim.render.cull, so only on-screen cells are tested (the same
+   culling the terrain layer uses). Pure."
+  [world [x0 y0 x1 y1]]
+  (let [grid (:grid world)]
+    (for [y (range (long y0) (inc (long y1)))
+          x (range (long x0) (inc (long x1)))
+          :when (fog/fogged? grid x y)]
+      [x y])))
+
+(defn draw
+  "Paint each visible fogged cell solid dark. No-op when none are visible. Resets
+   the batch tint. `bounds` is the cull rect from sim.render.cull."
+  [world ^SpriteBatch batch tile-size ^Texture pixel bounds]
+  (let [height (long (:height (:grid world)))
+        ts     (double tile-size)
+        cells  (fogged-cells world bounds)]
+    (when (seq cells)
+      (.setColor batch ^Color fog-color)
+      (doseq [[cx cy] cells]
+        (let [px (* (double cx) ts)
+              py (* (double (- height 1 (long cy))) ts)]   ; world-layer Y-flip
+          (.draw batch pixel (float px) (float py) (float ts) (float ts))))
+      (.setColor batch Color/WHITE))))

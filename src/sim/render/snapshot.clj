@@ -17,6 +17,7 @@
   (:require
    [sim.defs          :as defs]
    [sim.entity        :as entity]
+   [sim.fog           :as fog]
    [sim.tile          :as tile]
    [sim.zone          :as zone]
    [sim.render.interp :as interp])
@@ -84,6 +85,22 @@
           (.fillRect g px py ts ts)
           (.setColor g grid-line)
           (.drawRect g px py ts ts))))))
+
+(def ^:private fog-color (Color. 8 8 12))   ; near-black opaque (matches the GL fog layer)
+
+(defn- draw-fog
+  "Rock fog of war: paint buried-rock interiors dark (sim.fog/fogged?). No culling
+   here (the snapshot draws the whole map), so every cell is tested. Mirrors the GL
+   fog layer, drawn just above terrain."
+  [^java.awt.Graphics2D g world ts height]
+  (let [grid  (:grid world)
+        width (long (:width grid))]
+    (.setColor g fog-color)
+    (dotimes [y height]
+      (dotimes [x width]
+        (when (fog/fogged? grid x y)
+          (let [[px py] (cell-top-left x y ts height)]
+            (.fillRect g px py ts ts)))))))
 
 (defn- draw-zones [^java.awt.Graphics2D g world ts height]
   (.setColor g (Color. 230 210 60 70))
@@ -193,6 +210,7 @@
          g      (.createGraphics img)]
      (.setRenderingHint g RenderingHints/KEY_ANTIALIASING RenderingHints/VALUE_ANTIALIAS_ON)
      (draw-terrain   g world ts height)
+     (draw-fog       g world ts height)
      (draw-zones     g world ts height)
      (draw-items     g world ts height)
      (draw-buildings g world ts height)

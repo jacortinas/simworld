@@ -125,6 +125,17 @@ namespaces (the directory rename happened early, never use `colony.*`).
   nils `:path` when the next cell is now blocked). `F1`/`F2` toggle transparent
   region / pathgrid debug overlays. Stage 2 (a chunked incremental region
   graph with O(1) component reachability) is now in; next is rooms (Stage 3).
+- **Rock fog of war (RimWorld's mountain model).** Natural rock (`:stone`, flagged
+  `:opaque? true` in `terrain.edn`) hides its buried interior: `sim.fog/fogged?` is
+  true for an opaque cell with NO open 8-neighbor, so the exposed rock FACE stays
+  visible and the interior reads as solid black (`render.layers.fog`, drawn just
+  above terrain, culled to the same visible bounds). It is a PURE function of the
+  grid (no stored fog, no flood fill): mining a face to open floor reveals the next
+  layer on the very next frame, because `tile/set-tile` returns a fresh grid.
+  Mining is permissive (you may paint a dig plan over fog); the give-mine
+  reachability gate digs the reachable rim first, revealing inward. KNOWN LEAK: a
+  fully-enclosed pocket of OPEN terrain inside a mountain shows through (the local
+  rule only looks one cell out); a region-reachability fog would close it, deferred.
 
 ## Load-bearing architectural decisions
 
@@ -458,6 +469,13 @@ old compiled loop body until `start!` respawns it.
   the water/fire frames), autotiling for walls/edges (`autotiles.png`), and a
   HUD font upgrade (default BitmapFont at 1.0, crisp but small; gdx-freetype
   would give larger crisp text).
+- **Terrain render perf is currently a LOD tradeoff, not a fix.** Viewport culling
+  + block-LOD + detail-gating-with-hysteresis (`sim.render.cull`) bound the cost but
+  drop fidelity when zoomed out. The planned permanent fix is an FBO terrain cache
+  (render terrain+fog to an offscreen texture once, blit one quad per frame,
+  invalidate on grid identity, mipmaps for clean far-zoom): O(1) per frame AND full
+  fidelity, retiring the terrain LOD. Full spec + gotchas + build order in
+  `.context/specs/2026-06-27-fbo-terrain-cache-design.md`. Deferred, not started.
 
 ## Files to know
 
@@ -572,6 +590,13 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/layers/{debug_regions,debug_pathgrid}.clj`: gated transparent
   overlays: per-region tint (`F1`) and blocked-cell wash (`F2`); pure
   `region->color` + untested GL fill
+- `src/sim/fog.clj`: PURE rock fog of war (`fogged?`): an opaque (`tile/opaque?`)
+  cell with no open 8-neighbor is buried interior. Derived projection of the grid
+  like pathgrid/regions: never saved, self-invalidates on `tile/set-tile`. Depends
+  only on `sim.tile`.
+- `src/sim/render/layers/fog.clj`: opaque-dark overlay over the fogged cells in the
+  cull bounds (pure `fogged-cells` + untested GL fill). Drawn just above terrain.
+  Also baked into `sim.render.snapshot` (same layer order) for headless eyeballing.
 - `src/sim/render.clj`: terminal renderer (REPL path-viz only now)
 - `dev/user.clj`: REPL helpers (`go!`/`halt!`/`restart!`, `status`,
   spawn-*, assign-*, log, `debug!`, etc.)

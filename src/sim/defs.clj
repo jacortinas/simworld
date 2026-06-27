@@ -42,8 +42,9 @@
 ;; stone it yields, and the floor it leaves. ::yield is shared with thing-defs.
 (s/def ::mine-work  (s/and int? pos?))
 (s/def ::mine-floor keyword?)
+(s/def ::opaque?    boolean?)                   ; rock fog: vision-blocking interior (sim.fog)
 (s/def ::terrain-entry  (s/keys :req-un [::move-cost ::passable?]
-                                :opt-un [::char ::color ::graphic ::mine-work ::yield ::mine-floor]))
+                                :opt-un [::char ::color ::graphic ::mine-work ::yield ::mine-floor ::opaque?]))
 (s/def ::material-entry (s/keys :opt-un [::weight ::char]))
 (s/def ::need-entry     (s/keys :req-un [::decay] :opt-un [::seek-below]))
 
