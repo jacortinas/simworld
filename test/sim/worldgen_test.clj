@@ -12,12 +12,12 @@
   (wg/generate (world/initial-world {}) opts))
 
 (deftest base-pass-fills-valid-terrain
-  (testing "every tile is a known passable-ground/water keyword (no stone in Plan 1)"
+  (testing "every tile is a known terrain keyword (now incl. :stone mountains)"
     (let [w     (gen (assoc test-opts :passes [wg/base-pass]))
           tiles (set (:tiles (:grid w)))]
       (is (= 48 (:width (:grid w))))
       (is (= 48 (:height (:grid w))))
-      (is (every? #{:water :gravel :dirt :grass} tiles)
+      (is (every? #{:water :gravel :dirt :grass :stone} tiles)
           (str "unexpected terrain: " tiles)))))
 
 (deftest base-pass-produces-variety
@@ -33,6 +33,30 @@
     (let [a (gen (assoc test-opts :passes [wg/base-pass]))
           b (gen (assoc test-opts :passes [wg/base-pass]))]
       (is (= (:grid a) (:grid b))))))
+
+(deftest classify-emits-mountains
+  (testing "elevation gates water (low) and mountain rock (high); moisture splits
+            the mid band"
+    (let [opts {:water-level 0.30 :mountain-level 0.66 :moist-low 0.42 :moist-high 0.70}]
+      (is (= :water  (wg/classify 0.10 0.50 opts)) "below water-level")
+      (is (= :stone  (wg/classify 0.90 0.50 opts)) "high elevation is mountain rock")
+      (is (= :stone  (wg/classify 0.66 0.50 opts)) "stone at the mountain threshold")
+      (is (= :gravel (wg/classify 0.50 0.10 opts)) "dry mid band")
+      (is (= :dirt   (wg/classify 0.50 0.50 opts)) "moist mid band")
+      (is (= :grass  (wg/classify 0.50 0.90 opts)) "wet mid band"))))
+
+(deftest clearing-pass-opens-spawn
+  (testing "the center clearing is all PASSABLE, so colonists never spawn boxed in
+            by mountains/water (the connectivity guard)"
+    (let [w    (gen (assoc test-opts :clearing-radius 6 :passes [wg/base-pass wg/clearing-pass]))
+          grid (:grid w)
+          cx   (quot 48 2) cy (quot 48 2)]
+      (is (every? (fn [[dx dy]]
+                    (tile/passable? (tile/tile-at grid (+ cx dx) (+ cy dy))))
+                  (for [dy (range -5 6) dx (range -5 6)
+                        :when (<= (+ (* dx dx) (* dy dy)) (* 5 5))]
+                    [dx dy]))
+          "every cell within the clearing radius is passable"))))
 
 (deftest scatter-places-trees-only-on-grass
   (testing "every tree sits on a :grass tile"

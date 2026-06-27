@@ -20,26 +20,39 @@
 
 (def default-opts
   "Tuning knobs. Override any via the opts arg to `generate`."
-  {:width 80 :height 60 :seed 12345
-   :freq 0.10 :octaves 4 :persistence 0.5
-   ;; terrain thresholds (Plan 1 has no :stone -- rock arrives in a later plan)
-   :water-level 0.32 :moist-low 0.42 :moist-high 0.70
-   ;; detail-phase densities -- scaled for the 80x60 default so the bigger map
-   ;; doesn't feel barren (tree placement is still capped by spaced grass)
-   :tree-count 60 :tree-spacing 2 :wood-count 20 :food-count 24 :stone-count 20})
+  {:width 160 :height 160 :seed 12345
+   ;; lower freq -> larger, more coherent landmasses (mountain ranges, lakes) on
+   ;; the bigger map, not fine scatter.
+   :freq 0.06 :octaves 4 :persistence 0.5
+   ;; terrain thresholds. Elevation drives water (low) and MOUNTAIN ROCK (high,
+   ;; :stone, impassable, mineable); moisture splits the mid band into gravel/dirt/
+   ;; grass, tuned so GRASS dominates (the green space trees grow in) with dirt and
+   ;; rocky-gravel as accents. :clearing-radius carves a guaranteed-open disc at map
+   ;; center so colonists never spawn boxed in by rock/water (connectivity guard).
+   :water-level 0.30 :mountain-level 0.62 :moist-low 0.34 :moist-high 0.46
+   :clearing-radius 7
+   ;; detail-phase densities -- scaled for the 160x160 default (~5x the old 80x60
+   ;; area) so the bigger map doesn't feel barren (tree placement is still capped by
+   ;; spaced grass). wood/stone scatter as STACKS (one pile = :*-stack units), so a
+   ;; single haul can fill a wall's bill, not one tedious trip per unit.
+   :tree-count 200 :tree-spacing 2 :wood-count 50 :food-count 60 :stone-count 40
+   :wood-stack 6 :stone-stack 8})
 
 ;; --- terrain phase -------------------------------------------------------
 
 (defn classify
-  "Map an elevation + moisture sample to a terrain keyword. Plan 1 emits only
-   passable ground + water, so the map is trivially connected (no connectivity
-   guard needed yet); :stone is introduced later alongside the guard."
-  [^double elev ^double moist {:keys [water-level moist-low moist-high]}]
+  "Map an elevation + moisture sample to a terrain keyword. Elevation gates the
+   extremes (low = :water, high = :stone mountain rock, impassable + mineable);
+   moisture splits the passable mid band into gravel/dirt/grass. Because :stone is
+   impassable, mountains can fragment the open map, so the pipeline carves an open
+   spawn clearing (clearing-pass) as the connectivity guard."
+  [^double elev ^double moist {:keys [water-level mountain-level moist-low moist-high]}]
   (cond
-    (< elev water-level) :water
-    (< moist moist-low)  :gravel
-    (< moist moist-high) :dirt
-    :else                :grass))
+    (< elev water-level)              :water
+    (>= elev (double mountain-level)) :stone
+    (< moist moist-low)               :gravel
+    (< moist moist-high)              :dirt
+    :else                             :grass))
 
 (defn build-terrain-grid
   "Pure: produce the game grid {:width :height :tiles [...]} from noise.
@@ -63,6 +76,25 @@
   (when-let [cb (:on-phase (:opts state))] (cb :terrain))
   (assoc-in state [:world :grid]
             (build-terrain-grid (:seed state) (:opts state))))
+
+(defn clearing-pass
+  "Connectivity guard (terrain phase): carve a guaranteed-OPEN clearing at map
+   center so colonists always land on passable ground, mountains/water can never
+   box in the spawn. Sets a radius `:clearing-radius` disc of cells around center to
+   :grass. Pure state -> state, writes only :grid. Runs after base-pass (so it
+   overrides whatever terrain the noise put at center) and before scatter-pass (so
+   trees/items can decorate the cleared ground)."
+  [state]
+  (let [{:keys [width height] :as grid} (:grid (:world state))
+        r  (long (:clearing-radius (:opts state) 6))
+        cx (quot (long width) 2) cy (quot (long height) 2)
+        cells (for [dy (range (- r) (inc r)) dx (range (- r) (inc r))
+                    :let [x (+ cx (long dx)) y (+ cy (long dy))]
+                    :when (and (<= (+ (* dx dx) (* dy dy)) (* r r))
+                               (tile/in-bounds? width height x y))]
+                [x y])
+        grid' (reduce (fn [g [x y]] (tile/set-tile g x y :grass)) grid cells)]
+    (assoc-in state [:world :grid] grid')))
 
 ;; --- detail phase (the "fat pass" -- composed of lean helpers) -----------
 
@@ -126,7 +158,7 @@
                                                      (tile/passable?
                                                       (tile/tile-at grid nx ny))))
                                            first)]
-                          (entity/add-entity w (entity/make-item :wood spot))
+                          (entity/add-entity w (entity/make-item :wood spot (:wood-stack opts)))
                           w))
                       world (take (:wood-count opts) trees))
         ;; food on grass (reuse a fresh deterministic shuffle of grass)
@@ -136,7 +168,7 @@
         ;; stone on gravel (a later plan retargets this to rock adjacency)
         gravel (tiles-of grid :gravel)
         stone  (take (:stone-count opts) (shuffle-with rng gravel))
-        world  (reduce (fn [w pos] (entity/add-entity w (entity/make-item :stone pos)))
+        world  (reduce (fn [w pos] (entity/add-entity w (entity/make-item :stone pos (:stone-stack opts))))
                        world stone)]
     (assoc state :world world)))
 
@@ -155,10 +187,11 @@
     {:world (assoc world :rng-seed (long seed)) :seed (long seed) :opts opts :reachable nil}))
 
 (def default-pipeline
-  "Ordered vector of passes. Plan 1: terrain phase (base-pass) then detail
-   phase (scatter-pass). The pipeline is DATA -- add/remove/reorder by editing
-   this vector, or override per-call with the :passes opt."
-  [base-pass scatter-pass])
+  "Ordered vector of passes: terrain phase (base-pass writes noise terrain,
+   clearing-pass carves the open spawn) then detail phase (scatter-pass adds
+   entities). The pipeline is DATA -- add/remove/reorder by editing this vector, or
+   override per-call with the :passes opt."
+  [base-pass clearing-pass scatter-pass])
 
 (defn generate
   "Pure: (world opts) -> world'. Runs the pipeline (or opts :passes) by
