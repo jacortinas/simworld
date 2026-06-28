@@ -113,12 +113,17 @@
 (s/def ::skill-gains     (s/map-of keyword? int?))
 (s/def ::backstory-entry (s/keys :req-un [::slot ::title] :opt-un [::skill-gains]))
 
+;; --- memory thoughts: stored, decaying mood memories (sim.mood) ---
+(s/def ::duration (s/and int? pos?))                                   ; thought lifetime in ticks
+(s/def ::thought-entry (s/keys :req-un [::label ::mood-offset] :opt-un [::duration]))
+
 (def ^:private entry-spec
   "Category -> the spec each of its entries must satisfy."
   {:terrain   ::terrain-entry
    :material  ::material-entry
    :need      ::need-entry
    :thing     ::thing-entry
+   :thought   ::thought-entry
    :graphic   ::graphic-entry
    :name-pool ::name-pool
    :trait     ::trait-entry
@@ -135,6 +140,7 @@
    :material  ["defs/materials.edn"]
    :need      ["defs/needs.edn"]
    :thing     ["defs/things.edn"]
+   :thought   ["defs/thoughts.edn"]
    :graphic   ["defs/graphics.edn"]
    :name-pool ["defs/names.edn"]
    :trait     ["defs/traits.edn"]
@@ -245,6 +251,13 @@
    sim.entity/make-thing's fail-fast)."
   [k]
   (get-in @db [:thing k]))
+
+(defn thought
+  "Memory-thought def for `k`, or nil. A use-time read (sim.mood): an unknown
+   thought contributes no mood and never expires-by-duration, so a dangling
+   reference degrades rather than crashes."
+  [k]
+  (get-in @db [:thought k]))
 
 (defn graphic
   "Graphic def for `k`, or nil. A use-time render-path read: a missing graphic

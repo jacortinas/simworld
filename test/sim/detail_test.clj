@@ -48,6 +48,12 @@
     (let [rows (detail/needs-rows nil {:kind :pawn :needs {:food 0.9}})]
       (is (= {:type :note :s "Content"} (last rows))))))
 
+(deftest needs-rows-show-memory-thoughts
+  (testing "a stored memory thought appears as a note alongside situational ones"
+    (let [pawn {:kind :pawn :needs {:food 0.9} :thoughts [{:def :ate-food :age 0}]}
+          rows (detail/needs-rows nil pawn)]
+      (is (some #(= {:type :note :s "Ate food  +4%"} %) rows)))))
+
 (deftest needs-rows-headlines-a-mental-break
   (testing "a breaking pawn's Needs tab leads with the break (the most urgent thing)"
     (let [pawn {:kind :pawn :needs {:food 0.05}

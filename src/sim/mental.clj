@@ -86,14 +86,19 @@
         (log/append {:type :mental/break-start :pawn pid :break (:id break)}))))
 
 (defn- tick-break
-  "Pure: count pawn `pid`'s active break down by one due tick; clear it (and log the
-   recovery) when it expires. The pawn then re-deliberates normally."
+  "Pure: count pawn `pid`'s active break down by one due tick; when it expires, clear
+   the flag, leave a `:catharsis` memory thought (a relief that lifts mood for a
+   while, so the pawn does not immediately re-break), and log the recovery. The pawn
+   then re-deliberates normally."
   [world pid]
   (let [left (dec (long (:rare-left (:mental-state (entity/entity world pid)) 0)))]
     (if (pos? left)
       (entity/update-entity world pid assoc-in [:mental-state :rare-left] left)
       (-> world
-          (entity/update-entity pid dissoc :mental-state)
+          (entity/update-entity pid (fn [p]
+                                      (-> p
+                                          (dissoc :mental-state)
+                                          (assoc :thoughts (mood/add-thought (:thoughts p) :catharsis)))))
           (log/append {:type :mental/break-end :pawn pid})))))
 
 (defn mental-break-system

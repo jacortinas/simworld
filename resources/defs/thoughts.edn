@@ -1,0 +1,9 @@
+;; Memory thought defs -- loaded by sim.defs into (:thought db). Content, not code.
+;; A memory thought is a PAST event that lingers in a pawn's mood and decays: stored
+;; on the pawn as {:def :age} (sim.mood), aged on the rare band, dropped at :duration.
+;; :mood-offset is the nudge it adds while active (read by sim.mood); :duration is its
+;; lifetime in TICKS (~30 Hz; omit for a permanent thought). Distinct from sim.mood's
+;; SITUATIONAL thoughts (Hungry/Starving), which are code detectors over current state
+;; and carry no memory. Pure content: edit + (reload-defs!).
+{:ate-food  {:label "Ate food"  :mood-offset 0.04 :duration 3750}   ; ~2 min: a meal lingers
+ :catharsis {:label "Catharsis" :mood-offset 0.15 :duration 1500}}  ; ~50 s relief after a mental break

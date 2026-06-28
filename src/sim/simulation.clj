@@ -13,6 +13,7 @@
    [sim.events     :as events]
    [sim.flora      :as flora]
    [sim.mental     :as mental]
+   [sim.mood       :as mood]
    [sim.schedule   :as schedule]
    [sim.store      :as store]
    [sim.tick-delta :as tick-delta]))
@@ -62,6 +63,24 @@
                   {})]
     (store/assoc-column world :needs decayed)))
 
+(defn age-thoughts-system
+  "Normal + sub-throttled (rare): age each due pawn's memory thoughts by the rare
+   interval, dropping any that expired (sim.mood/age-thoughts). Mirrors decay-needs'
+   cadence; only pawns that actually carry a thought do any work."
+  [world _due]
+  (let [clock    (long (:clock world))
+        interval (long (:rare schedule/bands))]
+    (reduce (fn [w stale]
+              (let [id (:id stale)]
+                (if (schedule/due? clock interval id)
+                  (let [pawn (entity/entity w id)]
+                    (if (seq (:thoughts pawn))
+                      (entity/update-entity w id assoc :thoughts (mood/age-thoughts pawn interval))
+                      w))
+                  w)))
+            world
+            (entity/pawns world))))
+
 (defn advance-jobs-system
   "Normal: every pawn advances its job for one tick. Each pawn's advance PROPOSES
    a delta (sim.tick-delta); reconcile applies them ascending-by-id into the
@@ -104,9 +123,10 @@
 
 ;; ---------------------------------------------------------------------------
 ;; Registration. Idempotent across reloads (register-system! replaces by name).
-;; Order within :normal: events -> decay -> mental-break -> advance-jobs ->
-;; tick-doors -> redeliberate, so needs decay before any decision, matching the old
-;; step-pawns ordering. mental-break runs BEFORE advance-jobs/redeliberate so a break
+;; Order within :normal: events -> decay -> age-thoughts -> mental-break ->
+;; advance-jobs -> tick-doors -> redeliberate, so needs decay and memory thoughts age
+;; before any decision, matching the old step-pawns ordering. mental-break runs
+;; BEFORE advance-jobs/redeliberate so a break
 ;; started this tick clears the pawn's job and the in-mental-break? reflex routes it
 ;; into wandering the SAME tick (no idle gap). tick-doors runs AFTER advance-jobs so a
 ;; pawn that stalls at a closed door THIS tick is seen as waiting THIS tick and the
@@ -123,6 +143,7 @@
 
 (schedule/register-system! :normal ::process-events process-events-system)
 (schedule/register-system! :normal ::decay-needs    decay-needs-system)
+(schedule/register-system! :normal ::age-thoughts   age-thoughts-system)
 (schedule/register-system! :normal ::mental-break   mental/mental-break-system)
 (schedule/register-system! :normal ::advance-jobs   advance-jobs-system)
 (schedule/register-system! :normal ::tick-doors     door/tick-doors-system)

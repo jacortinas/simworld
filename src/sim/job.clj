@@ -22,6 +22,7 @@
    [sim.defs        :as defs]
    [sim.entity      :as entity]
    [sim.log         :as log]
+   [sim.mood        :as mood]
    [sim.movement    :as movement]
    [sim.pathfinding :as pathfinding]
    [sim.reservation :as reservation]
@@ -427,7 +428,10 @@
         :consume
         (td/cat-delta
          {:ops [(td/assoc-in-op pid [:needs :food] 1.0)
-                (td/remove-op food-id)]
+                (td/remove-op food-id)
+                ;; a meal leaves a lingering "Ate food" memory thought (sim.mood);
+                ;; read world-so-far (the pawn arg) and emit the refreshed vector.
+                (td/assoc-in-op pid [:thoughts] (mood/add-thought (:thoughts pawn) :ate-food))]
           :log [{:type     :job/eat
                  :pawn     pid
                  :item     food-id

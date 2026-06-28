@@ -104,6 +104,8 @@
           w2     (mental/mental-break-system (assoc w1 :clock c) nil)]
       (is (= 1 (:rare-left (:mental-state (entity/entity w1 id)))) "2 -> 1")
       (is (nil? (:mental-state (entity/entity w2 id)))            "1 -> 0 clears")
+      (is (= :catharsis (:def (first (:thoughts (entity/entity w2 id)))))
+          "recovery leaves a catharsis memory thought")
       (is (seq (log/of-type w2 :mental/break-end))))))
 
 (deftest mental-break-system-ignores-non-due-and-content-pawns

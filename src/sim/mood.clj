@@ -6,10 +6,10 @@
 
    SITUATIONAL thoughts are code detectors over (world, pawn) (hungry today; tired/
    bored/in-darkness/cramped-room as their remedies arrive), each a labelled mood
-   nudge. MEMORY thoughts (stored on the pawn, decaying) layer in next; this first
-   slice carries NO new pawn state, so it is immediately live for every existing
-   pawn. Trait shift reuses the `:mood-offset` already on the optimist/pessimist
-   trait defs (resources/defs/traits.edn).
+   nudge. MEMORY thoughts (stored on the pawn as {:def :age}, decaying) come from
+   PAST events (a meal, post-break catharsis), resolved against thoughts.edn, aged
+   on the rare band, dropped at their :duration. Trait shift reuses the `:mood-offset`
+   already on the optimist/pessimist trait defs (resources/defs/traits.edn).
 
    Only mental breaks consume mood (next sub-increment); the inspect panel shows it
    so the player can SEE why a colonist is unhappy (the apophenia hook). Depends only
@@ -52,13 +52,55 @@
           0.0
           (:traits pawn)))
 
+;; --- memory thoughts (stored on the pawn as {:def :age}, decaying) --------
+
+(defn add-thought
+  "Pure: add memory thought `def-id` to `thoughts` (a vector of {:def :age} maps).
+   If one of the same def is already present, REFRESH its age to 0 (re-triggering a
+   thought renews it rather than stacking unbounded); else append a fresh {:def
+   :age 0}. The single thought-writer helper: sim.job (eating) and sim.mental (post-
+   break catharsis) both call it, so the thought shape lives in one place."
+  [thoughts def-id]
+  (let [v (vec thoughts)]
+    (if (some #(= def-id (:def %)) v)
+      (mapv (fn [t] (if (= def-id (:def t)) (assoc t :age 0) t)) v)
+      (conj v {:def def-id :age 0}))))
+
+(defn memory-thoughts
+  "The pawn's active memory thoughts as {:def :age :label :offset}, each stored
+   {:def :age} resolved against thoughts.edn. An unknown def is dropped (graceful).
+   Pure; the inspect pane and the mood aggregate both read it."
+  [pawn]
+  (keep (fn [{:keys [def age]}]
+          (when-let [d (defs/thought def)]
+            {:def def :age age :label (:label d) :offset (double (:mood-offset d 0.0))}))
+        (:thoughts pawn)))
+
+(defn- memory-offset
+  "Summed mood-offset across the pawn's active memory thoughts (0.0 if none)."
+  ^double [pawn]
+  (reduce (fn [^double a t] (+ a (double (:offset t)))) 0.0 (memory-thoughts pawn)))
+
+(defn age-thoughts
+  "Pure: age `pawn`'s memory thoughts by `by` ticks, dropping any that reached their
+   def's :duration. Returns the new :thoughts vector (possibly empty). A def without
+   a :duration never expires."
+  [pawn by]
+  (->> (:thoughts pawn)
+       (keep (fn [{:keys [def age] :as t}]
+               (let [age' (+ (long age) (long by))
+                     dur  (:duration (defs/thought def))]
+                 (when (or (nil? dur) (< age' (long dur)))
+                   (assoc t :age age')))))
+       vec))
+
 (defn mood
-  "Pawn mood in 0..1: clamp(base + Sum(active situational offsets) + trait shift).
-   Pure, derived, never stored. Mental breaks gate on this next sub-increment."
+  "Pawn mood in 0..1: clamp(base + situational offsets + memory-thought offsets +
+   trait shift). Pure, derived, never stored. Mental breaks gate on this."
   ^double [world pawn]
   (let [offs (reduce (fn [^double a t] (+ a (double (:offset t))))
                      0.0
                      (active-thoughts world pawn))]
-    (-> (+ (double mood-base) offs (trait-shift pawn))
+    (-> (+ (double mood-base) offs (memory-offset pawn) (trait-shift pawn))
         (max 0.0)
         (min 1.0))))

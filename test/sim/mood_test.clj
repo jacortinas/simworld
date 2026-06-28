@@ -3,9 +3,13 @@
    0..1, derived from the pawn, never stored. Asserts the hunger bands, the trait
    shift, exclusivity of Starving vs Hungry, and the 0..1 clamp."
   (:require
-   [clojure.test :refer [deftest is testing]]
+   [clojure.test :refer [deftest is testing use-fixtures]]
    [sim.defs :as defs]
    [sim.mood :as mood]))
+
+;; Memory-thought tests resolve thoughts.edn; reload bundled defs each test so a
+;; sibling ns can't leave the registry partial (mirrors sim.inspect-test).
+(use-fixtures :each (fn [t] (defs/load!) (t)))
 
 (defn- pawn [& {:as fields}] (merge {:kind :pawn} fields))
 
@@ -55,3 +59,36 @@
 (deftest active-thoughts-carry-labels
   (testing "active-thoughts surface the label the inspect panel shows"
     (is (= "Hungry" (:label (first (mood/active-thoughts w (pawn :needs {:food 0.2}))))))))
+
+;; --- memory thoughts ------------------------------------------------------
+
+(deftest memory-thoughts-shift-mood
+  (testing "a stored memory thought adds its def's mood-offset to the aggregate"
+    ;; 0.5 base + 0.04 ate-food (fed, so no situational penalty)
+    (is (< (Math/abs (- 0.54 (mood/mood w (pawn :needs {:food 1.0}
+                                                 :thoughts [{:def :ate-food :age 0}]))))
+           1e-9))))
+
+(deftest add-thought-appends-then-refreshes
+  (testing "first add appends {:def :age 0}; re-adding the same def refreshes its age
+            (no unbounded stacking); a different def appends"
+    (let [t0 (mood/add-thought [] :ate-food)
+          t1 (mood/add-thought (assoc-in t0 [0 :age] 99) :ate-food)]
+      (is (= [{:def :ate-food :age 0}] t0))
+      (is (= [{:def :ate-food :age 0}] t1) "same def refreshes to age 0, not a 2nd entry")
+      (is (= 2 (count (mood/add-thought t1 :catharsis))) "a different def appends"))))
+
+(deftest age-thoughts-ages-and-drops-expired
+  (testing "aging adds `by` to each :age; a thought reaching its :duration is dropped"
+    (is (= [{:def :catharsis :age 1375}]
+           (mood/age-thoughts {:thoughts [{:def :catharsis :age 1250}]} 125))
+        "1250+125=1375 < 1500 duration -> kept, aged")
+    (is (= []
+           (mood/age-thoughts {:thoughts [{:def :catharsis :age 1375}]} 125))
+        "1375+125=1500 reaches its :duration -> dropped")))
+
+(deftest memory-thoughts-resolve-labels-and-offsets
+  (is (= [{:def :ate-food :age 10 :label "Ate food" :offset 0.04}]
+         (mood/memory-thoughts {:thoughts [{:def :ate-food :age 10}]})))
+  (testing "an unknown thought def is dropped (graceful), contributing nothing"
+    (is (= [] (mood/memory-thoughts {:thoughts [{:def :bogus :age 0}]})))))

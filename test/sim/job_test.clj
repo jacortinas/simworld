@@ -689,7 +689,9 @@
           pawn (entity/entity w2 pid)]
       (is (job/complete? (:job pawn))          "job completes on consume")
       (is (= 1.0 (get-in pawn [:needs :food])) "need refilled")
-      (is (nil? (entity/entity w2 fid))        "food removed from the world"))))
+      (is (nil? (entity/entity w2 fid))        "food removed from the world")
+      (is (= :ate-food (:def (first (:thoughts pawn))))
+          "a meal leaves an 'ate food' memory thought"))))
 
 (deftest eat-fails-when-food-disappears
   (testing "food removed mid-eat fails the job rather than NPEing"
