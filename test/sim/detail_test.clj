@@ -48,6 +48,13 @@
     (let [rows (detail/needs-rows nil {:kind :pawn :needs {:food 0.9}})]
       (is (= {:type :note :s "Content"} (last rows))))))
 
+(deftest needs-rows-headlines-a-mental-break
+  (testing "a breaking pawn's Needs tab leads with the break (the most urgent thing)"
+    (let [pawn {:kind :pawn :needs {:food 0.05}
+                :mental-state {:id :sad-wander :rare-left 3}}
+          rows (detail/needs-rows nil pawn)]
+      (is (= {:type :header :s "! Mental break: Sad wandering"} (first rows))))))
+
 (deftest stub-tabs-have-placeholders
   (is (= [{:type :note :s "No injuries"}]        (detail/health-rows nil {})))
   (is (= [{:type :note :s "Unarmed, no apparel"}] (detail/gear-rows  nil {})))

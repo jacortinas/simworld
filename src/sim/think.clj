@@ -32,8 +32,15 @@
         threshold (double (or (:seek-below (defs/need :food)) 0.0))]
     (< food threshold)))
 
+(defn- in-mental-break?
+  "True when the pawn is in a mental break (sim.mental sets :mental-state). The
+   reflex pred that lets a break preempt all work AND eating."
+  [_world pawn]
+  (some? (:mental-state pawn)))
+
 (def preds
-  {::hungry? hungry?})
+  {::hungry?          hungry?
+   ::in-mental-break? in-mental-break?})
 
 ;; ---------------------------------------------------------------------------
 ;; Job-givers — (world, pawn) -> job-or-nil. Referenced by keyword from the tree.
@@ -258,6 +265,13 @@
   (when-let [c (wander-target world pawn)]
     (job/go-to c)))
 
+(defn- give-mental-break
+  "Behavior while in a mental break: wander aimlessly (refusing work and eating).
+   Reuses the wander target picker; the reflex re-fires it each time the previous
+   wander completes, so a breaking pawn loiters until sim.mental ends the break."
+  [world pawn]
+  (give-wander world pawn))
+
 (defn- give-haul
   "Among grounded items NOT already in a stockpile that this pawn can reserve,
    pick the nearest to the pawn (Manhattan, ties by :id) and haul it to the
@@ -281,13 +295,14 @@
             (job/haul (:id item) dest)))))))
 
 (def givers
-  {::eat       give-eat
-   ::construct give-construct
-   ::deliver   give-deliver
-   ::mine      give-mine
-   ::chop      give-chop
-   ::haul      give-haul
-   ::wander    give-wander})
+  {::eat           give-eat
+   ::construct     give-construct
+   ::deliver       give-deliver
+   ::mine          give-mine
+   ::chop          give-chop
+   ::haul          give-haul
+   ::wander        give-wander
+   ::mental-break  give-mental-break})
 
 ;; ---------------------------------------------------------------------------
 ;; Reflexes + the work-priority matrix (RimWorld's Work tab).
@@ -301,8 +316,11 @@
 
 (def reflexes
   "Always-first behaviors, in order: [pred-key giver-key]. They preempt all work
-   (survival before chores). RimWorld's reflex/constant think nodes."
-  [[::hungry? ::eat]])
+   (survival before chores). RimWorld's reflex/constant think nodes. A mental break
+   sits ABOVE hunger: a breaking pawn loiters and refuses even to eat until
+   sim.mental ends the break."
+  [[::in-mental-break? ::mental-break]
+   [::hungry?          ::eat]])
 
 (def work-types
   "Ordered work types. The order is the COLUMN order, which is also the tiebreak

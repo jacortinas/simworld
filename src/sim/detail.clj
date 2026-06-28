@@ -14,8 +14,9 @@
    change to the shell. Depends only on sim.defs + sim.mood (pure)."
   (:require
    [clojure.string :as str]
-   [sim.defs :as defs]
-   [sim.mood :as mood]))
+   [sim.defs   :as defs]
+   [sim.mental :as mental]
+   [sim.mood   :as mood]))
 
 (set! *warn-on-reflection* true)
 
@@ -79,9 +80,12 @@
    mood breakdown, in miniature."
   [world pawn]
   (let [thoughts (mood/active-thoughts world pawn)
-        m        (mood/mood world pawn)]
+        m        (mood/mood world pawn)
+        breaking (mental/break-label pawn)]
     (vec
      (concat
+      ;; a mental break headlines the tab: it is the most urgent thing about a pawn
+      (when breaking [(header (str "! Mental break: " breaking))])
       [(header "Needs")]
       (map (fn [[k label]] (bar label (double (get-in pawn [:needs k] 1.0)))) need-order)
       [(header "Mood")
