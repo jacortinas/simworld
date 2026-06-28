@@ -1,0 +1,65 @@
+(ns sim.detail-test
+  "The pure detail-tab content: each tab producer emits the right row vocabulary
+   over a pawn. Headless (the GL pane is untested), like sim.inspect / sim.mood."
+  (:require
+   [clojure.test :refer [deftest is testing use-fixtures]]
+   [sim.defs   :as defs]
+   [sim.detail :as detail]))
+
+;; Bio/Needs read trait/backstory/skill defs; reload bundled defs each test so a
+;; sibling ns can't leave the registry partial (mirrors sim.inspect-test).
+(use-fixtures :each (fn [t] (defs/load!) (t)))
+
+(deftest bio-rows-surface-identity
+  (testing "a generated pawn yields name, gender/age, backstories, traits, skills"
+    (let [pawn {:kind :pawn :name "Mira Kade" :gender :female :age 43
+                :backstory {:childhood :colony-kid :adulthood :cook}
+                :traits #{:brave}
+                :skills {:shooting {:level 6 :passion :minor :xp 0.0}}}]
+      (is (= [{:type :text   :s "Mira Kade"}
+              {:type :text   :s "female, 43"}
+              {:type :text   :s "Childhood: Colony Kid"}
+              {:type :text   :s "Adulthood: Line Cook"}
+              {:type :header :s "Traits"}
+              {:type :text   :s "Brave"}
+              {:type :header :s "Skills"}
+              {:type :text   :s "Shooting 6 *"}]            ; minor passion -> " *"
+             (detail/bio-rows nil pawn))))))
+
+(deftest bio-rows-degrade-for-a-bare-pawn
+  (testing "an un-generated pawn yields just its name (every absent field skipped)"
+    (is (= [{:type :text :s "Dave"}]
+           (detail/bio-rows nil {:kind :pawn :name "Dave"})))))
+
+(deftest needs-rows-bars-mood-and-thoughts
+  (testing "a need bar each, then a Mood bar, then a note per active thought"
+    (let [pawn {:kind :pawn :needs {:food 0.2 :rest 0.8 :recreation 0.5}}
+          rows (detail/needs-rows nil pawn)]
+      (is (= [:header :bar :bar :bar :header :bar :note] (mapv :type rows)))
+      (is (= ["Food" "Rest" "Recreation"]
+             (->> rows (filter #(= :bar (:type %))) (map :label) butlast)))
+      (is (== 0.2 (:frac (nth rows 1))) "Food bar reads the need value")
+      ;; food 0.2 -> Hungry -0.12 -> mood 0.38
+      (is (= "Mood 38%" (:label (nth rows 5))))
+      (is (= {:type :note :s "Hungry  -12%"} (last rows))))))
+
+(deftest needs-rows-content-when-nothing-presses
+  (testing "a fed pawn shows a 'Content' note instead of a thought"
+    (let [rows (detail/needs-rows nil {:kind :pawn :needs {:food 0.9}})]
+      (is (= {:type :note :s "Content"} (last rows))))))
+
+(deftest stub-tabs-have-placeholders
+  (is (= [{:type :note :s "No injuries"}]        (detail/health-rows nil {})))
+  (is (= [{:type :note :s "Unarmed, no apparel"}] (detail/gear-rows  nil {})))
+  (is (= [{:type :note :s "No relationships"}]    (detail/social-rows nil {}))))
+
+(deftest rows-dispatches-by-tab-id
+  (let [pawn {:kind :pawn :name "X" :needs {:food 0.9}}]
+    (is (= (detail/bio-rows   nil pawn) (detail/rows nil pawn :bio)))
+    (is (= (detail/needs-rows nil pawn) (detail/rows nil pawn :needs)))
+    (testing "an unknown tab id falls back to the first tab (reload-safe)"
+      (is (= (detail/bio-rows nil pawn) (detail/rows nil pawn :bogus))))))
+
+(deftest tabs-registry-is-complete
+  (is (= [:bio :needs :health :gear :social] (mapv :id detail/tabs))
+      "five ordered tabs; Health/Gear/Social are stubs until their phases"))

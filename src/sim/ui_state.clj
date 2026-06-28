@@ -36,7 +36,8 @@
          :mode            :select   ; :select | :zone-stockpile | :build | :build-door | :deconstruct
          :drag            nil        ; in-progress placement rect {:start [tx ty] :current [tx ty]}
          :build-menu-open nil        ; expanded build-menu category id (nil = collapsed)
-         :work-tab-open?  false}))   ; is the Work-priorities tab showing?
+         :work-tab-open?  false       ; is the Work-priorities tab showing?
+         :detail-tab      :bio}))     ; active tab of the selection detail pane
 
 (defn camera [] (:camera @ui-state))
 
@@ -164,6 +165,18 @@
   "Flip the Work tab open/closed. Returns the new boolean."
   []
   (:work-tab-open? (swap! ui-state update :work-tab-open? not)))
+
+(defn detail-tab
+  "Active tab id of the selection detail pane (sim.ui.detail-pane). View state;
+   defaults to :bio when absent (reload/reset-safe)."
+  []
+  (:detail-tab @ui-state :bio))
+
+(defn set-detail-tab!
+  "Set the active detail-pane tab; returns it."
+  [id]
+  (swap! ui-state assoc :detail-tab id)
+  id)
 
 (defn pan!
   "Shift the camera center by [dx dy] world units."

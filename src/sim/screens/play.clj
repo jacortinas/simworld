@@ -18,6 +18,7 @@
    [sim.ui.time-controls                :as time-controls]
    [sim.ui.build-menu                   :as build-menu]
    [sim.ui.work-tab                     :as work-tab]
+   [sim.ui.detail-pane                  :as detail-pane]
    [sim.ui.inspect-panel                :as inspect-panel]
    [sim.render.cull                     :as cull]
    [sim.render.layers.terrain           :as terrain]
@@ -139,6 +140,10 @@
     ;; Top-left Work tab: a toggle button + (when open) the pawns x work-types
     ;; priority grid (RimWorld's Work tab). Reads per-pawn :work-priorities.
     (work-tab/draw batch font pixel world)
+    ;; Bottom-left selection detail pane (RimWorld's inspect pane): tabs (Bio /
+    ;; Needs / ...) for the selected PAWN. Drawn after the build menu so it sits on
+    ;; top in the shared bottom-left corner; no-op when no pawn is selected.
+    (detail-pane/draw batch font pixel world)
     ;; Bottom-right hover inspect panel: reads (ui/hover), draws under the UI
     ;; cam like the HUD. No-op when nothing is hovered.
     (inspect-panel/draw batch font pixel world)
@@ -160,6 +165,10 @@
     ;; bar (bottom). Both sit ON TOP of the world, so they eat the click before
     ;; it can become a world command, the input-side mirror of their z-order.
     :on-ui-click        (fn [x y] (or (time-controls/click! x y)
+                                      ;; the detail pane sits on top in the bottom-
+                                      ;; left, so it gets first dibs there (over the
+                                      ;; build menu) and swallows clicks within it.
+                                      (detail-pane/click! x y)
                                       (build-menu/click! x y)
                                       (work-tab/click! x y)
                                       (hud/click! x y)))

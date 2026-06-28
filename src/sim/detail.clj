@@ -1,0 +1,119 @@
+(ns sim.detail
+  "Pure content for the pawn details pane (sim.ui.detail-pane). Each TAB is a
+   (world, pawn) -> [row ...] producer, where a ROW is a tiny vocabulary the GL
+   view interprets:
+
+     {:type :text   :s s}              a plain line
+     {:type :header :s s}              a section heading
+     {:type :note   :s s}              a dim secondary line (e.g. a thought)
+     {:type :bar    :label s :frac f}  a 0..1 meter with a caption
+
+   So the GL pane stays a dumb interpreter and the CONTENT is headless-tested, the
+   same split as sim.inspect / sim.ui.inspect-panel. Tabs are DATA (`tabs`): a later
+   phase fills a stub (Health/Gear/Social) by swapping that tab's :rows fn, with no
+   change to the shell. Depends only on sim.defs + sim.mood (pure)."
+  (:require
+   [clojure.string :as str]
+   [sim.defs :as defs]
+   [sim.mood :as mood]))
+
+(set! *warn-on-reflection* true)
+
+;; --- row constructors (the vocabulary) ------------------------------------
+
+(defn- text   [s] {:type :text   :s s})
+(defn- header [s] {:type :header :s s})
+(defn- note   [s] {:type :note   :s s})
+(defn- bar
+  [label frac]
+  {:type :bar :label label :frac (-> (double frac) (max 0.0) (min 1.0))})
+
+(defn- pct-offset
+  "A mood offset as a signed percent string: -0.12 -> \"-12%\", 0.06 -> \"+6%\"."
+  [o]
+  (let [n (long (Math/round (* 100.0 (double o))))]
+    (str (when (pos? n) "+") n "%")))
+
+;; --- Bio tab --------------------------------------------------------------
+
+(defn- passion-mark
+  "Trailing marker for a skill's passion: major **, minor *, none ''."
+  [passion]
+  (case passion :major " **" :minor " *" ""))
+
+(defn- skill-line
+  "'<Label> <level><passion>' for skill `sk` on the pawn."
+  [pawn sk]
+  (let [{:keys [level passion]} (get-in pawn [:skills sk])]
+    (str (:label (defs/skill sk) (name sk)) " " (long (or level 0)) (passion-mark passion))))
+
+(defn bio-rows
+  "Identity rows for a pawn: name, gender/age, backstories, traits, skills. A bare
+   (un-generated) pawn yields just its name; every absent field is skipped, so this
+   degrades cleanly."
+  [_world pawn]
+  (let [g   (some-> (:gender pawn) name)
+        age (:age pawn)
+        cb  (some-> (defs/backstory (get-in pawn [:backstory :childhood])) :title)
+        ab  (some-> (defs/backstory (get-in pawn [:backstory :adulthood])) :title)
+        trs (->> (:traits pawn) (keep #(:label (defs/trait %))) sort)
+        sks (->> (:skills pawn) keys sort)]
+    (vec
+     (concat
+      [(text (:name pawn))]
+      (when (and g age) [(text (str g ", " age))])
+      (when cb [(text (str "Childhood: " cb))])
+      (when ab [(text (str "Adulthood: " ab))])
+      (when (seq trs) (cons (header "Traits") (map text trs)))
+      (when (seq sks) (cons (header "Skills") (map #(text (skill-line pawn %)) sks)))))))
+
+;; --- Needs tab ------------------------------------------------------------
+
+(def ^:private need-order
+  "Needs shown, in display order (a stable, content-light list for MVP)."
+  [[:food "Food"] [:rest "Rest"] [:recreation "Recreation"]])
+
+(defn needs-rows
+  "Need meters, then a Mood meter, then one dim note per active situational thought
+   ('Hungry  -12%'); 'Content' when nothing is pressing. The RimWorld Needs tab's
+   mood breakdown, in miniature."
+  [world pawn]
+  (let [thoughts (mood/active-thoughts world pawn)
+        m        (mood/mood world pawn)]
+    (vec
+     (concat
+      [(header "Needs")]
+      (map (fn [[k label]] (bar label (double (get-in pawn [:needs k] 1.0)))) need-order)
+      [(header "Mood")
+       (bar (str "Mood " (long (Math/round (* 100.0 m))) "%") m)]
+      (if (seq thoughts)
+        (map (fn [t] (note (str (:label t) "  " (pct-offset (:offset t))))) thoughts)
+        [(note "Content")])))))
+
+;; --- Stub tabs (Phases 2/3/4 replace these :rows fns) ---------------------
+
+(defn health-rows [_world _pawn] [(note "No injuries")])
+(defn gear-rows   [_world _pawn] [(note "Unarmed, no apparel")])
+(defn social-rows [_world _pawn] [(note "No relationships")])
+
+;; --- Tab registry (DATA) --------------------------------------------------
+
+(def tabs
+  "Ordered detail tabs. Each {:id :label :rows (world pawn)->rows}. Adding/filling a
+   tab is a data edit; the GL pane never changes."
+  [{:id :bio    :label "Bio"    :rows bio-rows}
+   {:id :needs  :label "Needs"  :rows needs-rows}
+   {:id :health :label "Health" :rows health-rows}
+   {:id :gear   :label "Gear"   :rows gear-rows}
+   {:id :social :label "Social" :rows social-rows}])
+
+(defn tab
+  "The tab spec for `id`, or nil."
+  [id]
+  (first (filter #(= id (:id %)) tabs)))
+
+(defn rows
+  "Rows for tab `tab-id` over (world, pawn). An unknown/absent id falls back to the
+   first tab (reload-safe), so the pane always has content."
+  [world pawn tab-id]
+  ((:rows (or (tab tab-id) (first tabs))) world pawn))
