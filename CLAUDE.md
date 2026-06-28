@@ -155,6 +155,23 @@ namespaces (the directory rename happened early, never use `colony.*`).
   mood meter, thought list, break banner), Health/Gear/Social are stub tabs that
   Phases 2-4 fill. See `.context/specs/2026-06-26-living-colonists.md` and
   `2026-06-27-pawn-details-pane-design.md`.
+- **Roofs + indoors/outdoors (the shelter layer).** A stored, saved `:roof-grid`
+  (`nil`/`:thin`/`:thick`, mirroring the tile grid) is AUTHORITATIVE state, not a
+  projection: mining a rock cell leaves its `:thick` roof overhead, so roof DIVERGES
+  from terrain (the fog `revealed`-mask reasoning). `sim.roof` exposes
+  `roofed?`/`indoors?`/`outdoors?`, the shelter signal that supersedes the wall-based
+  `sim.rooms/enclosed?`; worldgen seeds `:thick` over natural rock. Auto-roof
+  (`sim.roof-plan`): enclosed rooms roof themselves (a sealed house becomes indoors)
+  via a `:build-roof` Construction WorkGiver. Player controls: Roof Area + No Roof
+  designators (Architect Zone tab); No Roof suppresses auto-roof and tears down via
+  `:remove-roof`. Support + collapse (`sim.roof-support`/`sim.roof-collapse`): a roof
+  needs a holder (wall/rock = a PathGrid blocker) within 6 cells, so pending-roof
+  intersects the SUPPORTED set (no unbuildable roof; a too-large room keeps an open
+  courtyard center), and removing a holder (deconstruct/mine) caves in stranded roof
+  with rubble + a `:roof-collapse` mood hit. An `F4` overlay plus a top-right
+  toggle-button row (`sim.ui.overlay-toggles`, exposing the path/region/grid/room/roof
+  overlays as RimWorld-style buttons) surface it. See
+  `.context/specs/2026-06-27-roofs-and-roofing-design.md`.
 
 ## Load-bearing architectural decisions
 
@@ -353,6 +370,25 @@ namespaces (the directory rename happened early, never use `colony.*`).
   interpreter (the `sim.inspect`/`inspect-panel` split, but selection-driven and it
   CONSUMES clicks for tab switches). Tabs are DATA (`detail/tabs`), so a later phase
   fills a stub (Health/Gear/Social) by swapping ONE `:rows` fn, the shell untouched.
+- **Roofs are STORED, not derived (the one exception to the pure-projection rule).**
+  fog/regions/pathgrid/rooms are pure projections of the grid; the roof grid is NOT,
+  because mining a rock cell leaves its `:thick` roof overhead, so roof state diverges
+  from terrain the moment you mine. It lives in the world (`:roof-grid`) and saves with
+  it, like a player-knowledge fog mask. Only the auto-roof PLAN (`sim.roof-plan`) and
+  the support field (`sim.roof-support`) are pure functions on top. `indoors? =
+  roofed?` supersedes the wall-based `sim.rooms/enclosed?` for shelter (a walled
+  unroofed courtyard is OUTDOORS; a mined-out mountain interior is INDOORS).
+- **Roof support reuses the PathGrid; collapse fires ONLY on removal.** A roof holder
+  (wall or rock) is exactly a PathGrid IMPASSABLE cell, so `sim.roof-support` floods a
+  support field from the pathgrid blockers (memoized on PathGrid identity, no new
+  state). Because `sim.roof-plan/pending-cells` intersects the SUPPORTED set, a pawn
+  never builds roof that would fall (and a room too big to support keeps an open
+  courtyard center), so the ONLY way roof becomes unsupported is a holder vanishing.
+  That makes the normal-band `sim.roof-collapse` scan a no-op in steady state and a
+  cave-in the signature of over-mining: it clears stranded roof, drops rubble, and
+  rattles pawns under it with a `:roof-collapse` memory thought (the mood system was
+  already the consequence channel). It logs `:crushed` pawn ids for the Phase 2 health
+  crush-damage hook. Determinism holds: sorted collapse order, no new RNG.
 
 ## Clojure gotchas we've already paid for
 
@@ -618,7 +654,8 @@ old compiled loop body until `start!` respawns it.
   and ui-state atoms. left-click = cycle-select; right-click = move order
   (pawns only); `can-build-wall?`/`build-wall!`/`deconstruct-wall!` (build mode)
 - `src/sim/input.clj`: InputAdapter proxy (mouse/keys → commands + pause +
-  backtick→debug + `F1`/`F2`→region/pathgrid overlays + mouse-move→hover).
+  backtick→debug + `F1`/`F2`/`F3`/`F4`→region/pathgrid/rooms/roof overlays (also a
+  top-right toggle-button row, `sim.ui.overlay-toggles`) + mouse-move→hover).
   Placement modes are NOT hand-branched here anymore: a `tool-keys` map enters a
   mode and the left-press/drag/commit/cancel all dispatch through the `sim.tools`
   registry. Add a tool = a `tools/by-mode` entry + one `tool-keys` line; the proxy
@@ -667,6 +704,24 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/layers/fog.clj`: opaque-dark overlay over the fogged cells in the
   cull bounds (pure `fogged-cells` + untested GL fill). Drawn just above terrain.
   Also baked into `sim.render.snapshot` (same layer order) for headless eyeballing.
+- `src/sim/roof.clj`: the STORED, SAVED roof grid (`nil`/`:thin`/`:thick`, mirroring
+  the tile grid) + `roofed?`/`indoors?`/`outdoors?` (the shelter signal). Authoritative
+  state, NOT a projection (roof diverges from terrain when you mine). Depends on tile.
+- `src/sim/roof_plan.clj`: PURE auto-roof planner: `pending-cells` (enclosed rooms +
+  manual area, minus no-roof, minus roofed, minus UNSUPPORTED) and `removal-cells`
+  (thin roof inside a no-roof area). `enclosed-cells` memoized on rooms-index identity.
+  Depends on roof/rooms/roof-support.
+- `src/sim/roof_support.clj`: PURE support field, a 6-step flood from the PathGrid's
+  IMPASSABLE cells (walls + rock are the holders), memoized on PathGrid identity;
+  `supported?` / `unsupported-roof-cells`.
+- `src/sim/roof_collapse.clj`: the cave-in (normal-band system, self-throttled): clears
+  stranded roof, drops stone rubble, rattles crushed pawns with a `:roof-collapse`
+  thought; logs `:crushed` ids for the future health crush-damage hook.
+- `src/sim/render/layers/roof.clj`: `F4` roof overlay (thick = slate, thin = tan);
+  `src/sim/render/layers/roof_designation.clj`: roof-area (tan) / no-roof (red) tints.
+- `src/sim/ui/overlay_toggles.clj`: top-right overlay toggle-button row
+  (paths/regions/grid/rooms/roof); the backtick/F1-F4 keys stay as shortcuts. Pure
+  `button-rects`/`hit-id` core (headless-tested), GL `draw`/`click!` edge.
 - `src/sim/render.clj`: terminal renderer (REPL path-viz only now)
 - `dev/user.clj`: REPL helpers (`go!`/`halt!`/`restart!`, `status`,
   spawn-*, assign-*, log, `debug!`, etc.)
