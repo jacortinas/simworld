@@ -136,6 +136,25 @@ namespaces (the directory rename happened early, never use `colony.*`).
   reachability gate digs the reachable rim first, revealing inward. KNOWN LEAK: a
   fully-enclosed pocket of OPEN terrain inside a mountain shows through (the local
   rule only looks one cell out); a region-reachability fog would close it, deferred.
+- **Living Colonists (Phase 1 of the story-generator roadmap): identity, stats,
+  mood, mental breaks.** Pawns are now PEOPLE, not tokens. `sim.pawngen` rolls a
+  deterministic identity (name/gender/age/backstory/traits/skills+passions from
+  the `names`/`traits`/`skills`/`backstories` defs). `sim.stats` derives numbers
+  (`:move-speed`, `:work-speed-global`) as pure `base + trait offsets` (movement +
+  construction read them). `sim.mood` is a pure 0..1 aggregate (like stats, never
+  stored): `clamp(base + situational offsets + memory-thought offsets + trait
+  shift)`. SITUATIONAL thoughts are code detectors over current state (Hungry/
+  Starving today); MEMORY thoughts are stored, decaying mood memories of past
+  events (`:thoughts [{:def :age}]` on the pawn, resolved against `thoughts.edn`,
+  aged on the rare band, dropped at `:duration`) -- `:ate-food` and `:catharsis`
+  ship. `sim.mental` runs MENTAL BREAKS: a mood at/below threshold risks a seeded
+  rare-band break that interrupts work and makes the pawn wander aimlessly, ending
+  in a `:catharsis` thought. All of it surfaces in the new tabbed **details pane**
+  (`sim.ui.detail-pane` + the pure `sim.detail`): selecting a pawn opens Bio /
+  Needs / Health / Gear / Social tabs; Bio + Needs are live (identity, need bars,
+  mood meter, thought list, break banner), Health/Gear/Social are stub tabs that
+  Phases 2-4 fill. See `.context/specs/2026-06-26-living-colonists.md` and
+  `2026-06-27-pawn-details-pane-design.md`.
 
 ## Load-bearing architectural decisions
 
@@ -205,10 +224,10 @@ namespaces (the directory rename happened early, never use `colony.*`).
   (hungry pawn → nearest reservable food → consume, refill `:food` to 1.0), haul
   (idle pawn → nearest reservable loose item → nearest stockpile cell, between
   eat and wander in priority), and wander (go-to a random nearby cell). The
-  hunger threshold is content (`needs.edn :food :seek-below`). NOT yet built: a
-  constant/reflex tree for mid-job interrupts, `PrioritySorter` (float-ranked
-  children), and a WorkType priority matrix (give-haul re-homes into it as a
-  WorkGiver unchanged).
+  hunger threshold is content (`needs.edn :food :seek-below`). The reflex slot now
+  carries `in-mental-break?` ABOVE `hungry?` (mid-job interrupts, via `sim.mental`),
+  and the WorkType priority matrix shipped. NOT yet built: a `PrioritySorter`
+  (float-ranked children).
 - **`advance` returns a *world*, not a pawn.** Pickup/drop need to touch
   both the pawn AND the item; returning a world makes that natural. Don't
   revert this, every job since haul depends on it.
@@ -307,6 +326,33 @@ namespaces (the directory rename happened early, never use `colony.*`).
   live. Two captured-once exceptions: values injected into the input proxy
   (wrap them as `(fn [x y] (hud/click! x y))`), and the `run-loop!` body
   itself (loop edits need `(restart!)`, not just `:reload-all`).
+- **Derived numbers are pure, never stored.** `sim.stats` and `sim.mood` are both
+  `(world/pawn) -> number`, recomputed on read (the `sim.reservation` discipline,
+  one layer up): nothing to keep in sync, nothing to save, can't go stale. A stat
+  is `base + Σ trait offsets`; mood is `clamp(base + situational + memory + trait)`.
+  Grow a registry only when a value gains a real consumer (the value-per-cost rule).
+- **Memory thoughts: plain pawn state + one writer + refresh-not-stack.** A memory
+  thought is `{:def :age}` on the pawn's `:thoughts`; the def (`thoughts.edn`) holds
+  the `:mood-offset` + `:duration`. ALL writes go through `sim.mood/add-thought`
+  (refresh the timer if the def is already present, else append), called from BOTH
+  execution models: the delta-shaped `:eat` job emits an `:assoc-in [:thoughts]` op
+  computed from world-so-far, and world-threading `sim.mental` calls it directly.
+  Aging is a rare-band system (`age-thoughts`), same cadence as needs decay. State
+  is plain, so it saves for free.
+- **Mental breaks are a true interrupt via the reserved reflex slot.** `sim.mental`
+  owns WHEN (a rare-band trigger: seeded roll while mood is low, flips a
+  `:mental-state` flag, drops any carried item, clears the job); the think-tree's
+  reflex slot owns WHAT (`in-mental-break?` above `hungry?` routes a flagged pawn to
+  the wander giver, preempting even eating). The trigger runs BEFORE
+  `advance-jobs`/`redeliberate`, so the cleared job and the reflex reassignment land
+  the same tick (no idle gap). No new job type; the break IS "keep wandering while
+  flagged." Clearing the job auto-releases the reservation (release is a non-event).
+- **The details pane is a tab registry over a row vocabulary.** `sim.detail` is the
+  PURE content core: each tab is a `(world/pawn) -> [row ...]` producer over a tiny
+  vocabulary (`:text`/`:header`/`:note`/`:bar`); `sim.ui.detail-pane` is the dumb GL
+  interpreter (the `sim.inspect`/`inspect-panel` split, but selection-driven and it
+  CONSUMES clicks for tab switches). Tabs are DATA (`detail/tabs`), so a later phase
+  fills a stub (Health/Gear/Social) by swapping ONE `:rows` fn, the shell untouched.
 
 ## Clojure gotchas we've already paid for
 
@@ -481,11 +527,12 @@ old compiled loop body until `start!` respawns it.
 
 - `src/sim/defs.clj`: the Def DB: `defonce` content registry loaded from
   `resources/defs/*.edn` at ns-load, spec-validated. Lookups `terrain`/
-  `material`/`need`/`need-decay`/`thing`/`ids`; `load!`/`load-sources!` (the mod seam).
-  NOT in the world; NOT saved.
-- `resources/defs/{terrain,materials,needs,things}.edn`: game content (move-cost/
-  passable?/char; weight/char; per-need decay; per-type construction templates,
-  kind, ticker-type, starting needs, move-ticks, material). Edit + `(reload-defs!)` to retune.
+  `material`/`need`/`need-decay`/`thing`/`thought`/`trait`/`skill`/`backstory`/
+  `name-pool`/`ids`; `load!`/`load-sources!` (the mod seam). NOT in the world; NOT saved.
+- `resources/defs/{terrain,materials,needs,things,thoughts,traits,skills,backstories,names}.edn`:
+  game content (move-cost/passable?/opaque?/char; weight/char; per-need decay; per-type
+  construction templates; memory-thought mood-offset+duration; trait stat/mood offsets +
+  conflicts; skill labels; backstories; name pools). Edit + `(reload-defs!)` to retune.
 - `src/sim/world.clj`: the atom + initial-state shape (incl. the derived
   `:schedule` and `:kinds` indexes)
 - `src/sim/simulation.clj`: the pure tick function + band-system defs/registration
@@ -548,7 +595,25 @@ old compiled loop body until `start!` respawns it.
   `sim.think` then `job/assign`s the result; rare-throttled by the caller)
 - `src/sim/log.clj`: debug log helpers (append/recent/of-type/for-pawn)
 - `src/sim/inspect.clj`: PURE tile inspection: `describe-tile` (concept-line
-  strings), `selectable-at` (entities on a tile, sorted by id). Headless-tested.
+  strings incl. a pawn mood line), `selectable-at` (entities on a tile, sorted by
+  id). Headless-tested.
+- `src/sim/pawngen.clj`: PURE deterministic colonist generation (`generate`/`pawn`):
+  rolls name/gender/age/backstory/traits/skills+passions over a seeded `sim.rng`
+  stream, so a same-seed colony reproduces. Draws over SORTED def ids.
+- `src/sim/stats.clj`: PURE derived pawn stats (`stat`): `base + Σ trait offsets`,
+  floored, never stored. `:move-speed` (feeds `sim.movement`) + `:work-speed-global`
+  (feeds construction/mining) today; grow the registry per real consumer.
+- `src/sim/mood.clj`: PURE derived mood (`mood` -> 0..1) + thought machinery:
+  `situational` (code detectors, Hungry/Starving), `active-thoughts`,
+  `memory-thoughts`/`add-thought`/`age-thoughts` (the stored decaying `:thoughts`).
+  Depends only on `sim.defs`. Never stored.
+- `src/sim/mental.clj`: mental breaks: `mental-break-system` (rare-band trigger +
+  countdown), `should-break?` (seeded roll while mood low), `start-break` (interrupt:
+  drop carried + clear job + flag), `break-label`. Sets `:mental-state` on the pawn;
+  the `sim.think` reflex routes the behavior.
+- `src/sim/detail.clj`: PURE details-pane content: per-tab `(world pawn) -> [row]`
+  producers over the `:text`/`:header`/`:note`/`:bar` row vocabulary, plus the `tabs`
+  registry (Bio/Needs live, Health/Gear/Social stubs). Headless-tested.
 - `src/sim/command.clj`: player commands; the one bridge between the world
   and ui-state atoms. left-click = cycle-select; right-click = move order
   (pawns only); `can-build-wall?`/`build-wall!`/`deconstruct-wall!` (build mode)
@@ -565,12 +630,17 @@ old compiled loop body until `start!` respawns it.
   behavior is DATA, so a new verb (mine/chop/floor) is a registry entry, not edits
   across sim.input. `:select` is the default fall-through, not a tool.
 - `src/sim/ui_state.clj`: camera + `:selected` (any kind) + `:hover` + `:mode` +
-  `:debug?`/`:debug-regions?`/`:debug-pathgrid?` view-state (plain data);
-  `selected`/`select!`, `hover`/`set-hover!`, `debug?`/`toggle-debug!` (+ the
-  region/pathgrid toggles)
+  `:detail-tab` + `:debug?`/`:debug-regions?`/`:debug-pathgrid?` view-state (plain
+  data); `selected`/`select!`, `hover`/`set-hover!`, `detail-tab`/`set-detail-tab!`,
+  `debug?`/`toggle-debug!` (+ the region/pathgrid toggles)
 - `src/sim/ui/hud.clj`: HUD widgets: bounds + draw + click (the pause button)
 - `src/sim/ui/inspect_panel.clj`: bottom-right hover inspect panel (GL view of
   `sim.inspect`; untested `draw`)
+- `src/sim/ui/detail_pane.clj`: bottom-left SELECTION detail pane (RimWorld's
+  inspect pane): tab buttons + the active tab's rows for the selected pawn. Pure
+  geometry (`layout`/`hit-tab`) headless-tested; `draw`/`click!` are the GL edge.
+  Reads `ui/selected` + `ui/detail-tab`; CONSUMES tab-switch clicks (unlike the
+  hover panel). Content comes from the pure `sim.detail`.
 - `src/sim/render/gdx.clj`: libGDX window, layer compositor, HUD draw, input wiring
 - `src/sim/render/sprites.clj`: 32rogues sheet loading + cached region lookup + cell maps
 - `src/sim/render/interp.clj`: PURE render-time `draw-pos`: lerps a gliding
