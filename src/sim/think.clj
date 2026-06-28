@@ -15,6 +15,7 @@
    [sim.regions     :as regions]
    [sim.reservation :as reservation]
    [sim.rng         :as rng]
+   [sim.roof-plan   :as roof-plan]
    [sim.tile        :as tile]
    [sim.zone        :as zone]))
 
@@ -238,6 +239,38 @@
       (let [[cell stand] (first (sort-by (fn [[c _]] [(manhattan pos c) c]) candidates))]
         (job/mine cell stand)))))
 
+(defn- give-roof
+  "Among cells that WANT a roof (auto-roof over enclosed rooms + the manual roof
+   area, not yet roofed; sim.roof-plan/pending-cells) this pawn can RESERVE and
+   REACH, pick the nearest and mint a :build-roof job standing on that cell. Nil
+   when nothing needs roofing or none is reachable, so the tree falls through.
+   RimWorld's BuildRoof WorkGiver, a Construction job."
+  [world pawn]
+  (let [pos     (:pos pawn)
+        pending (roof-plan/pending-cells world)]
+    (when (seq pending)
+      (let [claims (reservation/claims world)
+            cells  (filter #(and (reservation/reservable? claims % (:id pawn))
+                                 (regions/reachable? world pos %))
+                           pending)]
+        (when (seq cells)
+          (job/build-roof (first (sort-by (fn [c] [(manhattan pos c) c]) cells))))))))
+
+(defn- give-unroof
+  "Among thin-roofed cells the player marked No-Roof (sim.roof-plan/removal-cells)
+   this pawn can RESERVE and REACH, pick the nearest and mint a :remove-roof job.
+   The teardown twin of give-roof; also a Construction job."
+  [world pawn]
+  (let [pos     (:pos pawn)
+        removal (roof-plan/removal-cells world)]
+    (when (seq removal)
+      (let [claims (reservation/claims world)
+            cells  (filter #(and (reservation/reservable? claims % (:id pawn))
+                                 (regions/reachable? world pos %))
+                           removal)]
+        (when (seq cells)
+          (job/remove-roof (first (sort-by (fn [c] [(manhattan pos c) c]) cells))))))))
+
 (def ^:const ^:private wander-radius 5)
 
 (defn- wander-target
@@ -298,6 +331,8 @@
   {::eat           give-eat
    ::construct     give-construct
    ::deliver       give-deliver
+   ::roof          give-roof
+   ::unroof        give-unroof
    ::mine          give-mine
    ::chop          give-chop
    ::haul          give-haul
@@ -327,7 +362,7 @@
    WITHIN a priority level. Each work type is a group of givers tried top-to-bottom
    (RimWorld's WorkType -> WorkGivers). Add a work type here (then add its giver):
    Mine/Grow/Cook slot in unchanged."
-  [{:id :build :label "Build" :givers [::construct ::deliver]}
+  [{:id :build :label "Build" :givers [::construct ::deliver ::roof ::unroof]}
    {:id :mine  :label "Mine"  :givers [::mine]}
    {:id :chop  :label "Chop"  :givers [::chop]}
    {:id :haul  :label "Haul"  :givers [::haul]}])

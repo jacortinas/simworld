@@ -18,6 +18,7 @@
    [sim.defs          :as defs]
    [sim.entity        :as entity]
    [sim.fog           :as fog]
+   [sim.roof          :as roof]
    [sim.tile          :as tile]
    [sim.zone          :as zone]
    [sim.render.interp :as interp])
@@ -101,6 +102,23 @@
         (when (fog/fogged? grid x y)
           (let [[px py] (cell-top-left x y ts height)]
             (.fillRect g px py ts ts)))))))
+
+(def ^:private thick-roof-color (Color. 76 87 117 110))   ; cool slate, matches the GL roof layer
+(def ^:private thin-roof-color  (Color. 199 163 102 95))   ; warm tan (constructed)
+
+(defn- draw-roof
+  "Roof (indoor/outdoor) overlay: tint roofed cells, :thick vs :thin distinctly.
+   OFF by default (a dev-validation aid); enable with {:roofs? true}. Mirrors the
+   GL roof layer, drawn just above fog."
+  [^java.awt.Graphics2D g world ts height]
+  (when-let [rg (:roof-grid world)]
+    (let [width (long (:width rg))]
+      (dotimes [y height]
+        (dotimes [x width]
+          (when-let [v (roof/roof-at rg x y)]
+            (let [[px py] (cell-top-left x y ts height)]
+              (.setColor g (if (= v :thick) thick-roof-color thin-roof-color))
+              (.fillRect g px py ts ts))))))))
 
 (defn- draw-zones [^java.awt.Graphics2D g world ts height]
   (.setColor g (Color. 230 210 60 70))
@@ -196,12 +214,13 @@
       (.drawString g ^String (str label) (+ x 5) (+ top (- h 7))))))
 
 (defn render-image
-  "Rasterize `world` to a BufferedImage. opts: {:tile-px N :ui-rects [...]}.
+  "Rasterize `world` to a BufferedImage. opts: {:tile-px N :ui-rects [...] :roofs? bool}.
    :ui-rects (optional) is a seq of {:rect [x y w h] :label :fill [r g b a]} UI
-   button-specs drawn over the world, for validating UI overlays by eye. Pure;
+   button-specs drawn over the world, for validating UI overlays by eye.
+   :roofs? (optional) tints roofed cells (indoor/outdoor; thick vs thin). Pure;
    opens no window. The layer order mirrors the GL compositor."
   (^BufferedImage [world] (render-image world {}))
-  (^BufferedImage [world {:keys [tile-px ui-rects] :or {tile-px default-tile-px}}]
+  (^BufferedImage [world {:keys [tile-px ui-rects roofs?] :or {tile-px default-tile-px}}]
    (let [grid   (:grid world)
          width  (long (:width grid))
          height (long (:height grid))
@@ -211,6 +230,7 @@
      (.setRenderingHint g RenderingHints/KEY_ANTIALIASING RenderingHints/VALUE_ANTIALIAS_ON)
      (draw-terrain   g world ts height)
      (draw-fog       g world ts height)
+     (when roofs? (draw-roof g world ts height))
      (draw-zones     g world ts height)
      (draw-items     g world ts height)
      (draw-buildings g world ts height)

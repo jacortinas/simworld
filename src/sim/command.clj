@@ -295,6 +295,49 @@
   (swap! world/world mark-mine start current false)
   nil)
 
+(defn- mark-passable-cells
+  "Pure: add (`on?` true) / remove (false) the rect's in-bounds PASSABLE cells in
+   the world-level set at `set-key`. Shared by the roof-area / no-roof designators
+   (a roof sits over a walkable floor, so the gesture ignores walls/rock)."
+  [w set-key start current on?]
+  (let [{:keys [width height] :as grid} (:grid w)]
+    (reduce (fn [w [x y :as cell]]
+              (cond
+                (not (and (tile/in-bounds? width height x y)
+                          (tile/passable? (tile/tile-at grid x y)))) w
+                on?   (update w set-key (fnil conj #{}) cell)
+                :else (update w set-key (fnil disj #{}) cell)))
+            w
+            (zone/cells-in-rect start current))))
+
+(defn designate-roof!
+  "Mark every passable cell in the dragged rectangle as a manual ROOF area
+   (:roof-cells): a pawn with Build work roofs them even if they are not an
+   enclosed room (open or pillar builds)."
+  [start current]
+  (swap! world/world mark-passable-cells :roof-cells start current true)
+  nil)
+
+(defn cancel-roof!
+  "Clear the roof-area designation in the rectangle: the shift-drag erase twin."
+  [start current]
+  (swap! world/world mark-passable-cells :roof-cells start current false)
+  nil)
+
+(defn designate-no-roof!
+  "Mark every passable cell in the dragged rectangle as a NO-ROOF area
+   (:no-roof-cells, RimWorld's Remove Roof): suppresses auto-roof there and queues
+   any existing thin roof for teardown by a pawn."
+  [start current]
+  (swap! world/world mark-passable-cells :no-roof-cells start current true)
+  nil)
+
+(defn cancel-no-roof!
+  "Clear the no-roof designation in the rectangle: the shift-drag erase twin."
+  [start current]
+  (swap! world/world mark-passable-cells :no-roof-cells start current false)
+  nil)
+
 (defn cycle-work-priority!
   "Cycle pawn `pawn-id`'s priority for work-type `wt-id` to the next value
    (think/next-priority: 1->2->3->4->off->1). The Work-tab click verb; the

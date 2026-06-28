@@ -14,6 +14,7 @@
    [gridnoise.noise :as noise]
    [gridnoise.grid  :as grid]
    [sim.tile        :as tile]
+   [sim.roof        :as roof]
    [sim.entity      :as entity]))
 
 (set! *warn-on-reflection* true)
@@ -172,6 +173,14 @@
                        world stone)]
     (assoc state :world world)))
 
+(defn roof-pass
+  "Roof phase: seed the world's :roof-grid with :thick over every opaque rock
+   cell (overhead mountain), so a freshly-generated mountain reads INDOORS and a
+   mined-out interior stays roofed (the roof persists when the rock below is dug
+   out). Runs AFTER the terrain phase has settled. Reads/writes only :world."
+  [state]
+  (assoc-in state [:world :roof-grid] (roof/from-grid (:grid (:world state)))))
+
 ;; --- pipeline ------------------------------------------------------------
 
 (defn init-state
@@ -191,7 +200,7 @@
    clearing-pass carves the open spawn) then detail phase (scatter-pass adds
    entities). The pipeline is DATA -- add/remove/reorder by editing this vector, or
    override per-call with the :passes opt."
-  [base-pass clearing-pass scatter-pass])
+  [base-pass clearing-pass scatter-pass roof-pass])
 
 (defn generate
   "Pure: (world opts) -> world'. Runs the pipeline (or opts :passes) by

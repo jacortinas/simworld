@@ -120,6 +120,7 @@
               Input$Keys/F1     (do (ui/toggle-debug-regions?) true)     ; toggle region overlay
               Input$Keys/F2     (do (ui/toggle-debug-pathgrid?) true)    ; toggle pathgrid overlay
               Input$Keys/F3     (do (ui/toggle-debug-rooms?) true)       ; toggle rooms overlay
+              Input$Keys/F4     (do (ui/toggle-debug-roof?) true)        ; toggle roof (indoor/outdoor) overlay
               ;; Escape is context-sensitive (RimWorld backs out a level at a time):
               ;; disarm the active tool first, then collapse an open build-menu
               ;; category, and only with neither active does it open the pause menu.

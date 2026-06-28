@@ -2,7 +2,7 @@
   "The :play screen. Draws the world (terrain -> fog -> zones -> flora ->
    chop-overlay -> mine-overlay -> items -> buildings -> blueprints -> pawns ->
    selection box -> debug overlay -> debug-regions -> debug-pathgrid -> debug-rooms
-   -> build-cursor) under the world cam, then the HUD + hover inspect panel under
+   -> roof -> build-cursor) under the world cam, then the HUD + hover inspect panel under
    the UI cam.
    This is the body that USED to live in sim.render.gdx/render.
 
@@ -16,6 +16,7 @@
    [sim.ui-state                        :as ui]
    [sim.ui.hud                          :as hud]
    [sim.ui.time-controls                :as time-controls]
+   [sim.ui.overlay-toggles              :as overlay-toggles]
    [sim.ui.build-menu                   :as build-menu]
    [sim.ui.work-tab                     :as work-tab]
    [sim.ui.detail-pane                  :as detail-pane]
@@ -27,6 +28,7 @@
    [sim.render.layers.flora             :as flora-layer]
    [sim.render.layers.chop-overlay      :as chop-overlay-layer]
    [sim.render.layers.mine-overlay      :as mine-overlay-layer]
+   [sim.render.layers.roof-designation  :as roof-designation-layer]
    [sim.render.layers.items             :as items-layer]
    [sim.render.layers.buildings         :as buildings-layer]
    [sim.render.layers.blueprints        :as blueprints-layer]
@@ -36,6 +38,7 @@
    [sim.render.layers.debug-regions     :as debug-regions-layer]
    [sim.render.layers.debug-pathgrid    :as debug-pathgrid-layer]
    [sim.render.layers.debug-rooms       :as debug-rooms-layer]
+   [sim.render.layers.roof              :as roof-layer]
    [sim.render.layers.build-cursor      :as build-cursor-layer])
   (:import
    (com.badlogic.gdx.graphics Color OrthographicCamera Texture)
@@ -101,6 +104,9 @@
     (chop-overlay-layer/draw world batch tile-size pixel)
     ;; Mine-designation tint: a translucent marker on every :mine-cells rock cell.
     (mine-overlay-layer/draw world batch tile-size pixel)
+    ;; Roof-area (tan) / no-roof-area (red) designation tints, so painted roof zones
+    ;; read before a pawn builds or strips them.
+    (roof-designation-layer/draw world batch tile-size pixel)
     (items-layer/draw world batch tile-size now-ms)
     ;; Buildings (walls) above items and below pawns: occlude the floor but not
     ;; colonists.
@@ -122,6 +128,8 @@
     (debug-pathgrid-layer/draw world batch tile-size pixel)
     ;; Rooms overlay (F3): per-room tint, enclosed rooms brighter than outdoors.
     (debug-rooms-layer/draw world batch tile-size pixel)
+    ;; Roof overlay (F4): per-cell indoor/outdoor tint (thick mountain vs thin built).
+    (roof-layer/draw world batch tile-size pixel)
     ;; Build cursor: single-cell indicator on top of all world layers so the
     ;; placement preview is never obscured.
     (build-cursor-layer/draw world batch tile-size pixel)
@@ -134,6 +142,9 @@
     ;; Top-right time controls (pause + 1x/2x/3x), per the sim.ui.layout
     ;; information hierarchy: global + interactive lives top-right.
     (time-controls/draw batch font pixel)
+    ;; Top-right overlay toggles, one row under the time controls: clickable
+    ;; buttons for the path/region/grid/room/roof overlays (also on backtick/F1-F4).
+    (overlay-toggles/draw batch font pixel)
     ;; Bottom-left build menu (RimWorld's Architect): category row + the open
     ;; category's buildables. Arms a tool by setting ui-state/:mode.
     (build-menu/draw batch font pixel)
@@ -165,6 +176,10 @@
     ;; bar (bottom). Both sit ON TOP of the world, so they eat the click before
     ;; it can become a world command, the input-side mirror of their z-order.
     :on-ui-click        (fn [x y] (or (time-controls/click! x y)
+                                      ;; overlay toggles sit just under the time
+                                      ;; controls (top-right); offer the click there
+                                      ;; before it can fall through to the world.
+                                      (overlay-toggles/click! x y)
                                       ;; the detail pane sits on top in the bottom-
                                       ;; left, so it gets first dibs there (over the
                                       ;; build menu) and swallows clicks within it.

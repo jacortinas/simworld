@@ -10,6 +10,7 @@
    [sim.entity   :as entity]
    [sim.log      :as log]
    [sim.pawngen  :as pawngen]
+   [sim.roof     :as roof]
    [sim.schedule :as schedule]
    [sim.tile     :as tile]
    [sim.worldgen :as worldgen]))
@@ -22,6 +23,7 @@
    The shape:
      {:clock     0          ; tick counter
       :grid      {...}      ; tiles + width/height (see sim.tile)
+      :roof-grid {...}      ; per-cell overhead layer nil/:thin/:thick (see sim.roof)
       :entities  {id ent}   ; entities by id
       :schedule  {...}      ; derived tick-band bucket index (see sim.schedule)
       :kinds     {...}      ; derived per-kind id index (see sim.entity)
@@ -32,6 +34,7 @@
   (let [grid (tile/make-grid width height :grass)]
     {:clock        0
      :grid         grid
+     :roof-grid    (roof/make-roof-grid width height)  ; per-cell overhead layer (see sim.roof); SAVED, authoritative
      :entities     {}
      :schedule     (schedule/empty-index)
      :kinds        (entity/empty-kinds)
@@ -39,6 +42,8 @@
      :next-zone-id 1           ; monotonic zone-id counter
      :next-entity-id 1         ; monotonic entity-id counter (mint-at-add; see sim.entity)
      :mine-cells   #{}         ; rock cells designated for mining (see sim.command/sim.job :mine)
+     :roof-cells   #{}         ; cells the player forced a roof on (manual roof area; see sim.roof-plan)
+     :no-roof-cells #{}        ; cells the player forbids roofing / tears down (no-roof area; see sim.roof-plan)
      :events       []
      :log          log/empty-log
      :rng-seed     seed}))

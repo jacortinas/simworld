@@ -26,6 +26,7 @@
    [sim.movement    :as movement]
    [sim.pathfinding :as pathfinding]
    [sim.reservation :as reservation]
+   [sim.roof        :as roof]
    [sim.stats       :as stats]
    [sim.tick-delta  :as td]
    [sim.tile        :as tile]))
@@ -138,8 +139,45 @@
    :path       nil
    :path-index 0})
 
+(def ^:const roof-work-ticks
+  "Ticks of construction labor (at work-speed 1.0) to build one roof tile. Quicker
+   than mining a rock (terrain :mine-work ~100): a roof is light overhead work."
+  50)
+
+(defn build-roof
+  "A job to ROOF cell `cell`: walk ONTO the cell (a passable floor in an enclosed
+   room), accumulate construction labor on the JOB, then set the cell's overhead
+   layer to :thin. Reserves the cell (one roofer per cell). The roofing twin of
+   `mine`, but the pawn stands ON the target (a floor) rather than adjacent to it
+   (rock), and it writes the roof grid, not the terrain."
+  [cell]
+  {:type          :build-roof
+   :state         :pending
+   :priority      :normal
+   :source        :auto-assigned
+   :cell          cell
+   :phase         :go-to-cell    ; :go-to-cell | :roof
+   :roof-progress 0
+   :path          nil
+   :path-index    0})
+
+(defn remove-roof
+  "A job to STRIP the :thin roof off cell `cell` (the teardown twin of build-roof,
+   used inside a No-Roof area): walk onto the cell, accumulate labor, then set its
+   overhead layer back to nil (open sky). Reserves the cell."
+  [cell]
+  {:type          :remove-roof
+   :state         :pending
+   :priority      :normal
+   :source        :auto-assigned
+   :cell          cell
+   :phase         :go-to-cell    ; :go-to-cell | :unroof
+   :roof-progress 0
+   :path          nil
+   :path-index    0})
+
 ;; ---------------------------------------------------------------------------
-;; Assignment — the ONE path every job assignment routes through (player
+;; Assignment, the ONE path every job assignment routes through (player
 ;; click, REPL helper, future auto-assignment), so the set-job + log side
 ;; effects can't drift apart between callers.
 ;; ---------------------------------------------------------------------------
@@ -657,4 +695,73 @@
                      :cell  cell
                      :floor floor
                      :yield (:yield tdef {})}]}
+             (mark-state-delta pawn :complete))))))))
+
+(defmethod advance-delta :build-roof
+  [world pawn]
+  (let [job     (:job pawn)
+        pid     (:id pawn)
+        cell    (:cell job)
+        [cx cy] cell]
+    (cond
+      (done? job) td/empty-delta
+
+      ;; Already roofed (another pawn finished it, or auto-roof changed): stop. A
+      ;; roofer carries nothing, so a plain fail suffices and frees the reservation.
+      (roof/roofed? world cx cy)
+      (mark-state-delta pawn :failed)
+
+      :else
+      (case (:phase job)
+        :go-to-cell
+        ;; Walk ONTO the target cell (a passable floor in the enclosed room).
+        (let [[result d] (movement/walk-toward world pawn cell)]
+          (case result
+            :arrived (td/cat-delta d (next-phase-delta pid :roof))
+            :failed  (td/cat-delta d (mark-state-delta pawn :failed))
+            :walking (td/cat-delta d (mark-in-progress-delta pawn))))
+
+        :roof
+        ;; Accumulate one tick of construction labor on the JOB (scaled by work
+        ;; speed); at roof-work-ticks, set the cell's overhead layer to :thin. The
+        ;; set-roof op makes a new roof grid, so the roof-plan memo rebuilds and the
+        ;; cell drops out of the pending set (it is now indoors).
+        (let [done (+ (double (:roof-progress job 0)) (stats/stat pawn :work-speed-global))]
+          (if (< done roof-work-ticks)
+            (td/delta [(td/assoc-in-op pid [:job :roof-progress] done)])
+            (td/cat-delta
+             {:ops [(td/set-roof-op cell :thin)]
+              :log [{:type :job/roofed :pawn pid :cell cell}]}
+             (mark-state-delta pawn :complete))))))))
+
+(defmethod advance-delta :remove-roof
+  [world pawn]
+  (let [job     (:job pawn)
+        pid     (:id pawn)
+        cell    (:cell job)
+        [cx cy] cell]
+    (cond
+      (done? job) td/empty-delta
+
+      ;; The roof is already gone (someone tore it down, or it was never thin):
+      ;; nothing to do. A plain fail frees the reservation.
+      (not= :thin (roof/roof-at (:roof-grid world) cx cy))
+      (mark-state-delta pawn :failed)
+
+      :else
+      (case (:phase job)
+        :go-to-cell
+        (let [[result d] (movement/walk-toward world pawn cell)]
+          (case result
+            :arrived (td/cat-delta d (next-phase-delta pid :unroof))
+            :failed  (td/cat-delta d (mark-state-delta pawn :failed))
+            :walking (td/cat-delta d (mark-in-progress-delta pawn))))
+
+        :unroof
+        (let [done (+ (double (:roof-progress job 0)) (stats/stat pawn :work-speed-global))]
+          (if (< done roof-work-ticks)
+            (td/delta [(td/assoc-in-op pid [:job :roof-progress] done)])
+            (td/cat-delta
+             {:ops [(td/set-roof-op cell nil)]
+              :log [{:type :job/unroofed :pawn pid :cell cell}]}
              (mark-state-delta pawn :complete))))))))

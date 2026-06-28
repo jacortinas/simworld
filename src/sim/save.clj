@@ -12,6 +12,7 @@
    shape worth migrating."
   (:require
    [sim.entity     :as entity]
+   [sim.roof       :as roof]
    [sim.schedule   :as schedule]
    [taoensso.nippy :as nippy]))
 
@@ -56,4 +57,7 @@
        (assoc :next-entity-id (inc (entity/max-entity-id world)))
        ;; old saves predate the mining designation set; default it empty
        (nil? (:mine-cells world))
-       (assoc :mine-cells #{})))))
+       (assoc :mine-cells #{})
+       ;; old saves predate the roof grid; seed :thick over rock from the terrain
+       (nil? (:roof-grid world))
+       roof/ensure-grid))))

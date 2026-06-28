@@ -29,7 +29,9 @@
             {:id :wood-wall :label "Wood Wall" :mode :build-wood-wall}
             {:id :door :label "Door" :mode :build-door}]}
    {:id :zone :label "Zone"
-    :items [{:id :stockpile :label "Stockpile" :mode :zone-stockpile}]}
+    :items [{:id :stockpile :label "Stockpile" :mode :zone-stockpile}
+            {:id :roof-area :label "Roof Area" :mode :roof-area}
+            {:id :no-roof-area :label "No Roof" :mode :no-roof-area}]}
    {:id :orders :label "Orders"
     :items [{:id :chop :label "Chop" :mode :chop}
             {:id :mine :label "Mine" :mode :mine}

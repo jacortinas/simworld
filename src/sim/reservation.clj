@@ -31,9 +31,10 @@
     (:haul :eat :deliver) (when-let [item-id (:item-id job)] [item-id])
     :construct            (when-let [bp-id (:blueprint-id job)] [bp-id])
     :chop                 (when-let [tree-id (:tree-id job)] [tree-id])
-    ;; :mine reserves its rock CELL ([x y], not an entity id). claimant/claims are
-    ;; value-based (=), so a cell works as a target with no special-casing.
-    :mine                 (when-let [cell (:cell job)] [cell])
+    ;; :mine / :build-roof / :remove-roof reserve their CELL ([x y], not an entity
+    ;; id). claimant/claims are value-based (=), so a cell works as a target with no
+    ;; special-casing -- one miner per rock cell, one roofer/unroofer per roof cell.
+    (:mine :build-roof :remove-roof) (when-let [cell (:cell job)] [cell])
     nil))
 
 (defn- active?

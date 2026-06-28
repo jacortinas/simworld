@@ -33,6 +33,7 @@
          :debug-regions?  false
          :debug-pathgrid? false
          :debug-rooms?    false
+         :debug-roof?     false
          :mode            :select   ; :select | :zone-stockpile | :build | :build-door | :deconstruct
          :drag            nil        ; in-progress placement rect {:start [tx ty] :current [tx ty]}
          :build-menu-open nil        ; expanded build-menu category id (nil = collapsed)
@@ -104,6 +105,16 @@
   "Flip the rooms debug overlay on/off. Returns the NEW boolean."
   []
   (:debug-rooms? (swap! ui-state update :debug-rooms? not)))
+
+(defn debug-roof?
+  "Is the roof (indoor/outdoor) overlay currently shown?"
+  []
+  (:debug-roof? @ui-state))
+
+(defn toggle-debug-roof?
+  "Flip the roof overlay on/off. Returns the NEW boolean."
+  []
+  (:debug-roof? (swap! ui-state update :debug-roof? not)))
 
 ;; ---------------------------------------------------------------------------
 ;; Interaction mode + in-progress placement drag. Both VIEW state — the mode is

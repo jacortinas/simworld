@@ -14,6 +14,7 @@
    [sim.flora      :as flora]
    [sim.mental     :as mental]
    [sim.mood       :as mood]
+   [sim.roof-collapse :as roof-collapse]
    [sim.schedule   :as schedule]
    [sim.store      :as store]
    [sim.tick-delta :as tick-delta]))
@@ -124,13 +125,15 @@
 ;; ---------------------------------------------------------------------------
 ;; Registration. Idempotent across reloads (register-system! replaces by name).
 ;; Order within :normal: events -> decay -> age-thoughts -> mental-break ->
-;; advance-jobs -> tick-doors -> redeliberate, so needs decay and memory thoughts age
+;; advance-jobs -> tick-doors -> roof-collapse -> redeliberate, so needs decay and memory thoughts age
 ;; before any decision, matching the old step-pawns ordering. mental-break runs
 ;; BEFORE advance-jobs/redeliberate so a break
 ;; started this tick clears the pawn's job and the in-mental-break? reflex routes it
 ;; into wandering the SAME tick (no idle gap). tick-doors runs AFTER advance-jobs so a
 ;; pawn that stalls at a closed door THIS tick is seen as waiting THIS tick and the
-;; door starts opening at once. (Registration order = run order; a hot reload appends
+;; door starts opening at once. roof-collapse runs AFTER advance-jobs so a cell mined
+;; out THIS tick (a removed holder) is seen by the support check; it self-throttles
+;; to every 30 ticks, so it costs nothing on the other ticks. (Registration order = run order; a hot reload appends
 ;; a NEW system name at the end, so a system-order change needs a fresh start.)
 ;;
 ;; The :rare band now carries flora growth (trees are :ticker-type :rare): only
@@ -147,6 +150,7 @@
 (schedule/register-system! :normal ::mental-break   mental/mental-break-system)
 (schedule/register-system! :normal ::advance-jobs   advance-jobs-system)
 (schedule/register-system! :normal ::tick-doors     door/tick-doors-system)
+(schedule/register-system! :normal ::roof-collapse  roof-collapse/roof-collapse-system)
 (schedule/register-system! :normal ::redeliberate   redeliberate-idle-system)
 (schedule/register-system! :rare   ::grow-trees     flora/grow-trees-system)
 

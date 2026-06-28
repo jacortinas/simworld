@@ -23,9 +23,11 @@
      :remove   delete an entity                     -> remove-entity
      :add      insert an entity                     -> add-entity (honors an
                existing :id, so construct-promotion's id reuse works)
-   Plus two WORLD-LEVEL verbs for terrain-mutating jobs (:mine):
+   Plus WORLD-LEVEL verbs for grid-mutating jobs (:mine, :build-roof):
      :set-terrain set a grid cell's terrain          -> tile/set-tile (new grid id,
                   so the pathgrid/region memos rebuild and a mined cell turns pathable)
+     :set-roof    set a cell's overhead-layer value   -> roof/set-roof (new roof grid,
+                  so the roof-plan memo rebuilds; does NOT touch the pathgrid)
      :disj-world  drop a value from a world-level set -> update-in disj (clears a
                   mined cell from :mine-cells)
 
@@ -39,6 +41,7 @@
    [clojure.core.reducers :as r]
    [sim.entity :as entity]
    [sim.log    :as log]
+   [sim.roof   :as roof]
    [sim.tile   :as tile]))
 
 (set! *warn-on-reflection* true)
@@ -58,6 +61,11 @@
 ;; same vector order and reconcile sequentially, so disjoint cells stay order-free.
 (defn set-terrain-op [cell terrain] {:op :set-terrain :cell cell :terrain terrain})
 (defn disj-world-op  [path value]   {:op :disj-world  :path path  :value value})
+;; Roof write (the :build-roof job): set a cell's overhead-layer value (nil/:thin/
+;; :thick). A new roof grid (roof/set-roof), so the roof-plan memo rebuilds and the
+;; cell drops out of the pending-roof set; does NOT touch the pathgrid (roofs do
+;; not block movement).
+(defn set-roof-op    [cell v]       {:op :set-roof    :cell cell :roof v})
 
 (def empty-delta {:ops [] :log []})
 
@@ -88,7 +96,7 @@
    write the grid / a world collection directly. A terrain write makes a NEW grid
    (tile/set-tile), so the identity-keyed pathgrid/region memos rebuild and a mined-
    out cell becomes pathable for free."
-  [world {:keys [op id fields path value by entity cell terrain]}]
+  [world {:keys [op id fields path value by entity cell terrain roof]}]
   (case op
     :update      (entity/update-entity world id merge fields)
     :assoc-in    (entity/update-entity world id assoc-in path value)
@@ -96,6 +104,7 @@
     :remove      (entity/remove-entity world id)
     :add         (entity/add-entity world entity)
     :set-terrain (update world :grid tile/set-tile (first cell) (second cell) terrain)
+    :set-roof    (update world :roof-grid roof/set-roof (first cell) (second cell) roof)
     :disj-world  (update-in world path (fnil disj #{}) value)))
 
 (defn apply-delta

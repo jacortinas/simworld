@@ -76,6 +76,24 @@
                    (command/erase-stockpile! start current)
                    (command/commit-stockpile! start current)))}
 
+   ;; Roof area DRAGs a marquee to force a roof over passable cells (beyond the
+   ;; auto-roof of enclosed rooms). SHIFT+drag clears it. A Build pawn roofs them.
+   :roof-area
+   {:drag?     true
+    :on-commit (fn [start current erase?]
+                 (if erase?
+                   (command/cancel-roof! start current)
+                   (command/designate-roof! start current)))}
+
+   ;; No-roof area DRAGs a marquee to FORBID roofing (and tear down existing thin
+   ;; roof). SHIFT+drag clears it. RimWorld's Remove-Roof zone.
+   :no-roof-area
+   {:drag?     true
+    :on-commit (fn [start current erase?]
+                 (if erase?
+                   (command/cancel-no-roof! start current)
+                   (command/designate-no-roof! start current)))}
+
    ;; Orders/Deconstruct: a click designator that removes the building (or cancels
    ;; the blueprint, refunding material) at the clicked cell. No drag, no shift.
    :deconstruct
