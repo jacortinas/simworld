@@ -136,12 +136,15 @@ namespaces (the directory rename happened early, never use `colony.*`).
   reachability gate digs the reachable rim first, revealing inward. KNOWN LEAK: a
   fully-enclosed pocket of OPEN terrain inside a mountain shows through (the local
   rule only looks one cell out); a region-reachability fog would close it, deferred.
-- **Living Colonists (Phase 1 of the story-generator roadmap): identity, stats,
-  mood, mental breaks.** Pawns are now PEOPLE, not tokens. `sim.pawngen` rolls a
-  deterministic identity (name/gender/age/backstory/traits/skills+passions from
-  the `names`/`traits`/`skills`/`backstories` defs). `sim.stats` derives numbers
-  (`:move-speed`, `:work-speed-global`) as pure `base + trait offsets` (movement +
-  construction read them). `sim.mood` is a pure 0..1 aggregate (like stats, never
+- **Living Colonists (Phase 1 of the story-generator roadmap, COMPLETE): identity,
+  stats, skill XP, mood, mental breaks.** Pawns are now PEOPLE, not tokens.
+  `sim.pawngen` rolls a deterministic identity (name/gender/age/backstory/traits/
+  skills+passions from the `names`/`traits`/`skills`/`backstories` defs).
+  `sim.stats` derives numbers (`:move-speed`, `:work-speed-global`) as pure
+  `base + trait offsets` (movement + construction read them). `sim.skill` closes
+  the loop: every work tick trains the governing skill (skills.edn `:governs`
+  inverted; passion multiplies gain), levels feed work speed back (0.5x..1.5x),
+  and a passion level-up throws the `:passion-leveled` thought. `sim.mood` is a pure 0..1 aggregate (like stats, never
   stored): `clamp(base + situational offsets + memory-thought offsets + trait
   shift)`. SITUATIONAL thoughts are code detectors over current state (Hungry/
   Starving today); MEMORY thoughts are stored, decaying mood memories of past
@@ -638,7 +641,15 @@ old compiled loop body until `start!` respawns it.
   stream, so a same-seed colony reproduces. Draws over SORTED def ids.
 - `src/sim/stats.clj`: PURE derived pawn stats (`stat`): `base + Σ trait offsets`,
   floored, never stored. `:move-speed` (feeds `sim.movement`) + `:work-speed-global`
-  (feeds construction/mining) today; grow the registry per real consumer.
+  (feeds construction/mining via `sim.skill/work-speed`) today; grow per consumer.
+- `src/sim/skill.clj`: skill XP + skill-scaled work speed, pure math over the pawn's
+  `:skills` map: `governing` (inverts skills.edn `:governs`, work type -> skill),
+  `level-factor` (0.5..1.5, level 10 = 1.0; NO entry = neutral 1.0, so bare template
+  pawns stay bit-identical), `work-speed` (stat x factor, what the 5 work sites add
+  per tick), `gain-xp` (passion-multiplied, levels at `xp-to-level`, remainder
+  carries, caps at 20). Job sites emit xp via `job/work-xp-delta` every work tick;
+  a level-up logs `:skill/level-up` and a PASSION level-up adds the
+  `:passion-leveled` thought. `:haul` is ungoverned (trains nothing).
 - `src/sim/mood.clj`: PURE derived mood (`mood` -> 0..1) + thought machinery:
   `situational` (code detectors, Hungry/Starving), `active-thoughts`,
   `memory-thoughts`/`add-thought`/`age-thoughts` (the stored decaying `:thoughts`).

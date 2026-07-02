@@ -27,7 +27,7 @@
    [sim.pathfinding :as pathfinding]
    [sim.reservation :as reservation]
    [sim.roof        :as roof]
-   [sim.stats       :as stats]
+   [sim.skill       :as skill]
    [sim.tick-delta  :as td]
    [sim.tile        :as tile]))
 
@@ -549,6 +549,33 @@
                  :at        (:pos bp)}]}
          (mark-state-delta pawn :complete))))))
 
+(defn- work-xp-delta
+  "Delta for one work tick of skill xp in the skill governing `work-type` (empty
+   when the work is ungoverned or the pawn carries no entry for the skill, e.g. a
+   bare template pawn). A level-up logs :skill/level-up, and leveling a PASSION
+   skill adds the :passion-leveled mood thought: doing what you love feels good.
+   Self-writes only (the working pawn), so the parallel disjoint-write invariant
+   holds."
+  [pawn work-type]
+  (let [sk (skill/governing work-type)
+        {:keys [skills leveled? passion]} (when sk (skill/gain-xp (:skills pawn) sk))
+        pid (:id pawn)]
+    (cond
+      (nil? skills) td/empty-delta
+
+      leveled?
+      {:ops (cond-> [(td/assoc-in-op pid [:skills] skills)]
+              (not= :none passion)
+              (conj (td/assoc-in-op pid [:thoughts]
+                                    (mood/add-thought (:thoughts pawn) :passion-leveled))))
+       :log [{:type  :skill/level-up
+              :pawn  pid
+              :skill sk
+              :level (get-in skills [sk :level])}]}
+
+      :else
+      (td/delta [(td/assoc-in-op pid [:skills] skills)]))))
+
 (defmethod advance-delta :construct
   [world pawn]
   (let [job   (:job pawn)
@@ -581,29 +608,33 @@
         ;; memo rebuilds and the finished wall blocks paths). remove-before-add is
         ;; the ops vector order.
         (let [work-to (long (:work-to-build (defs/thing (:def bp)) 1))
-              ;; one tick of work scaled by the builder's work speed (1.0 for a
-              ;; trait-less pawn, so the tick count is unchanged); a hard-worker
-              ;; accumulates faster. :work-done becomes a double accumulator.
-              done    (+ (double (:work-done bp 0)) (stats/stat pawn :work-speed-global))]
-          (cond
-            (< done work-to)
-            (td/delta [(td/update-op bp-id {:work-done done})])
+              ;; one tick of work scaled by the builder's work speed (trait offsets
+              ;; x construction-skill level factor; 1.0 for a bare pawn, so the
+              ;; tick count is unchanged); a skilled hard-worker accumulates
+              ;; faster. :work-done becomes a double accumulator. Every work tick
+              ;; also grants construction xp (work-xp-delta).
+              done    (+ (double (:work-done bp 0)) (skill/work-speed pawn :build))]
+          (td/cat-delta
+           (work-xp-delta pawn :build)
+           (cond
+             (< done work-to)
+             (td/delta [(td/update-op bp-id {:work-done done})])
 
-            ;; Work is done, but a pawn stands on the footprint: hold at the cap
-            ;; and re-poll next tick rather than seal it inside the new wall.
-            (footprint-occupied? world bp)
-            (td/delta [(td/update-op bp-id {:work-done work-to})])
+             ;; Work is done, but a pawn stands on the footprint: hold at the cap
+             ;; and re-poll next tick rather than seal it inside the new wall.
+             (footprint-occupied? world bp)
+             (td/delta [(td/update-op bp-id {:work-done work-to})])
 
-            :else
-            (td/cat-delta
-             {:ops [(td/remove-op bp-id)
-                    (td/add-op (entity/promote-blueprint bp))]
-              :log [{:type      :job/built
-                     :pawn      pid
-                     :blueprint bp-id
-                     :building  (:def bp)
-                     :at        (:pos bp)}]}
-             (mark-state-delta pawn :complete))))))))
+             :else
+             (td/cat-delta
+              {:ops [(td/remove-op bp-id)
+                     (td/add-op (entity/promote-blueprint bp))]
+               :log [{:type      :job/built
+                      :pawn      pid
+                      :blueprint bp-id
+                      :building  (:def bp)
+                      :at        (:pos bp)}]}
+              (mark-state-delta pawn :complete)))))))))
 
 (defmethod advance-delta :chop
   [world pawn]
@@ -636,17 +667,19 @@
         ;; (yield-ops, scaled by :growth). Progress lives on the reserved tree, so a
         ;; mid-chop interruption (hunger) resumes where it left off.
         (let [work-to (long (:work-to-chop (defs/thing (:def tree)) 1))
-              done    (+ (double (:chop-progress tree 0)) (stats/stat pawn :work-speed-global))]
-          (if (< done work-to)
-            (td/delta [(td/update-op tree-id {:chop-progress done})])
-            (td/cat-delta
-             {:ops (into [(td/remove-op tree-id)] (yield-ops tree))
-              :log [{:type  :job/chopped
-                     :pawn  pid
-                     :tree  tree-id
-                     :at    (:pos tree)
-                     :yield (:yield (defs/thing (:def tree)) {})}]}
-             (mark-state-delta pawn :complete))))))))
+              done    (+ (double (:chop-progress tree 0)) (skill/work-speed pawn :chop))]
+          (td/cat-delta
+           (work-xp-delta pawn :chop)
+           (if (< done work-to)
+             (td/delta [(td/update-op tree-id {:chop-progress done})])
+             (td/cat-delta
+              {:ops (into [(td/remove-op tree-id)] (yield-ops tree))
+               :log [{:type  :job/chopped
+                      :pawn  pid
+                      :tree  tree-id
+                      :at    (:pos tree)
+                      :yield (:yield (defs/thing (:def tree)) {})}]}
+              (mark-state-delta pawn :complete)))))))))
 
 (defmethod advance-delta :mine
   [world pawn]
@@ -682,20 +715,22 @@
         ;; grid, so the pathgrid/region memos rebuild and the opened cell is pathable.
         (let [tdef    (defs/terrain terr)
               work-to (long (:mine-work tdef 100))
-              done    (+ (double (:mine-progress job 0)) (stats/stat pawn :work-speed-global))
+              done    (+ (double (:mine-progress job 0)) (skill/work-speed pawn :mine))
               floor   (:mine-floor tdef :gravel)]
-          (if (< done work-to)
-            (td/delta [(td/assoc-in-op pid [:job :mine-progress] done)])
-            (td/cat-delta
-             {:ops (into [(td/set-terrain-op cell floor)
-                          (td/disj-world-op [:mine-cells] cell)]
-                         (mine-yield-ops cell tdef))
-              :log [{:type  :job/mined
-                     :pawn  pid
-                     :cell  cell
-                     :floor floor
-                     :yield (:yield tdef {})}]}
-             (mark-state-delta pawn :complete))))))))
+          (td/cat-delta
+           (work-xp-delta pawn :mine)
+           (if (< done work-to)
+             (td/delta [(td/assoc-in-op pid [:job :mine-progress] done)])
+             (td/cat-delta
+              {:ops (into [(td/set-terrain-op cell floor)
+                           (td/disj-world-op [:mine-cells] cell)]
+                          (mine-yield-ops cell tdef))
+               :log [{:type  :job/mined
+                      :pawn  pid
+                      :cell  cell
+                      :floor floor
+                      :yield (:yield tdef {})}]}
+              (mark-state-delta pawn :complete)))))))))
 
 (defmethod advance-delta :build-roof
   [world pawn]
@@ -726,13 +761,15 @@
         ;; speed); at roof-work-ticks, set the cell's overhead layer to :thin. The
         ;; set-roof op makes a new roof grid, so the roof-plan memo rebuilds and the
         ;; cell drops out of the pending set (it is now indoors).
-        (let [done (+ (double (:roof-progress job 0)) (stats/stat pawn :work-speed-global))]
-          (if (< done roof-work-ticks)
-            (td/delta [(td/assoc-in-op pid [:job :roof-progress] done)])
-            (td/cat-delta
-             {:ops [(td/set-roof-op cell :thin)]
-              :log [{:type :job/roofed :pawn pid :cell cell}]}
-             (mark-state-delta pawn :complete))))))))
+        (let [done (+ (double (:roof-progress job 0)) (skill/work-speed pawn :build))]
+          (td/cat-delta
+           (work-xp-delta pawn :build)
+           (if (< done roof-work-ticks)
+             (td/delta [(td/assoc-in-op pid [:job :roof-progress] done)])
+             (td/cat-delta
+              {:ops [(td/set-roof-op cell :thin)]
+               :log [{:type :job/roofed :pawn pid :cell cell}]}
+              (mark-state-delta pawn :complete)))))))))
 
 (defmethod advance-delta :remove-roof
   [world pawn]
@@ -758,10 +795,12 @@
             :walking (td/cat-delta d (mark-in-progress-delta pawn))))
 
         :unroof
-        (let [done (+ (double (:roof-progress job 0)) (stats/stat pawn :work-speed-global))]
-          (if (< done roof-work-ticks)
-            (td/delta [(td/assoc-in-op pid [:job :roof-progress] done)])
-            (td/cat-delta
-             {:ops [(td/set-roof-op cell nil)]
-              :log [{:type :job/unroofed :pawn pid :cell cell}]}
-             (mark-state-delta pawn :complete))))))))
+        (let [done (+ (double (:roof-progress job 0)) (skill/work-speed pawn :build))]
+          (td/cat-delta
+           (work-xp-delta pawn :build)
+           (if (< done roof-work-ticks)
+             (td/delta [(td/assoc-in-op pid [:job :roof-progress] done)])
+             (td/cat-delta
+              {:ops [(td/set-roof-op cell nil)]
+               :log [{:type :job/unroofed :pawn pid :cell cell}]}
+              (mark-state-delta pawn :complete)))))))))
