@@ -1,0 +1,10 @@
+;; Hediff (health-diff) defs: the KINDS of thing that can be wrong with a body
+;; part. An instance on the pawn is {:def :cut :part :left-leg :severity 7.0
+;; :tended? false}; injuries, diseases, and (later) prosthetics share the shape
+;; (RimWorld's unification). Per point of severity: :pain-per-sev raises the
+;; pain total (sim.mood's In-pain thoughts), :bleed-per-sev drains the blood
+;; pool per rare due (~4.2 s) while UNTENDED. Tending zeroes bleeding and heals
+;; fast. Pure content: edit + (reload-defs!).
+{:cut    {:label "Cut"    :pain-per-sev 0.02  :bleed-per-sev 0.001}
+ :bruise {:label "Bruise" :pain-per-sev 0.015 :bleed-per-sev 0}
+ :crush  {:label "Crush"  :pain-per-sev 0.02  :bleed-per-sev 0.0005}}

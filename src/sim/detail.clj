@@ -15,6 +15,7 @@
   (:require
    [clojure.string :as str]
    [sim.defs   :as defs]
+   [sim.health :as health]
    [sim.mental :as mental]
    [sim.mood   :as mood]))
 
@@ -95,9 +96,41 @@
         (map (fn [t] (note (str (:label t) "  " (pct-offset (:offset t))))) thoughts)
         [(note "Content")])))))
 
-;; --- Stub tabs (Phases 2/3/4 replace these :rows fns) ---------------------
+;; --- Health tab (Phase 2) --------------------------------------------------
 
-(defn health-rows [_world _pawn] [(note "No injuries")])
+(def ^:private capacity-order
+  "Capacities shown, in display order."
+  [[:consciousness "Consciousness"] [:moving "Moving"]
+   [:manipulation "Manipulation"] [:sight "Sight"]])
+
+(defn- hediff-line
+  "'Cut, left leg (7)' with a trailing '(tended)' once dressed."
+  [{:keys [def part severity tended?]}]
+  (str (:label (defs/hediff def) (name def)) ", "
+       (str/lower-case (:label (get-in (defs/body :humanlike) [:parts part]) (name part)))
+       " (" (long (Math/ceil (double severity))) ")"
+       (when tended? " (tended)")))
+
+(defn health-rows
+  "Capacity meters + blood + pain, then one line per hediff. A pristine pawn
+   reads 'No injuries'; DOWNED headlines the tab when capacities are under the
+   act thresholds (the elastic-failure banner)."
+  [_world pawn]
+  (if-not (health/impaired? pawn)
+    [(note "No injuries")]
+    (vec
+     (concat
+      (when (health/downed? pawn) [(header "! Downed")])
+      [(header "Capacities")]
+      (map (fn [[tag label]] (bar label (health/capacity pawn tag))) capacity-order)
+      [(bar "Blood" (health/blood pawn))]
+      (let [p (health/pain pawn)]
+        (when (pos? p) [(bar (str "Pain " (long (Math/round (* 100.0 p))) "%") p)]))
+      (when (seq (:health pawn))
+        (cons (header "Injuries") (map #(note (hediff-line %)) (:health pawn))))))))
+
+;; --- Stub tabs (Phases 3/4 replace these :rows fns) ------------------------
+
 (defn gear-rows   [_world _pawn] [(note "Unarmed, no apparel")])
 (defn social-rows [_world _pawn] [(note "No relationships")])
 

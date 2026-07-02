@@ -14,8 +14,9 @@
    Only mental breaks consume mood (next sub-increment); the inspect panel shows it
    so the player can SEE why a colonist is unhappy (the apophenia hook). Depends on
    sim.defs (content) and sim.roof (the Chilled detector's shelter signal)."
-  (:require [sim.defs :as defs]
-            [sim.roof :as roof]))
+  (:require [sim.defs   :as defs]
+            [sim.health :as health]
+            [sim.roof   :as roof]))
 
 (set! *warn-on-reflection* true)
 
@@ -50,7 +51,13 @@
    {:id :hungry   :label "Hungry"   :offset -0.12 :when (fn [_w p] (<= 0.10 (need p :food) 0.30))}
    {:id :chilled  :label "Chilled"  :offset -0.10
     :when (fn [w p] (and (cold-snap-active? w)
-                         (when-let [[x y] (:pos p)] (roof/outdoors? w x y))))}])
+                         (when-let [[x y] (:pos p)] (roof/outdoors? w x y))))}
+   ;; Pain bands (exclusive, like Starving vs Hungry): sim.health/pain is 0 for
+   ;; a pristine pawn, so these cost one keyword lookup on the healthy majority.
+   {:id :severe-pain :label "In severe pain" :offset -0.20
+    :when (fn [_w p] (>= (health/pain p) 0.4))}
+   {:id :in-pain     :label "In pain"        :offset -0.08
+    :when (fn [_w p] (< 0.0 (health/pain p) 0.4))}])
 
 (defn active-thoughts
   "Situational thoughts currently affecting `pawn`, each {:id :label :offset}.

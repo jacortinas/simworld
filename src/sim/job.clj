@@ -21,6 +21,7 @@
   (:require
    [sim.defs        :as defs]
    [sim.entity      :as entity]
+   [sim.health      :as health]
    [sim.log         :as log]
    [sim.mood        :as mood]
    [sim.movement    :as movement]
@@ -106,6 +107,33 @@
    :phase        :go-to-site    ; :go-to-site | :build
    :path         nil
    :path-index   0})
+
+(defn be-downed
+  "The job an incapacitated pawn holds: lie where it fell, doing nothing, until
+   sim.health's capacities recover (advance self-completes then). Minted by the
+   think-tree's downed reflex; claims nothing."
+  []
+  {:type     :downed
+   :state    :pending
+   :priority :normal
+   :source   :auto-assigned})
+
+(defn tend
+  "A job to TEND wounded pawn `patient-id`: walk to adjacent passable `stand`,
+   accumulate tend work (Medicine-scaled, and it trains Medicine), then mark all
+   the patient's hediffs tended: bleeding stops, healing speeds up. Reserves the
+   PATIENT (one doctor per patient; the write to :health stays disjoint)."
+  [patient-id stand]
+  {:type          :tend
+   :state         :pending
+   :priority      :normal
+   :source        :auto-assigned
+   :patient-id    patient-id
+   :stand         stand
+   :phase         :go-to-patient  ; :go-to-patient | :tend
+   :tend-progress 0
+   :path          nil
+   :path-index    0})
 
 (defn chop
   "A job to FELL tree `tree-id`: walk onto its cell (a tree is passable, so the
@@ -804,3 +832,57 @@
               {:ops [(td/set-roof-op cell nil)]
                :log [{:type :job/unroofed :pawn pid :cell cell}]}
               (mark-state-delta pawn :complete)))))))))
+
+(defmethod advance-delta :downed
+  [_world pawn]
+  ;; Lie where you fell. Self-completes the moment capacities recover, so the
+  ;; pawn redeliberates back into normal life; while down it is a per-tick no-op.
+  (cond
+    (done? (:job pawn))    td/empty-delta
+    (health/downed? pawn)  (mark-in-progress-delta pawn)
+    :else                  (mark-state-delta pawn :complete)))
+
+(def ^:const tend-work-ticks
+  "Ticks of tend labor (Medicine work-speed scaled) to dress a patient's wounds."
+  90)
+
+(defn- chebyshev ^long [[ax ay] [bx by]]
+  (max (Math/abs (- (long ax) (long bx)))
+       (Math/abs (- (long ay) (long by)))))
+
+(defmethod advance-delta :tend
+  [world pawn]
+  (let [job     (:job pawn)
+        pid     (:id pawn)
+        patient (entity/entity world (:patient-id job))]
+    (cond
+      (done? job) td/empty-delta
+
+      ;; Patient gone (died), healed, or already tended by someone else: done.
+      (or (nil? patient) (not (health/needs-tending? patient)))
+      (mark-state-delta pawn :complete)
+
+      :else
+      (case (:phase job)
+        :go-to-patient
+        (let [[result d] (movement/walk-toward world pawn (:stand job))]
+          (case result
+            :arrived (td/cat-delta d (next-phase-delta pid :tend))
+            :failed  (td/cat-delta d (mark-state-delta pawn :failed))
+            :walking (td/cat-delta d (mark-in-progress-delta pawn))))
+
+        :tend
+        ;; Patient wandered out of arm's reach (they are not always downed):
+        ;; fail; the giver re-issues with a fresh stand cell.
+        (if (> (chebyshev (:pos pawn) (:pos patient)) 1)
+          (mark-state-delta pawn :failed)
+          (let [done (+ (double (:tend-progress job 0)) (skill/work-speed pawn :doctor))]
+            (td/cat-delta
+             (work-xp-delta pawn :doctor)
+             (if (< done tend-work-ticks)
+               (td/delta [(td/assoc-in-op pid [:job :tend-progress] done)])
+               (td/cat-delta
+                {:ops [(td/assoc-in-op (:patient-id job) [:health]
+                                       (health/tend-all (:health patient)))]
+                 :log [{:type :job/tended :pawn pid :patient (:patient-id job)}]}
+                (mark-state-delta pawn :complete))))))))))

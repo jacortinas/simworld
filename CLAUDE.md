@@ -176,6 +176,31 @@ namespaces (the directory rename happened early, never use `colony.*`).
   overlays as RimWorld-style buttons) surface it. See
   `.context/specs/2026-06-27-roofs-and-roofing-design.md`.
 
+- **Health (Phase 2 MVP): body parts, hediffs, capacities, bleeding, downed,
+  dead, tend.** State is two plain pawn fields: `:health [{:def :cut :part
+  :left-leg :severity 7.0 :tended? false} ...]` + `:blood` 0..1 (absent =
+  pristine, the fast path every derived read guards on). The part table
+  (`bodies.edn`, a FLAT coverage table) and hediff kinds (`hediffs.edn`,
+  pain/bleed per severity) are content. CAPACITIES are pure derived
+  (`sim.health/capacity`): consciousness = brain x blood, moving/manipulation =
+  limbs x consciousness; `sim.stats` MULTIPLIES them into `:move-speed`/
+  `:work-speed-global`, so a shot leg is a slow pawn with zero new movement
+  wiring. Damage enters via `apply-damage` (seeded coverage-weighted part pick;
+  a destroyed vital kills); `health-system` (normal band, per-pawn rare due,
+  impaired-only) bleeds untended wounds, heals (tended 5x faster), regenerates
+  blood, kills at 0 blood. DEATH drops a `:corpse` ITEM (haulable, `:material
+  :corpse` never matches a bill) and ENQUEUES `:pawn-died`; the colony-wide
+  `:colonist-died` grief thought is an event CONSUMER in sim.simulation (keeps
+  health below mood in the require graph; Phase 4 social fallout = another
+  consumer). DOWNED (consciousness < 0.3 or moving < 0.15) is a true interrupt:
+  the `sim.ai` gate drops carried + clears the job any tick it fires, and the
+  think-tree's topmost reflex parks the pawn in a self-completing `:downed` job.
+  TEND: the Doctor work type (FIRST column) + `give-tend` + a `:tend` job (walk
+  to an adjacent stand, 90 Medicine-scaled work ticks, marks all hediffs tended);
+  it reserves the PATIENT (write-disjointness under the parallel reconcile) and
+  trains Medicine via the skill-XP seam. Roof collapse now deals seeded `:crush`
+  damage (the reserved hook). Pain feeds mood (In pain / In severe pain bands);
+  the details pane's Health tab is live (capacities/blood/pain/injury list).
 - **Storyteller spine (the event director).** `sim.storyteller` decides WHEN a
   story beat fires (content pacing in `storytellers.edn`: grace period, mean-time-
   between, min-interval; seeded MTB roll per 600-tick check) and WHAT (seeded
@@ -675,6 +700,12 @@ old compiled loop body until `start!` respawns it.
   countdown), `should-break?` (seeded roll while mood low), `start-break` (interrupt:
   drop carried + clear job + flag), `break-label`. Sets `:mental-state` on the pawn;
   the `sim.think` reflex routes the behavior.
+- `src/sim/health.clj`: Phase 2 health: derived capacities (`capacity`/`pain`/
+  `bleed-rate`/`downed?`/`dead?`, all guarded by the `impaired?` fast path),
+  `apply-damage` (seeded part pick + merge + vital-kill), `kill` (corpse +
+  `:pawn-died` event), `tend-all`, `health-system` (normal band, rare-due,
+  impaired-only). Content: `bodies.edn` (flat coverage table) + `hediffs.edn`.
+  Below sim.mood/sim.stats in the require graph (they read it, not vice versa).
 - `src/sim/storyteller.clj`: the event director: `due?` (grace/min-interval/seeded
   MTB), `pick-incident` (seeded weighted), `storyteller-system` (normal-band,
   self-throttled to 600 ticks, enqueues), `events/handle :incident` executors

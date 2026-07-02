@@ -13,8 +13,12 @@
 
    1.0-centered: a stat is a multiplier on its consumer, so 1.0 is 'no change' and
    a trait-less pawn is unaffected (every existing movement/construction test stays
-   bit-identical). Trait :stat-offsets nudge around 1.0."
-  (:require [sim.defs :as defs]))
+   bit-identical). Trait :stat-offsets nudge around 1.0. Health capacities (Phase 2)
+   MULTIPLY in: moving scales :move-speed, manipulation scales :work-speed-global,
+   so a shot leg is a slow pawn with no extra wiring; a pristine pawn's capacity
+   short-circuits to 1.0."
+  (:require [sim.defs   :as defs]
+            [sim.health :as health]))
 
 (set! *warn-on-reflection* true)
 
@@ -36,10 +40,19 @@
           0.0
           (:traits pawn)))
 
+(def ^:private capacity-factor
+  "Stat -> the health capacity that multiplies it (sim.health/capacity)."
+  {:move-speed        :moving
+   :work-speed-global :manipulation})
+
 (defn stat
-  "Derived value of `stat-key` for `pawn`: base + Sum(trait offsets), floored.
-   Pure. An unknown stat-key defaults to a base of 1.0 (a neutral multiplier)."
+  "Derived value of `stat-key` for `pawn`: (base + Sum(trait offsets)) x its
+   health-capacity factor, floored. Pure. An unknown stat-key defaults to a base
+   of 1.0 (a neutral multiplier); an unimpaired pawn's capacity is 1.0."
   ^double [pawn stat-key]
   (max (double stat-floor)
-       (+ (double (get stat-bases stat-key 1.0))
-          (trait-offsets pawn stat-key))))
+       (* (+ (double (get stat-bases stat-key 1.0))
+             (trait-offsets pawn stat-key))
+          (if-let [tag (capacity-factor stat-key)]
+            (health/capacity pawn tag)
+            1.0))))

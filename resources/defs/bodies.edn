@@ -1,0 +1,22 @@
+;; Body defs (sim.health): per body-type, a FLAT coverage table of parts (the
+;; roadmap's open question resolved lean: no nested tree until amputation needs
+;; one). :coverage is the hit-probability weight (normalized at pick time, no
+;; need to sum to 1); :hp is how much summed injury severity destroys the part;
+;; :tags are the capacities the part serves (sim.health/capacity averages the
+;; health of a tag's parts); :vital? parts kill when destroyed; :internal?
+;; is forward content (armor/temperature skip internal parts in Phase 3).
+;; Pure content: edit + (reload-defs!).
+{:humanlike
+ {:parts
+  {:head       {:label "Head"       :coverage 0.07 :hp 25}
+   :brain      {:label "Brain"      :coverage 0.02 :hp 10 :internal? true :vital? true :tags #{:consciousness}}
+   :left-eye   {:label "Left eye"   :coverage 0.01 :hp 10 :tags #{:sight}}
+   :right-eye  {:label "Right eye"  :coverage 0.01 :hp 10 :tags #{:sight}}
+   :torso      {:label "Torso"      :coverage 0.36 :hp 40}
+   :heart      {:label "Heart"      :coverage 0.02 :hp 15 :internal? true :vital? true}
+   :left-lung  {:label "Left lung"  :coverage 0.02 :hp 15 :internal? true}
+   :right-lung {:label "Right lung" :coverage 0.02 :hp 15 :internal? true}
+   :left-arm   {:label "Left arm"   :coverage 0.10 :hp 30 :tags #{:manipulation}}
+   :right-arm  {:label "Right arm"  :coverage 0.10 :hp 30 :tags #{:manipulation}}
+   :left-leg   {:label "Left leg"   :coverage 0.12 :hp 30 :tags #{:moving}}
+   :right-leg  {:label "Right leg"  :coverage 0.12 :hp 30 :tags #{:moving}}}}}

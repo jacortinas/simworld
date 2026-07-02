@@ -31,6 +31,10 @@
     (:haul :eat :deliver) (when-let [item-id (:item-id job)] [item-id])
     :construct            (when-let [bp-id (:blueprint-id job)] [bp-id])
     :chop                 (when-let [tree-id (:tree-id job)] [tree-id])
+    ;; :tend claims its PATIENT (a pawn id): one doctor per patient, and the
+    ;; tend job's write to the patient's :health stays disjoint under the
+    ;; parallel reconcile (reserve what you'll write).
+    :tend                 (when-let [patient (:patient-id job)] [patient])
     ;; :mine / :build-roof / :remove-roof reserve their CELL ([x y], not an entity
     ;; id). claimant/claims are value-based (=), so a cell works as a target with no
     ;; special-casing -- one miner per rock cell, one roofer/unroofer per roof cell.

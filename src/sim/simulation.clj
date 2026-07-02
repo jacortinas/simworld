@@ -12,6 +12,7 @@
    [sim.entity     :as entity]
    [sim.events     :as events]
    [sim.flora      :as flora]
+   [sim.health     :as health]
    [sim.mental     :as mental]
    [sim.mood       :as mood]
    [sim.roof-collapse :as roof-collapse]
@@ -112,6 +113,17 @@
             world
             (entity/pawns world))))
 
+(defmethod events/handle :pawn-died
+  [world {:keys [pawn-id]}]
+  ;; Colony-wide grief: every remaining colonist takes the :colonist-died memory
+  ;; thought. Registered HERE (not in sim.health) so health stays below sim.mood
+  ;; in the require graph; Phase 4's social fallout becomes another consumer of
+  ;; the same event.
+  (reduce (fn [w p]
+            (entity/update-entity w (:id p) update :thoughts mood/add-thought :colonist-died))
+          world
+          (entity/pawns world)))
+
 (defn deteriorate-system
   "Long-band system that WOULD deteriorate the due :item entities. Deliberately
    NOT registered (see below): it is a no-op until items actually deteriorate,
@@ -153,6 +165,9 @@
 (schedule/register-system! :normal ::decay-needs    decay-needs-system)
 (schedule/register-system! :normal ::age-thoughts   age-thoughts-system)
 (schedule/register-system! :normal ::mental-break   mental/mental-break-system)
+;; health runs BEFORE advance-jobs: a pawn that bleeds out or goes down this
+;; tick is dead/interrupted before it can take another work tick.
+(schedule/register-system! :normal ::health         health/health-system)
 (schedule/register-system! :normal ::advance-jobs   advance-jobs-system)
 (schedule/register-system! :normal ::tick-doors     door/tick-doors-system)
 (schedule/register-system! :normal ::roof-collapse  roof-collapse/roof-collapse-system)

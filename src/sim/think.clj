@@ -11,6 +11,7 @@
   (:require
    [sim.defs        :as defs]
    [sim.entity      :as entity]
+   [sim.health      :as health]
    [sim.job         :as job]
    [sim.regions     :as regions]
    [sim.reservation :as reservation]
@@ -39,9 +40,16 @@
   [_world pawn]
   (some? (:mental-state pawn)))
 
+(defn- downed?
+  "True when the pawn cannot act (sim.health capacities under threshold). The
+   topmost reflex: a downed pawn does not eat, work, or even break down."
+  [_world pawn]
+  (health/downed? pawn))
+
 (def preds
   {::hungry?          hungry?
-   ::in-mental-break? in-mental-break?})
+   ::in-mental-break? in-mental-break?
+   ::downed?          downed?})
 
 ;; ---------------------------------------------------------------------------
 ;; Job-givers — (world, pawn) -> job-or-nil. Referenced by keyword from the tree.
@@ -327,6 +335,38 @@
                 dest (first (sort-by (juxt #(manhattan (:pos item) %) identity) cells))]
             (job/haul (:id item) dest)))))))
 
+(defn- give-be-downed
+  "Behavior while downed: the :downed job, which lies where it fell doing
+   nothing until sim.health's capacities recover (the job self-completes)."
+  [_world _pawn]
+  (job/be-downed))
+
+(defn- give-tend
+  "Among OTHER pawns needing tending (an untended bleeding hediff) that this
+   pawn can reserve and REACH via a passable adjacent stand cell, pick the
+   nearest and mint a :tend job. RimWorld's Doctor WorkType: tending stops the
+   bleeding and speeds healing; the tend work ticks train Medicine."
+  [world pawn]
+  (let [pos      (:pos pawn)
+        claims   (reservation/claims world)
+        patients (->> (entity/pawns world)
+                      (filter (fn [q]
+                                (and (not= (:id q) (:id pawn))
+                                     (:pos q)
+                                     (health/needs-tending? q)
+                                     (reservation/reservable? claims (:id q) (:id pawn))))))
+        candidates (keep (fn [q]
+                           (when-let [stand (->> (adjacent-passable world (:pos q))
+                                                 (filter #(regions/reachable? world pos %))
+                                                 (sort-by (juxt #(manhattan pos %) identity))
+                                                 first)]
+                             [q stand]))
+                         patients)]
+    (when (seq candidates)
+      (let [[q stand] (first (sort-by (fn [[q _]] [(manhattan pos (:pos q)) (:id q)])
+                                      candidates))]
+        (job/tend (:id q) stand)))))
+
 (def givers
   {::eat           give-eat
    ::construct     give-construct
@@ -337,7 +377,9 @@
    ::chop          give-chop
    ::haul          give-haul
    ::wander        give-wander
-   ::mental-break  give-mental-break})
+   ::mental-break  give-mental-break
+   ::be-downed     give-be-downed
+   ::tend          give-tend})
 
 ;; ---------------------------------------------------------------------------
 ;; Reflexes + the work-priority matrix (RimWorld's Work tab).
@@ -351,21 +393,25 @@
 
 (def reflexes
   "Always-first behaviors, in order: [pred-key giver-key]. They preempt all work
-   (survival before chores). RimWorld's reflex/constant think nodes. A mental break
+   (survival before chores). RimWorld's reflex/constant think nodes. Downed sits
+   ABOVE everything (an incapacitated pawn does nothing at all); a mental break
    sits ABOVE hunger: a breaking pawn loiters and refuses even to eat until
    sim.mental ends the break."
-  [[::in-mental-break? ::mental-break]
+  [[::downed?          ::be-downed]
+   [::in-mental-break? ::mental-break]
    [::hungry?          ::eat]])
 
 (def work-types
   "Ordered work types. The order is the COLUMN order, which is also the tiebreak
    WITHIN a priority level. Each work type is a group of givers tried top-to-bottom
    (RimWorld's WorkType -> WorkGivers). Add a work type here (then add its giver):
-   Mine/Grow/Cook slot in unchanged."
-  [{:id :build :label "Build" :givers [::construct ::deliver ::roof ::unroof]}
-   {:id :mine  :label "Mine"  :givers [::mine]}
-   {:id :chop  :label "Chop"  :givers [::chop]}
-   {:id :haul  :label "Haul"  :givers [::haul]}])
+   Grow/Cook slot in unchanged. Doctor is FIRST (RimWorld's default column order):
+   at equal priority a colonist tends the wounded before building."
+  [{:id :doctor :label "Doctor" :givers [::tend]}
+   {:id :build  :label "Build"  :givers [::construct ::deliver ::roof ::unroof]}
+   {:id :mine   :label "Mine"   :givers [::mine]}
+   {:id :chop   :label "Chop"   :givers [::chop]}
+   {:id :haul   :label "Haul"   :givers [::haul]}])
 
 (def ^:const default-priority 3)   ; 1 = highest .. 4 = lowest; 0 / absent = disabled
 

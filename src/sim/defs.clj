@@ -117,6 +117,21 @@
 (s/def ::duration (s/and int? pos?))                                   ; thought lifetime in ticks
 (s/def ::thought-entry (s/keys :req-un [::label ::mood-offset] :opt-un [::duration]))
 
+;; --- bodies + hediffs (sim.health) ---
+(s/def ::coverage    (s/and number? pos?))
+(s/def ::hp          pos-int?)
+(s/def ::tags        (s/coll-of keyword? :kind set?))
+(s/def ::part-entry  (s/keys :req-un [::label ::coverage ::hp]
+                             :opt-un [::tags ::vital? ::internal?]))
+(s/def ::vital?      boolean?)
+(s/def ::internal?   boolean?)
+(s/def ::parts       (s/map-of keyword? ::part-entry))
+(s/def ::body-entry  (s/keys :req-un [::parts]))
+(s/def ::pain-per-sev  (s/and number? #(not (neg? (double %)))))
+(s/def ::bleed-per-sev (s/and number? #(not (neg? (double %)))))
+(s/def ::hediff-entry  (s/keys :req-un [::label]
+                               :opt-un [::pain-per-sev ::bleed-per-sev]))
+
 ;; --- storyteller pacing + incident pool (sim.storyteller) ---
 (s/def ::grace-ticks  nat-int?)
 (s/def ::mtb-ticks    pos-int?)
@@ -141,7 +156,9 @@
    :skill     ::skill-entry
    :backstory ::backstory-entry
    :storyteller ::storyteller-entry
-   :incident    ::incident-entry})
+   :incident    ::incident-entry
+   :body      ::body-entry
+   :hediff    ::hediff-entry})
 
 ;; ---------------------------------------------------------------------------
 ;; Default content sources. Category -> ordered resource paths; later files win
@@ -160,7 +177,9 @@
    :skill     ["defs/skills.edn"]
    :backstory ["defs/backstories.edn"]
    :storyteller ["defs/storytellers.edn"]
-   :incident    ["defs/incidents.edn"]})
+   :incident    ["defs/incidents.edn"]
+   :body      ["defs/bodies.edn"]
+   :hediff    ["defs/hediffs.edn"]})
 
 (def ^:const ^:private default-decay
   "Fallback decay rate for a need lacking a def (keeps decay graceful, never 0)."
@@ -317,6 +336,17 @@
   "Incident def for `k`, or nil."
   [k]
   (get-in @db [:incident k]))
+
+(defn body
+  "Body def (part table) for body-type `k`, or nil."
+  [k]
+  (get-in @db [:body k]))
+
+(defn hediff
+  "Hediff (health-diff kind) def for `k`, or nil. A use-time read: an unknown
+   hediff contributes no pain and no bleeding, so a dangling ref degrades."
+  [k]
+  (get-in @db [:hediff k]))
 
 ;; ---------------------------------------------------------------------------
 ;; Populate at load. Define-before-use: everything above must exist first

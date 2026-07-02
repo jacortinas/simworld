@@ -55,7 +55,7 @@
 (deftest ids-returns-all-keys-in-a-category
   (testing "ids enumerates the def keys registered under a category"
     (is (= #{:grass :dirt :gravel :stone :water :wall} (defs/ids :terrain)))
-    (is (= #{:stone :wood :food} (defs/ids :material))))
+    (is (= #{:stone :wood :food :corpse} (defs/ids :material))))
   (testing "an unknown category is the empty set"
     (is (= #{} (defs/ids :no-such-category)))))
 
@@ -119,7 +119,7 @@
   (testing "the bundled registry includes the :thing category"
     (is (contains? (defs/load!) :thing)))
   (testing "ids enumerates every shipped thing type"
-    (is (= #{:colonist :tree :wood :food :stone :wall :door :wood-wall} (defs/ids :thing)))))
+    (is (= #{:colonist :tree :wood :food :stone :wall :door :wood-wall :corpse} (defs/ids :thing)))))
 
 (deftest load-rejects-malformed-thing-entry
   (testing "an unknown :ticker-type throws (the band set is closed)"

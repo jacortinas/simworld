@@ -1,7 +1,9 @@
 ;; Material defs — loaded by sim.defs into (:material db). Content, not code.
 ;; :weight is forward content (no reader yet); :char is legacy (terminal renderer
 ;; only). Items reference a material by keyword (:material :wood) and the def is
-;; resolved here at use time.
-{:stone {:char \s :weight 1.0}
- :wood  {:char \w :weight 0.7}
- :food  {:char \f :weight 0.3}}
+;; resolved here at use time. :corpse is the death material (never matches a
+;; blueprint bill, so corpses are haulable but never construction fodder).
+{:stone  {:char \s :weight 1.0}
+ :wood   {:char \w :weight 0.7}
+ :food   {:char \f :weight 0.3}
+ :corpse {:char \c :weight 2.0}}
