@@ -176,6 +176,23 @@ namespaces (the directory rename happened early, never use `colony.*`).
   overlays as RimWorld-style buttons) surface it. See
   `.context/specs/2026-06-27-roofs-and-roofing-design.md`.
 
+- **Storyteller spine (the event director).** `sim.storyteller` decides WHEN a
+  story beat fires (content pacing in `storytellers.edn`: grace period, mean-time-
+  between, min-interval; seeded MTB roll per 600-tick check) and WHAT (seeded
+  weighted pick over `incidents.edn`), then ENQUEUES `{:type :incident ...}`;
+  execution is `events/handle :incident` defmethods, so decision and effect are
+  separately testable and every incident logs through the existing event pipeline.
+  The system registers FIRST on the normal band (before `::process-events`), so a
+  beat executes the same tick it fires; self-throttled like roof-collapse. World
+  state: `:storyteller {:def :last-incident}` + `:active-incidents [{:def :until}]`
+  (lingering incidents), plain saved data. Three MVP incidents: `:wanderer-joins`
+  (a `pawngen` colonist walks in at a passable map edge), `:resource-drop` (cargo
+  pods: a material stack on a passable OUTDOOR cell), `:cold-snap` (lingering;
+  sim.mood's Chilled detector docks outdoor pawns -0.10 while active, the first
+  consumer of the roof layer's indoors/outdoors signal). Determinism: every roll
+  derives from `(:rng-seed, clock, salt)`, so same-seed runs replay the same
+  incident timeline. A dangling storyteller def degrades to a quiet sandbox.
+
 ## Load-bearing architectural decisions
 
 - **One world atom.** `defonce`'d in `sim.world`. Survives REPL reload,
@@ -658,6 +675,11 @@ old compiled loop body until `start!` respawns it.
   countdown), `should-break?` (seeded roll while mood low), `start-break` (interrupt:
   drop carried + clear job + flag), `break-label`. Sets `:mental-state` on the pawn;
   the `sim.think` reflex routes the behavior.
+- `src/sim/storyteller.clj`: the event director: `due?` (grace/min-interval/seeded
+  MTB), `pick-incident` (seeded weighted), `storyteller-system` (normal-band,
+  self-throttled to 600 ticks, enqueues), `events/handle :incident` executors
+  (wanderer-joins/resource-drop/cold-snap), `active?` (lingering-incident query).
+  Pacing + pool are content (`storytellers.edn`/`incidents.edn`).
 - `src/sim/detail.clj`: PURE details-pane content: per-tab `(world pawn) -> [row]`
   producers over the `:text`/`:header`/`:note`/`:bar` row vocabulary, plus the `tabs`
   registry (Bio/Needs live, Health/Gear/Social stubs). Headless-tested.

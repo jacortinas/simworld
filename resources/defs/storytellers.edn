@@ -1,0 +1,11 @@
+;; Storyteller defs: the event director's pacing personalities (RimWorld's
+;; Cassandra/Phoebe/Randy). The DIRECTOR (sim.storyteller) samples these to
+;; decide WHEN an incident fires; WHAT fires is the incidents.edn pool. All in
+;; TICKS (~30 Hz). :grace-ticks = quiet start before anything can fire;
+;; :mtb-ticks = mean time between incidents (rolled per director check);
+;; :min-interval = hard floor between two incidents regardless of the roll.
+;; Pure content: edit + (reload-defs!); a new personality is a new entry.
+{:cassandra {:label        "Cassandra Classic"
+             :grace-ticks  3600      ; ~2 min of peace to settle in
+             :mtb-ticks    18000     ; an incident about every ~10 min on average
+             :min-interval 5400}}    ; but never two within ~3 min

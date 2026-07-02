@@ -1,0 +1,11 @@
+;; Incident defs: the pool the storyteller draws from when a beat is due.
+;; :weight biases the seeded pick; :duration (ticks) marks a LINGERING incident
+;; (tracked in the world's :active-incidents, no restack while active); :stacks
+;; is resource-drop content (material -> stack size, one picked per drop).
+;; The EXECUTORS are code (sim.storyteller's events/handle :incident), matched
+;; by id, the same content-points-at-code seam as the think-tree registries.
+;; Pure content: edit + (reload-defs!).
+{:wanderer-joins {:label "A wanderer joins" :weight 1.0}
+ :resource-drop  {:label "Cargo pods"       :weight 1.0
+                  :stacks {:wood 8 :stone 8 :food 4}}
+ :cold-snap      {:label "Cold snap"        :weight 1.0 :duration 5400}}

@@ -117,6 +117,17 @@
 (s/def ::duration (s/and int? pos?))                                   ; thought lifetime in ticks
 (s/def ::thought-entry (s/keys :req-un [::label ::mood-offset] :opt-un [::duration]))
 
+;; --- storyteller pacing + incident pool (sim.storyteller) ---
+(s/def ::grace-ticks  nat-int?)
+(s/def ::mtb-ticks    pos-int?)
+(s/def ::min-interval nat-int?)
+(s/def ::storyteller-entry
+  (s/keys :req-un [::label ::mtb-ticks] :opt-un [::grace-ticks ::min-interval]))
+(s/def ::weight   (s/and number? pos?))
+(s/def ::stacks   (s/map-of keyword? pos-int?))
+(s/def ::incident-entry
+  (s/keys :req-un [::label] :opt-un [::weight ::duration ::stacks]))
+
 (def ^:private entry-spec
   "Category -> the spec each of its entries must satisfy."
   {:terrain   ::terrain-entry
@@ -128,7 +139,9 @@
    :name-pool ::name-pool
    :trait     ::trait-entry
    :skill     ::skill-entry
-   :backstory ::backstory-entry})
+   :backstory ::backstory-entry
+   :storyteller ::storyteller-entry
+   :incident    ::incident-entry})
 
 ;; ---------------------------------------------------------------------------
 ;; Default content sources. Category -> ordered resource paths; later files win
@@ -145,7 +158,9 @@
    :name-pool ["defs/names.edn"]
    :trait     ["defs/traits.edn"]
    :skill     ["defs/skills.edn"]
-   :backstory ["defs/backstories.edn"]})
+   :backstory ["defs/backstories.edn"]
+   :storyteller ["defs/storytellers.edn"]
+   :incident    ["defs/incidents.edn"]})
 
 (def ^:const ^:private default-decay
   "Fallback decay rate for a need lacking a def (keeps decay graceful, never 0)."
@@ -291,6 +306,17 @@
   "Backstory def for `k`, or nil."
   [k]
   (get-in @db [:backstory k]))
+
+(defn storyteller
+  "Storyteller (pacing) def for `k`, or nil. A nil storyteller means the
+   director never fires (a quiet sandbox), so a dangling ref degrades."
+  [k]
+  (get-in @db [:storyteller k]))
+
+(defn incident
+  "Incident def for `k`, or nil."
+  [k]
+  (get-in @db [:incident k]))
 
 ;; ---------------------------------------------------------------------------
 ;; Populate at load. Define-before-use: everything above must exist first

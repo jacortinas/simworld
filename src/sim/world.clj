@@ -46,7 +46,9 @@
      :no-roof-cells #{}        ; cells the player forbids roofing / tears down (no-roof area; see sim.roof-plan)
      :events       []
      :log          log/empty-log
-     :rng-seed     seed}))
+     :rng-seed     seed
+     :storyteller  {:def :cassandra :last-incident 0}  ; event director pacing state (see sim.storyteller)
+     :active-incidents []}))     ; lingering incidents, {:def :until} (cold snap etc.)
 
 ;; ---------------------------------------------------------------------------
 ;; The atom. `defonce` is critical — it survives ns reloads, so we can

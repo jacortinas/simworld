@@ -12,9 +12,10 @@
    already on the optimist/pessimist trait defs (resources/defs/traits.edn).
 
    Only mental breaks consume mood (next sub-increment); the inspect panel shows it
-   so the player can SEE why a colonist is unhappy (the apophenia hook). Depends only
-   on sim.defs, like sim.stats."
-  (:require [sim.defs :as defs]))
+   so the player can SEE why a colonist is unhappy (the apophenia hook). Depends on
+   sim.defs (content) and sim.roof (the Chilled detector's shelter signal)."
+  (:require [sim.defs :as defs]
+            [sim.roof :as roof]))
 
 (set! *warn-on-reflection* true)
 
@@ -29,14 +30,27 @@
   ^double [pawn k]
   (double (get-in pawn [:needs k] 1.0)))
 
+(defn- cold-snap-active?
+  "Unexpired :cold-snap entry in the world's :active-incidents (written by the
+   storyteller; read directly so mood stays decoupled from sim.storyteller)."
+  [world]
+  (let [clock (long (:clock world 0))]
+    (boolean (some (fn [{:keys [def until]}]
+                     (and (= :cold-snap def) (< clock (long until))))
+                   (:active-incidents world)))))
+
 (def situational
   "Situational thought registry (mirrors sim.stats' code-side bases): each is
    {:id :label :offset :when (fn [world pawn] -> bool)}. The detector reads the
    world (forward-compat: most future thoughts need it) and the magnitude is the
    mood nudge. Bands are exclusive where they stack (Starving vs Hungry) so only one
-   fires. Memory thoughts (thoughts.edn) extend this next."
+   fires. Memory thoughts (thoughts.edn) extend this next. Chilled is the shelter
+   payoff: a cold snap only bites pawns with open sky overhead."
   [{:id :starving :label "Starving" :offset -0.30 :when (fn [_w p] (< (need p :food) 0.10))}
-   {:id :hungry   :label "Hungry"   :offset -0.12 :when (fn [_w p] (<= 0.10 (need p :food) 0.30))}])
+   {:id :hungry   :label "Hungry"   :offset -0.12 :when (fn [_w p] (<= 0.10 (need p :food) 0.30))}
+   {:id :chilled  :label "Chilled"  :offset -0.10
+    :when (fn [w p] (and (cold-snap-active? w)
+                         (when-let [[x y] (:pos p)] (roof/outdoors? w x y))))}])
 
 (defn active-thoughts
   "Situational thoughts currently affecting `pawn`, each {:id :label :offset}.

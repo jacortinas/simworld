@@ -16,6 +16,7 @@
    [sim.mood       :as mood]
    [sim.roof-collapse :as roof-collapse]
    [sim.schedule   :as schedule]
+   [sim.storyteller :as storyteller]
    [sim.store      :as store]
    [sim.tick-delta :as tick-delta]))
 
@@ -144,6 +145,10 @@
 ;; moment one has real work, no other wiring changes.
 ;; ---------------------------------------------------------------------------
 
+;; storyteller runs BEFORE process-events so a beat enqueued at its check tick
+;; is executed by the SAME tick's drain (no one-tick latency); it self-throttles
+;; to every 600 ticks, so it costs one mod check otherwise.
+(schedule/register-system! :normal ::storyteller    storyteller/storyteller-system)
 (schedule/register-system! :normal ::process-events process-events-system)
 (schedule/register-system! :normal ::decay-needs    decay-needs-system)
 (schedule/register-system! :normal ::age-thoughts   age-thoughts-system)
