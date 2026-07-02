@@ -596,13 +596,19 @@ old compiled loop body until `start!` respawns it.
   the water/fire frames), autotiling for walls/edges (`autotiles.png`), and a
   HUD font upgrade (default BitmapFont at 1.0, crisp but small; gdx-freetype
   would give larger crisp text).
-- **Terrain render perf is currently a LOD tradeoff, not a fix.** Viewport culling
-  + block-LOD + detail-gating-with-hysteresis (`sim.render.cull`) bound the cost but
-  drop fidelity when zoomed out. The planned permanent fix is an FBO terrain cache
-  (render terrain+fog to an offscreen texture once, blit one quad per frame,
-  invalidate on grid identity, mipmaps for clean far-zoom): O(1) per frame AND full
-  fidelity, retiring the terrain LOD. Full spec + gotchas + build order in
-  `.context/specs/2026-06-27-fbo-terrain-cache-design.md`. Deferred, not started.
+- **Terrain render perf: the FBO cache SHIPPED (LOD retired from the terrain
+  path).** `sim.render.terrain-cache` renders terrain+fog into an offscreen
+  FrameBuffer once (full bounds, full detail), regenerates mipmaps (clean
+  far-zoom), and blits ONE quad per frame: O(1) AND full fidelity at every zoom.
+  Invalidation is grid IDENTITY (the pathgrid trick: `tile/set-tile` returns a
+  new grid, so mining re-renders within a frame); a map-size change reallocs.
+  Two-call API for the GL begin/end nesting rule: `ensure!` BEFORE the world
+  batch begins, `draw` inside it. `sim.render.cull` + the terrain layer's
+  detail?/block params are KEPT (entity culling later; the cache passes
+  true/1/full-bounds). Water bakes its static frame, matching the live layer;
+  terrain ANIMATION would need to re-key or bypass the cache. NEEDS one visual
+  playtest (the Y-flip is handled via a v-flipped TextureRegion, the classic
+  FBO gotcha; verify terrain is right-side-up and mining reveals live).
 
 ## Files to know
 
@@ -744,6 +750,10 @@ old compiled loop body until `start!` respawns it.
   hover panel). Content comes from the pure `sim.detail`.
 - `src/sim/render/gdx.clj`: libGDX window, layer compositor, HUD draw, input wiring
 - `src/sim/render/sprites.clj`: 32rogues sheet loading + cached region lookup + cell maps
+- `src/sim/render/terrain_cache.clj`: the FBO terrain cache: `ensure!` (alloc/
+  re-render on grid-identity miss, BEFORE batch begin) + `draw` (blit one
+  v-flipped quad). Owns a FrameBuffer + its own SpriteBatch in a defonce atom
+  (GL thread only). Bakes terrain AND rock fog under one invalidation key.
 - `src/sim/render/interp.clj`: PURE render-time `draw-pos`: lerps a gliding
   pawn's DRAWN position between cells (the only place tick-progress becomes a
   float; render-only, never stored). Used by the pawns + selection layers.

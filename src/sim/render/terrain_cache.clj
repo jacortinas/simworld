@@ -1,0 +1,114 @@
+(ns sim.render.terrain-cache
+  "FBO terrain cache: render terrain + rock fog into an offscreen FrameBuffer
+   ONCE, then blit one textured quad per frame. Terrain cost drops from
+   O(visible cells) per frame to O(1), at full per-cell fidelity at every zoom,
+   which retires the terrain block-LOD/detail-gating tradeoff (sim.render.cull
+   stays for future ENTITY culling; sim.render.layers.terrain keeps its
+   detail?/block params, this ns simply always passes full bounds / true / 1).
+
+   INVALIDATION is the pathgrid/regions/fog trick one layer up: tile/set-tile
+   returns a NEW grid map, so (identical? grid cached-grid) is false exactly
+   when terrain changed and never otherwise. Mining a cell re-renders the whole
+   FBO (occasional, not per-frame; dirty-cell scissor is the deferred
+   optimization). Rock fog is a pure function of the SAME grid, so it bakes
+   into the same texture under the same key.
+
+   TWO-CALL API (the begin/end nesting gotcha): `ensure!` re-renders on a miss
+   and must run BEFORE the world batch's begin (it binds the FBO and uses its
+   own SpriteBatch); `draw` blits the cached quad and runs INSIDE the world
+   batch like any layer. GL-resource-owning ns (like sim.render.sprites), so
+   state is a defonce atom touched only on the GL thread.
+
+   Y-FLIP: the FBO camera is y-up over map world-pixels, so the layers' own
+   (height-1-y) flip paints the same image the live path painted; an FBO
+   texture is then sampled upside down by SpriteBatch convention, so the blit
+   goes through a TextureRegion flipped vertically, net flip identity.
+
+   Water renders its frame-0 tile into the cache, which matches the live
+   layer's current static-frame behavior; if terrain animation ever ships,
+   animated cells must move OFF the cached path (or the cache re-keys on the
+   frame)."
+  (:require
+   [sim.render.layers.fog     :as fog]
+   [sim.render.layers.terrain :as terrain])
+  (:import
+   (com.badlogic.gdx Gdx)
+   (com.badlogic.gdx.graphics Color GL20 OrthographicCamera Pixmap$Format
+                              Texture Texture$TextureFilter)
+   (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)
+   (com.badlogic.gdx.graphics.glutils FrameBuffer)))
+
+(set! *warn-on-reflection* true)
+
+(defonce ^{:private true
+           :doc "{:grid <cached grid> :fbo :region :batch :w-px :h-px} or nil.
+                 GL-thread only; defonce so resources survive hot reloads."}
+  cache
+  (atom nil))
+
+(defn- alloc!
+  "Allocate the FBO + its dedicated batch + the v-flipped region for a map of
+   `w-px` x `h-px` world pixels, disposing any previous allocation (a NEW WORLD
+   with different dims lands here). :grid nil forces the first render."
+  [{:keys [^FrameBuffer fbo ^SpriteBatch batch] :as _old} w-px h-px]
+  (when fbo (.dispose fbo))
+  (let [fbo    (FrameBuffer. Pixmap$Format/RGBA8888 (int w-px) (int h-px) false)
+        region (doto (TextureRegion. ^Texture (.getColorBufferTexture fbo))
+                 (.flip false true))]
+    {:grid   nil
+     :fbo    fbo
+     :region region
+     :batch  (or batch (SpriteBatch.))
+     :w-px   (long w-px)
+     :h-px   (long h-px)}))
+
+(defn- render!
+  "Render terrain + fog for `world` into the cache's FBO (full bounds, full
+   detail, block 1) and regenerate the texture's mipmaps so far-zoom samples
+   cleanly instead of shimmering. Must run OUTSIDE any other batch's begin."
+  [{:keys [^FrameBuffer fbo ^SpriteBatch batch w-px h-px]} world tile-size ^Texture pixel]
+  (let [grid   (:grid world)
+        cam    (doto (OrthographicCamera.)
+                 (.setToOrtho false (float w-px) (float h-px))
+                 (.update))
+        bounds [0 0 (dec (long (:width grid))) (dec (long (:height grid)))]]
+    (.begin fbo)
+    (.glClearColor Gdx/gl 0.0 0.0 0.0 1.0)
+    (.glClear Gdx/gl GL20/GL_COLOR_BUFFER_BIT)
+    (.setProjectionMatrix batch (.combined cam))
+    (.begin batch)
+    (.setColor batch Color/WHITE)
+    (terrain/draw world batch tile-size pixel 0 bounds true 1)
+    (fog/draw world batch tile-size pixel bounds)
+    (.end batch)
+    (.end fbo)
+    (let [tex (.getColorBufferTexture fbo)]
+      (.bind tex)
+      (.glGenerateMipmap Gdx/gl20 GL20/GL_TEXTURE_2D)
+      (.setFilter tex Texture$TextureFilter/MipMapLinearLinear
+                  Texture$TextureFilter/Linear))))
+
+(defn ensure!
+  "Make the cached texture current for `world`: alloc on first use or a map-size
+   change, re-render on a grid-identity miss, no-op otherwise (the every-frame
+   fast path is one identical? check). Call BEFORE the world batch's begin
+   (the FBO render pass owns the GL target while it runs)."
+  [world tile-size ^Texture pixel]
+  (let [grid (:grid world)
+        w-px (long (* (long (:width grid)) (long tile-size)))
+        h-px (long (* (long (:height grid)) (long tile-size)))
+        c    @cache
+        c    (if (and c (= (:w-px c) w-px) (= (:h-px c) h-px))
+               c
+               (let [c' (alloc! c w-px h-px)] (reset! cache c') c'))]
+    (when-not (identical? grid (:grid c))
+      (render! c world tile-size pixel)
+      (swap! cache assoc :grid grid))))
+
+(defn draw
+  "Blit the cached terrain+fog as ONE quad at the map's world-pixel rect; the
+   world cam's pan/zoom transforms it for free. Runs inside the world batch
+   like any layer. `ensure!` must have run this frame."
+  [_world ^SpriteBatch batch _tile-size]
+  (when-let [{:keys [^TextureRegion region w-px h-px]} @cache]
+    (.draw batch region (float 0) (float 0) (float w-px) (float h-px))))

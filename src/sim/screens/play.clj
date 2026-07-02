@@ -1,9 +1,9 @@
 (ns sim.screens.play
-  "The :play screen. Draws the world (terrain -> fog -> zones -> flora ->
-   chop-overlay -> mine-overlay -> items -> buildings -> blueprints -> pawns ->
-   selection box -> debug overlay -> debug-regions -> debug-pathgrid -> debug-rooms
-   -> roof -> build-cursor) under the world cam, then the HUD + hover inspect panel under
-   the UI cam.
+  "The :play screen. Draws the world (terrain+fog via the FBO cache -> zones ->
+   flora -> chop-overlay -> mine-overlay -> items -> buildings -> blueprints ->
+   pawns -> selection box -> debug overlay -> debug-regions -> debug-pathgrid ->
+   debug-rooms -> roof -> build-cursor) under the world cam, then the HUD +
+   hover inspect panel under the UI cam.
    This is the body that USED to live in sim.render.gdx/render.
 
    make-processor wraps sim.input/make-processor with one extra injected
@@ -21,9 +21,7 @@
    [sim.ui.work-tab                     :as work-tab]
    [sim.ui.detail-pane                  :as detail-pane]
    [sim.ui.inspect-panel                :as inspect-panel]
-   [sim.render.cull                     :as cull]
-   [sim.render.layers.terrain           :as terrain]
-   [sim.render.layers.fog               :as fog-layer]
+   [sim.render.terrain-cache            :as terrain-cache]
    [sim.render.layers.zones             :as zones-layer]
    [sim.render.layers.flora             :as flora-layer]
    [sim.render.layers.chop-overlay      :as chop-overlay-layer]
@@ -50,13 +48,6 @@
 ;; pull it in here via the ctx map rather than re-requiring gdx (would be a
 ;; circular dep).
 
-(defonce ^{:private true
-           :doc "Frame-to-frame memory for the terrain detail LOD, so
-                 cull/detail-decide can apply hysteresis (a sticky dead band) and
-                 not flip-flop at the threshold. defonce: survives reloads."}
-  lod-detail?
-  (atom true))
-
 (defn draw
   "Render :play. ctx provides GL resources + world/app snapshots + tile-size."
   [{:keys [^SpriteBatch        batch
@@ -71,18 +62,13 @@
         ;; (graphic-region, sim.render.graphic/frame). On real-time, NOT the sim
         ;; clock, so water ripples while paused; captured once so all animated
         ;; tiles share one frame.
-        now-ms (System/currentTimeMillis)
-        ;; Viewport culling + LOD inputs (sim.render.cull): cull to the visible rect,
-        ;; and decide detail/block from a PAN-INVARIANT nominal cell count (zoom x
-        ;; viewport, not the clamped bounds) so panning doesn't flip the LOD. The
-        ;; detail decision runs through a hysteresis dead band (lod-detail? holds the
-        ;; previous frame's choice) so a zoom wobble can't jitter it either.
-        grid    (:grid world)
-        bounds  (cull/visible-bounds cam (.viewportWidth world-cam) (.viewportHeight world-cam)
-                                     tile-size (:width grid) (:height grid))
-        nominal (cull/nominal-cells (:zoom cam) (.viewportWidth world-cam) (.viewportHeight world-cam) tile-size)
-        detail? (swap! lod-detail? #(cull/detail-decide nominal %))
-        block   (cull/block-size nominal)]
+        now-ms (System/currentTimeMillis)]
+    ;; Terrain + rock fog come from the FBO cache (sim.render.terrain-cache):
+    ;; re-rendered only when the grid's identity changes (mining), then blitted
+    ;; as ONE quad per frame at full fidelity, which retired the per-frame
+    ;; cull/LOD computation that used to live here. ensure! must run BEFORE the
+    ;; world batch begins (the FBO render pass owns the GL target).
+    (terrain-cache/ensure! world tile-size pixel)
     ;; --- Sync world cam from ui-state data, then draw world layers ---
     (.set (.position world-cam) (float (:x cam)) (float (:y cam)) (float 0.0))
     (set! (.zoom world-cam) (float (:zoom cam)))
@@ -90,11 +76,7 @@
     (.setProjectionMatrix batch (.combined world-cam))
     (.begin batch)
     (.setColor batch Color/WHITE)
-    (terrain/draw     world batch tile-size pixel now-ms bounds detail? block)
-    ;; Rock fog of war: opaque dark over buried-rock interiors (sim.fog), culled to
-    ;; the same visible bounds. Just above terrain because nothing else legitimately
-    ;; sits on solid rock, so the mine overlay / cursor / dev overlays read on top.
-    (fog-layer/draw   world batch tile-size pixel bounds)
+    (terrain-cache/draw world batch tile-size)
     ;; Stockpile-zone floor overlay + live drag preview: above terrain, below
     ;; flora/items/pawns so stored items show on top of the zone.
     (zones-layer/draw world batch tile-size pixel)
