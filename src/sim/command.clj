@@ -141,6 +141,13 @@
   [tx ty]
   (place-building! tx ty #(entity/make-blueprint :door %)))
 
+(defn build-campfire!
+  "Designate a campfire at tile [tx ty]: place a campfire BLUEPRINT, if
+   can-build?. The first light-emitting structure (its :light def key drives the
+   render glow pass), built the ordinary way: wood hauled, then constructed."
+  [tx ty]
+  (place-building! tx ty #(entity/make-blueprint :campfire %)))
+
 (defn- build-blueprint-line!
   "Swap in a LINE of blueprints of buildable `def-id` along the dragged line
    (start..current, clamped to a dominant-axis line by door-span). Each cell becomes

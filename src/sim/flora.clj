@@ -102,7 +102,9 @@
             (let [cells    (grass-cells-near world (into bcells tcells) (:pos tree) radius)
                   [cell _] (rng/pick s cells)]
               (if cell
-                [(entity/add-entity world (entity/make-tree cell sprout-g))
+                ;; a sprout is the PARENT's species (:def), not a hardcoded oak:
+                ;; sunflowers seed sunflowers.
+                [(entity/add-entity world (entity/make-flora (:def tree) cell sprout-g))
                  (conj tcells cell)]
                 [world tcells]))))))))
 

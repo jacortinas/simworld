@@ -27,7 +27,8 @@
   [{:id :structure :label "Structure"
     :items [{:id :wall :label "Wall" :mode :build}
             {:id :wood-wall :label "Wood Wall" :mode :build-wood-wall}
-            {:id :door :label "Door" :mode :build-door}]}
+            {:id :door :label "Door" :mode :build-door}
+            {:id :campfire :label "Campfire" :mode :build-campfire}]}
    {:id :zone :label "Zone"
     :items [{:id :stockpile :label "Stockpile" :mode :zone-stockpile}
             {:id :roof-area :label "Roof Area" :mode :roof-area}

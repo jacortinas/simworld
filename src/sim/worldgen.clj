@@ -37,6 +37,10 @@
    ;; spaced grass). wood/stone scatter as STACKS (one pile = :*-stack units), so a
    ;; single haul can fill a wall's bill, not one tedious trip per unit.
    :tree-count 200 :tree-spacing 2 :wood-count 50 :food-count 60 :stone-count 40
+   ;; sunflowers: the taller-than-one-tile flora, scattered thinly so the depth
+   ;; sort has something to prove itself against on a fresh map. Same :kind :tree
+   ;; as an oak, so they respect the same spacing and self-seed the same way.
+   :sunflower-count 60
    :wood-stack 6 :stone-stack 8})
 
 ;; --- terrain phase -------------------------------------------------------
@@ -170,7 +174,16 @@
         gravel (tiles-of grid :gravel)
         stone  (take (:stone-count opts) (shuffle-with rng gravel))
         world  (reduce (fn [w pos] (entity/add-entity w (entity/make-item :stone pos (:stone-stack opts))))
-                       world stone)]
+                       world stone)
+        ;; sunflowers LAST, so every draw above keeps the rng sequence it always
+        ;; had (adding flora cannot move an existing tree or item). Spacing is
+        ;; enforced against the trees too, not just against each other, since both
+        ;; are :kind :tree and share the map's flora spacing rule.
+        spacing (:tree-spacing opts)
+        flora   (->> (rejection-sample rng grass (:sunflower-count opts 0) spacing)
+                     (remove (fn [c] (some #(< (chebyshev c %) (long spacing)) trees))))
+        world   (reduce (fn [w pos] (entity/add-entity w (entity/make-flora :sunflower pos)))
+                        world flora)]
     (assoc state :world world)))
 
 (defn roof-pass

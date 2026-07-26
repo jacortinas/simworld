@@ -64,6 +64,23 @@
           span   (fn [[x0 _ x1 _]] (- x1 x0))]
       (is (> (span wide) (span narrow)) "more world visible at higher zoom"))))
 
+(deftest visible-world-rect-is-centered-unclamped-and-zoom-scaled
+  (testing "the rect is the viewport in world pixels, centered on the camera"
+    (is (= [0.0 0.0 640.0 640.0]
+           (cull/visible-world-rect {:x 320 :y 320 :zoom 1.0} 640 640))))
+  (testing "zoom scales the world area shown (2x zoom = 2x world span)"
+    (let [[_ _ w h] (cull/visible-world-rect {:x 320 :y 320 :zoom 2.0} 640 480)]
+      (is (= [1280.0 960.0] [w h]))))
+  (testing "NOT clamped to the grid: a camera at the map origin yields a negative
+            corner, which is what lets a full-screen tint quad cover the overhang"
+    (let [[x y _ _] (cull/visible-world-rect {:x 0 :y 0 :zoom 1.0} 640 640)]
+      (is (= [-320.0 -320.0] [x y]))))
+  (testing "the camera center is always inside the rect"
+    (doseq [z [0.25 1.0 3.0]]
+      (let [[x y w h] (cull/visible-world-rect {:x 100 :y 200 :zoom z} 800 600)]
+        (is (< x 100.0 (+ x w)))
+        (is (< y 200.0 (+ y h)))))))
+
 (deftest in-bounds-predicate
   (is (cull/in-bounds? [2 2 5 5] [3 4]))
   (is (not (cull/in-bounds? [2 2 5 5] [6 4])))

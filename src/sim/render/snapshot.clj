@@ -21,10 +21,13 @@
    [sim.roof          :as roof]
    [sim.tile          :as tile]
    [sim.zone          :as zone]
+   [sim.render.daynight :as daynight]
    [sim.render.ground :as ground]
-   [sim.render.interp :as interp])
+   [sim.render.light  :as light]
+   [sim.render.interp :as interp]
+   [sim.render.zsort  :as zsort])
   (:import
-   (java.awt Color BasicStroke RenderingHints)
+   (java.awt Color BasicStroke RadialGradientPaint RenderingHints)
    (java.awt.image BufferedImage)
    (java.io File)
    (javax.imageio ImageIO)))
@@ -206,16 +209,50 @@
     (let [[px py] (cell-top-left x y ts height)]
       (.fillRect g px py ts ts))))
 
-(defn- draw-items [^java.awt.Graphics2D g world ts height]
-  (let [ts  (long ts)
-        pad (max 2 (quot ts 4))
-        sz  (- ts (* 2 pad))]
-    (doseq [it (entity/items world)
-            :when (:pos it)]
-      (let [[x y]   (:pos it)
-            [px py] (cell-top-left x y ts height)]
-        (.setColor g (get material-colors (:material it) unknown-color))
-        (.fillRect g (+ px pad) (+ py pad) sz sz)))))
+(defn- draw-item [^java.awt.Graphics2D g it ts height]
+  (let [ts      (long ts)
+        pad     (max 2 (quot ts 4))
+        sz      (- ts (* 2 pad))
+        [px py] (interp/draw-pos it ts height)]
+    (.setColor g (get material-colors (:material it) unknown-color))
+    (.fillRect g (+ (long px) pad) (+ (long py) pad) sz sz)))
+
+(defn- draw-items
+  "Ground items as a FLAT pass below the bodies. A :standing? item is skipped:
+   it rides the sorted pass instead (the GL split, mirrored)."
+  [^java.awt.Graphics2D g world ts height]
+  (doseq [it (entity/items world)
+          :when (and (:pos it) (not (:standing? it)))]
+    (draw-item g it ts height)))
+
+(def ^:private flora-fill    (Color. 46 110 44))
+(def ^:private flora-outline (Color. 22 58 24))
+
+(defn- draw-tree
+  "One flora entity as a green blob at its (possibly interpolated) anchor, sized
+   by its :growth so a sapling reads smaller than a mature tree. The blob's HEIGHT
+   follows the graphic def's :draw-size, so a 1x2 sunflower paints two tiles tall
+   and a snapshot can judge whether a pawn is correctly occluded by it. The GL
+   renderer draws the real sprite; this is the density-and-placement view.
+
+   Growth direction: draw-pos is the BASE cell's row, and the image is the GL
+   view mirrored vertically, so the extra tiles of an oversized sprite extend
+   DOWN the image (rows increasing) even though they extend UP on screen. Both
+   describe the same cells, which is why the rect is simply [py, py + sh*ts]."
+  [^java.awt.Graphics2D g t ts height]
+  (let [ts      (long ts)
+        [px py] (interp/draw-pos t ts height)
+        gr      (defs/graphic (:graphic t))
+        [sw sh] (:draw-size gr [1 1])
+        growth  (min 1.0 (max 0.25 (double (:growth t 1.0))))
+        w       (long (* (double sw) ts growth))
+        h       (long (* (double sh) ts growth))
+        x       (+ (long px) (quot (- ts w) 2))
+        y       (long py)]
+    (.setColor g flora-fill)
+    (.fillOval g x y w h)
+    (.setColor g flora-outline)
+    (.drawOval g x y w h)))
 
 (defn- draw-progress-bar
   "A thin work-progress bar across the bottom of a footprint rect."
@@ -228,52 +265,138 @@
     (.setColor g work-bar-color)
     (.fillRect g px by fw bar-h)))
 
-(defn- draw-buildings [^java.awt.Graphics2D g world ts height]
-  (let [ts (long ts)]
+(defn- draw-building
+  "One building: a solid slab when built, a ghosted rect with a work bar when it
+   is still a blueprint."
+  [^java.awt.Graphics2D g b ts height]
+  (let [ts      (long ts)
+        cells   (entity/footprint b)
+        [ox oy] (reduce (fn [[mnx mny] [x y]] [(min mnx x) (min mny y)]) [Long/MAX_VALUE Long/MAX_VALUE] cells)
+        [w h]   (:size b [1 1])
+        [px _]  (cell-top-left ox oy ts height)
+        ;; footprint top-left in image space is the MAX world-y row's top
+        top-py  (second (cell-top-left ox (+ (long oy) (long h) -1) ts height))
+        rw      (* (long w) ts)
+        rh      (* (long h) ts)]
     (.setStroke g (BasicStroke. (float (max 1.0 (/ ts 12.0)))))
-    (doseq [b (entity/buildings world)]
-      (let [cells (entity/footprint b)
-            [ox oy] (reduce (fn [[mnx mny] [x y]] [(min mnx x) (min mny y)]) [Long/MAX_VALUE Long/MAX_VALUE] cells)
-            [w h]  (:size b [1 1])
-            [px _] (cell-top-left ox oy ts height)
-            ;; footprint top-left in image space is the MAX world-y row's top
-            top-py (second (cell-top-left ox (+ (long oy) (long h) -1) ts height))
-            rw     (* (long w) ts)
-            rh     (* (long h) ts)]
-        (cond
-          (entity/built? b)
-          (do (.setColor g (if (= :door (:def b)) door-color wall-color))
-              (.fillRect g px top-py rw rh))
+    (cond
+      (entity/built? b)
+      (do (.setColor g (if (= :door (:def b)) door-color wall-color))
+          (.fillRect g px top-py rw rh))
 
-          (entity/blueprint? b)
-          (let [d            (defs/thing (:def b))
-                cost         (:cost d {})
-                delivered    (:delivered b {})
-                fully?       (every? (fn [[m n]] (>= (long (get delivered m 0)) (long n))) cost)
-                work-to      (long (:work-to-build d 1))
-                work-done    (long (:work-done b 0))]
-            (.setColor g (if fully? ready-fill ghost-fill))
-            (.fillRect g px top-py rw rh)
-            (.setColor g ghost-stroke)
-            (.drawRect g px top-py (dec rw) (dec rh))
-            (draw-progress-bar g px top-py rw rh (/ (double work-done) (double work-to)))))))))
+      (entity/blueprint? b)
+      (let [d         (defs/thing (:def b))
+            cost      (:cost d {})
+            delivered (:delivered b {})
+            fully?    (every? (fn [[m n]] (>= (long (get delivered m 0)) (long n))) cost)
+            work-to   (long (:work-to-build d 1))
+            work-done (long (:work-done b 0))]
+        (.setColor g (if fully? ready-fill ghost-fill))
+        (.fillRect g px top-py rw rh)
+        (.setColor g ghost-stroke)
+        (.drawRect g px top-py (dec rw) (dec rh))
+        (draw-progress-bar g px top-py rw rh (/ (double work-done) (double work-to)))))))
 
-(defn- draw-pawns [^java.awt.Graphics2D g world ts height]
-  (let [ts  (long ts)
-        pad (max 1 (quot ts 6))
-        d   (- ts (* 2 pad))]
+(defn- draw-blueprints
+  "The unbuilt blueprints, as their own pass ABOVE the sorted bodies (the GL
+   compositor's rule: a designation stays legible under a pawn standing on it)."
+  [^java.awt.Graphics2D g world ts height]
+  (doseq [b (entity/blueprints world)]
+    (draw-building g b ts height)))
+
+(defn- draw-pawn [^java.awt.Graphics2D g p ts height]
+  (let [ts      (long ts)
+        pad     (max 1 (quot ts 6))
+        d       (- ts (* 2 pad))
+        [px py] (interp/draw-pos p ts height)]
     (.setStroke g (BasicStroke. (float (max 1.0 (/ ts 10.0)))))
-    (doseq [p (entity/pawns world)
-            :when (:pos p)]
-      (let [[px py] (interp/draw-pos p ts height)]
-        (.setColor g pawn-fill)
-        (.fillOval g (+ (long px) pad) (+ (long py) pad) d d)
-        (.setColor g pawn-outline)
-        (.drawOval g (+ (long px) pad) (+ (long py) pad) d d)))))
+    (.setColor g pawn-fill)
+    (.fillOval g (+ (long px) pad) (+ (long py) pad) d d)
+    (.setColor g pawn-outline)
+    (.drawOval g (+ (long px) pad) (+ (long py) pad) d d)))
+
+(def ^:private shadow-color (Color. 0 0 0 66))   ; matches the GL blob alpha (~0.26)
+
+(defn- draw-shadows
+  "The blob sub-pass over the same sorted vector, using the same pure
+   sim.render.zsort/shadow-rect. Java2D gives a HARD-edged oval where GL gives a
+   gradient; acceptable, because what a snapshot judges is placement and density,
+   and the softness is judged in the app."
+  [^java.awt.Graphics2D g standing ts height]
+  (.setColor g shadow-color)
+  (doseq [e standing]
+    (let [[x y w h] (zsort/shadow-rect e ts height)]
+      (.fillOval g (long x) (long y) (long w) (long h)))))
+
+(defn- draw-standing
+  "The depth-sorted body pass, mirroring sim.render.layers.standing: the SAME
+   sim.render.zsort ordering over the whole map (a snapshot has no viewport, so
+   the cull bounds are the grid). This is what makes a snap able to judge
+   occlusion at all, which the old fixed items/buildings/pawns sequence could not."
+  [^java.awt.Graphics2D g world ts height]
+  (let [bounds   [0 0 (dec (long (:width (:grid world)))) (dec (long height))]
+        standing (zsort/standing-entities world bounds ts height)]
+    (draw-shadows g standing ts height)
+    (doseq [e standing]
+      (case (:kind e)
+        :pawn     (draw-pawn g e ts height)
+        :tree     (draw-tree g e ts height)
+        :building (draw-building g e ts height)
+        (draw-item g e ts height)))))
 
 ;; ---------------------------------------------------------------------------
 ;; Public API
 ;; ---------------------------------------------------------------------------
+
+(defn- draw-daynight
+  "Composite the SAME sim.render.daynight tint over the whole image, at an
+   explicit day-fraction. Opt-in (default off) so existing snaps are unchanged
+   and the depth work stays judgeable in flat daylight."
+  [^java.awt.Graphics2D g f w h]
+  (let [[r gr b a] (daynight/tint-at f)]
+    (when (pos? (double a))
+      (.setColor g (->color [r gr b] a))
+      (.fillRect g 0 0 (long w) (long h)))))
+
+(def ^:private ^:const glow-stops 8)
+
+(defn- glow-paint
+  "A RadialGradientPaint mirroring the GL glow texture: alpha peaks at the center
+   and reaches EXACTLY zero at the radius, via the same smoothstep^exp falloff
+   sim.render.sprites/radial-texture bakes. Without the falloff the snapshot would
+   paint a flat disc and read as a far heavier light than the game draws."
+  [cx cy r rgb peak]
+  (let [^floats fs (float-array (map #(float (max 1.0e-4 (/ (double %) (dec glow-stops))))
+                                     (range glow-stops)))
+        ^"[Ljava.awt.Color;" cs
+        (into-array Color
+                    (for [i (range glow-stops)]
+                      (let [d (/ (double i) (double (dec glow-stops)))
+                            t (- 1.0 d)
+                            s (* t t (- 3.0 (* 2.0 t)))]
+                        (->color rgb (* (double peak) (Math/pow s 2.6))))))]
+    (RadialGradientPaint. (float cx) (float cy) (float r) fs cs)))
+
+(defn- draw-glows
+  "A soft warm pool per light, after the tint, scaled by the same
+   sim.render.daynight/glow-scale the GL pass uses. Java2D composites normally
+   rather than additively, so this understates the bloom where two pools overlap:
+   what the snapshot judges is RADIUS, placement and falloff, and the bloom is
+   judged in the app."
+  [^java.awt.Graphics2D g world f ts height]
+  (let [scale (daynight/glow-scale f)
+        ts    (long ts)]
+    (when (pos? scale)
+      (doseq [{:keys [pos radius color intensity]}
+              (light/lights world [0 0 Integer/MAX_VALUE Integer/MAX_VALUE])]
+        (let [[cx cy] pos
+              r       (* (double radius) ts)
+              [px py] (cell-top-left cx cy ts height)
+              ccx     (+ (long px) (/ (double ts) 2.0))
+              ccy     (+ (long py) (/ (double ts) 2.0))]
+          (.setPaint g (glow-paint ccx ccy r color (min 1.0 (* 0.55 (double intensity) scale))))
+          (.fillOval g (long (- ccx r)) (long (- ccy r)) (long (* 2 r)) (long (* 2 r)))))
+      (.setPaint g Color/BLACK))))
 
 (defn- draw-ui-rect
   "Draw one UI button-spec {:rect [x y w h] :label :fill} over the world image.
@@ -295,7 +418,9 @@
 
 (defn render-image
   "Rasterize `world` to a BufferedImage. opts:
-   {:tile-px N :ui-rects [...] :roofs? bool :grid-lines? bool}.
+   {:tile-px N :ui-rects [...] :roofs? bool :grid-lines? bool :daynight 0..1}.
+   :daynight (optional) composites the ambient tint at that day-fraction (0.0 =
+   midnight); nil (the default) renders flat daylight.
    :ui-rects (optional) is a seq of {:rect [x y w h] :label :fill [r g b a]} UI
    button-specs drawn over the world, for validating UI overlays by eye.
    :roofs? (optional) tints roofed cells (indoor/outdoor; thick vs thin).
@@ -303,7 +428,8 @@
    treatment exists to hide the grid, so drawing it back defeats the judgement).
    Pure; opens no window. The layer order mirrors the GL compositor."
   (^BufferedImage [world] (render-image world {}))
-  (^BufferedImage [world {:keys [tile-px ui-rects roofs? grid-lines?] :or {tile-px default-tile-px}}]
+  (^BufferedImage [world {:keys [tile-px ui-rects roofs? grid-lines? daynight]
+                          :or {tile-px default-tile-px}}]
    (let [grid   (:grid world)
          width  (long (:width grid))
          height (long (:height grid))
@@ -316,10 +442,13 @@
      (draw-clutter   g world ts height)
      (draw-fog       g world ts height)
      (when roofs? (draw-roof g world ts height))
-     (draw-zones     g world ts height)
-     (draw-items     g world ts height)
-     (draw-buildings g world ts height)
-     (draw-pawns     g world ts height)
+     (draw-zones      g world ts height)
+     (draw-items      g world ts height)
+     (draw-standing   g world ts height)
+     (draw-blueprints g world ts height)
+     (when daynight
+       (draw-daynight g daynight (.getWidth img) (.getHeight img))
+       (draw-glows    g world daynight ts height))
      (doseq [r ui-rects] (draw-ui-rect g (.getHeight img) r))
      (.dispose g)
      img)))

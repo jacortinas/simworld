@@ -11,6 +11,7 @@
    [clojure.repl      :refer [doc source dir]]
    [sim.world     :as world]
    [sim.app       :as app]
+   [sim.calendar  :as calendar]
    [sim.clock :as clock]
    [sim.defs      :as defs]
    [sim.reservation :as reservation]
@@ -173,6 +174,27 @@
    (dotimes [_ n] (swap! world/world simulation/tick))
    (:clock @world/world)))
 
+(defn set-clock!
+  "Set the world's tick counter directly. The blunt instrument behind
+   time-of-day!; also handy for jumping a storyteller pacing window."
+  [ticks]
+  (swap! world/world assoc :clock (long ticks))
+  (:clock @world/world))
+
+(defn time-of-day!
+  "Scrub the ambient day/night cycle to day-fraction `f` (0.0 = midnight, 0.5 =
+   midday) by moving the clock, keeping the day number. Without this, tuning the
+   tint curve would mean waiting out a 16-minute in-game day."
+  [f]
+  (let [d (calendar/day @world/world)
+        t (+ (* d calendar/ticks-per-day)
+             (long (* (double (mod (double f) 1.0)) calendar/ticks-per-day)))]
+    (set-clock! t)
+    (println (format "clock %d  day %d  hour %d  fraction %.3f"
+                     t (calendar/day @world/world) (calendar/hour @world/world)
+                     (calendar/day-fraction @world/world)))
+    t))
+
 (defn recache!
   "Throw away the baked terrain texture so the next frame re-renders it. The
    terrain FBO keys on grid IDENTITY, which never changes when you only retune
@@ -253,6 +275,15 @@
   ;; the swapped-in world, matching world/spawn-pawn!.
   (let [w' (swap! world/world entity/add-entity (entity/make-item def-id pos))]
     (get-in w' [:entities (dec (long (:next-entity-id w')))])))
+
+(defn spawn-flora!
+  "Plant flora of thing-def `def-id` (:tree, :sunflower, ...) at [x y], mature by
+   default. The scene-building twin of spawn-item!, for eyeballing the depth sort
+   against taller-than-one-tile art. Returns the entity."
+  ([def-id pos] (spawn-flora! def-id pos 1.0))
+  ([def-id pos growth]
+   (let [w' (swap! world/world entity/add-entity (entity/make-flora def-id pos growth))]
+     (get-in w' [:entities (dec (long (:next-entity-id w')))]))))
 
 (defn items-on-map
   "All items currently on the ground (not carried)."

@@ -18,6 +18,20 @@
       (is (= [4 5] (:pos t)))
       (is (nil? (:id t)) "id is minted at add (mint-at-add), not at construction"))))
 
+(deftest make-flora-constructs-any-species
+  (testing "a sunflower is a :tree KIND (so it rides the flora system, the :kinds
+            index, chop designation and the depth sort) with its own :def"
+    (let [f (entity/make-flora :sunflower [2 3])]
+      (is (= :sunflower (:def f)))
+      (is (= :tree (:kind f)))
+      (is (= :sunflower (:graphic f)))
+      (is (= [2 3] (:pos f)))
+      (is (= 1.0 (:growth f)) "mature by default")))
+  (testing "growth is runtime state, settable for a sapling"
+    (is (= 0.05 (:growth (entity/make-flora :sunflower [0 0] 0.05)))))
+  (testing "make-tree is make-flora :tree"
+    (is (= (entity/make-flora :tree [4 5] 0.5) (entity/make-tree [4 5] 0.5)))))
+
 (deftest footprint-default-is-a-single-cell
   (let [b {:kind :building :pos [3 4]}]
     (is (= [[3 4]] (entity/footprint b)) "no :size -> just the :pos cell")

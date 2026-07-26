@@ -1,7 +1,10 @@
 (ns sim.render.layers.buildings
-  "Buildings layer: building entities drawn through their :graphic at their tile
-   anchor, mirroring layers/items.clj. Drawn above items and below pawns so
-   walls occlude the floor but not the colonists.
+  "Building bodies: a BUILT structure drawn through its :graphic across every
+   footprint cell. Buildings are one case of the depth-sorted standing pass
+   (sim.render.layers.standing), not a layer below pawns: layering was only ever
+   correct while wall art was exactly one tile, and the first taller structure
+   would have drawn over a colonist standing in front of it. Screen depth decides
+   instead, uniformly, for every body.
 
    A DOOR (a :portal? building) retracts as it opens: it is drawn clipped to its
    closed fraction (1 - open-fraction), so the slab narrows over the door's
@@ -10,7 +13,11 @@
    the flanking walls): a horizontal-wall door is face-on and slides along X, a
    vertical-wall door is a strip sliding along Y. The facing selects the right
    sprite once the :door graphic gains :facings art; today it degrades to the
-   single placeholder. Walls draw at full size."
+   single placeholder. Walls draw at full size.
+
+   Watchpoint: a multi-cell building draws all of its footprint cells at ONE sort
+   position (its anchor). Correct while structures are one tile tall; if tall
+   multi-cell art ever ships, the fix is to emit one sort item per footprint cell."
   (:require
    [sim.door           :as door]
    [sim.entity         :as entity]
@@ -28,27 +35,25 @@
     [(* (long tx) ts)
      (* (- (long height) 1 (long ty)) ts)]))
 
-(defn draw
-  [world ^SpriteBatch batch tile-size now-ms]
-  (let [height (long (:height (:grid world)))
-        ts     (long tile-size)]
-    ;; Only BUILT structures here; unbuilt blueprints are drawn (ghosted) by
-    ;; the blueprints layer, which sits just above this one.
-    (doseq [b (filter entity/built? (entity/buildings world))]
-      (when-let [[tx ty] (:pos b)]
-        (if (:portal? b)
-          ;; door: each footprint cell draws the closed slab (1 - open-fraction),
-          ;; retracting along the door's orientation axis with its facing; the
-          ;; whole gate opens in unison (one :open). Fully open -> nothing.
-          (let [[facing axis] (if (= :vertical (door/orientation world b))
-                                [:left :y]      ; vertical: strip, slides on Y
-                                [:down :x])     ; horizontal: face-on, slides on X
-                keep          (- 1.0 (door/open-fraction b))]
-            (doseq [[cx cy] (entity/footprint b)]
-              (let [[px py] (tile-anchor cx cy height ts)]
-                (sprites/draw-graphic-clipped! batch (:graphic b) px py ts
-                                               keep axis facing now-ms))))
-          ;; wall/structure: tile the sprite across every footprint cell, so a
-          ;; multi-cell building fills all of its tiles.
-          (doseq [[cx cy] (entity/footprint b)]
-            (sprites/draw-graphic! batch (:graphic b) (tile-anchor cx cy height ts) ts now-ms)))))))
+(defn draw-one
+  "Blit built building `b`: a door as its retracting closed slab, anything else
+   as its sprite tiled across the footprint. `world` is needed only for the
+   door's orientation (it reads the flanking walls)."
+  [world ^SpriteBatch batch b tile-size height now-ms]
+  (let [ts (long tile-size)]
+    (if (:portal? b)
+      ;; door: each footprint cell draws the closed slab (1 - open-fraction),
+      ;; retracting along the door's orientation axis with its facing; the
+      ;; whole gate opens in unison (one :open). Fully open -> nothing.
+      (let [[facing axis] (if (= :vertical (door/orientation world b))
+                            [:left :y]      ; vertical: strip, slides on Y
+                            [:down :x])     ; horizontal: face-on, slides on X
+            keep          (- 1.0 (door/open-fraction b))]
+        (doseq [[cx cy] (entity/footprint b)]
+          (let [[px py] (tile-anchor cx cy height ts)]
+            (sprites/draw-graphic-clipped! batch (:graphic b) px py ts
+                                           keep axis facing now-ms))))
+      ;; wall/structure: tile the sprite across every footprint cell, so a
+      ;; multi-cell building fills all of its tiles.
+      (doseq [[cx cy] (entity/footprint b)]
+        (sprites/draw-graphic! batch (:graphic b) (tile-anchor cx cy height ts) ts now-ms)))))

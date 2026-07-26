@@ -23,6 +23,17 @@
  :tree     {:kind :tree :ticker-type :rare :graphic :tree
             :growth-rate 0.02 :reproduce-chance 0.006 :reproduce-radius 4
             :crowd-limit 4 :sprout-growth 0.05 :yield {:wood 6} :work-to-chop 60}
+ ;; A sunflower: the first flora whose ART is taller than its cell (:sunflower is
+ ;; :draw-size [1 2], so the quad grows two tiles UP from the base cell). Logical
+ ;; occupancy is still ONE cell -- pathing, selection, reservations and chopping
+ ;; are untouched; only the drawn quad grows, and the depth sort (sim.render.zsort)
+ ;; is what makes a pawn walk behind its head and in front of its stem.
+ ;; :kind :tree deliberately: it inherits the :kinds index, the flora growth/seeding
+ ;; system, chop designation and sort membership for free. Short-lived and quick to
+ ;; spread compared with a tree, and it yields a token of wood when felled.
+ :sunflower {:kind :tree :ticker-type :rare :graphic :sunflower
+             :growth-rate 0.05 :reproduce-chance 0.004 :reproduce-radius 3
+             :crowd-limit 3 :sprout-growth 0.05 :yield {:wood 1} :work-to-chop 20}
  :wood     {:kind :item :ticker-type :long :material :wood  :graphic :wood}
  :food     {:kind :item :ticker-type :long :material :food  :graphic :apple}
  :stone    {:kind :item :ticker-type :long :material :stone :graphic :rock}
@@ -51,6 +62,19 @@
  ;; :open-ticks is how many sim ticks it takes to swing fully open: a pawn must
  ;; wait that long at a closed door before stepping through (sim.door). 20 ticks
  ;; ~= 0.67s at 30 Hz. Open/closed is dynamic world state, NOT in the PathGrid.
+ ;; A campfire: the first thing in the game that EMITS LIGHT. :light is a use-time
+ ;; read (the render glow pass looks it up by :def; Phase D's smoke emitter will
+ ;; read the same key), so it is NOT copied onto the instance:
+ ;;   :radius    glow reach in CELLS
+ ;;   :color     [r g b] 0..1, the light's hue (warm firelight)
+ ;;   :intensity additive strength at full darkness; under 1.0 so overlapping
+ ;;              fires bloom instead of blowing out to white
+ ;; It blocks paths like a wall (you walk around a fire, not through it) and is
+ ;; built the ordinary way: a blueprint a colonist hauls wood to and constructs.
+ :campfire {:kind :building :ticker-type :long :material :wood
+            :graphic :campfire :blocks-path? true
+            :cost {:wood 5} :work-to-build 60
+            :light {:radius 6 :color [1.0 0.72 0.40] :intensity 0.9}}
  :door     {:kind :building :ticker-type :long :material :wood
             :graphic :door :blocks-path? false :portal? true :open-ticks 20
             :cost {:wood 3} :work-to-build 90}}

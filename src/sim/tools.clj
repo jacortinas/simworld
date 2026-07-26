@@ -51,6 +51,13 @@
                    (command/deconstruct-span! start current)
                    (command/build-door-span! start current)))}
 
+   ;; A campfire is a single-cell CLICK placement (it has no line or span to
+   ;; drag): one blueprint per click, wood hauled and built like any structure.
+   :build-campfire
+   {:drag?    false
+    :on-click (fn [tx ty _shift?]
+                (command/build-campfire! tx ty))}
+
    ;; Chop DRAGs a marquee over trees to designate them for felling. SHIFT+drag
    ;; cancels the designation. A pawn with Chop work then fells the marked trees.
    :chop

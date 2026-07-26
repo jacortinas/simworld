@@ -29,7 +29,7 @@
    sim.defs/::thing-entry's opt-keys — a content key absent here is silently
    dropped at construction (acceptable at small scale; derive one from the other
    when thing-defs proliferate)."
-  [:kind :ticker-type :move-ticks :needs :material :traits :skills :graphic :blocks-path? :portal? :open-ticks :size])
+  [:kind :ticker-type :move-ticks :needs :material :traits :skills :graphic :blocks-path? :portal? :open-ticks :size :standing?])
 
 (defn make-thing
   "Construct an entity instance of thing-def `def-id` at [x y]. Reads the
@@ -83,13 +83,23 @@
 ;; Trees are passable flora: A* reads only terrain, so they never affect
 ;; pathfinding (RimWorld's model: walk through, chop later). They GROW and
 ;; self-seed (sim.flora) and can be felled for wood (sim.job :chop).
+(defn make-flora
+  "Construct flora of thing-def `def-id` (any :kind :tree def: an oak, a
+   sunflower) at [x y]. Stamps :growth (runtime state, like a pawn's :job)
+   defaulting to 1.0 = MATURE, so a worldgen forest is established and choppable;
+   sim.flora sprouts saplings at a low :growth. Pure: does NOT insert.
+
+   The def-id parameter is what lets a second species exist at all: the older
+   make-tree hardcoded :tree, so a sunflower was unconstructible."
+  ([def-id pos] (make-flora def-id pos 1.0))
+  ([def-id pos growth] (assoc (make-thing def-id pos) :growth (double growth))))
+
 (defn make-tree
-  "Construct a tree (the :tree thing-def) at [x y]. Stamps :growth (runtime
-   state, like a pawn's :job) defaulting to 1.0 = MATURE, so the worldgen forest
-   is established and choppable; sim.flora sprouts saplings at a low :growth.
-   Pure: does NOT insert."
-  ([pos] (make-tree pos 1.0))
-  ([pos growth] (assoc (make-thing :tree pos) :growth (double growth))))
+  "Construct an ordinary tree (the :tree thing-def) at [x y]. The common case of
+   make-flora, kept as its own name because worldgen and sim.flora read as prose
+   with it. Pure: does NOT insert."
+  ([pos] (make-flora :tree pos 1.0))
+  ([pos growth] (make-flora :tree pos growth)))
 
 ;; A built structure: the finished form of a buildable def, with its path flags
 ;; (:blocks-path? / :portal? / :open-ticks) intact from the def. A door (any def

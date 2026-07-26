@@ -119,7 +119,9 @@
   (testing "the bundled registry includes the :thing category"
     (is (contains? (defs/load!) :thing)))
   (testing "ids enumerates every shipped thing type"
-    (is (= #{:colonist :tree :wood :food :stone :wall :door :wood-wall :corpse} (defs/ids :thing)))))
+    (is (= #{:colonist :tree :sunflower :wood :food :stone :wall :door :wood-wall
+             :corpse :campfire}
+           (defs/ids :thing)))))
 
 (deftest load-rejects-malformed-thing-entry
   (testing "an unknown :ticker-type throws (the band set is closed)"

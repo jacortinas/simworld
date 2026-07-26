@@ -98,6 +98,23 @@
      (cx (inc fx1))
      (cy (inc (- (dec gh) fy0)))]))
 
+(defn visible-world-rect
+  "World-PIXEL rect [x y w h] the camera can see: the bottom-left corner plus the
+   viewport's world size at this zoom. `camera` is {:x :y :zoom} (world center),
+   `vw`/`vh` the viewport in pixels.
+
+   Deliberately UNCLAMPED to the grid, unlike visible-bounds: a full-viewport quad
+   (the day/night tint) must cover the screen even where the camera overhangs the
+   map edge, so a clamped rect would leave an un-tinted margin. Callers that index
+   cells want visible-bounds; callers that paint the screen want this."
+  [{:keys [x y zoom]} vw vh]
+  (let [z (double zoom)
+        w (* (double vw) z)
+        h (* (double vh) z)]
+    [(- (double x) (/ w 2.0))
+     (- (double y) (/ h 2.0))
+     w h]))
+
 (defn in-bounds?
   "Is cell [x y] within the inclusive [x0 y0 x1 y1] bounds? (For entity-layer culling
    once entity counts justify it.)"

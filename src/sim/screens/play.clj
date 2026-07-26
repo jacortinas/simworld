@@ -1,10 +1,17 @@
 (ns sim.screens.play
-  "The :play screen. Draws the world (terrain+fog via the FBO cache -> zones ->
-   flora -> chop-overlay -> mine-overlay -> items -> buildings -> blueprints ->
-   pawns -> selection box -> debug overlay -> debug-regions -> debug-pathgrid ->
-   debug-rooms -> roof -> build-cursor) under the world cam, then the HUD +
-   hover inspect panel under the UI cam.
-   This is the body that USED to live in sim.render.gdx/render.
+  "The :play screen. Draws the world under the world cam, then the HUD + panels
+   under the UI cam. This is the body that USED to live in sim.render.gdx/render.
+
+   World order (Phase B's depth pass replaced the old flora -> items ->
+   buildings -> pawns stack):
+     terrain+fog (FBO cache) -> zones -> mine/roof designation tints -> items
+     -> SHADOWS -> the y-SORTED bodies (pawns/flora/built structures)
+     -> chop overlay -> blueprints -> day/night tint -> light glows
+     -> selection box -> debug overlays -> roof -> build cursor.
+   Three rules hold that order together: flat ground things draw below the sort,
+   DESIGNATIONS (chop marks, blueprints) draw above it so a body can never hide
+   them, and the ambient tint sits above the world but below every player
+   affordance, so night dims the world and never the UI.
 
    make-processor wraps sim.input/make-processor with one extra injected
    callback: :on-open-pause-menu (Esc -> app/enter-pause-menu!)."
@@ -21,16 +28,19 @@
    [sim.ui.work-tab                     :as work-tab]
    [sim.ui.detail-pane                  :as detail-pane]
    [sim.ui.inspect-panel                :as inspect-panel]
+   [sim.render.cull                     :as cull]
    [sim.render.terrain-cache            :as terrain-cache]
    [sim.render.layers.zones             :as zones-layer]
-   [sim.render.layers.flora             :as flora-layer]
    [sim.render.layers.chop-overlay      :as chop-overlay-layer]
    [sim.render.layers.mine-overlay      :as mine-overlay-layer]
    [sim.render.layers.roof-designation  :as roof-designation-layer]
    [sim.render.layers.items             :as items-layer]
-   [sim.render.layers.buildings         :as buildings-layer]
+   [sim.render.layers.shadows           :as shadows-layer]
+   [sim.render.layers.standing          :as standing-layer]
    [sim.render.layers.blueprints        :as blueprints-layer]
-   [sim.render.layers.pawns             :as pawns-layer]
+   [sim.render.layers.daynight          :as daynight-layer]
+   [sim.render.layers.glow              :as glow-layer]
+   [sim.render.zsort                    :as zsort]
    [sim.render.layers.selection         :as selection-layer]
    [sim.render.layers.debug             :as debug-layer]
    [sim.render.layers.debug-regions     :as debug-regions-layer]
@@ -62,7 +72,19 @@
         ;; (graphic-region, sim.render.graphic/frame). On real-time, NOT the sim
         ;; clock, so water ripples while paused; captured once so all animated
         ;; tiles share one frame.
-        now-ms (System/currentTimeMillis)]
+        now-ms (System/currentTimeMillis)
+        grid   (:grid world)
+        height (long (:height grid))
+        vw     (.viewportWidth world-cam)
+        vh     (.viewportHeight world-cam)
+        ;; Viewport geometry, computed ONCE per frame and shared: `bounds` is the
+        ;; clamped tile rect the standing pass culls against; `view-rect` is the
+        ;; unclamped world-pixel rect the full-screen tint quad covers.
+        bounds (cull/visible-bounds cam vw vh tile-size (:width grid) height)
+        view-rect (cull/visible-world-rect cam vw vh)
+        ;; The frame's depth-sorted bodies, computed ONCE and consumed by both the
+        ;; shadow sub-pass and the body pass.
+        standing (zsort/standing-entities world bounds tile-size height)]
     ;; Terrain + rock fog come from the FBO cache (sim.render.terrain-cache):
     ;; re-rendered only when the grid's identity changes (mining), then blitted
     ;; as ONE quad per frame at full fidelity, which retired the per-frame
@@ -80,24 +102,36 @@
     ;; Stockpile-zone floor overlay + live drag preview: above terrain, below
     ;; flora/items/pawns so stored items show on top of the zone.
     (zones-layer/draw world batch tile-size pixel)
-    (flora-layer/draw world batch tile-size now-ms)
-    ;; Chop-designation tint: a translucent marker on every :chop? tree, just above
-    ;; flora so the mark sits on the tree the player queued for felling.
-    (chop-overlay-layer/draw world batch tile-size pixel)
     ;; Mine-designation tint: a translucent marker on every :mine-cells rock cell.
     (mine-overlay-layer/draw world batch tile-size pixel)
     ;; Roof-area (tan) / no-roof-area (red) designation tints, so painted roof zones
     ;; read before a pawn builds or strips them.
     (roof-designation-layer/draw world batch tile-size pixel)
+    ;; Ground items stay a FLAT layer below the bodies: an item lies on the floor
+    ;; and has no silhouette to occlude with (see sim.render.zsort).
     (items-layer/draw world batch tile-size now-ms)
-    ;; Buildings (walls) above items and below pawns: occlude the floor but not
-    ;; colonists.
-    (buildings-layer/draw world batch tile-size now-ms)
-    ;; Blueprints (unbuilt designations) ghosted just above built structures and
-    ;; below pawns: a planned wall/door reads over the floor but a colonist on it
-    ;; still draws on top. Needs the 1px pixel for the progress bar.
+    ;; The depth-sorted bodies: pawns, flora and built structures in ONE pass,
+    ;; far-to-near, so a tall plant occludes what stands behind it. The sort runs
+    ;; once per frame and feeds two passes: shadows first (so a blob can never
+    ;; land on a body already drawn), then the bodies themselves.
+    (shadows-layer/draw batch standing tile-size height)
+    (standing-layer/draw world batch standing tile-size height now-ms)
+    ;; Chop-designation tint: a translucent marker on every :chop? tree. It moved
+    ;; ABOVE the bodies when flora joined the depth sort, for the blueprint reason:
+    ;; a designation must stay readable, and a tree now draws over its own cell.
+    (chop-overlay-layer/draw world batch tile-size pixel)
+    ;; Blueprints (unbuilt designations) ghosted ABOVE the bodies: a planned
+    ;; wall/door is a UI affordance over the world, not an object in it, so it
+    ;; must stay legible under a pawn standing on it. Needs the 1px pixel for the
+    ;; progress bar.
     (blueprints-layer/draw world batch tile-size pixel now-ms)
-    (pawns-layer/draw world batch tile-size now-ms)
+    ;; Ambient day/night tint over the world, then the additive light glows that
+    ;; punch through it. Both sit ABOVE the world's contents and BELOW every
+    ;; player affordance below, so night dims the world without ever dimming a
+    ;; selection box, a path overlay or the build cursor. Keyed to SIM time, so
+    ;; the sky freezes while paused (deliberate: sprite animation is real-time).
+    (daynight-layer/draw world batch pixel view-rect)
+    (glow-layer/draw world batch tile-size bounds)
     ;; Selection box: world-space marker around the selected entity's tile (any
     ;; kind), reusing the 1px texture. Before the debug overlay so a debug path
     ;; still draws on top of the box.

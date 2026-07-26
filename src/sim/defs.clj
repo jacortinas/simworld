@@ -77,8 +77,17 @@
 (s/def ::sprout-growth    (s/and number? #(<= 0.0 (double %) 1.0)))    ; a new sapling's starting :growth
 (s/def ::yield        (s/map-of keyword? (s/and int? pos?)))           ; harvest: material-keyword -> unit count dropped
 (s/def ::work-to-chop (s/and int? pos?))                              ; harvest: ticks of chop labor to fell a tree
+(s/def ::standing?    boolean?)   ; render: join the y-sorted body pass (sim.render.zsort)
+
+;; --- light emission: content read at USE time by the render glow pass, and by
+;; Phase D's smoke emitter, never copied onto an instance (nothing about a lit
+;; thing changes per instance, so it has no business on every entity map).
+(s/def ::radius    (s/and number? pos?))                          ; glow reach in CELLS
+(s/def ::intensity (s/and number? #(< 0.0 (double %) 2.0)))       ; additive strength at full darkness
+(s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity]))
+
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
-                             :opt-un [::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::portal? ::open-ticks ::size ::cost ::work-to-build
+                             :opt-un [::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build
                                       ::growth-rate ::reproduce-chance ::reproduce-radius ::crowd-limit ::sprout-growth ::yield ::work-to-chop]))
 
 ;; --- graphic defs: sprite selection as content (the render-side axis) ---

@@ -44,7 +44,16 @@
     (is (= [64.0 96.0 32.0 64.0] (graphic/draw-rect {:draw-size [1 2]} [64 96] 32))))
   (testing "draw-offset shifts the quad in tile units"
     (is (= [80.0 104.0 32.0 32.0]
-           (graphic/draw-rect {:draw-offset [0.5 0.25]} [64 96] 32)))))
+           (graphic/draw-rect {:draw-offset [0.5 0.25]} [64 96] 32))))
+  (testing "the oversized quad grows UPWARD: the returned y equals the anchor y,
+            so a 1x2 plant is still 'at' its base cell for sorting and selection"
+    (let [[x y _ h] (graphic/draw-rect {:draw-size [1 2]} [64 96] 32)]
+      (is (= [64.0 96.0] [x y]))
+      (is (= 64.0 h))))
+  (testing "a wider-than-tall plant stays centered on its cell with a half-tile
+            negative offset (the whole multi-tile vocabulary, no code)"
+    (is (= [48.0 96.0 64.0 64.0]
+           (graphic/draw-rect {:draw-size [2 2] :draw-offset [-0.5 0]} [64 96] 32)))))
 
 (deftest frame-steps-and-loops-with-wall-clock
   (testing "frame floors (now-ms * fps / 1000) then wraps at `frames`"

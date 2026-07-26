@@ -43,6 +43,7 @@
 (defonce ^:private images     (atom {}))   ; image path -> Texture
 (defonce ^:private flip-cache (atom {}))   ; base TextureRegion -> flipped copy
 (defonce ^:private ramps      (atom nil))  ; {:textures [...] :regions {:n :s :e :w}}
+(defonce ^:private radials    (atom nil))  ; {:textures [...] :regions {:blob :glow}}
 
 ;; ---------------------------------------------------------------------------
 ;; The alpha ramp: a RUNTIME-GENERATED gradient, the terrain edge-blend's only
@@ -93,6 +94,64 @@
   ^TextureRegion [dir]
   (get-in @ramps [:regions dir]))
 
+;; ---------------------------------------------------------------------------
+;; Radial gradients: the blob shadow and the light glow. Both are RUNTIME-
+;; GENERATED for the alpha ramp's reasons (a GL resource with the load!/dispose!
+;; lifetime, and 20 lines of math beats an asset dependency), and both are
+;; LINEAR filtered: the hybrid art rule allows smoothness for low-frequency
+;; ATMOSPHERE and forbids it for the pixel objects on top. A shadow and a glow
+;; are the canonical low-frequency elements.
+;; ---------------------------------------------------------------------------
+
+(def ^:private ^:const radial-size 64)
+
+(defn- radial-texture
+  "A `size` x `size` white RGBA texture whose alpha falls from 1 at the center to
+   EXACTLY 0 at the inscribed circle, via smoothstep raised to `falloff-exp`.
+   Reaching zero before the texture edge is the point: the quad is square, so any
+   residual alpha at the rim would show the glow/shadow clipping as a box. A
+   larger exponent concentrates the core and lengthens the tail."
+  ^Texture [size falloff-exp]
+  (let [n   (int size)
+        c   (/ (double (dec n)) 2.0)
+        r   (/ (double n) 2.0)
+        exp (double falloff-exp)
+        pm  (Pixmap. n n Pixmap$Format/RGBA8888)]
+    (dotimes [y n]
+      (dotimes [x n]
+        (let [dx (- (double x) c)
+              dy (- (double y) c)
+              d  (/ (Math/sqrt (+ (* dx dx) (* dy dy))) r)
+              t  (max 0.0 (- 1.0 d))
+              s  (* t t (- 3.0 (* 2.0 t)))            ; smoothstep: no visible rim
+              a  (Math/pow s exp)]
+          (.drawPixel pm (int x) (int y)
+                      (Color/rgba8888 (float 1.0) (float 1.0) (float 1.0) (float a))))))
+    (let [t (Texture. pm)]
+      (.setFilter t Texture$TextureFilter/Linear Texture$TextureFilter/Linear)
+      (.dispose pm)
+      t)))
+
+(defn- load-radials!
+  "Build the shadow blob and the light glow. The shadow is tighter (a contact
+   shadow has a defined core); the glow's longer tail is what makes a campfire's
+   pool of light fade into the night instead of ending at a circle."
+  []
+  (let [b (radial-texture radial-size 2.0)
+        gl (radial-texture radial-size 2.6)]
+    (reset! radials
+            {:textures [b gl]
+             :regions  {:blob (TextureRegion. b) :glow (TextureRegion. gl)}})))
+
+(defn blob-region
+  "The soft radial region used for blob shadows. nil before load! (headless
+   callers degrade, matching alpha-ramp)."
+  ^TextureRegion [] (get-in @radials [:regions :blob]))
+
+(defn glow-region
+  "The soft radial region used for additive light glows. nil before load!."
+  ^TextureRegion [] (get-in @radials [:regions :glow]))
+
 (defn- graphic-image-paths
   "Every :image path referenced by the loaded graphic defs (top-level + facings)."
   []
@@ -129,7 +188,8 @@
                          [k t])))
                 sheet-files))
   (load-images!)
-  (load-ramps!))
+  (load-ramps!)
+  (load-radials!))
 
 (defn dispose!
   "Free the GPU textures. Call from gdx `dispose`."
@@ -141,7 +201,9 @@
   (reset! images {})
   (reset! flip-cache {})
   (doseq [^Texture t (:textures @ramps)] (.dispose t))
-  (reset! ramps nil))
+  (reset! ramps nil)
+  (doseq [^Texture t (:textures @radials)] (.dispose t))
+  (reset! radials nil))
 
 (defn region
   "Cached TextureRegion for cell (col,row) of `sheet-key`, or nil if the sheet is

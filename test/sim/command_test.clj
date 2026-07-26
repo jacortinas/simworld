@@ -190,6 +190,18 @@
       (is (every? #(= :wood-wall (:def %)) bps))
       (is (every? #(= {:wood 5} (:cost (defs/thing (:def %)))) bps) "the material bill is wood"))))
 
+(deftest build-campfire-places-a-blueprint-that-does-not-glow-yet
+  (testing "a campfire is designated like any structure: a wood-billed blueprint,
+            and only the BUILT form emits light"
+    (world/reset-world!)
+    (command/build-campfire! 3 3)
+    (let [bps (entity/blueprints @world/world)]
+      (is (= 1 (count bps)))
+      (is (= :campfire (:def (first bps))))
+      (is (= {:wood 5} (:cost (defs/thing :campfire))))
+      (is (nil? (:light (first bps)))
+          "the :light key is content read at USE time, never stamped on the instance"))))
+
 (deftest designate-chop-marks-trees-in-the-rect
   (testing "the chop marquee marks trees inside it (:chop?), leaves trees outside
             it, and the shift-cancel twin clears the marks"
