@@ -238,7 +238,32 @@ namespaces (the directory rename happened early, never use `colony.*`).
   pinned seeds in the `pixel-art` registry regenerate byte-identically) +
   `sim.render.art-sheet` (labeled 1x/4x contact sheet for batch visual review).
   Craft rules + workflow live in the `pixel-art` skill (`.claude/skills/`);
-  load it before touching any sprite. Playtests A4/B6 (in-app) still pending.
+  load it before touching any sprite.
+- **Visual fidelity arc, Phases C-D (the UI + ambient life).** Phase C:
+  `sim.render.fonts` generates FreeType faces (12/15/20, HiDPI supersampled)
+  and degrades to the default BitmapFont until a TTF lands in `fonts/ui.ttf`
+  (deps.edn carries gdx-freetype; a deps change needs a full JVM restart).
+  `sim.ui.panel` is THE panel vocabulary (theme + pure geometry + chrome +
+  buttons + tooltips): ALL widgets draw through it, and the invariant is
+  grep-able: zero bespoke `(Color. ...)` in `src/sim/ui/` outside `panel.clj`.
+  `sim.ui.layout` owns columns + reserved corner bands (colonist bar centers
+  when it fits, clamps into the top band otherwise). New widgets: `sim.alerts`
+  (pure detector registry: downed/needs-tending/starving/no-doctor/mental-break/
+  low-food; starving reuses mood's `:starving` id, no-doctor consults
+  pawn-priorities) behind a top-right alert stack; a mood-tinted colonist bar
+  (portrait `draw-face!` seam reserved); a bottom-right environment cluster
+  (calendar date/time, FPS/TPS) with the time controls beneath it; the architect
+  bar is icon-READY (`:icon` ids + `icon-button!` with text fallback + hover
+  tooltips; icon art not yet forged). Phase D: `sim.render.particles` (pure) +
+  its GL layer: render-only butterflies (max 12, real-time `now-ms`, animate
+  while paused, NEVER sim entities) hover/flit between `:nectar?`-flagged
+  clutter decal positions derived live from `ground/clutter-at` (density scales
+  with bloom density); alpha fades with daynight darkness (they roost at night).
+  Campfire smoke is POOL-FREE: puffs are a closed-form function of (origin,
+  now-ms, seed) over emitters from `sim.render.light/lights`, the reservation
+  discipline applied to particles. Particles draw after the standing pass,
+  BELOW tint/glow, below designations. Playtests (A4/B6/C/D live checks) still
+  pending in one in-app session; known polish list lives in the arc memory.
 
 - **One world atom.** `defonce`'d in `sim.world`. Survives REPL reload,
   recompile code, world state persists. The whole REPL-driven workflow
@@ -830,9 +855,19 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/{daynight,light}.clj` + `layers/{daynight,glow,shadows}.clj`:
   tint curve, light-emitter enumeration (`:light` on thing defs), and the
   overlay/additive/shadow passes (glow draws AFTER the tint, scaled by darkness).
+- `src/sim/ui/panel.clj` + `src/sim/ui/layout.clj`: the UI vocabulary (theme,
+  pure geometry, chrome, buttons, tooltips) and the column/corner-band layout
+  registry; every widget draws through them, no bespoke colors elsewhere.
+- `src/sim/alerts.clj` + `src/sim/ui/{alert_stack,colonist_bar,environment}.clj`:
+  pure alert detectors + the C-phase widgets (GL edges on the panel vocabulary).
+- `src/sim/render/fonts.clj`: FreeType font lifecycle (BitmapFont fallback when
+  `fonts/ui.ttf` is absent); `fonts/README.md` documents the drop-in.
+- `src/sim/render/particles.clj` + `layers/particles.clj`: pure ambient-particle
+  core (flower-anchored butterflies, closed-form campfire smoke) + the
+  real-time GL layer (16px early-out, 48x48 anchor window memo).
 - `dev/user.clj`: REPL helpers (`go!`/`halt!`/`restart!`, `status`,
   spawn-*, assign-*, log, `debug!`, `recache!`, `spawn-flora!`,
-  `set-clock!`/`time-of-day!`, etc.)
+  `set-clock!`/`time-of-day!`, `snap-ui!`, etc.)
 
 ## Planning docs convention
 
