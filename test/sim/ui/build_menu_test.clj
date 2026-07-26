@@ -46,3 +46,35 @@
         (is (nil? (bm/hit nil vh sx sy)) "column not shown -> no hit there")))
     (testing "a click in empty space misses"
       (is (nil? (bm/hit :structure vh 5000 5000))))))
+
+;; --- Phase C: icon-ready buttons + tooltips --------------------------------
+
+(deftest every-buildable-names-an-icon-and-a-tooltip
+  (testing "icons are :graphic ids under :icon/*, so shipping art is a data edit"
+    (let [items (mapcat :items bm/categories)]
+      (is (every? :icon items) "every buildable names an icon id")
+      (is (every? #(= "icon" (namespace (:icon %))) items))
+      (is (= (count items) (count (distinct (map :icon items)))) "no two share one")))
+  (testing "the rect specs carry the tooltip the hover caption reads"
+    (is (every? :tooltip (bm/category-row-rects)))
+    (is (= ["Wall" "Wood Wall" "Door" "Campfire"]
+           (map :tooltip (bm/item-column-rects :structure))))
+    (is (= (map :label (bm/item-column-rects :structure))
+           (map :tooltip (bm/item-column-rects :structure)))
+        "the tooltip IS the label, so an icon-only button still says what it is")))
+
+(deftest button-state-marks-the-open-category-and-the-armed-item
+  (let [cat  (first (bm/category-row-rects))
+        item (first (bm/item-column-rects :structure))]
+    (is (= :open   (bm/button-state cat :structure nil)) "the expanded category")
+    (is (= :idle   (bm/button-state cat :zone nil))      "a closed category")
+    (is (= :active (bm/button-state item :structure :build)) "its mode is live")
+    (is (= :idle   (bm/button-state item :structure :mine)) "a different mode is live")))
+
+(deftest the-hud-status-offset-still-tracks-the-category-row
+  (testing "sim.ui.hud offsets its status text past this width; it stays derived,
+            so a geometry change (icon squares, when the art lands) carries over"
+    (is (= (+ 8 (* (count bm/categories) (+ 92 4))) (bm/category-row-width)))
+    (let [[x _ w _] (:rect (last (bm/category-row-rects)))]
+      (is (<= (+ (long x) (long w)) (bm/category-row-width))
+          "the row never extends past the width the HUD is told about"))))

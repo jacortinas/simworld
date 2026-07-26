@@ -13,6 +13,14 @@
    them, and the ambient tint sits above the world but below every player
    affordance, so night dims the world and never the UI.
 
+   UI order (Phase C's overhaul): the HUD bar, then the top-right column
+   (overlay toggles, alert stack), the top-center colonist bar, the bottom-left
+   column (build menu, detail pane), the top-left Work tab, and the bottom-right
+   column (time controls, environment cluster, hover inspect panel). Placement is
+   sim.ui.layout's business, not this fn's: every widget asks for its column slot,
+   so no widget hardcodes a neighbour's height. Chrome and color are
+   sim.ui.panel's business, likewise.
+
    make-processor wraps sim.input/make-processor with one extra injected
    callback: :on-open-pause-menu (Esc -> app/enter-pause-menu!)."
   (:require
@@ -24,6 +32,9 @@
    [sim.ui.hud                          :as hud]
    [sim.ui.time-controls                :as time-controls]
    [sim.ui.overlay-toggles              :as overlay-toggles]
+   [sim.ui.alert-stack                  :as alert-stack]
+   [sim.ui.environment                  :as environment]
+   [sim.ui.colonist-bar                 :as colonist-bar]
    [sim.ui.build-menu                   :as build-menu]
    [sim.ui.work-tab                     :as work-tab]
    [sim.ui.detail-pane                  :as detail-pane]
@@ -62,6 +73,8 @@
   "Render :play. ctx provides GL resources + world/app snapshots + tile-size."
   [{:keys [^SpriteBatch        batch
            ^BitmapFont         font
+           ^BitmapFont         font-small
+           ^BitmapFont         font-title
            ^Texture            pixel
            ^OrthographicCamera world-cam
            ^OrthographicCamera ui-cam
@@ -155,15 +168,18 @@
     (.setProjectionMatrix batch (.combined ui-cam))
     (.begin batch)
     (hud/draw batch font pixel world)
-    ;; Top-right time controls (pause + 1x/2x/3x), per the sim.ui.layout
-    ;; information hierarchy: global + interactive lives top-right.
-    (time-controls/draw batch font pixel)
-    ;; Top-right overlay toggles, one row under the time controls: clickable
-    ;; buttons for the path/region/grid/room/roof overlays (also on backtick/F1-F4).
+    ;; Top-right overlay toggles, flush with the corner: clickable buttons for the
+    ;; path/region/grid/room/roof overlays (also on backtick/F1-F4).
     (overlay-toggles/draw batch font pixel)
+    ;; Top-right alert stack, under the toggles: one severity-colored pill per
+    ;; firing alert (sim.alerts). Nothing is drawn for a healthy colony.
+    (alert-stack/draw batch font pixel world)
+    ;; Top-CENTER colonist bar: one mood-tinted chip per living colonist. Uses the
+    ;; small font, since a chip is 58px wide and holds two letters.
+    (colonist-bar/draw batch (or font-small font) pixel world)
     ;; Bottom-left build menu (RimWorld's Architect): category row + the open
     ;; category's buildables. Arms a tool by setting ui-state/:mode.
-    (build-menu/draw batch font pixel)
+    (build-menu/draw batch font (or font-small font) pixel now-ms)
     ;; Top-left Work tab: a toggle button + (when open) the pawns x work-types
     ;; priority grid (RimWorld's Work tab). Reads per-pawn :work-priorities.
     (work-tab/draw batch font pixel world)
@@ -171,8 +187,13 @@
     ;; Needs / ...) for the selected PAWN. Drawn after the build menu so it sits on
     ;; top in the shared bottom-left corner; no-op when no pawn is selected.
     (detail-pane/draw batch font pixel world)
-    ;; Bottom-right hover inspect panel: reads (ui/hover), draws under the UI
-    ;; cam like the HUD. No-op when nothing is hovered.
+    ;; The bottom-right column, outermost first: the time controls resting on the
+    ;; HUD bar, the environment cluster (date / conditions / rates) above them,
+    ;; and the hover inspect panel on top of both. All three are right-aligned, so
+    ;; the corner reads as one stack (see sim.ui.layout/columns).
+    (time-controls/draw batch font pixel)
+    (environment/draw batch font font-title pixel world)
+    ;; Hover inspect panel: reads (ui/hover). No-op when nothing is hovered.
     (inspect-panel/draw batch font pixel world)
     (.end batch)))
 
@@ -188,14 +209,20 @@
    {:camera-fn          camera-fn
     :tile-size          tile-size
     :world-fn           world-fn
-    ;; Time controls get first dibs on a left click (top-right), then the HUD
-    ;; bar (bottom). Both sit ON TOP of the world, so they eat the click before
-    ;; it can become a world command, the input-side mirror of their z-order.
+    ;; UI eats the click first, in roughly topmost-widget order, and the HUD bar
+    ;; is the bottom catch-all: the input-side mirror of the draw z-order. Adding
+    ;; a widget is one entry in this `or`.
     :on-ui-click        (fn [x y] (or (time-controls/click! x y)
-                                      ;; overlay toggles sit just under the time
-                                      ;; controls (top-right); offer the click there
-                                      ;; before it can fall through to the world.
+                                      ;; The top-right column: overlay toggles at
+                                      ;; the corner, then the alert stack under
+                                      ;; them. Both sit ON TOP of the world, so
+                                      ;; they eat the click before it can become a
+                                      ;; world command.
                                       (overlay-toggles/click! x y)
+                                      (alert-stack/click! x y)
+                                      ;; top-center: uncontested, so order here is
+                                      ;; free; a chip click just selects.
+                                      (colonist-bar/click! x y)
                                       ;; the detail pane sits on top in the bottom-
                                       ;; left, so it gets first dibs there (over the
                                       ;; build menu) and swallows clicks within it.

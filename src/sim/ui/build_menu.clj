@@ -12,10 +12,11 @@
   (:require
    [sim.ui-state  :as ui]
    [sim.screens   :as screens]
-   [sim.ui.layout :as layout])
+   [sim.ui.layout :as layout]
+   [sim.ui.panel  :as panel])
   (:import
    (com.badlogic.gdx Gdx)
-   (com.badlogic.gdx.graphics Color Texture)
+   (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
 
 (set! *warn-on-reflection* true)
@@ -23,20 +24,26 @@
 ;; Build-menu content: ordered categories, each an ordered list of items. An item
 ;; ARMS a ui-state :mode (an existing sim.tools/by-mode key), so adding a buildable
 ;; is one entry here, no new dispatch. Orders/Deconstruct uses the :deconstruct mode.
+;;
+;; :icon names a sim.defs :graphic id under the :icon/* namespace. Icons load
+;; through the EXISTING graphics pipeline (a graphics.edn entry with an :image,
+;; picked up by sprites/graphic-image-paths -> load-images!), so shipping art is
+;; a data edit with no code change. Until an id resolves, the button falls back
+;; to its text label, which is why this list can name icons that do not exist yet.
 (def categories
   [{:id :structure :label "Structure"
-    :items [{:id :wall :label "Wall" :mode :build}
-            {:id :wood-wall :label "Wood Wall" :mode :build-wood-wall}
-            {:id :door :label "Door" :mode :build-door}
-            {:id :campfire :label "Campfire" :mode :build-campfire}]}
+    :items [{:id :wall :label "Wall" :mode :build :icon :icon/wall}
+            {:id :wood-wall :label "Wood Wall" :mode :build-wood-wall :icon :icon/wood-wall}
+            {:id :door :label "Door" :mode :build-door :icon :icon/door}
+            {:id :campfire :label "Campfire" :mode :build-campfire :icon :icon/campfire}]}
    {:id :zone :label "Zone"
-    :items [{:id :stockpile :label "Stockpile" :mode :zone-stockpile}
-            {:id :roof-area :label "Roof Area" :mode :roof-area}
-            {:id :no-roof-area :label "No Roof" :mode :no-roof-area}]}
+    :items [{:id :stockpile :label "Stockpile" :mode :zone-stockpile :icon :icon/stockpile}
+            {:id :roof-area :label "Roof Area" :mode :roof-area :icon :icon/roof-area}
+            {:id :no-roof-area :label "No Roof" :mode :no-roof-area :icon :icon/no-roof}]}
    {:id :orders :label "Orders"
-    :items [{:id :chop :label "Chop" :mode :chop}
-            {:id :mine :label "Mine" :mode :mine}
-            {:id :deconstruct :label "Deconstruct" :mode :deconstruct}]}])
+    :items [{:id :chop :label "Chop" :mode :chop :icon :icon/chop}
+            {:id :mine :label "Mine" :mode :mine :icon :icon/mine}
+            {:id :deconstruct :label "Deconstruct" :mode :deconstruct :icon :icon/deconstruct}]}])
 
 (def ^:const ^:private cw 92)    ; button width
 (def ^:const ^:private bh 22)    ; button height
@@ -60,7 +67,7 @@
    (Y-up). Anchored at the bottom-left corner, so it needs no viewport dims."
   []
   (map-indexed (fn [i c]
-                 {:kind :category :id (:id c) :label (:label c)
+                 {:kind :category :id (:id c) :label (:label c) :tooltip (:label c)
                   :rect [(+ layout/pad (* i (+ cw gap))) layout/pad cw bh]})
                categories))
 
@@ -72,6 +79,7 @@
     (let [x (+ layout/pad (* i (+ cw gap)))]
       (map-indexed (fn [j item]
                      {:kind :item :id (:id item) :label (:label item) :mode (:mode item)
+                      :icon (:icon item) :tooltip (:label item)
                       :rect [x (+ layout/pad bh gap (* j (+ bh igap))) cw bh]})
                    (:items (nth categories i))))
     []))
@@ -95,31 +103,43 @@
                 spec)))
           (all-rects cat-id))))
 
-(def ^:private border      (Color. 0.55 0.50 0.40 1.0))
-(def ^:private fill        (Color. 0.16 0.16 0.20 1.0))
-(def ^:private fill-open   (Color. 0.32 0.29 0.18 1.0))   ; the expanded category
-(def ^:private fill-armed  (Color. 0.20 0.42 0.30 1.0))   ; the armed buildable (matches time-controls active)
-(def ^:private label-color (Color. 0.95 0.97 1.0 1.0))
-
-(defn- button-fill
-  "Highlight rule: the open category and the armed item (its :mode == the live
-   mode) get accent fills; everything else is the neutral fill."
+(defn button-state
+  "Highlight rule as a sim.ui.panel button state: the OPEN category reads
+   :open (expanded), the ARMED item (its :mode == the live mode) reads
+   :active (live), everything else is neutral. Pure, so the highlight logic is
+   testable without GL."
   [spec open mode]
   (cond
-    (and (= :category (:kind spec)) (= (:id spec) open))   fill-open
-    (and (= :item (:kind spec)) (= (:mode spec) mode))     fill-armed
-    :else                                                  fill))
+    (and (= :category (:kind spec)) (= (:id spec) open))   :open
+    (and (= :item (:kind spec)) (= (:mode spec) mode))     :active
+    :else                                                  :idle))
 
 (defn draw
   "Draw the bottom-left build menu: the category row, plus the open category's
-   buildable column above it. Highlights the open category and the armed item."
-  [^SpriteBatch batch ^BitmapFont font ^Texture pixel]
-  (let [open  (ui/build-menu-open)
-        mode  (ui/mode)
-        rects (all-rects open)]
-    (doseq [{:keys [rect label] :as spec} rects]
-      (screens/draw-button! batch font pixel border (button-fill spec open mode) label-color rect label))
-    (screens/hover-cursor! (mapv :rect rects))))
+   buildable column above it. Highlights the open category and the armed item,
+   draws each buildable's ICON when its graphic resolves (text label otherwise),
+   and shows a tooltip for whatever the cursor is over.
+
+   `now-ms` is the frame's wall-clock stamp (icons go through the same animated
+   graphic path as world sprites); `small-font` renders the tooltip."
+  ([batch font pixel] (draw batch font font pixel (System/currentTimeMillis)))
+  ([^SpriteBatch batch ^BitmapFont font ^BitmapFont small-font ^Texture pixel now-ms]
+   (let [open  (ui/build-menu-open)
+         mode  (ui/mode)
+         rects (all-rects open)]
+     (doseq [{:keys [rect label icon] :as spec} rects]
+       (panel/icon-button! batch font pixel rect label icon
+                           (button-state spec open mode) now-ms))
+     ;; Tooltip for the hovered button. Hover position comes straight from
+     ;; Gdx.input (like screens/hover-cursor!), so there is no input plumbing and
+     ;; no ui-state key for something this transient.
+     (let [vw (.getWidth Gdx/graphics)
+           vh (.getHeight Gdx/graphics)
+           mx (.getX Gdx/input)
+           my (- vh (.getY Gdx/input))]
+       (when-let [{:keys [tooltip]} (panel/tooltip-at rects mx my)]
+         (panel/tooltip! batch (or small-font font) pixel tooltip mx my vw vh)))
+     (screens/hover-cursor! (mapv :rect rects)))))
 
 (defn click!
   "Offer screen click (sx,sy) to the menu. Returns true if it landed on a button

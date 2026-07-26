@@ -44,6 +44,25 @@
   [id]
   (first (filter #(= id (:id %)) breaks)))
 
+(defn mood-band
+  "Coarse display bucket for a 0..1 mood: :breaking (at or under
+   break-threshold, so a break is possible right now), :low, :content, :happy.
+   The ONE mapping from a mood number to a bucket, so the colonist bar and any
+   future mood UI can never disagree about when a colonist looks to be in
+   trouble.
+
+   It lives HERE rather than in sim.mood because :breaking is keyed off
+   break-threshold, which this ns owns; putting it in sim.mood would need a
+   require back into sim.mental and cycle the graph (sim.mental -> sim.mood is
+   the existing direction)."
+  [m]
+  (let [m (double m)]
+    (cond
+      (<= m (double break-threshold)) :breaking
+      (< m 0.45)                      :low
+      (< m 0.75)                      :content
+      :else                           :happy)))
+
 (defn pick-break
   "Which break a pawn suffers. MVP: always sad-wander (severity tiers arrive with
    more break types). Pure; takes the pawn for future trait/severity branching."

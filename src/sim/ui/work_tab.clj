@@ -14,10 +14,11 @@
    [sim.think     :as think]
    [sim.ui-state  :as ui]
    [sim.screens   :as screens]
-   [sim.ui.layout :as layout])
+   [sim.ui.layout :as layout]
+   [sim.ui.panel  :as panel])
   (:import
    (com.badlogic.gdx Gdx)
-   (com.badlogic.gdx.graphics Color Texture)
+   (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
 
 (set! *warn-on-reflection* true)
@@ -57,6 +58,26 @@
                       :priority (get (:priorities p) (:id wt))
                       :rect     [(col-x j) (row-y vh (inc k)) cell-w bh]}))}))
 
+(defn panel-rect
+  "Pure: the panel background behind the open grid, a `panel/ipad`-expanded union
+   of every header/name/cell rect. Derived rather than hardcoded, so the backing
+   panel can never drift out of sync with the grid it sits behind. nil when there
+   is nothing to draw (no pawns AND no work types)."
+  [vh pawns]
+  (let [{:keys [headers names cells]} (panel-layout vh pawns)
+        rects (map :rect (concat headers names cells))]
+    (when (seq rects)
+      (let [xs  (map (fn [[x _ _ _]] (long x)) rects)
+            ys  (map (fn [[_ y _ _]] (long y)) rects)
+            rs  (map (fn [[x _ w _]] (+ (long x) (long w))) rects)
+            ts  (map (fn [[_ y _ h]] (+ (long y) (long h))) rects)
+            p   (long panel/ipad)
+            x0  (- (long (apply min xs)) p)
+            y0  (- (long (apply min ys)) p)]
+        [x0 y0
+         (+ (- (long (apply max rs)) x0) p)
+         (+ (- (long (apply max ts)) y0) p)]))))
+
 (defn hit-cell
   "Pure: the {:pawn-id :wt-id} priority cell under screen click (sx,sy), or nil.
    Screen coords are Y-down; each Y-up rect is flipped against `vh`."
@@ -75,15 +96,6 @@
     (and (<= (double x) (double sx) (+ (double x) (double w)))
          (<= top (double sy) (+ top (double h))))))
 
-(def ^:private border      (Color. 0.45 0.55 0.65 1.0))
-(def ^:private btn-fill    (Color. 0.16 0.16 0.20 1.0))
-(def ^:private btn-open    (Color. 0.20 0.34 0.46 1.0))
-(def ^:private header-fill (Color. 0.22 0.24 0.30 1.0))
-(def ^:private name-fill   (Color. 0.14 0.15 0.19 0.95))
-(def ^:private on-fill     (Color. 0.20 0.42 0.30 1.0))   ; enabled work cell
-(def ^:private off-fill    (Color. 0.18 0.16 0.16 0.95))  ; disabled work cell
-(def ^:private label-color (Color. 0.95 0.97 1.0 1.0))
-
 (defn- pawn-list
   "World pawns as {:id :name :priorities} (priorities merged over defaults), id-
    sorted so draw and click agree on row order."
@@ -98,18 +110,20 @@
         vh    (.getHeight Gdx/graphics)
         open? (ui/work-tab-open?)
         brect (button-rect vw vh)]
-    (screens/draw-button! batch font pixel border (if open? btn-open btn-fill) label-color brect "Work")
+    (panel/button! batch font pixel brect "Work" (if open? :open :idle))
     (when open?
       (let [pawns (pawn-list world)
             {:keys [headers names cells]} (panel-layout vh pawns)]
+        (when-let [pr (panel-rect vh pawns)]
+          (panel/draw! batch pixel pr))
         (doseq [{:keys [label rect]} headers]
-          (screens/draw-button! batch font pixel border header-fill label-color rect label))
+          (panel/button! batch font pixel rect label :strong))
         (doseq [{:keys [label rect]} names]
-          (screens/draw-button! batch font pixel border name-fill label-color rect label))
+          (panel/button! batch font pixel rect label :idle))
         (doseq [{:keys [priority rect]} cells]
           (let [p   (long (or priority 0))
                 lbl (if (pos? p) (str p) "-")]
-            (screens/draw-button! batch font pixel border (if (pos? p) on-fill off-fill) label-color rect lbl)))))
+            (panel/button! batch font pixel rect lbl (if (pos? p) :active :disabled))))))
     (screens/hover-cursor! [brect])))
 
 (defn click!

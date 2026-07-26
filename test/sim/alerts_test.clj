@@ -1,0 +1,180 @@
+(ns sim.alerts-test
+  "The alert detectors are pure (world) -> [alert], so they are asserted over
+   hand-built worlds, the sim.detail-test discipline. Every trap the detectors
+   were written to dodge gets its own case: the tended-wound path, the
+   non-bleeding hediff, the pawn-priorities default merge, and stack :count vs
+   entity count."
+  (:require
+   [clojure.test :refer [deftest is testing use-fixtures]]
+   [sim.alerts   :as alerts]
+   [sim.defs     :as defs]
+   [sim.entity   :as entity]
+   [sim.world    :as world]))
+
+(use-fixtures :each (fn [t] (defs/load!) (t)))
+
+;; --- world builders --------------------------------------------------------
+
+(defn- base-world [] (world/initial-world {:width 10 :height 10}))
+
+(defn- with-entities
+  "Add each entity to a fresh world through the add-entity chokepoint, so the
+   derived :kinds index (which entity/pawns and entity/items read) is correct."
+  [ents]
+  (reduce entity/add-entity (base-world) ents))
+
+(defn- pawn
+  "A minimal colonist. Needs default to full so nothing else fires."
+  ([name] (pawn name {}))
+  ([name extra]
+   (merge {:kind :pawn :name name :needs {:food 1.0 :rest 1.0 :recreation 1.0}}
+          extra)))
+
+(defn- food
+  "A grounded food stack of `n` units."
+  [n]
+  {:kind :item :material :food :count n :pos [1 1]})
+
+(def ^:private cut          {:def :cut :part :left-leg :severity 7.0 :tended? false})
+(def ^:private tended-cut   (assoc cut :tended? true))
+(def ^:private bruise       {:def :bruise :part :torso :severity 7.0 :tended? false})
+(def ^:private crippling    {:def :cut :part :brain :severity 9.5 :tended? false})
+
+(defn- alert-by [world id]
+  (first (filter #(= id (:id %)) (alerts/alerts world))))
+
+;; --- quiet by default ------------------------------------------------------
+
+(deftest healthy-colony-raises-nothing
+  (testing "the quiet-by-default guarantee: a fed, whole colony has no alerts"
+    (let [w (with-entities [(pawn "Ana") (pawn "Bo") (food 40)])]
+      (is (= [] (alerts/alerts w))))))
+
+(deftest empty-colony-raises-nothing
+  (testing "no pawns at all: even low-food stays quiet (nobody to feed)"
+    (is (= [] (alerts/alerts (base-world))))))
+
+(deftest alerts-are-deterministic
+  (let [w (with-entities [(pawn "Ana" {:health [cut]}) (food 40)])]
+    (is (= (alerts/alerts w) (alerts/alerts w))
+        "the same world yields an identical vector across calls")))
+
+;; --- downed ----------------------------------------------------------------
+
+(deftest one-downed-pawn-raises-one-critical-alert
+  (let [w (with-entities [(pawn "Ana" {:health [crippling]}) (food 40)])
+        a (alert-by w :pawn-downed)]
+    (is (some? a) "a brain-crippled pawn is downed")
+    (is (= :critical (:severity a)))
+    (is (= 1 (:count a)))
+    (is (= (:id (first (entity/pawns w))) (:pawn-id a)))
+    (is (re-find #"Ana" (:label a)))))
+
+(deftest two-downed-pawns-aggregate-with-the-lower-id
+  (let [w   (with-entities [(pawn "Ana" {:health [crippling]})
+                            (pawn "Bo"  {:health [crippling]})
+                            (food 40)])
+        ids (mapv :id (entity/pawns w))
+        a   (alert-by w :pawn-downed)]
+    (is (= 2 (:count a)) "ONE alert with a count, never one alert per pawn")
+    (is (= (first ids) (:pawn-id a)) "the lowest affected id, deterministically")
+    (is (re-find #"2 colonists" (:label a)))))
+
+;; --- needs tending ---------------------------------------------------------
+
+(deftest untended-bleeding-wound-raises-needs-tending
+  (let [a (alert-by (with-entities [(pawn "Ana" {:health [cut]}) (food 40)]) :needs-tending)]
+    (is (some? a))
+    (is (= :critical (:severity a)))
+    (is (re-find #"Ana" (:label a)))))
+
+(deftest a-tended-wound-raises-nothing
+  (testing "the path most likely to regress: tending clears the alert"
+    (is (nil? (alert-by (with-entities [(pawn "Ana" {:health [tended-cut]}) (food 40)])
+                        :needs-tending)))))
+
+(deftest a-bruise-raises-nothing
+  (testing "goes through health/needs-tending?, not 'has any hediff': a bruise
+            does not bleed, so nobody bandages it"
+    (is (nil? (alert-by (with-entities [(pawn "Ana" {:health [bruise]}) (food 40)])
+                        :needs-tending)))))
+
+;; --- starving --------------------------------------------------------------
+
+(deftest starving-uses-the-mood-systems-definition
+  (let [starving (with-entities [(pawn "Ana" {:needs {:food 0.05}}) (food 40)])
+        hungry   (with-entities [(pawn "Ana" {:needs {:food 0.20}}) (food 40)])]
+    (is (some? (alert-by starving :starving)) "food 0.05 is :starving")
+    (is (nil? (alert-by hungry :starving))    "food 0.20 is only :hungry, not an alert")))
+
+;; --- no doctor -------------------------------------------------------------
+
+(deftest no-doctor-does-not-fire-for-a-default-colony
+  (testing "the pawn-priorities merge trap: a fresh pawn has Doctor at the
+            default priority, so a wounded colony with one healthy colonist is
+            NOT doctorless"
+    (let [w (with-entities [(pawn "Ana" {:health [cut]}) (pawn "Bo") (food 40)])]
+      (is (nil? (alert-by w :no-doctor))))))
+
+(deftest no-doctor-fires-when-everyone-able-is-down
+  (let [w (with-entities [(pawn "Ana" {:health [cut crippling]})
+                          (pawn "Bo"  {:health [crippling]})
+                          (food 40)])
+        a (alert-by w :no-doctor)]
+    (is (some? a) "wounded present and every colonist downed")
+    (is (= :warn (:severity a)))
+    (is (= "No colonist can treat the wounded" (:label a)))))
+
+(deftest no-doctor-fires-when-doctor-work-is-switched-off
+  (let [w (with-entities [(pawn "Ana" {:health [cut]
+                                       :work-priorities {:doctor 0}})
+                          (food 40)])]
+    (is (some? (alert-by w :no-doctor))
+        "an explicit 0 disables Doctor even though the defaults would enable it")))
+
+;; --- mental break ----------------------------------------------------------
+
+(deftest mental-break-alert-carries-the-break-label
+  (let [w (with-entities [(pawn "Ana" {:mental-state {:id :sad-wander :rare-left 6}})
+                          (food 40)])
+        a (alert-by w :mental-break)]
+    (is (some? a))
+    (is (= :warn (:severity a)))
+    (is (re-find #"Ana" (:label a)))
+    (is (re-find #"Sad wandering" (:label a)) "the label comes from mental/breaks")))
+
+;; --- low food --------------------------------------------------------------
+
+(deftest low-food-compares-stock-against-colonist-count
+  (let [w (with-entities [(pawn "Ana") (pawn "Bo") (pawn "Cy") (food 6)])
+        a (alert-by w :low-food)]
+    (is (some? a) "3 colonists want 12, only 6 on hand")
+    (is (= "Low food (6 of 12)" (:label a)))))
+
+(deftest low-food-counts-stack-size-not-entity-count
+  (testing "the :count vs entity-count trap: one stack of 20 is 20 units"
+    (let [w (with-entities [(pawn "Ana") (food 20)])]
+      (is (nil? (alert-by w :low-food)))
+      (is (= 20 (alerts/food-stock w))))))
+
+(deftest carried-food-is-not-stock
+  (let [w (with-entities [(pawn "Ana")
+                          (assoc (food 20) :pos nil)])]
+    (is (= 0 (alerts/food-stock w)) "food with no :pos is carried, about to be eaten")
+    (is (some? (alert-by w :low-food)))))
+
+;; --- ordering --------------------------------------------------------------
+
+(deftest alerts-come-back-in-registry-severity-order
+  (let [w (with-entities [(pawn "Ana" {:health [cut crippling] :needs {:food 0.05}})
+                          (food 1)])
+        ids (mapv :id (alerts/alerts w))]
+    (is (= (filterv (set ids) (mapv :id alerts/detectors)) ids)
+        "display order is registry order, which is severity-descending")
+    (is (every? #{:critical :warn :note} (map :severity (alerts/alerts w))))))
+
+(deftest every-alert-carries-a-details-tab
+  (let [w (with-entities [(pawn "Ana" {:health [cut]}) (food 1)])]
+    (is (every? #(contains? #{:bio :needs :health :gear :social} (:tab %))
+                (alerts/alerts w))
+        "a click on an alert knows which pane tab to open")))

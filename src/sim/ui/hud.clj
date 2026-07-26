@@ -15,7 +15,9 @@
    [sim.clock         :as clock]
    [sim.entity        :as entity]
    [sim.ui-state      :as ui]
-   [sim.ui.build-menu :as build-menu])
+   [sim.ui.build-menu :as build-menu]
+   [sim.ui.layout     :as layout]
+   [sim.ui.panel      :as panel])
   (:import
    (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Color Pixmap Pixmap$Format Texture)
@@ -23,11 +25,9 @@
 
 (set! *warn-on-reflection* true)
 
-(def ^:const ^:private bar-h 30)
-
-(def ^:private bar-color   (Color. 0.10 0.10 0.13 0.92))
-(def ^:private label-color (Color. 0.95 0.97 1.0  1.0))
-(def ^:private text-color  (Color. 0.80 0.85 0.92 1.0))
+;; The bar height is the shared sim.ui.layout constant: the bottom-right widget
+;; column stacks above this bar, so both sides must agree on one number.
+(def ^:const ^:private bar-h layout/hud-bar-h)
 
 (defn make-pixel-texture
   "A 1x1 white texture, tint + stretch it through the SpriteBatch to draw solid
@@ -76,15 +76,15 @@
         ;; Start the status text PAST the bottom-left build-menu category row so
         ;; the buttons (which share this bar's vertical strip) never cover it.
         status-x (float (+ (build-menu/category-row-width) 12))]
-    ;; full-width bar background, pinned to the bottom
-    (.setColor batch bar-color)
-    (.draw batch pixel (float 0) (float 0) vw (float bar-h))
-    (.setColor batch Color/WHITE)                        ; reset tint before text
-    (.setColor font text-color)
+    ;; Full-width bar background, pinned to the bottom. This is the ONE panel
+    ;; drawn without a border: it is a screen edge, not a floating panel, and a
+    ;; hairline along the top of the viewport edge would read as an artifact.
+    (panel/draw! batch pixel [0 0 vw bar-h] {:border? false})
+    (.setColor font panel/text)
     (.draw font batch (status-text world) status-x bar-ty)
     ;; Placement-mode banner just above the bar, so the stateful zoning mode is
     ;; visible (the only feedback besides the live drag preview). ASCII only.
     (when (= :zone-stockpile (ui/mode))
-      (.setColor font label-color)
+      (.setColor font panel/label)
       (.draw font batch "STOCKPILE ZONING  -  drag to place, right-click or Esc to cancel"
              (float 8) (float (+ bar-h 18))))))

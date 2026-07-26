@@ -114,3 +114,18 @@
           c      (due-clock id)
           w'     (mental/mental-break-system (assoc w :clock c) nil)]
       (is (nil? (:mental-state (entity/entity w' id))) "fed + due -> still no break"))))
+
+(deftest mood-band-buckets-a-mood-for-display
+  (testing "the breaking band is keyed off break-threshold, not a repeated 0.3"
+    (is (= :breaking (mental/mood-band mental/break-threshold)) "at the threshold, a break is possible")
+    (is (= :breaking (mental/mood-band 0.05)))
+    (is (not= :breaking (mental/mood-band (+ 0.01 (double mental/break-threshold))))))
+  (testing "the remaining bands"
+    (is (= :low     (mental/mood-band 0.40)))
+    (is (= :content (mental/mood-band 0.50)))
+    (is (= :content (mental/mood-band 0.74)))
+    (is (= :happy   (mental/mood-band 0.80)))
+    (is (= :happy   (mental/mood-band 1.0))))
+  (testing "every mood in 0..1 lands in exactly one bucket"
+    (doseq [m (range 0.0 1.001 0.01)]
+      (is (contains? #{:breaking :low :content :happy} (mental/mood-band m))))))

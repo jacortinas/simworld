@@ -53,6 +53,22 @@
   ^long [world]
   (quot (long (:clock world 0)) ticks-per-day))
 
+(defn minute
+  "Minute within the hour, 0..59, for the environment readout. Derived from the
+   tick remainder rather than stored: one in-game minute is under 21 ticks, so
+   the display ticks over roughly twice a second at 1x."
+  ^long [world]
+  (let [in-hour (mod (long (:clock world 0)) ticks-per-hour)]
+    (quot (* 60 in-hour) ticks-per-hour)))
+
+(defn label
+  "The player-facing date/time string, 'Day 3  14:20'. The day is shown 1-BASED
+   (the `day` fn is 0-based, because everything that does arithmetic on it wants
+   0-based; only the display adds the 1), and the clock is zero-padded so the
+   readout does not jitter in width as the hour rolls over."
+  ^String [world]
+  (format "Day %d  %02d:%02d" (inc (day world)) (hour world) (minute world)))
+
 (defn night?
   "Is it dark out? The band the sim side cares about (a future rest need or night
    raid), kept here rather than derived from the render tint so gameplay never

@@ -2,9 +2,9 @@
   "Top-right overlay-toggle cluster (RimWorld's view/play-settings buttons): a row
    of buttons that flip the dev/gameplay overlays the keyboard also toggles
    (backtick, F1..F4). Surfacing them as BUTTONS makes them discoverable, the keys
-   stay as shortcuts. Anchored at :top-right per sim.ui.layout (global +
-   interactive), one row BELOW the time-control cluster so the always-on controls
-   group together on the right edge.
+   stay as shortcuts. It holds the OUTERMOST slot of the :top-right column
+   (sim.ui.layout), with the alert stack below it; the time controls that used to
+   sit above it moved into the bottom-right environment cluster in Phase C.
 
    Same pure-core / untested-draw split as sim.ui.time-controls:
      button-rects / hit-id   PURE geometry + hit-test (headless-tested)
@@ -15,20 +15,18 @@
   (:require
    [sim.screens   :as screens]
    [sim.ui-state  :as ui]
-   [sim.ui.layout :as layout])
+   [sim.ui.layout :as layout]
+   [sim.ui.panel  :as panel])
   (:import
    (com.badlogic.gdx Gdx)
-   (com.badlogic.gdx.graphics Color Texture)
+   (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
 
 (set! *warn-on-reflection* true)
 
 (def ^:const ^:private bw 58)            ; button width
 (def ^:const ^:private bh 22)            ; button height
-(def ^:const ^:private gap 4)            ; space between buttons
-;; Height of the time-control row this cluster tucks under (mirrors
-;; sim.ui.time-controls bh); kept local so we do not couple to its internals.
-(def ^:const ^:private time-row-h 22)
+(def ^:const ^:private gap layout/gap)   ; space between buttons
 
 ;; Buttons left -> right. Each carries the ui-state predicate (on?) and toggle.
 ;; The cluster width is DERIVED, so adding an overlay is one entry here.
@@ -43,12 +41,11 @@
   (+ (* bw (count specs)) (* gap (dec (count specs)))))
 
 (defn button-rects
-  "Pure: ordered [{:id :label :rect [x y w h]} ...] for the cluster anchored
-   top-right of a `vw` x `vh` viewport, sitting ONE ROW below the time cluster.
-   UI-cam coords (Y-up)."
+  "Pure: ordered [{:id :label :rect [x y w h]} ...] for the cluster in the
+   :overlays slot of the top-right column of a `vw` x `vh` viewport. UI-cam
+   coords (Y-up)."
   [vw vh]
-  (let [[x0 y0] (layout/anchor :top-right vw vh cluster-w bh)
-        y       (- (double y0) time-row-h gap)]   ; drop below the time-control row
+  (let [[x0 y] (layout/slot :top-right :overlays vw vh cluster-w bh)]
     (first
      (reduce (fn [[acc x] {:keys [id label]}]
                [(conj acc {:id id :label label :rect [x y bw bh]})
@@ -70,11 +67,6 @@
                 id)))
           rects)))
 
-(def ^:private border      (Color. 0.45 0.75 0.95 1.0))
-(def ^:private fill        (Color. 0.16 0.16 0.20 1.0))
-(def ^:private fill-active (Color. 0.20 0.42 0.30 1.0))   ; greenish "this overlay is on"
-(def ^:private label-color (Color. 0.95 0.97 1.0  1.0))
-
 (defn- spec-by-id [id] (first (filter #(= id (:id %)) specs)))
 
 (defn draw
@@ -85,9 +77,8 @@
         vh    (.getHeight Gdx/graphics)
         rects (button-rects vw vh)]
     (doseq [{:keys [id label rect]} rects]
-      (let [on? ((:on? (spec-by-id id)))
-            fc  (if on? fill-active fill)]
-        (screens/draw-button! batch font pixel border fc label-color rect label)))
+      (let [on? ((:on? (spec-by-id id)))]
+        (panel/button! batch font pixel rect label (if on? :active :idle))))
     (screens/hover-cursor! (mapv :rect rects))))
 
 (defn click!

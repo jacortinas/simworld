@@ -9,7 +9,7 @@
    Architecture sketch (we'll grow into it):
      - one ApplicationAdapter proxy = the libGDX entry point
      - one SpriteBatch for all draw calls
-     - one BitmapFont (default) for text/glyphs
+     - three BitmapFonts (sim.render.fonts, FreeType-rasterized) for text
      - one OrthographicCamera for the world view
      - layers added incrementally — for now we just render the status line.
 
@@ -31,6 +31,7 @@
    [sim.ui-state      :as ui]
    [sim.ui.hud        :as hud]
    [sim.world         :as world]
+   [sim.render.fonts   :as fonts]
    [sim.render.sprites :as sprites])
   (:import
    (com.badlogic.gdx ApplicationAdapter Gdx Input$Keys)
@@ -79,13 +80,12 @@
         (reset! batch (SpriteBatch.))
         (reset! pixel (hud/make-pixel-texture))
         (sprites/load!)                 ; preload the 32rogues sheets (GL thread)
-        (let [f (BitmapFont.)]
-          ;; Scale 1.0 = the font's native bitmap size, so HUD text is crisp.
-          ;; (1.6 upscaled a small bitmap and read as blurry.) The world is
-          ;; sprites now; the font is only the HUD + the soon-to-be-sprited
-          ;; items layer.
-          (.setScale (.getData f) (float 1.0))
-          (reset! font f))
+        ;; Fonts: three FreeType-rasterized sizes owned by sim.render.fonts.
+        ;; The atom here caches only the :body handle, so every existing widget
+        ;; signature (^BitmapFont font) is untouched; widgets that want another
+        ;; size read :font-small / :font-title from ctx.
+        (fonts/load!)
+        (reset! font (fonts/font :body))
         (let [wc (OrthographicCamera.)
               uc (OrthographicCamera.)]
           (.setToOrtho wc false (double screen-w) (double screen-h))
@@ -123,8 +123,12 @@
               ^OrthographicCamera wc  @world-cam
               ^OrthographicCamera uc  @ui-cam
               w   @world-atom
-              ctx {:batch     b
-                   :font      f
+              ctx {:batch      b
+                   :font       f
+                   ;; The other two generated sizes, so a widget can pick one
+                   ;; without reaching into sim.render.fonts itself.
+                   :font-small (fonts/font :small)
+                   :font-title (fonts/font :title)
                    :pixel     px
                    :world-cam wc
                    :ui-cam    uc
@@ -145,8 +149,10 @@
         ;; exits; in the REPL it just halts ticking and leaves the session up.
         (clock/stop!)
         (sprites/dispose!)
+        ;; sim.render.fonts owns all three fonts; disposing @font here too would
+        ;; double-free the :body handle.
+        (fonts/dispose!)
         (when-let [b @batch] (.dispose ^SpriteBatch b))
-        (when-let [f @font]  (.dispose ^BitmapFont  f))
         (when-let [p @pixel] (.dispose ^Texture     p))))))
 
 (defn run!

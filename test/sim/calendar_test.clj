@@ -39,6 +39,26 @@
   (is (calendar/night? (at (* calendar/ticks-per-hour 21))))
   (is (not (calendar/night? (at (* calendar/ticks-per-hour 7))))))
 
+(deftest minute-runs-0-to-59-within-the-hour
+  (is (= 0 (calendar/minute (at 0))))
+  (is (= 30 (calendar/minute (at (/ calendar/ticks-per-hour 2)))) "half an hour in")
+  (is (= 0 (calendar/minute (at calendar/ticks-per-hour))) "the hour rolls, the minute resets")
+  (testing "always 0..59"
+    (doseq [t (range 0 (* 2 calendar/ticks-per-hour) 37)]
+      (is (<= 0 (calendar/minute (at t)) 59)))))
+
+(deftest label-is-1-based-and-zero-padded
+  (is (= "Day 1  00:00" (calendar/label (at 0)))
+      "tick 0 reads Day 1 (display is 1-based; `day` itself stays 0-based)")
+  (is (= "Day 2  00:00" (calendar/label (at calendar/ticks-per-day))))
+  (testing "single-digit hours and minutes keep their leading zero, so the
+            readout does not change width as time passes"
+    ;; minute 6 lands on an exact tick boundary (1250/60 is not an integer, so
+    ;; minute 5 would floor to 4); the point under test is the formatting.
+    (let [s (calendar/label (at (+ (* 4 calendar/ticks-per-hour)
+                                   (quot (* 6 calendar/ticks-per-hour) 60))))]
+      (is (= "Day 1  04:06" s)))))
+
 (deftest a-day-is-1000-seconds-of-sim-time
   (testing "30 Hz x 1000 s, RimWorld's day length; 1250 ticks per in-game hour"
     (is (= 30000 calendar/ticks-per-day))

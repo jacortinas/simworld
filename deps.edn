@@ -12,6 +12,15 @@
          com.badlogicgames.gdx/gdx-backend-lwjgl3               {:mvn/version "1.13.1"}
          com.badlogicgames.gdx/gdx-platform$natives-desktop     {:mvn/version "1.13.1"}
 
+         ;; FreeType TTF rasterization for the UI font. gdx-freetype is the Java
+         ;; wrapper; -platform :natives-desktop carries the freetype
+         ;; .dylib/.dll/.so for win + macOS (intel + arm64) + linux, the same
+         ;; shape as gdx-platform above. The version MUST track the gdx version
+         ;; exactly: a mismatched pair fails at FreeTypeFontGenerator
+         ;; construction with an UnsatisfiedLinkError, not at require time.
+         com.badlogicgames.gdx/gdx-freetype                          {:mvn/version "1.13.1"}
+         com.badlogicgames.gdx/gdx-freetype-platform$natives-desktop {:mvn/version "1.13.1"}
+
          ;; --- LWJGL override ---
          ;; libGDX 1.13.1 pins LWJGL 3.3.3, which predates JDK 24's JNI
          ;; version and emits "[LWJGL] Unsupported JNI version detected".
