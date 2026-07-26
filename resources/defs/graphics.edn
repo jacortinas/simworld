@@ -33,4 +33,34 @@
  :clutter/bloom-yellow {:image "graphics/clutter-bloom-yellow.png" :draw-size [0.25 0.25]}
  :clutter/bloom-pink   {:image "graphics/clutter-bloom-pink.png"   :draw-size [0.25 0.25]}
  :clutter/pebble-a     {:image "graphics/clutter-pebble-a.png"     :draw-size [0.25 0.25]}
- :clutter/pebble-b     {:image "graphics/clutter-pebble-b.png"     :draw-size [0.25 0.25]}}
+ :clutter/pebble-b     {:image "graphics/clutter-pebble-b.png"     :draw-size [0.25 0.25]}
+
+ ;; Forge output (sim.render.artgen generators, pinned seeds in the pixel-art
+ ;; registry). Sizes are always <pixels>/32 so 1 art pixel maps to 1 screen pixel
+ ;; at zoom 1, the density rule that keeps forged art from looking pasted in.
+
+ ;; Stalked wildflower decals, 8px: same quarter-tile slot as the blooms, a
+ ;; different silhouette. The :clutter/flower-* id prefix is deliberate, the
+ ;; ambient-life layer keys nectar anchors off it.
+ :clutter/flower-pink  {:image "graphics/clutter-flower-pink.png"  :draw-size [0.25 0.25]}
+ :clutter/flower-white {:image "graphics/clutter-flower-white.png" :draw-size [0.25 0.25]}
+
+ ;; Mid-scale flora, 16x24 px: bigger than a decal, smaller than a tile plant.
+ :flora/wildflower-yellow {:image "graphics/flora-wildflower-yellow.png" :draw-size [0.5 0.75]}
+ :flora/wildflower-pink   {:image "graphics/flora-wildflower-pink.png"   :draw-size [0.5 0.75]}
+
+ ;; A 1x2-tile sunflower, 32x64 px: the quad grows UPWARD from the base cell's
+ ;; anchor, so the plant is "at" its base cell for sorting and selection.
+ :sunflower {:image "graphics/sunflower.png" :draw-size [1 2]}
+
+ ;; Campfire, 32x32. Three pinned flame frames: :campfire is the static one a
+ ;; building def points at; -b/-c exist so a layer can flicker on the wall clock
+ ;; without engine animation (:anim only steps a sheet cell, not a loose image).
+ :campfire   {:image "graphics/campfire.png"}
+ :campfire-b {:image "graphics/campfire-b.png"}
+ :campfire-c {:image "graphics/campfire-c.png"}
+
+ ;; Ambient life: two butterfly frames, 8px. Near-white on purpose so a per-
+ ;; particle tint reads as a different species.
+ :ambient/butterfly-a {:image "graphics/butterfly-a.png" :draw-size [0.25 0.25]}
+ :ambient/butterfly-b {:image "graphics/butterfly-b.png" :draw-size [0.25 0.25]}}

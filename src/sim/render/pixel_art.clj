@@ -9,7 +9,17 @@
    defs (resources/defs/graphics.edn :image path). The SOURCE OF TRUTH is the grid
    in `sprites` here (tracked); the PNG is a generated, committed artifact the game
    loads. Edit a sprite + (regenerate!) to rewrite its PNG; the def needs no code
-   change (point its :image at the path)."
+   change (point its :image at the path).
+
+   Two kinds of registry entry share this pipeline:
+     HAND    {:rows :palette :scale :path}   a typed grid, for singular things
+     PINNED  {:gen :args :seed :scale :path} a sim.render.artgen generator call,
+             for a FAMILY of things; the seed is pinned, so the same PNG is
+             emitted forever and a good roll is committable.
+   `resolve-sprite` collapses the second to the first, so everything downstream
+   (rendering, the contact sheet, the well-formedness test) sees one shape."
+  (:require
+   [sim.render.artgen :as artgen])
   (:import
    (java.awt Color)
    (java.awt.image BufferedImage)
@@ -161,10 +171,20 @@
    "........"
    "........"])
 
+;; ---------------------------------------------------------------------------
+;; The registry. Hand grids above, pinned generator calls below (see the ns
+;; docstring for the two entry shapes).
+;;
+;; Every generated entry is at :scale 1, native density: 1 art pixel = 1 screen
+;; pixel at zoom 1, matching the 32rogues tiles. The door's scale 2 is legacy and
+;; is the reason mixed-density art looks pasted in; do not copy it.
+;; ---------------------------------------------------------------------------
+
 (def sprites
-  "Registry of hand-authored sprites: name -> {:rows :palette :scale :path}. Run
-   (regenerate!) to (re)write every PNG. Add a sprite here, then point its graphic
-   def's :image at the path."
+  "Registry of authored sprites: name -> a HAND entry {:rows :palette :scale :path}
+   or a PINNED generator entry {:gen :args :seed :scale :path}. Run (regenerate!)
+   to (re)write every PNG. Add a sprite here, then point its graphic def's :image
+   at the path."
   {:door           {:rows door-rows     :palette door-palette          :scale 2 :path "graphics/door.png"}
    :clutter-tuft-a {:rows tuft-a-rows   :palette tuft-palette          :scale 1 :path "graphics/clutter-tuft-a.png"}
    :clutter-tuft-b {:rows tuft-b-rows   :palette tuft-palette          :scale 1 :path "graphics/clutter-tuft-b.png"}
@@ -172,12 +192,64 @@
    :clutter-bloom-yellow {:rows bloom-rows :palette yellow-bloom-palette :scale 1 :path "graphics/clutter-bloom-yellow.png"}
    :clutter-bloom-pink   {:rows bloom-rows :palette pink-bloom-palette   :scale 1 :path "graphics/clutter-bloom-pink.png"}
    :clutter-pebble-a {:rows pebble-a-rows :palette pebble-palette :scale 1 :path "graphics/clutter-pebble-a.png"}
-   :clutter-pebble-b {:rows pebble-b-rows :palette pebble-palette :scale 1 :path "graphics/clutter-pebble-b.png"}})
+   :clutter-pebble-b {:rows pebble-b-rows :palette pebble-palette :scale 1 :path "graphics/clutter-pebble-b.png"}
+
+   ;; Generated: ground-decal wildflowers (8x8, a quarter tile like the blooms).
+   ;; No outline at this size: a 1px ring would eat the 5px head.
+   :clutter-flower-pink
+   {:gen :flower-stalk :seed 7
+    :args {:width 8 :height 8 :petals 4 :outer-r 2.9 :disc-r 0.7 :leaves 1
+           :outline? false :petal :bloom-pink :center :bloom-yellow}
+    :scale 1 :path "graphics/clutter-flower-pink.png"}
+   :clutter-flower-white
+   {:gen :flower-stalk :seed 19
+    :args {:width 8 :height 8 :petals 5 :outer-r 3.0 :disc-r 1.0 :leaves 1
+           :outline? false :petal :bloom-white :center :bloom-yellow}
+    :scale 1 :path "graphics/clutter-flower-white.png"}
+
+   ;; Generated: mid-scale wildflowers (16x24, half a tile wide and three
+   ;; quarters tall) for the flora slot between decals and full-tile plants.
+   :flora-wildflower-yellow
+   {:gen :flower-stalk :seed 5
+    :args {:width 16 :height 24 :petals 8 :outer-r 5.4 :disc-r 2.0 :leaves 2
+           :petal :bloom-yellow :center :seed-head}
+    :scale 1 :path "graphics/flora-wildflower-yellow.png"}
+   :flora-wildflower-pink
+   {:gen :flower-stalk :seed 13
+    :args {:width 16 :height 24 :petals 8 :outer-r 5.4 :disc-r 2.0 :leaves 2
+           :petal :bloom-pink :center :bloom-yellow}
+    :scale 1 :path "graphics/flora-wildflower-pink.png"}
+
+   ;; Generated: the 1x2-tile sunflower (Phase B's multi-tile flora), anchored at
+   ;; its base cell.
+   :sunflower {:gen :sunflower :seed 3 :args {} :scale 1 :path "graphics/sunflower.png"}
+
+   ;; Generated: campfire. One seed per flame frame, so a layer can flicker
+   ;; between them on the wall clock with no engine animation support.
+   :campfire   {:gen :campfire :seed 3  :args {} :scale 1 :path "graphics/campfire.png"}
+   :campfire-b {:gen :campfire :seed 11 :args {} :scale 1 :path "graphics/campfire-b.png"}
+   :campfire-c {:gen :campfire :seed 23 :args {} :scale 1 :path "graphics/campfire-c.png"}
+
+   ;; Generated: the two ambient-life butterfly frames (8x8).
+   :butterfly-a {:gen :butterfly :seed 0 :args {:frame :up}  :scale 1 :path "graphics/butterfly-a.png"}
+   :butterfly-b {:gen :butterfly :seed 0 :args {:frame :out} :scale 1 :path "graphics/butterfly-b.png"}})
+
+(defn resolve-sprite
+  "Normalize a registry entry to {:rows :palette :scale :path}: a hand entry passes
+   through, a pinned {:gen :args :seed} entry runs its generator (with :seed folded
+   into the args, so a generator reads one map). One shape downstream means the
+   renderer, the contact sheet and the tests never branch on entry kind."
+  [{:keys [gen args seed] :as entry}]
+  (if gen
+    (merge entry (artgen/generate gen (assoc args :seed (or seed 0))))
+    entry))
 
 (defn regenerate!
-  "Write every registered sprite's PNG. Returns the paths written. Run from the
-   project root (paths are relative, matching where the game loads assets)."
+  "Write every registered sprite's PNG (resolving generator entries first).
+   Returns the paths written. Run from the project root (paths are relative,
+   matching where the game loads assets)."
   []
-  (mapv (fn [[_ {:keys [rows palette scale path]}]]
-          (write-sprite! rows palette scale path))
+  (mapv (fn [[_ entry]]
+          (let [{:keys [rows palette scale path]} (resolve-sprite entry)]
+            (write-sprite! rows palette scale path)))
         sprites))

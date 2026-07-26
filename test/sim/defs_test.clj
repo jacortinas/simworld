@@ -146,15 +146,21 @@
     (is (contains? (defs/load!) :graphic)))
   (testing "every shipped terrain/entity graphic id is present"
     (is (= #{:grass :dirt :gravel :stone :wall :water
-             :colonist :tree :wood :rock :apple :door}
-           (into #{} (remove (comp #{"clutter"} namespace)) (defs/ids :graphic)))))
-  (testing "the ground-clutter decals are registered under their own namespace,
-            so terrain :clutter tables reference stable ids while the art behind
-            them is free to change"
+             :colonist :tree :wood :rock :apple :door
+             :sunflower :campfire :campfire-b :campfire-c}
+           (into #{} (remove namespace) (defs/ids :graphic)))))
+  (testing "art that a system selects by CATEGORY is namespaced, so the consuming
+            table (terrain :clutter, the ambient layer's frames) references stable
+            ids while the art behind them is free to change"
     (is (= #{:clutter/tuft-a :clutter/tuft-b
              :clutter/bloom-white :clutter/bloom-yellow :clutter/bloom-pink
-             :clutter/pebble-a :clutter/pebble-b}
-           (into #{} (filter (comp #{"clutter"} namespace)) (defs/ids :graphic))))))
+             :clutter/pebble-a :clutter/pebble-b
+             :clutter/flower-pink :clutter/flower-white}
+           (into #{} (filter (comp #{"clutter"} namespace)) (defs/ids :graphic))))
+    (is (= #{:flora/wildflower-yellow :flora/wildflower-pink}
+           (into #{} (filter (comp #{"flora"} namespace)) (defs/ids :graphic))))
+    (is (= #{:ambient/butterfly-a :ambient/butterfly-b}
+           (into #{} (filter (comp #{"ambient"} namespace)) (defs/ids :graphic))))))
 
 (deftest load-rejects-malformed-graphic-entry
   (testing "a graphic with both :cell and :image fails (exactly one source)"
