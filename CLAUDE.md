@@ -217,8 +217,28 @@ namespaces (the directory rename happened early, never use `colony.*`).
   consumer of the roof layer's indoors/outdoors signal). Determinism: every roll
   derives from `(:rng-seed, clock, salt)`, so same-seed runs replay the same
   incident timeline. A dangling storyteller def degrades to a quiet sandbox.
-
-## Load-bearing architectural decisions
+- **Visual fidelity arc, Phases A-B + the Art Forge (kill the grid, add depth).**
+  Phase A: `sim.render.ground` (pure, headless-tested) bakes two-octave tint
+  jitter, `:blend-priority` edge feathering (higher terrain fringes over lower
+  via a runtime alpha-ramp texture; stone/wall stay hard), and seeded per-terrain
+  `:clutter` decal scatter into the FBO terrain cache, so the per-frame cost is
+  still one quad; `terrain-cache/invalidate!` + `(recache!)` make
+  `(reload-defs!)` re-bake live. Phase B: standing entities (anything whose
+  thing def opts in with `:standing?`: pawns, trees, built buildings, the new
+  1x2-tile `:sunflower` flora) draw in ONE depth-sorted pass (`sim.render.zsort`,
+  screen-y desc, id-asc tie-break) so pawns pass behind/in front of tall sprites;
+  blob shadows + additive glows share a runtime radial texture; pure
+  `sim.calendar` (30000 ticks/day) drives the `sim.render.daynight` tint
+  (alpha-overlay night, warm dawn/dusk, glows scaled by darkness); the buildable
+  `:campfire` carries `:light {:radius :color :intensity}`, read at USE time from
+  the def (never stamped on the instance) and enumerated by `sim.render.light`.
+  THE ART FORGE: all art is in-house (no packs); `sim.render.palette` (named
+  material ramps) + `sim.render.gridfx` (pure grid transforms: mirror/outline/
+  drop-shade/recolor) + `sim.render.artgen` (seeded parametric generators;
+  pinned seeds in the `pixel-art` registry regenerate byte-identically) +
+  `sim.render.art-sheet` (labeled 1x/4x contact sheet for batch visual review).
+  Craft rules + workflow live in the `pixel-art` skill (`.claude/skills/`);
+  load it before touching any sprite. Playtests A4/B6 (in-app) still pending.
 
 - **One world atom.** `defonce`'d in `sim.world`. Survives REPL reload,
   recompile code, world state persists. The whole REPL-driven workflow
@@ -797,8 +817,22 @@ old compiled loop body until `start!` respawns it.
   (paths/regions/grid/rooms/roof); the backtick/F1-F4 keys stay as shortcuts. Pure
   `button-rects`/`hit-id` core (headless-tested), GL `draw`/`click!` edge.
 - `src/sim/render.clj`: terminal renderer (REPL path-viz only now)
+- `src/sim/render/ground.clj`: PURE Phase A ground math: `jitter-color` (two-
+  octave tint), `blend-edges` (grid-space compass; each renderer maps it to its
+  own y-direction), `clutter-at` (seeded 0-2 decals/cell). Headless-tested.
+- `src/sim/render/{palette,gridfx,artgen,art_sheet}.clj`: the Art Forge (ramps,
+  grid transforms, seeded generators, contact sheet); registry + PNG writing
+  stay in `pixel_art.clj`. See the `pixel-art` skill for APIs + craft rules.
+- `src/sim/calendar.clj`: PURE sim-time calendar (30000 ticks/day; `day-fraction`
+  `hour`/`day`/`night?`); consumed by the day/night tint and (Phase C) the HUD.
+- `src/sim/render/zsort.clj`: PURE y-sort core (`standing?`/`sort-key`/
+  `standing-entities`/`shadow-rect`); `layers/standing.clj` is its GL edge.
+- `src/sim/render/{daynight,light}.clj` + `layers/{daynight,glow,shadows}.clj`:
+  tint curve, light-emitter enumeration (`:light` on thing defs), and the
+  overlay/additive/shadow passes (glow draws AFTER the tint, scaled by darkness).
 - `dev/user.clj`: REPL helpers (`go!`/`halt!`/`restart!`, `status`,
-  spawn-*, assign-*, log, `debug!`, etc.)
+  spawn-*, assign-*, log, `debug!`, `recache!`, `spawn-flora!`,
+  `set-clock!`/`time-of-day!`, etc.)
 
 ## Planning docs convention
 
