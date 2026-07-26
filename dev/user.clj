@@ -20,6 +20,7 @@
    [sim.render    :as render]
    [sim.render.gdx :as gdx]
    [sim.render.snapshot :as snapshot]
+   [sim.render.terrain-cache :as terrain-cache]
    [sim.ui-state  :as ui]
    [sim.tile      :as tile]
    [sim.entity    :as entity]
@@ -172,13 +173,26 @@
    (dotimes [_ n] (swap! world/world simulation/tick))
    (:clock @world/world)))
 
+(defn recache!
+  "Throw away the baked terrain texture so the next frame re-renders it. The
+   terrain FBO keys on grid IDENTITY, which never changes when you only retune
+   CONTENT (a terrain :color, :mottle?, :blend-priority, a :clutter table), so
+   this is the manual nudge for a pure-visual retune."
+  []
+  (terrain-cache/invalidate!)
+  :recached)
+
 (defn reload-defs!
   "Reload game CONTENT (terrain/material/need defs) from resources/defs/*.edn
    without reloading any namespace: edit an EDN file, call this, and the next
    tick/render uses the new values (the registry atom's identity is stable).
+   Also invalidates the baked terrain texture, since the bake reads terrain
+   content (color/jitter/blend/clutter) but is keyed on grid identity alone.
    Returns the categories loaded."
   []
-  (keys (defs/load!)))
+  (let [cats (keys (defs/load!))]
+    (terrain-cache/invalidate!)
+    cats))
 
 (defn save-game!
   ([] (save/save! @world/world))

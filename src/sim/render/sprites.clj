@@ -23,7 +23,7 @@
    [sim.render.graphic :as graphic])
   (:import
    (com.badlogic.gdx Gdx)
-   (com.badlogic.gdx.graphics Color Texture Texture$TextureFilter)
+   (com.badlogic.gdx.graphics Color Pixmap Pixmap$Format Texture Texture$TextureFilter)
    (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)))
 
 (set! *warn-on-reflection* true)
@@ -42,6 +42,56 @@
 (defonce ^:private region-cache (atom {}))   ; [sheet col row] -> TextureRegion
 (defonce ^:private images     (atom {}))   ; image path -> Texture
 (defonce ^:private flip-cache (atom {}))   ; base TextureRegion -> flipped copy
+(defonce ^:private ramps      (atom nil))  ; {:textures [...] :regions {:n :s :e :w}}
+
+;; ---------------------------------------------------------------------------
+;; The alpha ramp: a RUNTIME-GENERATED gradient, the terrain edge-blend's only
+;; asset. It lives here rather than in the layer because it is a GL resource with
+;; the same load!/dispose! lifetime as the sheets (the 1px pixel texture's
+;; sibling, one step up in complexity).
+;; ---------------------------------------------------------------------------
+
+(def ^:private ^:const ramp-steps 16)
+
+(defn- ramp-texture
+  "White fading from fully opaque to fully transparent over `ramp-steps` texels:
+   1 x N running top-to-bottom when `vertical?`, else N x 1 left-to-right.
+   LINEAR filtered on purpose, unlike every Nearest sprite sheet: this is the
+   hybrid art rule in one texture, smoothness allowed for low-frequency
+   atmosphere (a fade) and never for the pixel objects sitting on top of it."
+  ^Texture [vertical?]
+  (let [n  (int ramp-steps)
+        pm (Pixmap. (if vertical? (int 1) n) (if vertical? n (int 1)) Pixmap$Format/RGBA8888)]
+    (dotimes [i n]
+      (let [a (- 1.0 (/ (double i) (double (dec n))))
+            c (Color/rgba8888 (float 1.0) (float 1.0) (float 1.0) (float a))]
+        (if vertical? (.drawPixel pm (int 0) (int i) c) (.drawPixel pm (int i) (int 0) c))))
+    (let [t (Texture. pm)]
+      (.setFilter t Texture$TextureFilter/Linear Texture$TextureFilter/Linear)
+      (.dispose pm)
+      t)))
+
+(defn- load-ramps!
+  "Build the two ramp textures and the four edge-oriented regions over them.
+   SpriteBatch paints a region's TOP image row at the TOP of the destination
+   rect, so the unflipped vertical ramp is opaque at the top (:n) and its
+   v-flipped copy is opaque at the bottom (:s); likewise the horizontal ramp is
+   opaque at the left (:w) and its mirror at the right (:e)."
+  []
+  (let [v (ramp-texture true)
+        h (ramp-texture false)]
+    (reset! ramps
+            {:textures [v h]
+             :regions  {:n (TextureRegion. v)
+                        :s (doto (TextureRegion. v) (.flip false true))
+                        :w (TextureRegion. h)
+                        :e (doto (TextureRegion. h) (.flip true false))}})))
+
+(defn alpha-ramp
+  "The fade region for a cell edge (:n/:s/:e/:w), opaque against that edge and
+   transparent away from it. nil before load! (so a headless caller degrades)."
+  ^TextureRegion [dir]
+  (get-in @ramps [:regions dir]))
 
 (defn- graphic-image-paths
   "Every :image path referenced by the loaded graphic defs (top-level + facings)."
@@ -78,7 +128,8 @@
                                      Texture$TextureFilter/Nearest)
                          [k t])))
                 sheet-files))
-  (load-images!))
+  (load-images!)
+  (load-ramps!))
 
 (defn dispose!
   "Free the GPU textures. Call from gdx `dispose`."
@@ -88,7 +139,9 @@
   (reset! region-cache {})
   (doseq [[_ ^Texture t] @images] (.dispose t))
   (reset! images {})
-  (reset! flip-cache {}))
+  (reset! flip-cache {})
+  (doseq [^Texture t (:textures @ramps)] (.dispose t))
+  (reset! ramps nil))
 
 (defn region
   "Cached TextureRegion for cell (col,row) of `sheet-key`, or nil if the sheet is
@@ -167,6 +220,21 @@
        (let [[gx gy gw gh] (graphic/draw-rect gr anchor tile-size)]
          (.setColor batch Color/WHITE)
          (.draw batch region (float gx) (float gy) (float gw) (float gh)))))))
+
+(defn draw-decal!
+  "Blit a ground-clutter decal: `graphic-id` at world-pixel anchor [px py],
+   horizontally MIRRORED when `flip?`. Mirroring doubles the silhouettes a small
+   authored pool provides, which is what keeps a 0.30-density scatter from
+   reading as a repeating stamp. draw-graphic! can only mirror through a
+   pawn-style :right facing, and a decal has no facing, so its flip is an
+   explicit argument. Same untested-GL side as the other blits."
+  [^SpriteBatch batch graphic-id anchor tile-size flip? now-ms]
+  (when-let [gr (defs/graphic graphic-id)]
+    (when-let [base (graphic-region gr :down now-ms)]
+      (let [^TextureRegion r (if flip? (flipped base) base)
+            [gx gy gw gh]    (graphic/draw-rect gr anchor tile-size)]
+        (.setColor batch Color/WHITE)
+        (.draw batch r (float gx) (float gy) (float gw) (float gh))))))
 
 (defn draw-graphic-tinted!
   "Like draw-graphic! but blits with `color` as the tint (a translucent ghost, a

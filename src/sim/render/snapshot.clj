@@ -21,6 +21,7 @@
    [sim.roof          :as roof]
    [sim.tile          :as tile]
    [sim.zone          :as zone]
+   [sim.render.ground :as ground]
    [sim.render.interp :as interp])
   (:import
    (java.awt Color BasicStroke RenderingHints)
@@ -75,17 +76,96 @@
   [x y ts height]
   [(* (long x) (long ts)) (* (- (long height) (long y) 1) (long ts))])
 
-(defn- draw-terrain [^java.awt.Graphics2D g world ts height]
+(defn- draw-terrain
+  "Flat base fill per cell, varied by the SAME pure sim.render.ground/jitter-color
+   the GL bake uses, so a snapshot is a faithful judge of the ground treatment
+   (that parity is the whole reason the jitter math lives in a pure ns).
+   `grid-lines?` overlays a faint per-cell rect: a debugging aid for reading cell
+   coordinates, and OFF by default precisely because it draws the grid the ground
+   treatment exists to hide."
+  [^java.awt.Graphics2D g world ts height grid-lines?]
   (let [grid  (:grid world)
-        width (long (:width grid))]
+        width (long (:width grid))
+        seed  (ground/ground-seed world)]
     (dotimes [y height]
       (dotimes [x width]
         (let [t       (tile/tile-at grid x y)
+              td      (defs/terrain t)
               [px py] (cell-top-left x y ts height)]
-          (.setColor g (->color (tile/terrain-color t)))
+          (.setColor g (->color (ground/jitter-color seed x y (tile/terrain-color t)
+                                                     (boolean (:mottle? td)))))
           (.fillRect g px py ts ts)
-          (.setColor g grid-line)
-          (.drawRect g px py ts ts))))))
+          (when grid-lines?
+            (.setColor g grid-line)
+            (.drawRect g px py ts ts)))))))
+
+(defn- draw-fringes
+  "Terrain edge blending: over each cell, a fade band per incoming fringe
+   (sim.render.ground/blend-edges), tinted with the NEIGHBOR's jittered color so
+   the band matches the ground it extends. Java2D gets a GradientPaint from
+   `fringe-alpha` at the shared border to fully transparent inward, which is the
+   same falloff the GL path samples out of its alpha-ramp texture. A separate
+   pass over the whole grid, mirroring the GL layer's sub-pass order (fringes
+   over ALL base fills, under any detail)."
+  [^java.awt.Graphics2D g world ts height]
+  (let [grid  (:grid world)
+        width (long (:width grid))
+        ts    (long ts)
+        seed  (ground/ground-seed world)
+        depth (max 1 (long (* ts (double ground/fringe-depth))))]
+    (dotimes [y height]
+      (dotimes [x width]
+        (doseq [{:keys [dir cell terrain]} (ground/blend-edges grid x y)]
+          (let [[nx ny] cell
+                rgb     (ground/jitter-color seed nx ny (tile/terrain-color terrain)
+                                             (boolean (:mottle? (defs/terrain terrain))))
+                solid   (->color rgb ground/fringe-alpha)
+                clear   (->color rgb 0.0)
+                [px py] (cell-top-left x y ts height)
+                ;; cell-top-left descends with world y, so the :n neighbor (y-1)
+                ;; sits BELOW this rect in image rows and :s sits above. The GL
+                ;; layer maps the same two edges the other way up (y-up camera).
+                [rx ry rw rh from to]
+                (case dir
+                  :n [px (- (+ py ts) depth) ts depth [px (+ py ts)] [px (- (+ py ts) depth)]]
+                  :s [px py ts depth [px py] [px (+ py depth)]]
+                  :w [px py depth ts [px py] [(+ px depth) py]]
+                  :e [(- (+ px ts) depth) py depth ts [(+ px ts) py] [(- (+ px ts) depth) py]])]
+            (.setPaint g (java.awt.GradientPaint. (float (first from)) (float (second from)) solid
+                                                  (float (first to))   (float (second to))   clear))
+            (.fillRect g rx ry rw rh)))))
+    (.setPaint g Color/BLACK)))
+
+(def ^:private clutter-colors
+  "Decal id prefix -> dot color. The snapshot deliberately does NOT draw the real
+   sprites (it has no sprite loader): what it exists to judge is DENSITY and
+   distribution, and a dot at the exact placement answers that. Sprite fidelity is
+   the GL renderer's business."
+  {"tuft"   (Color. 46 92 40)
+   "bloom"  (Color. 246 236 170)
+   "pebble" (Color. 150 150 158)})
+
+(defn- draw-clutter
+  "Ground-clutter scatter (sim.render.ground/clutter-at) as small dots at the same
+   seeded sub-cell offsets the GL bake blits sprites at. Drawn between terrain and
+   fog, mirroring the bake's own ordering."
+  [^java.awt.Graphics2D g world ts height]
+  (let [grid  (:grid world)
+        width (long (:width grid))
+        ts    (long ts)
+        seed  (ground/ground-seed world)
+        dot   (max 2 (quot ts 6))]
+    (dotimes [y height]
+      (dotimes [x width]
+        (doseq [{:keys [graphic offset]} (ground/clutter-at seed grid x y)]
+          (let [[dx dy] offset
+                [px py] (cell-top-left x y ts height)
+                kind    (some (fn [[k c]] (when (re-find (re-pattern k) (name graphic)) c))
+                              clutter-colors)]
+            (.setColor g (or kind unknown-color))
+            (.fillRect g (+ px (long (* (double dx) ts)))
+                       (+ py (long (* (double dy) ts)))
+                       dot dot)))))))
 
 (def ^:private fog-color (Color. 8 8 12))   ; near-black opaque (matches the GL fog layer)
 
@@ -214,13 +294,16 @@
       (.drawString g ^String (str label) (+ x 5) (+ top (- h 7))))))
 
 (defn render-image
-  "Rasterize `world` to a BufferedImage. opts: {:tile-px N :ui-rects [...] :roofs? bool}.
+  "Rasterize `world` to a BufferedImage. opts:
+   {:tile-px N :ui-rects [...] :roofs? bool :grid-lines? bool}.
    :ui-rects (optional) is a seq of {:rect [x y w h] :label :fill [r g b a]} UI
    button-specs drawn over the world, for validating UI overlays by eye.
-   :roofs? (optional) tints roofed cells (indoor/outdoor; thick vs thin). Pure;
-   opens no window. The layer order mirrors the GL compositor."
+   :roofs? (optional) tints roofed cells (indoor/outdoor; thick vs thin).
+   :grid-lines? (optional) outlines every cell (off by default: the ground
+   treatment exists to hide the grid, so drawing it back defeats the judgement).
+   Pure; opens no window. The layer order mirrors the GL compositor."
   (^BufferedImage [world] (render-image world {}))
-  (^BufferedImage [world {:keys [tile-px ui-rects roofs?] :or {tile-px default-tile-px}}]
+  (^BufferedImage [world {:keys [tile-px ui-rects roofs? grid-lines?] :or {tile-px default-tile-px}}]
    (let [grid   (:grid world)
          width  (long (:width grid))
          height (long (:height grid))
@@ -228,7 +311,9 @@
          img    (BufferedImage. (* width ts) (* height ts) BufferedImage/TYPE_INT_ARGB)
          g      (.createGraphics img)]
      (.setRenderingHint g RenderingHints/KEY_ANTIALIASING RenderingHints/VALUE_ANTIALIAS_ON)
-     (draw-terrain   g world ts height)
+     (draw-terrain   g world ts height grid-lines?)
+     (draw-fringes   g world ts height)
+     (draw-clutter   g world ts height)
      (draw-fog       g world ts height)
      (when roofs? (draw-roof g world ts height))
      (draw-zones     g world ts height)

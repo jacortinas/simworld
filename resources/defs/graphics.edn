@@ -20,4 +20,17 @@
  :tree     {:image "graphics/tree.png"}
  :wood     {:image "graphics/wood.png"}
  :rock     {:image "graphics/rock.png"}
- :apple    {:image "graphics/apple.png"}}
+ :apple    {:image "graphics/apple.png"}
+
+ ;; Ground-clutter decals: 8px sprites authored in sim.render.pixel-art, drawn at
+ ;; a QUARTER tile (:draw-size [0.25 0.25]) so 8 art pixels map to 8 screen pixels
+ ;; at zoom 1, the same density as the 32px tiles. Terrain :clutter tables in
+ ;; terrain.edn reference these ids, so swapping in pack art later is an :image
+ ;; edit and nothing else moves.
+ :clutter/tuft-a       {:image "graphics/clutter-tuft-a.png"       :draw-size [0.25 0.25]}
+ :clutter/tuft-b       {:image "graphics/clutter-tuft-b.png"       :draw-size [0.25 0.25]}
+ :clutter/bloom-white  {:image "graphics/clutter-bloom-white.png"  :draw-size [0.25 0.25]}
+ :clutter/bloom-yellow {:image "graphics/clutter-bloom-yellow.png" :draw-size [0.25 0.25]}
+ :clutter/bloom-pink   {:image "graphics/clutter-bloom-pink.png"   :draw-size [0.25 0.25]}
+ :clutter/pebble-a     {:image "graphics/clutter-pebble-a.png"     :draw-size [0.25 0.25]}
+ :clutter/pebble-b     {:image "graphics/clutter-pebble-b.png"     :draw-size [0.25 0.25]}}

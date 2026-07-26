@@ -43,8 +43,16 @@
 (s/def ::mine-work  (s/and int? pos?))
 (s/def ::mine-floor keyword?)
 (s/def ::opaque?    boolean?)                   ; rock fog: vision-blocking interior (sim.fog)
+;; ground decoration (sim.render.ground), all render-only content baked into the
+;; terrain cache: green-pulled patch noise, edge-blend rank, and a decal table.
+(s/def ::mottle?        boolean?)
+(s/def ::blend-priority int?)                   ; higher paints its fringe over lower; absent = hard edge
+(s/def ::density        (s/and number? #(<= 0.0 (double %) 1.0)))   ; expected decals per cell
+(s/def ::graphics       (s/coll-of keyword? :kind vector? :min-count 1))
+(s/def ::clutter        (s/keys :req-un [::density ::graphics]))
 (s/def ::terrain-entry  (s/keys :req-un [::move-cost ::passable?]
-                                :opt-un [::char ::color ::graphic ::mine-work ::yield ::mine-floor ::opaque?]))
+                                :opt-un [::char ::color ::graphic ::mine-work ::yield ::mine-floor ::opaque?
+                                         ::mottle? ::blend-priority ::clutter]))
 (s/def ::material-entry (s/keys :opt-un [::weight ::char]))
 (s/def ::need-entry     (s/keys :req-un [::decay] :opt-un [::seek-below]))
 

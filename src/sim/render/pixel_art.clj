@@ -77,11 +77,102 @@
    "FhWwwwwwwwwwwwwF"
    "FFFFFFFFFFFFFFFF"])
 
+;; ---------------------------------------------------------------------------
+;; Ground clutter decals. 8x8 grids at scale 1, so each is an 8px sprite, a
+;; QUARTER of a 32px tile: small enough that 0-2 per cell reads as scatter rather
+;; than as content, and drawn at 1 art pixel per screen pixel like the 32rogues
+;; tiles (matching pixel density is what keeps a hand-made asset from looking
+;; pasted in). The 32rogues sheets carry only full-tile flora (crops, mushrooms),
+;; hence authoring these here; a bought decal pack later swaps the :image paths
+;; and the terrain :clutter tables keep their :clutter/* ids.
+;;
+;; Each is drawn by sim.render.layers.terrain/draw-clutter at a seeded sub-cell
+;; offset, optionally mirrored, and BAKED into the terrain cache.
+;; ---------------------------------------------------------------------------
+
+(def ^:private tuft-palette
+  {\D [42 78 36]       ; blade shadow / base
+   \G [78 132 56]      ; blade body
+   \L [128 182 74]})   ; lit tip
+
+(def ^:private tuft-a-rows
+  ["........"
+   "....L..."
+   "..L.G..."
+   "..G.G.L."
+   "..G.G.G."
+   "...DGD.."
+   "...DD..."
+   "........"])
+
+(def ^:private tuft-b-rows
+  ["........"
+   "........"
+   ".L...L.."
+   ".G.L.G.."
+   ".G.G.G.."
+   "..DGD..."
+   "...D...."
+   "........"])
+
+;; One 4-petal bloom shape, recolored per variant: the cheapest possible variety,
+;; and it keeps every flower reading as the same species of plant.
+(def ^:private bloom-rows
+  ["........"
+   "..PPP..."
+   "..PCP..."
+   "..PPP..."
+   "...S...."
+   "..DS...."
+   "...D...."
+   "........"])
+
+(def ^:private white-bloom-palette
+  {\P [242 242 232] \C [238 202 88] \S [78 132 56] \D [42 78 36]})
+
+(def ^:private yellow-bloom-palette
+  {\P [246 214 96] \C [232 148 58] \S [78 132 56] \D [42 78 36]})
+
+(def ^:private pink-bloom-palette
+  {\P [228 130 178] \C [246 214 96] \S [78 132 56] \D [42 78 36]})
+
+(def ^:private pebble-palette
+  {\h [188 188 192]    ; lit top
+   \S [152 152 158]    ; body
+   \s [112 112 120]})  ; shadow side
+
+(def ^:private pebble-a-rows
+  ["........"
+   "........"
+   "...hh..."
+   "..hSSs.."
+   "..sSss.."
+   "...ss..."
+   "........"
+   "........"])
+
+(def ^:private pebble-b-rows
+  ["........"
+   "..hS...."
+   "..Ss...."
+   "........"
+   ".....hS."
+   ".....Ss."
+   "........"
+   "........"])
+
 (def sprites
   "Registry of hand-authored sprites: name -> {:rows :palette :scale :path}. Run
    (regenerate!) to (re)write every PNG. Add a sprite here, then point its graphic
    def's :image at the path."
-  {:door {:rows door-rows :palette door-palette :scale 2 :path "graphics/door.png"}})
+  {:door           {:rows door-rows     :palette door-palette          :scale 2 :path "graphics/door.png"}
+   :clutter-tuft-a {:rows tuft-a-rows   :palette tuft-palette          :scale 1 :path "graphics/clutter-tuft-a.png"}
+   :clutter-tuft-b {:rows tuft-b-rows   :palette tuft-palette          :scale 1 :path "graphics/clutter-tuft-b.png"}
+   :clutter-bloom-white  {:rows bloom-rows :palette white-bloom-palette  :scale 1 :path "graphics/clutter-bloom-white.png"}
+   :clutter-bloom-yellow {:rows bloom-rows :palette yellow-bloom-palette :scale 1 :path "graphics/clutter-bloom-yellow.png"}
+   :clutter-bloom-pink   {:rows bloom-rows :palette pink-bloom-palette   :scale 1 :path "graphics/clutter-bloom-pink.png"}
+   :clutter-pebble-a {:rows pebble-a-rows :palette pebble-palette :scale 1 :path "graphics/clutter-pebble-a.png"}
+   :clutter-pebble-b {:rows pebble-b-rows :palette pebble-palette :scale 1 :path "graphics/clutter-pebble-b.png"}})
 
 (defn regenerate!
   "Write every registered sprite's PNG. Returns the paths written. Run from the

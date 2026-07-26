@@ -144,10 +144,17 @@
 (deftest graphics-load-and-validate
   (testing "the bundled registry includes the :graphic category"
     (is (contains? (defs/load!) :graphic)))
-  (testing "every shipped graphic id is present"
+  (testing "every shipped terrain/entity graphic id is present"
     (is (= #{:grass :dirt :gravel :stone :wall :water
              :colonist :tree :wood :rock :apple :door}
-           (defs/ids :graphic)))))
+           (into #{} (remove (comp #{"clutter"} namespace)) (defs/ids :graphic)))))
+  (testing "the ground-clutter decals are registered under their own namespace,
+            so terrain :clutter tables reference stable ids while the art behind
+            them is free to change"
+    (is (= #{:clutter/tuft-a :clutter/tuft-b
+             :clutter/bloom-white :clutter/bloom-yellow :clutter/bloom-pink
+             :clutter/pebble-a :clutter/pebble-b}
+           (into #{} (filter (comp #{"clutter"} namespace)) (defs/ids :graphic))))))
 
 (deftest load-rejects-malformed-graphic-entry
   (testing "a graphic with both :cell and :image fails (exactly one source)"

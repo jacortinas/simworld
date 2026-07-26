@@ -65,9 +65,15 @@
 (defn- render!
   "Render terrain + fog for `world` into the cache's FBO (full bounds, full
    detail, block 1) and regenerate the texture's mipmaps so far-zoom samples
-   cleanly instead of shimmering. Must run OUTSIDE any other batch's begin."
+   cleanly instead of shimmering. Must run OUTSIDE any other batch's begin.
+
+   Ground decoration (jitter, edge fringes, clutter) makes a bake cost several
+   draw calls PER CELL, so the elapsed time is logged: a bake is occasional by
+   design, but if mining ever visibly hitches, this line is the evidence, and the
+   dirty-cell scissor noted above is the fix."
   [{:keys [^FrameBuffer fbo ^SpriteBatch batch w-px h-px]} world tile-size ^Texture pixel]
-  (let [grid   (:grid world)
+  (let [t0     (System/nanoTime)
+        grid   (:grid world)
         cam    (doto (OrthographicCamera.)
                  (.setToOrtho false (float w-px) (float h-px))
                  (.update))
@@ -79,6 +85,9 @@
     (.begin batch)
     (.setColor batch Color/WHITE)
     (terrain/draw world batch tile-size pixel 0 bounds true 1)
+    ;; clutter sits ON the ground but UNDER the fog: a decal that grew where a
+    ;; mountain now stands stays buried with everything else in that rock.
+    (terrain/draw-clutter world batch tile-size 0 bounds)
     (fog/draw world batch tile-size pixel bounds)
     (.end batch)
     (.end fbo)
@@ -86,7 +95,28 @@
       (.bind tex)
       (.glGenerateMipmap Gdx/gl20 GL20/GL_TEXTURE_2D)
       (.setFilter tex Texture$TextureFilter/MipMapLinearLinear
-                  Texture$TextureFilter/Linear))))
+                  Texture$TextureFilter/Linear))
+    (println (format "[terrain-cache] baked %dx%d cells in %.1f ms"
+                     (long (:width grid)) (long (:height grid))
+                     (/ (double (- (System/nanoTime) t0)) 1e6)))))
+
+(defn invalidate!
+  "Force the NEXT `ensure!` to re-bake even though the grid is unchanged, by
+   stamping a sentinel that can never be `identical?` to a real grid.
+
+   Grid identity is the right key for terrain EDITS, but it is blind to CONTENT
+   edits: retuning a terrain :color, the ground jitter, the blend priorities or a
+   clutter table lives in the Def DB, which the key does not see. So the retune
+   loop (edit resources/defs/*.edn -> (reload-defs!) -> look) would show nothing
+   until you happened to mine a cell. user/reload-defs! calls this, which closes
+   the gap; a mid-game reload re-bakes the whole map once, which is fine because
+   a bake is occasional by construction.
+
+   No-op before the first alloc (that ensure! renders anyway). GL-thread state,
+   but a plain atom swap, so the REPL may call it from any thread."
+  []
+  (swap! cache (fn [c] (when c (assoc c :grid ::stale))))
+  nil)
 
 (defn ensure!
   "Make the cached texture current for `world`: alloc on first use or a map-size
