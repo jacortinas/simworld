@@ -195,3 +195,15 @@
       (doseq [y (range 0 24 4) x (range 0 24 4)]
         (is (< (Math/abs (- (mean x y) (mean (+ x 4) y))) 0.16)
             "adjacent windows drift, they do not jump")))))
+
+(deftest flower-reads-the-nectar-flag-not-the-id
+  (testing "the shipped nectar decals are exactly the blooms and the wildflowers"
+    (is (= #{:clutter/bloom-white :clutter/bloom-yellow :clutter/bloom-pink
+             :clutter/flower-pink :clutter/flower-white}
+           (into #{} (filter ground/flower?) (defs/ids :graphic)))))
+  (testing "tufts and pebbles bear no nectar"
+    (is (not (ground/flower? :clutter/tuft-a)))
+    (is (not (ground/flower? :clutter/pebble-a))))
+  (testing "an unknown id degrades to false, like every use-time content read"
+    (is (not (ground/flower? :clutter/no-such-thing)))
+    (is (not (ground/flower? nil)))))

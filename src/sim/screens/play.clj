@@ -48,6 +48,7 @@
    [sim.render.layers.items             :as items-layer]
    [sim.render.layers.shadows           :as shadows-layer]
    [sim.render.layers.standing          :as standing-layer]
+   [sim.render.layers.particles         :as particles-layer]
    [sim.render.layers.blueprints        :as blueprints-layer]
    [sim.render.layers.daynight          :as daynight-layer]
    [sim.render.layers.glow              :as glow-layer]
@@ -129,6 +130,12 @@
     ;; land on a body already drawn), then the bodies themselves.
     (shadows-layer/draw batch standing tile-size height)
     (standing-layer/draw world batch standing tile-size height now-ms)
+    ;; Ambient life (render-only, real-time): butterflies over the flower decals
+    ;; and smoke off the fires. ABOVE the bodies, because they are airborne and
+    ;; pass over pawns and walls; BELOW the designations, the tint and the glow,
+    ;; because they are still objects in the world and must dim with it (and a
+    ;; puff of smoke should be lit warm by its own fire, not smeared over it).
+    (particles-layer/draw world batch tile-size bounds now-ms)
     ;; Chop-designation tint: a translucent marker on every :chop? tree. It moved
     ;; ABOVE the bodies when flora joined the depth sort, for the blueprint reason:
     ;; a designation must stay readable, and a tree now draws over its own cell.

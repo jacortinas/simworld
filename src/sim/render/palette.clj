@@ -33,6 +33,8 @@
    :seed-head    a sunflower's disc: dark warm brown-olive, reads at 1x
    :stone        pebbles, rubble (from the shipped pebble decals)
    :fire         flame mass: deep red -> orange -> pale yellow core
+   :smoke        pale grey puffs, kept HIGH-KEY: smoke is lit gas, and a mid-grey
+                 puff reads as a pebble (it did, on the first pass)
    :ui-slate     UI glyphs and chrome"
   {:foliage      [[42 78 36]    [78 132 56]   [128 182 74]]
    :bark         [[54 40 28]    [92 68 44]    [128 98 64]]
@@ -43,6 +45,7 @@
    :seed-head    [[46 32 22]    [86 60 34]    [124 92 48]]
    :stone        [[112 112 120] [152 152 158] [188 188 192]]
    :fire         [[178 52 22]   [240 138 34]  [252 224 122]]
+   :smoke        [[152 154 158]  [196 198 202] [232 234 238]]
    :ui-slate     [[46 52 64]    [86 96 116]   [136 148 172]]})
 
 (def outlines

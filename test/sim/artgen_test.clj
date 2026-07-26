@@ -17,7 +17,7 @@
   (into #{} (remove #{\space \.}) (apply concat rows)))
 
 (deftest generators-are-reproducible-for-a-pinned-seed
-  (doseq [[gen-id args] [[:sunflower {}] [:campfire {}]
+  (doseq [[gen-id args] [[:sunflower {}] [:campfire {}] [:smoke-puff {}]
                          [:flower-stalk {:width 16 :height 24}]]]
     (testing (str gen-id)
       (is (= (ag/generate gen-id (assoc args :seed 3))
@@ -30,7 +30,8 @@
 (deftest every-emitted-grid-is-rectangular-and-fully-mapped
   (doseq [[gen-id args] [[:sunflower {:seed 3}] [:campfire {:seed 3}]
                          [:flower-stalk {:seed 5}]
-                         [:butterfly {:frame :up}] [:butterfly {:frame :out}]]]
+                         [:butterfly {:frame :up}] [:butterfly {:frame :out}]
+                         [:smoke-puff {:seed 2}]]]
     (testing (str gen-id " " args)
       (let [{:keys [rows palette]} (ag/generate gen-id args)]
         (is (rect? rows))
@@ -52,6 +53,14 @@
       (is (= 8 (count a) (count b)))
       (is (= 8 (count (first a)) (count (first b))))
       (is (not= a b) "two frames or there is no wingbeat")))
+  (testing "a smoke puff is 16x16: half a tile, and no dark form shadow in it"
+    (let [{:keys [rows]} (ag/smoke-puff {:seed 2})]
+      (is (= 16 (count rows)))
+      (is (= 16 (count (first rows))))
+      (is (not-any? #(re-find #"k" %) rows)
+          "the shadow step never appears as a mass: a dark-bottomed puff reads
+           as a pebble sitting on the ground, which is what the first pass did")
+      (is (some #(re-find #"e" %) rows) "and the soft fringe is there")))
   (testing "flower-stalk honors its canvas args"
     (let [rows (:rows (ag/flower-stalk {:width 8 :height 8 :seed 7 :outer-r 2.6}))]
       (is (= 8 (count rows)))

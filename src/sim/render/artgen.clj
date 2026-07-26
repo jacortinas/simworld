@@ -388,6 +388,49 @@
   {:rows    (gx/mirror-x (butterfly-halves frame))
    :palette (pal/palette-of {"qpP" :bloom-white "bwW" :bark})})
 
+(defn smoke-puff
+  "A 16x16 smoke puff: five seeded lobes fused into a cauliflower mass, rim-lit
+   from the top left and wrapped in a translucent fringe.
+
+   THREE RULES, all learned from the first pass, which came out looking exactly
+   like a pebble on the contact sheet:
+
+   1. HIGH KEY. Smoke is lit gas. The ramp is pale (see :smoke), and the darkest
+      value only ever appears as a thin under-rim, never as a mass.
+   2. NO FORM SHADOW. Everything else here is drop-shaded light and dark; a puff
+      takes only the LIGHT half (the shade map sends the shadow case back to the
+      body char). A dark bottom edge is what made the first version read as a
+      solid object sitting on the ground.
+   3. BUMPY SILHOUETTE. Five overlapping lobes rather than one disc, because the
+      thing that says 'smoke' at this size is a lumpy, asymmetric outline, not
+      interior detail nobody can see.
+
+   The FRINGE does the softening: a one-cell ring in the LIGHT value at ~40%
+   alpha, so the edge dissolves instead of ending. That is the arc's hybrid rule
+   applied to a 16px grid (smoothness is atmosphere, pixels are objects), and it
+   is why the puff can be scaled and faded by the layer without going crunchy.
+
+   Three pinned seeds give a column that is not one stamp repeated."
+  [{:keys [seed] :or {seed 0}}]
+  (let [w  16
+        h  16
+        u  (unit seed :lobes 10)
+        n  (fn [i] (double (nth u i)))
+        ;; one core plus four bumps around it, each seeded in place and size
+        lobes [[(+ 7.4 (* 0.8 (n 0))) (+ 8.6 (* 0.7 (n 1))) 3.5]
+               [(+ 4.8 (* 1.2 (n 2))) (+ 7.0 (* 1.2 (n 3))) (+ 2.0 (* 0.8 (n 4)))]
+               [(+ 9.6 (* 1.1 (n 5))) (+ 7.4 (* 1.1 (n 6))) (+ 2.1 (* 0.8 (n 7)))]
+               [(+ 6.6 (* 1.4 (n 8))) (+ 5.2 (* 0.9 (n 9))) (+ 1.9 (* 0.9 (n 0)))]
+               [(+ 8.2 (* 1.2 (n 3))) (+ 11.0 (* 0.8 (n 5))) (+ 1.8 (* 0.9 (n 2)))]]
+        mass   (reduce (fn [acc [cx cy r]] (disc acc cx cy r \m))
+                       (gx/blank-cells w h)
+                       lobes)
+        ;; light rim only: the shadow case maps back to the body char
+        formed (gx/drop-shade (gx/rows mass) {\m [\m \M]})]
+    {:rows    (gx/outline formed \e true)
+     :palette (assoc (pal/palette-of {"kmM" :smoke})
+                     \e (conj (vec (pal/light :smoke)) 104))}))
+
 (def generators
   "Generator id -> fn taking an args map (with :seed) and returning
    {:rows :palette}. sim.render.pixel-art's registry dispatches through this, so
@@ -395,7 +438,8 @@
   {:flower-stalk flower-stalk
    :sunflower    sunflower
    :campfire     campfire
-   :butterfly    butterfly})
+   :butterfly    butterfly
+   :smoke-puff   smoke-puff})
 
 (defn generate
   "Run the generator named by `gen-id` with `args`. Throws on an unknown id (an

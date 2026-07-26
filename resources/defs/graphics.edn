@@ -29,9 +29,13 @@
  ;; edit and nothing else moves.
  :clutter/tuft-a       {:image "graphics/clutter-tuft-a.png"       :draw-size [0.25 0.25]}
  :clutter/tuft-b       {:image "graphics/clutter-tuft-b.png"       :draw-size [0.25 0.25]}
- :clutter/bloom-white  {:image "graphics/clutter-bloom-white.png"  :draw-size [0.25 0.25]}
- :clutter/bloom-yellow {:image "graphics/clutter-bloom-yellow.png" :draw-size [0.25 0.25]}
- :clutter/bloom-pink   {:image "graphics/clutter-bloom-pink.png"   :draw-size [0.25 0.25]}
+ ;; :nectar? marks a decal butterflies visit (sim.render.ground/flower?). It is a
+ ;; FLAG, not a name convention: the ambient-life layer asks the content whether a
+ ;; decal has nectar, so renaming or adding flower art never silently empties the
+ ;; sky, and a modder can make anything bloom-worthy without matching our ids.
+ :clutter/bloom-white  {:image "graphics/clutter-bloom-white.png"  :draw-size [0.25 0.25] :nectar? true}
+ :clutter/bloom-yellow {:image "graphics/clutter-bloom-yellow.png" :draw-size [0.25 0.25] :nectar? true}
+ :clutter/bloom-pink   {:image "graphics/clutter-bloom-pink.png"   :draw-size [0.25 0.25] :nectar? true}
  :clutter/pebble-a     {:image "graphics/clutter-pebble-a.png"     :draw-size [0.25 0.25]}
  :clutter/pebble-b     {:image "graphics/clutter-pebble-b.png"     :draw-size [0.25 0.25]}
 
@@ -40,10 +44,10 @@
  ;; at zoom 1, the density rule that keeps forged art from looking pasted in.
 
  ;; Stalked wildflower decals, 8px: same quarter-tile slot as the blooms, a
- ;; different silhouette. The :clutter/flower-* id prefix is deliberate, the
- ;; ambient-life layer keys nectar anchors off it.
- :clutter/flower-pink  {:image "graphics/clutter-flower-pink.png"  :draw-size [0.25 0.25]}
- :clutter/flower-white {:image "graphics/clutter-flower-white.png" :draw-size [0.25 0.25]}
+ ;; different silhouette. Nectar-bearing like the blooms, so butterflies work
+ ;; whichever of the two the terrain pool draws.
+ :clutter/flower-pink  {:image "graphics/clutter-flower-pink.png"  :draw-size [0.25 0.25] :nectar? true}
+ :clutter/flower-white {:image "graphics/clutter-flower-white.png" :draw-size [0.25 0.25] :nectar? true}
 
  ;; Mid-scale flora, 16x24 px: bigger than a decal, smaller than a tile plant.
  :flora/wildflower-yellow {:image "graphics/flora-wildflower-yellow.png" :draw-size [0.5 0.75]}
@@ -63,4 +67,10 @@
  ;; Ambient life: two butterfly frames, 8px. Near-white on purpose so a per-
  ;; particle tint reads as a different species.
  :ambient/butterfly-a {:image "graphics/butterfly-a.png" :draw-size [0.25 0.25]}
- :ambient/butterfly-b {:image "graphics/butterfly-b.png" :draw-size [0.25 0.25]}}
+ :ambient/butterfly-b {:image "graphics/butterfly-b.png" :draw-size [0.25 0.25]}
+
+ ;; Campfire smoke, 16px puffs at half a tile. Three lobe variants; the particle
+ ;; layer picks one per puff, then tints, fades and grows it as the puff rises.
+ :ambient/smoke-a {:image "graphics/smoke-a.png" :draw-size [0.5 0.5]}
+ :ambient/smoke-b {:image "graphics/smoke-b.png" :draw-size [0.5 0.5]}
+ :ambient/smoke-c {:image "graphics/smoke-c.png" :draw-size [0.5 0.5]}}

@@ -207,6 +207,19 @@
    the grid, because the placements are continuous while the cells are not."
   0.75)
 
+(defn flower?
+  "Does the clutter graphic `graphic-id` bear nectar, i.e. is it something a
+   butterfly would visit? Reads the graphic def's `:nectar?` flag.
+
+   A FLAG rather than an id-prefix match, because the ambient-life layer must not
+   own a naming convention it cannot enforce: the blooms and the stalked flowers
+   ship under two different id prefixes already, and a third art batch (or a mod's)
+   would silently draw no butterflies under a prefix rule. Living here rather than
+   in the particle code keeps the clutter vocabulary with Phase A, which owns it;
+   an unknown id degrades to false like every other use-time content read."
+  [graphic-id]
+  (boolean (:nectar? (defs/graphic graphic-id))))
+
 (defn clutter-at
   "Ground decals for the cell at (x, y): a vector of 0, 1 or 2 placements
 

@@ -99,6 +99,10 @@
 (s/def ::fps         (s/and number? pos?))
 (s/def ::anim        (s/keys :req-un [::frames ::fps]))
 (s/def ::directional boolean?)
+;; Does this decal bear nectar? The ambient-life layer (sim.render.particles)
+;; anchors butterflies at :nectar? clutter, so which art attracts them is
+;; CONTENT, not a naming convention baked into render code.
+(s/def ::nectar?     boolean?)
 (s/def ::graphic     keyword?)                  ; a thing/terrain def's graphic ref
 (s/def ::facing-src  (s/keys :opt-un [::cell ::image]))
 (s/def ::facings     (s/map-of #{:up :down :left :right} ::facing-src))
@@ -109,7 +113,7 @@
 
 (s/def ::graphic-entry
   (s/and (s/keys :opt-un [::cell ::image ::draw-size ::draw-offset
-                          ::anim ::directional ::facings])
+                          ::anim ::directional ::facings ::nectar?])
          one-source?))
 
 ;; --- pawn-generation content: names, traits, skills, backstories (sim.pawngen) ---

@@ -161,7 +161,8 @@
            (into #{} (filter (comp #{"clutter"} namespace)) (defs/ids :graphic))))
     (is (= #{:flora/wildflower-yellow :flora/wildflower-pink}
            (into #{} (filter (comp #{"flora"} namespace)) (defs/ids :graphic))))
-    (is (= #{:ambient/butterfly-a :ambient/butterfly-b}
+    (is (= #{:ambient/butterfly-a :ambient/butterfly-b
+             :ambient/smoke-a :ambient/smoke-b :ambient/smoke-c}
            (into #{} (filter (comp #{"ambient"} namespace)) (defs/ids :graphic))))))
 
 (deftest load-rejects-malformed-graphic-entry

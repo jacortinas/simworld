@@ -232,7 +232,13 @@
 
    ;; Generated: the two ambient-life butterfly frames (8x8).
    :butterfly-a {:gen :butterfly :seed 0 :args {:frame :up}  :scale 1 :path "graphics/butterfly-a.png"}
-   :butterfly-b {:gen :butterfly :seed 0 :args {:frame :out} :scale 1 :path "graphics/butterfly-b.png"}})
+   :butterfly-b {:gen :butterfly :seed 0 :args {:frame :out} :scale 1 :path "graphics/butterfly-b.png"}
+
+   ;; Generated: campfire smoke puffs (16x16, half a tile). Three lobe rolls, so a
+   ;; rising column is not one shape stamped four times.
+   :smoke-a {:gen :smoke-puff :seed 2  :args {} :scale 1 :path "graphics/smoke-a.png"}
+   :smoke-b {:gen :smoke-puff :seed 17 :args {} :scale 1 :path "graphics/smoke-b.png"}
+   :smoke-c {:gen :smoke-puff :seed 29 :args {} :scale 1 :path "graphics/smoke-c.png"}})
 
 (defn resolve-sprite
   "Normalize a registry entry to {:rows :palette :scale :path}: a hand entry passes
