@@ -264,6 +264,31 @@ namespaces (the directory rename happened early, never use `colony.*`).
   discipline applied to particles. Particles draw after the standing pass,
   BELOW tint/glow, below designations. Playtests (A4/B6/C/D live checks) still
   pending in one in-app session; known polish list lives in the arc memory.
+- **UI campaign Wave 1 (the reference-screenshot decomposition).** The modded-
+  RimWorld reference shot is decomposed into 12 named components (spec:
+  `.context/specs/2026-07-29-ui-decomposition-campaign.md`; waves 2-4 = letter
+  stack, minimap, main-tab-bar registry + portraits). Wave 1 shipped five pure
+  projections over existing data, one commit each: (1) top-left resource
+  readout: `sim.readout` (pure, tested) tallies items by `:def` under a new
+  `:category` key on item thing defs (use-time read, unknown -> :misc);
+  `sim.ui.resource-readout` draws FRAMELESS shadowed rows (the new
+  `panel/shadow-text!` primitive) with collapsible category headers
+  (view-state set in ui-state). (2) colony plate: worldgen's `name-pass`
+  seeds `:colony-name` from a `:colony` pool in names.edn (rng salt 2000);
+  `sim.ui.colony-plate` chips it left of the colonist bar, skips when the top
+  band is tight; `draw-emblem!` is the reserved seam. (3) pawn name labels:
+  `sim.ui.pawn-labels` projects each living colonist's interp'd sprite
+  bottom-center through a pure `world->screen` and draws UI-cam text, so
+  labels stay crisp at any zoom and glide with the pawn; hard cutoff past
+  zoom 3; drawn FIRST in the UI block so panels cover labels. (4) tile
+  inspect: `describe-tile` adds Indoors/Outdoors (first UI consumer of the
+  roof shelter signal) + Stockpile-zone sub-lines; the hover panel is now
+  frameless shadowed text, sub-line hierarchy carried by the note color
+  (right alignment erases indentation). (5) alerts: click now also CENTERS
+  the camera (`jump-target`, the tile->world-pixel Y-flip in one tested fn;
+  `click!` takes tile-size from the processor ctx) and critical accent bars
+  breathe on a 900ms real-time sine (float `setColor`, zero allocation,
+  animates under pause).
 
 - **One world atom.** `defonce`'d in `sim.world`. Survives REPL reload,
   recompile code, world state persists. The whole REPL-driven workflow
@@ -762,6 +787,9 @@ old compiled loop body until `start!` respawns it.
   self-throttled to 600 ticks, enqueues), `events/handle :incident` executors
   (wanderer-joins/resource-drop/cold-snap), `active?` (lingering-incident query).
   Pacing + pool are content (`storytellers.edn`/`incidents.edn`).
+- `src/sim/readout.clj`: PURE resource-readout content: `counts` (per-category
+  item tallies by :def, :category from the thing def) + `rows-model` (flatten
+  vs the collapsed set). `sim.ui.resource-readout` is its GL edge.
 - `src/sim/detail.clj`: PURE details-pane content: per-tab `(world pawn) -> [row]`
   producers over the `:text`/`:header`/`:note`/`:bar` row vocabulary, plus the `tabs`
   registry (Bio/Needs live, Health/Gear/Social stubs). Headless-tested.
