@@ -11,7 +11,9 @@
    [clojure.string :as str]
    [sim.defs   :as defs]
    [sim.mood   :as mood]
+   [sim.roof   :as roof]
    [sim.tile   :as tile]
+   [sim.zone   :as zone]
    [sim.entity :as entity]))
 
 (set! *warn-on-reflection* true)
@@ -147,15 +149,19 @@
       :else [label])))
 
 (defn describe-tile
-  "Vector of concept-line strings for tile [x y]: the terrain line first, then the
-   label line(s) per selectable entity (by id) -- a blueprint adds a progress
-   sub-line. nil if [x y] is off-map."
+  "Vector of concept-line strings for tile [x y]: the terrain line first (with
+   an Indoors/Outdoors shelter tag from the roof layer), then the label line(s)
+   per selectable entity (by id) -- a blueprint adds a progress sub-line.
+   nil if [x y] is off-map."
   [world [x y]]
   (let [{:keys [width height] :as grid} (:grid world)]
     ;; guard: off-map -> nil; also keeps tile-at from handing terrain-line a nil
     (when (tile/in-bounds? width height x y)
-      (into (cond-> [(truncate (terrain-line (tile/tile-at grid x y)))]
-              ;; a rock cell queued for mining shows a sub-line, like a chop mark
+      (into (cond-> [(truncate (terrain-line (tile/tile-at grid x y)))
+                     ;; the shelter signal: what weather/temperature will key on
+                     (if (roof/indoors? world x y) "  Indoors" "  Outdoors")]
+              ;; player designations on the cell, sub-lines like a chop mark
+              (zone/cell-zoned? world [x y])        (conj "  Stockpile zone")
               (contains? (:mine-cells world) [x y]) (conj "  Marked: mine"))
             (mapcat #(entity-lines world %))
             (selectable-at world [x y])))))

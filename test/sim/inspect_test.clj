@@ -1,10 +1,16 @@
 (ns sim.inspect-test
-  "Pure inspect logic — no GL. Builds tiny worlds from sim.tile/sim.entity
-   and asserts the concept-line strings and selectable filtering."
+  "Pure inspect logic, no GL. Builds tiny worlds from sim.tile/sim.entity
+   and asserts the concept-line strings and selectable filtering.
+
+   Every describe-tile vector carries a shelter sub-line ('  Indoors' /
+   '  Outdoors') right after the terrain line: these bare test worlds have no
+   :roof-grid, so they all read Outdoors; the roofed cases build one."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
    [sim.defs    :as defs]
+   [sim.roof    :as roof]
    [sim.tile    :as tile]
+   [sim.zone    :as zone]
    [sim.inspect :as inspect]))
 
 ;; Reload bundled defs before each test so a sibling ns swapping def sources can't
@@ -32,28 +38,48 @@
       (is (nil? (inspect/describe-tile w [0 5]))))))
 
 (deftest bare-grass-tile
-  (testing "a passable grass tile is one line, speed as a percentage"
-    (is (= ["Grass 100%"] (inspect/describe-tile (world-with [] []) [2 2])))))
+  (testing "a passable grass tile: terrain + shelter, speed as a percentage"
+    (is (= ["Grass 100%" "  Outdoors"]
+           (inspect/describe-tile (world-with [] []) [2 2])))))
 
 (deftest impassable-tile-omits-percent
   (testing "impassable terrain shows (impassable), no speed %"
     (let [w (world-with [[1 1 :stone]] [])]
-      (is (= ["Stone (impassable)"] (inspect/describe-tile w [1 1]))))))
+      (is (= ["Stone (impassable)" "  Outdoors"]
+             (inspect/describe-tile w [1 1]))))))
 
 (deftest move-speed-percentages
   (testing "speed % = round(100 / move-cost) for passable terrain"
     (let [w (world-with [[0 0 :dirt] [1 0 :gravel] [2 0 :water]] [])]
-      (is (= ["Dirt 87%"]   (inspect/describe-tile w [0 0])))
-      (is (= ["Gravel 77%"] (inspect/describe-tile w [1 0])))
-      (is (= ["Water 40%"]  (inspect/describe-tile w [2 0]))))))
+      (is (= ["Dirt 87%"   "  Outdoors"] (inspect/describe-tile w [0 0])))
+      (is (= ["Gravel 77%" "  Outdoors"] (inspect/describe-tile w [1 0])))
+      (is (= ["Water 40%"  "  Outdoors"] (inspect/describe-tile w [2 0]))))))
+
+(deftest roofed-tile-reads-indoors
+  (testing "a cell under any roof reads Indoors: the shelter signal is the roof
+            layer's, never re-derived here"
+    (let [w (-> (world-with [] [])
+                (assoc :roof-grid (roof/make-roof-grid 5 5))
+                (roof/set-roof-in 2 2 :thin))]
+      (is (= ["Grass 100%" "  Indoors"]  (inspect/describe-tile w [2 2])))
+      (is (= ["Grass 100%" "  Outdoors"] (inspect/describe-tile w [1 2]))
+          "the unroofed neighbor still reads Outdoors"))))
+
+(deftest stockpile-cell-shows-zone-line
+  (testing "a zoned cell adds a Stockpile sub-line after the shelter line"
+    (let [w (zone/add-stockpile (world-with [] []) [1 1] [1 2])]
+      (is (= ["Grass 100%" "  Outdoors" "  Stockpile zone"]
+             (inspect/describe-tile w [1 1])))
+      (is (= ["Grass 100%" "  Outdoors"]
+             (inspect/describe-tile w [3 3])) "unzoned cell shows none"))))
 
 (deftest entity-lines-sorted-by-id
-  (testing "terrain line first, then one label per selectable entity, by :id"
+  (testing "terrain+shelter first, then one label per selectable entity, by :id"
     (let [tree {:id 7 :kind :tree :pos [3 3]}
           pawn {:id 9 :kind :pawn :name "Dave" :pos [3 3]}
           item {:id 4 :kind :item :material :wood :pos [3 3]}
           w    (world-with [] [tree pawn item])]
-      (is (= ["Grass 100%" "Wood" "Tree" "Dave" "  Mood 50%"]
+      (is (= ["Grass 100%" "  Outdoors" "Wood" "Tree" "Dave" "  Mood 50%"]
              (inspect/describe-tile w [3 3]))))))
 
 (deftest generated-pawn-shows-identity-sublines
@@ -65,6 +91,7 @@
                 :traits #{:brave :kind}}
           w    (world-with [] [pawn])]
       (is (= ["Grass 100%"
+              "  Outdoors"
               "Mira Kade"
               "  female, 43"
               "  Colony Kid / Line Cook"
@@ -77,7 +104,8 @@
             mood line, but no identity sub-lines"
     (let [pawn {:id 1 :kind :pawn :name "Dave" :pos [2 2]}
           w    (world-with [] [pawn])]
-      (is (= ["Grass 100%" "Dave" "  Mood 50%"] (inspect/describe-tile w [2 2]))))))
+      (is (= ["Grass 100%" "  Outdoors" "Dave" "  Mood 50%"]
+             (inspect/describe-tile w [2 2]))))))
 
 (deftest mood-line-reflects-hunger-and-traits
   (testing "a hungry pessimist's mood line drops and names the situational thought"
@@ -86,7 +114,7 @@
           w    (world-with [] [pawn])]
       ;; 0.5 base - 0.12 hungry - 0.06 pessimist = 0.32 -> 32%, tagged (Hungry);
       ;; the Pessimist trait still contributes its identity sub-line above mood.
-      (is (= ["Grass 100%" "Glum" "  Pessimist" "  Mood 32% (Hungry)"]
+      (is (= ["Grass 100%" "  Outdoors" "Glum" "  Pessimist" "  Mood 32% (Hungry)"]
              (inspect/describe-tile w [2 2]))))))
 
 (deftest tree-shows-growth-and-chop-mark
@@ -94,11 +122,11 @@
     (let [growing {:id 1 :kind :tree :pos [2 2] :growth 0.6}
           mature  {:id 1 :kind :tree :pos [2 2] :growth 1.0}
           marked  {:id 1 :kind :tree :pos [2 2] :growth 1.0 :chop? true}]
-      (is (= ["Grass 100%" "Tree" "  Growing 60%"]
+      (is (= ["Grass 100%" "  Outdoors" "Tree" "  Growing 60%"]
              (inspect/describe-tile (world-with [] [growing]) [2 2])))
-      (is (= ["Grass 100%" "Tree" "  Mature"]
+      (is (= ["Grass 100%" "  Outdoors" "Tree" "  Mature"]
              (inspect/describe-tile (world-with [] [mature]) [2 2])))
-      (is (= ["Grass 100%" "Tree" "  Mature" "  Marked: chop"]
+      (is (= ["Grass 100%" "  Outdoors" "Tree" "  Mature" "  Marked: chop"]
              (inspect/describe-tile (world-with [] [marked]) [2 2]))))))
 
 (deftest selectable-at-filters-and-sorts
@@ -119,7 +147,7 @@
       (is (= [5] (map :id (inspect/selectable-at w [1 1]))) "origin cell")
       (is (= [5] (map :id (inspect/selectable-at w [3 1]))) "far footprint cell")
       (is (= []  (inspect/selectable-at w [4 1])) "just past the footprint")
-      (is (= ["Grass 100%" "Wall"] (inspect/describe-tile w [2 1]))
+      (is (= ["Grass 100%" "  Outdoors" "Wall"] (inspect/describe-tile w [2 1]))
           "shows as a labelled line on a covered tile"))))
 
 (deftest blueprint-building-labels-with-its-state
@@ -127,22 +155,22 @@
     (let [ghost {:id 7 :kind :building :def :wall :state :blueprint :pos [2 2]}
           built {:id 8 :kind :building :def :wall :state :built     :pos [3 2]}
           w     (world-with [] [ghost built])]
-      (is (= ["Grass 100%" "Wall (blueprint)" "  stone 0/5, built 0%"]
+      (is (= ["Grass 100%" "  Outdoors" "Wall (blueprint)" "  stone 0/5, built 0%"]
              (inspect/describe-tile w [2 2])))
-      (is (= ["Grass 100%" "Wall"] (inspect/describe-tile w [3 2]))))))
+      (is (= ["Grass 100%" "  Outdoors" "Wall"] (inspect/describe-tile w [3 2]))))))
 
 (deftest blueprint-progress-line-reflects-delivery-and-work
   (testing "the sub-line tracks delivered material and construction percent"
     (let [bp {:id 9 :kind :building :def :wall :state :blueprint :pos [1 1]
               :delivered {:stone 3} :work-done 60}                 ; 3/5 stone, 60/120 work
           w  (world-with [] [bp])]
-      (is (= ["Grass 100%" "Wall (blueprint)" "  stone 3/5, built 50%"]
+      (is (= ["Grass 100%" "  Outdoors" "Wall (blueprint)" "  stone 3/5, built 50%"]
              (inspect/describe-tile w [1 1]))))))
 
 (deftest long-labels-truncate-with-ellipsis
   (testing "a label past max-line-len is cut to exactly max-line-len ending in ..."
     (let [pawn {:id 1 :kind :pawn :name (apply str (repeat 50 \X)) :pos [0 0]}
           w    (world-with [] [pawn])
-          line (second (inspect/describe-tile w [0 0]))]
+          line (nth (inspect/describe-tile w [0 0]) 2)]
       (is (= inspect/max-line-len (count line)))
       (is (clojure.string/ends-with? line "...")))))
