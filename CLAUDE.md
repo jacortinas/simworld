@@ -310,6 +310,18 @@ namespaces (the directory rename happened early, never use `colony.*`).
   LEFT, and since RIGHT never enters `on-ui-click`, the input proxy closes the
   dialog on right-click instead of leaking a move order. The three stacked-
   pill widgets share one pure `panel/hit-index`.
+- **UI campaign Wave 3: the minimap.** The FBO terrain cache is already a
+  mipmapped texture of the whole map, so the minimap base image is ONE extra
+  blit of the same cache (`terrain-cache/snapshot`), not a second render
+  path. `sim.ui.minimap` owns a 164px `:minimap` slot in the top-right
+  column (toggles above, alerts below). Pure core (headless-tested):
+  `map-rect` (aspect-fit), `world->mini`/`mini->world` (the world-pixel <->
+  panel bridge, no tile math), `tile-center-px` (the render Y-flip),
+  `clamp-rect` (viewport rectangle at the map edge). DOTS are a provider
+  registry (the alert-detector pattern): buildings slate, living pawns
+  white; a new layer (threats/wildlife/blueprints) is one entry. Click warps
+  the camera (`ui/center-camera!`); drag-to-pan deferred because
+  touchDragged does not flow through `on-ui-click`.
 
 - **One world atom.** `defonce`'d in `sim.world`. Survives REPL reload,
   recompile code, world state persists. The whole REPL-driven workflow
