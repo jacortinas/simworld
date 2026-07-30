@@ -289,6 +289,27 @@ namespaces (the directory rename happened early, never use `colony.*`).
   `click!` takes tile-size from the processor ctx) and critical accent bars
   breathe on a 900ms real-time sine (float `setColor`, zero allocation,
   animates under pause).
+- **UI campaign Wave 2: the letter stack (alerts' stored counterpoint).** An
+  ALERT is a derived condition that clears itself; a LETTER records that
+  something HAPPENED and persists until acknowledged, so letters are world
+  state (`:letters` + `:next-letter-id`, plain saved data). `sim.letters` has
+  ONE writer (`post`: id mint, tick stamp, 30-cap FIFO drop-oldest, log entry;
+  the job/assign discipline) plus `dismiss`/`by-id` and use-time def reads
+  (`title`/`body`/`envelope` from `letters.edn`, the new `:letter` def
+  category; dangling def -> neutral envelope, empty body). Producers ride
+  existing seams and post through the chokepoint: the storyteller's three
+  incident executors (wanderer targets the new pawn id via mint-at-add
+  recovery), the `:pawn-died` consumer (the event carries `:name` because the
+  pawn entity is gone by then), and `mental/start-break`. UI:
+  `sim.ui.letter-stack` (right-edge envelope pills, NEWEST AT BOTTOM stacking
+  up from a 35%-height baseline; gold/blue/red accents via `panel/
+  envelope-color`) opens `sim.ui.letter-dialog`, a MODAL centered panel
+  (title/wrapped body/Jump-to + Dismiss + Close; dismiss = world write through
+  `command/dismiss-letter!`; Jump-to reuses `alert-stack/jump-target`). Modal
+  means BOTH buttons: the dialog draws last + its `click!` runs first for
+  LEFT, and since RIGHT never enters `on-ui-click`, the input proxy closes the
+  dialog on right-click instead of leaking a move order. The three stacked-
+  pill widgets share one pure `panel/hit-index`.
 
 - **One world atom.** `defonce`'d in `sim.world`. Survives REPL reload,
   recompile code, world state persists. The whole REPL-driven workflow
@@ -787,6 +808,10 @@ old compiled loop body until `start!` respawns it.
   self-throttled to 600 ticks, enqueues), `events/handle :incident` executors
   (wanderer-joins/resource-drop/cold-snap), `active?` (lingering-incident query).
   Pacing + pool are content (`storytellers.edn`/`incidents.edn`).
+- `src/sim/letters.clj`: the letter feed: stored event notifications
+  (`:letters`, saved), `post` (the one writer) / `dismiss` / `by-id` +
+  def-resolving `title`/`body`/`envelope` (letters.edn). GL edges:
+  `sim.ui.letter_stack` (pills) + `sim.ui.letter_dialog` (modal).
 - `src/sim/readout.clj`: PURE resource-readout content: `counts` (per-category
   item tallies by :def, :category from the thing def) + `rows-model` (flatten
   vs the collapsed set). `sim.ui.resource-readout` is its GL edge.
