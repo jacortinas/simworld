@@ -66,6 +66,7 @@
    whose height varies with its content, so it contributes nothing to anything
    after it (and nothing may follow it in practice)."
   {:top-right    [{:id :overlays    :h 22}
+                  {:id :minimap     :h 164}
                   {:id :alerts      :h :grow}]
    :top-left     [{:id :work        :h 22}
                   {:id :resources   :h :grow}]

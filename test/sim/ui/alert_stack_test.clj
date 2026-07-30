@@ -7,8 +7,8 @@
    [sim.ui.alert-stack  :as stack]))
 
 ;; 800x600 viewport. Pills are 190x22 in the :alerts slot of the top-right
-;; column, which sits one 22px row (+ gap 4) below the overlay toggles:
-;;   x = 800-8-190 = 602; y0 = 600-8-22-26 = 544; each next pill is 26 lower.
+;; column, below the overlay toggles (22 + gap) AND the minimap (164 + gap):
+;;   x = 800-8-190 = 602; y0 = 600-8-22-194 = 376; each next pill is 26 lower.
 
 (deftest stack-rects-stack-downward-from-the-slot
   (let [rects (stack/stack-rects 800 600 3)]
@@ -18,7 +18,7 @@
       (is (every? #(= 792.0 (+ (double (first (:rect %))) (double (nth (:rect %) 2)))) rects)))
     (testing "each pill sits below the last, gap included, never overlapping"
       (let [ys (mapv #(double (second (:rect %))) rects)]
-        (is (= 544.0 (first ys)) "the top pill is in the :alerts slot")
+        (is (= 376.0 (first ys)) "the top pill is in the :alerts slot")
         (is (apply > ys) "y decreases as the stack grows downward")
         (is (= [26.0 26.0] (mapv - (butlast ys) (rest ys))) "22 high + 4 gap")))))
 
@@ -29,12 +29,12 @@
 (deftest hit-index-flips-y-and-finds-the-pill
   (let [rects (stack/stack-rects 800 600 3)]
     (testing "a click inside a pill (Y-DOWN screen coords) returns its index"
-      ;; pill 0 Y-up 544..566 flips to screen sy 34..56
-      (is (= 0 (stack/hit-index rects 600 700 45)))
-      ;; pill 1 Y-up 518..540 flips to sy 60..82
-      (is (= 1 (stack/hit-index rects 600 700 70)))
-      (is (= 2 (stack/hit-index rects 600 700 96))))
+      ;; pill 0 Y-up 376..398 flips to screen sy 202..224
+      (is (= 0 (stack/hit-index rects 600 700 213)))
+      ;; pill 1 Y-up 350..372 flips to sy 228..250
+      (is (= 1 (stack/hit-index rects 600 700 238)))
+      (is (= 2 (stack/hit-index rects 600 700 264))))
     (testing "a click off the stack returns nil"
       (is (nil? (stack/hit-index rects 600 400 300)) "middle of the screen")
-      (is (nil? (stack/hit-index rects 600 700 58)) "in the gap between pills")
-      (is (nil? (stack/hit-index rects 600 700 400)) "right column, well below"))))
+      (is (nil? (stack/hit-index rects 600 700 226)) "in the gap between pills")
+      (is (nil? (stack/hit-index rects 600 700 500)) "right column, well below"))))

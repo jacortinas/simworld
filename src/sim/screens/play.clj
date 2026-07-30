@@ -34,6 +34,7 @@
    [sim.ui.overlay-toggles              :as overlay-toggles]
    [sim.ui.alert-stack                  :as alert-stack]
    [sim.ui.letter-stack                 :as letter-stack]
+   [sim.ui.minimap                      :as minimap]
    [sim.ui.letter-dialog                :as letter-dialog]
    [sim.ui.environment                  :as environment]
    [sim.ui.colonist-bar                 :as colonist-bar]
@@ -187,6 +188,9 @@
     ;; Top-right overlay toggles, flush with the corner: clickable buttons for the
     ;; path/region/grid/room/roof overlays (also on backtick/F1-F4).
     (overlay-toggles/draw batch font pixel)
+    ;; Minimap under the toggles: the terrain FBO blitted small, entity dots,
+    ;; and the camera's viewport rectangle. Click warps the camera.
+    (minimap/draw batch pixel world tile-size)
     ;; Top-right alert stack, under the toggles: one severity-colored pill per
     ;; firing alert (sim.alerts). Nothing is drawn for a healthy colony;
     ;; critical accent bars breathe on now-ms (real-time, alive under pause).
@@ -251,6 +255,8 @@
                                       ;; they eat the click before it can become a
                                       ;; world command.
                                       (overlay-toggles/click! x y)
+                                      ;; minimap click warps the camera
+                                      (minimap/click! x y)
                                       ;; an alert click also centers the camera
                                       ;; on the colonist, hence tile-size
                                       (alert-stack/click! x y tile-size)

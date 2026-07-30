@@ -142,3 +142,12 @@
   [_world ^SpriteBatch batch _tile-size]
   (when-let [{:keys [^TextureRegion region w-px h-px]} @cache]
     (.draw batch region (float 0) (float 0) (float w-px) (float h-px))))
+
+(defn snapshot
+  "The cached terrain+fog as {:region ^TextureRegion :w-px :h-px} (the region
+   already v-flipped for SpriteBatch), or nil before the first ensure!. The
+   minimap's read: the whole map is ALREADY a mipmapped texture, so an
+   overview costs one more blit of the same cache, not a second render path."
+  []
+  (when-let [{:keys [region w-px h-px]} @cache]
+    {:region region :w-px w-px :h-px h-px}))

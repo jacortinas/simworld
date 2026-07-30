@@ -50,7 +50,8 @@
   (testing ":grow contributes nothing to occupants after it"
     ;; :alerts is :grow in the top-right column; anything after it would share
     ;; the offset of the entry right before it plus its gap.
-    (is (= 26 (layout/column-offset :top-right :alerts)) "22 + gap, past :overlays")))
+    (is (= 194 (layout/column-offset :top-right :alerts))
+        "22 + gap (overlays) + 164 + gap (minimap)")))
 
 (deftest slot-pushes-inward-from-the-corner
   (let [vw 800 vh 600 w 100 h 20]
@@ -60,9 +61,10 @@
       (is (= [692.0 56.0]  (layout/slot :bottom-right :environment vw vh w h)))
       (is (= [692.0 130.0] (layout/slot :bottom-right :inspect vw vh w h))))
     (testing "a top-right slot is the anchor pushed DOWN"
-      ;; anchor top-right = [692 572]; overlays is outermost, alerts one row in
+      ;; anchor top-right = [692 572]; overlays outermost, then the minimap,
+      ;; then alerts (22+4 + 164+4 = 194 in)
       (is (= [692.0 572.0] (layout/slot :top-right :overlays vw vh w h)))
-      (is (= [692.0 546.0] (layout/slot :top-right :alerts vw vh w h))))
+      (is (= [692.0 378.0] (layout/slot :top-right :alerts vw vh w h))))
     (testing "the x coordinate is the plain anchor: a column never moves sideways"
       (is (= 692.0 (first (layout/slot :bottom-right :inspect vw vh w h))))
       (is (= 8.0   (first (layout/slot :bottom-left :detail vw vh w h)))))))
