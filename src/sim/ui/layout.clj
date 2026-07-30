@@ -67,7 +67,8 @@
    after it (and nothing may follow it in practice)."
   {:top-right    [{:id :overlays    :h 22}
                   {:id :alerts      :h :grow}]
-   :top-left     [{:id :work        :h 22}]
+   :top-left     [{:id :work        :h 22}
+                  {:id :resources   :h :grow}]
    :bottom-left  [{:id :build       :h 22}
                   {:id :detail      :h :grow}]
    :bottom-right [{:id :time        :h 22}

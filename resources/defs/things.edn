@@ -34,13 +34,16 @@
  :sunflower {:kind :tree :ticker-type :rare :graphic :sunflower
              :growth-rate 0.05 :reproduce-chance 0.004 :reproduce-radius 3
              :crowd-limit 3 :sprout-growth 0.05 :yield {:wood 1} :work-to-chop 20}
- :wood     {:kind :item :ticker-type :long :material :wood  :graphic :wood}
- :food     {:kind :item :ticker-type :long :material :food  :graphic :apple}
- :stone    {:kind :item :ticker-type :long :material :stone :graphic :rock}
+ ;; :category groups an item type under a resource-readout heading (sim.readout).
+ ;; A use-time read like :cost/:light, never copied onto the instance; an item
+ ;; def without one files under :misc, so the readout degrades, not crashes.
+ :wood     {:kind :item :ticker-type :long :material :wood  :graphic :wood  :category :resources}
+ :food     {:kind :item :ticker-type :long :material :food  :graphic :apple :category :food}
+ :stone    {:kind :item :ticker-type :long :material :stone :graphic :rock  :category :resources}
  ;; A corpse is an ITEM (haulable to a stockpile, RimWorld-style) minted by
  ;; sim.health on death. It reuses the colonist graphic (a fallen colonist looks
  ;; like a colonist); :material :corpse never matches a blueprint bill.
- :corpse   {:kind :item :ticker-type :long :material :corpse :graphic :colonist}
+ :corpse   {:kind :item :ticker-type :long :material :corpse :graphic :colonist :category :misc}
  ;; :cost is the material bill a blueprint must be filled with before it can be
  ;; built (a map of material-keyword -> unit count, one item entity per unit;
  ;; there is no stack model). :work-to-build is how many sim ticks of construction

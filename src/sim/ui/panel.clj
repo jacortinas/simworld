@@ -97,6 +97,8 @@
     :warn     sev-warn-wash
     sev-note-wash))
 
+(def text-shadow (Color. 0.0 0.0 0.0 0.85))
+
 ;; --- pure geometry ---------------------------------------------------------
 
 (def ^:const ipad 6)        ; inner padding, panel px
@@ -278,6 +280,18 @@
     (.draw font batch text
            (float (+ (double x) ipad))
            (float (- (+ (double y) (double h)) ipad)))))
+
+(defn shadow-text!
+  "Draw `s` twice: a dark 1px drop shadow, then the text in `color`. The
+   FRAMELESS-text primitive for widgets that float directly over the world
+   (resource readout, tile inspect, world-space labels): legible on any
+   terrain without paying for panel chrome. (x,y) is the text baseline, like
+   BitmapFont.draw."
+  [^SpriteBatch batch ^BitmapFont font ^Color color ^String s x y]
+  (.setColor font text-shadow)
+  (.draw font batch s (float (+ (double x) 1.0)) (float (- (double y) 1.0)))
+  (.setColor font color)
+  (.draw font batch s (float x) (float y)))
 
 (defn bar-color
   "Meter color by fill fraction: red under a quarter, amber under a half, else

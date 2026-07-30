@@ -177,6 +177,20 @@
   []
   (:work-tab-open? (swap! ui-state update :work-tab-open? not)))
 
+(defn readout-collapsed
+  "Set of resource-readout category ids the player has folded shut. View state;
+   defaults to the empty set when absent (reload/reset-safe)."
+  []
+  (:readout-collapsed @ui-state #{}))
+
+(defn toggle-readout-category!
+  "Fold/unfold resource-readout category `c`. Returns the new collapsed set."
+  [c]
+  (:readout-collapsed
+   (swap! ui-state update :readout-collapsed
+          (fn [s] (let [s (or s #{})]
+                    (if (contains? s c) (disj s c) (conj s c)))))))
+
 (defn detail-tab
   "Active tab id of the selection detail pane (sim.ui.detail-pane). View state;
    defaults to :bio when absent (reload/reset-safe)."

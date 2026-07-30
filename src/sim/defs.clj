@@ -78,6 +78,7 @@
 (s/def ::yield        (s/map-of keyword? (s/and int? pos?)))           ; harvest: material-keyword -> unit count dropped
 (s/def ::work-to-chop (s/and int? pos?))                              ; harvest: ticks of chop labor to fell a tree
 (s/def ::standing?    boolean?)   ; render: join the y-sorted body pass (sim.render.zsort)
+(s/def ::category     keyword?)   ; item: resource-readout grouping (sim.readout); open, like ::kind
 
 ;; --- light emission: content read at USE time by the render glow pass, and by
 ;; Phase D's smoke emitter, never copied onto an instance (nothing about a lit
@@ -87,7 +88,7 @@
 (s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity]))
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
-                             :opt-un [::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build
+                             :opt-un [::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::category
                                       ::growth-rate ::reproduce-chance ::reproduce-radius ::crowd-limit ::sprout-growth ::yield ::work-to-chop]))
 
 ;; --- graphic defs: sprite selection as content (the render-side axis) ---

@@ -35,6 +35,7 @@
    [sim.ui.alert-stack                  :as alert-stack]
    [sim.ui.environment                  :as environment]
    [sim.ui.colonist-bar                 :as colonist-bar]
+   [sim.ui.resource-readout             :as resource-readout]
    [sim.ui.build-menu                   :as build-menu]
    [sim.ui.work-tab                     :as work-tab]
    [sim.ui.detail-pane                  :as detail-pane]
@@ -184,6 +185,9 @@
     ;; Top-CENTER colonist bar: one mood-tinted chip per living colonist. Uses the
     ;; small font, since a chip is 58px wide and holds two letters.
     (colonist-bar/draw batch (or font-small font) pixel world)
+    ;; Top-left resource readout, under the Work button: frameless shadowed
+    ;; tallies of the colony's item holdings (sim.readout). Quiet when empty.
+    (resource-readout/draw batch (or font-small font) world now-ms)
     ;; Bottom-left build menu (RimWorld's Architect): category row + the open
     ;; category's buildables. Arms a tool by setting ui-state/:mode.
     (build-menu/draw batch font (or font-small font) pixel now-ms)
@@ -230,6 +234,9 @@
                                       ;; top-center: uncontested, so order here is
                                       ;; free; a chip click just selects.
                                       (colonist-bar/click! x y)
+                                      ;; top-left readout: header clicks fold a
+                                      ;; category; any row hit is consumed.
+                                      (resource-readout/click! x y)
                                       ;; the detail pane sits on top in the bottom-
                                       ;; left, so it gets first dibs there (over the
                                       ;; build menu) and swallows clicks within it.
