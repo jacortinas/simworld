@@ -23,23 +23,21 @@
 
 (set! *warn-on-reflection* true)
 
-(def ^:const ^:private btn-w 64)
 (def ^:const ^:private bh 22)
 (def ^:const ^:private name-w 96)
 (def ^:const ^:private cell-w 52)
 (def ^:const ^:private gap 2)
 
-(defn button-rect
-  "The Work toggle button (top-left). Pure UI-cam rect [x y w h]."
-  [vw vh]
-  (let [[x y] (layout/anchor :top-left vw vh btn-w bh)]
-    [x y btn-w bh]))
+;; The toggle button moved into the bottom main-tab bar (sim.ui.main-tabs,
+;; Wave 4): this ns is now the PANE only. The grid still hangs from the
+;; top-left, where the button used to be.
 
 (defn- col-x ^long [j] (+ layout/pad name-w gap (* (long j) (+ cell-w gap))))
 
 (defn- row-y
   "Bottom-left y of grid row `r` (r=0 is the header row), stacked DOWNWARD from
-   just under the toggle button."
+   the top edge (where the old toggle button row sat, so the geometry and its
+   tests are unchanged)."
   ^long [vh r]
   (- (long vh) layout/pad bh gap (* (inc (long r)) bh) (* (long r) gap)))
 
@@ -91,11 +89,6 @@
                 {:pawn-id pawn-id :wt-id wt-id})))
           (:cells (panel-layout vh pawns)))))
 
-(defn- in-rect? [vh [x y w h] sx sy]
-  (let [top (- (double vh) (+ (double y) (double h)))]
-    (and (<= (double x) (double sx) (+ (double x) (double w)))
-         (<= top (double sy) (+ top (double h))))))
-
 (defn- pawn-list
   "World pawns as {:id :name :priorities} (priorities merged over defaults), id-
    sorted so draw and click agree on row order."
@@ -104,42 +97,30 @@
         (entity/pawns world)))
 
 (defn draw
-  "Draw the top-left Work button (always), and the grid panel when open."
+  "Draw the Work grid panel when open (the toggle lives in the main-tab bar)."
   [^SpriteBatch batch ^BitmapFont font ^Texture pixel world]
-  (let [vw    (.getWidth Gdx/graphics)
-        vh    (.getHeight Gdx/graphics)
-        open? (ui/work-tab-open?)
-        brect (button-rect vw vh)]
-    (panel/button! batch font pixel brect "Work" (if open? :open :idle))
-    (when open?
-      (let [pawns (pawn-list world)
-            {:keys [headers names cells]} (panel-layout vh pawns)]
-        (when-let [pr (panel-rect vh pawns)]
-          (panel/draw! batch pixel pr))
-        (doseq [{:keys [label rect]} headers]
-          (panel/button! batch font pixel rect label :strong))
-        (doseq [{:keys [label rect]} names]
-          (panel/button! batch font pixel rect label :idle))
-        (doseq [{:keys [priority rect]} cells]
-          (let [p   (long (or priority 0))
-                lbl (if (pos? p) (str p) "-")]
-            (panel/button! batch font pixel rect lbl (if (pos? p) :active :disabled))))))
-    (screens/hover-cursor! [brect])))
+  (when (ui/work-tab-open?)
+    (let [vh    (.getHeight Gdx/graphics)
+          pawns (pawn-list world)
+          {:keys [headers names cells]} (panel-layout vh pawns)]
+      (when-let [pr (panel-rect vh pawns)]
+        (panel/draw! batch pixel pr))
+      (doseq [{:keys [label rect]} headers]
+        (panel/button! batch font pixel rect label :strong))
+      (doseq [{:keys [label rect]} names]
+        (panel/button! batch font pixel rect label :idle))
+      (doseq [{:keys [priority rect]} cells]
+        (let [p   (long (or priority 0))
+              lbl (if (pos? p) (str p) "-")]
+          (panel/button! batch font pixel rect lbl (if (pos? p) :active :disabled)))))))
 
 (defn click!
-  "Offer screen click (sx,sy) to the Work tab. The button toggles the panel; a
-   cell cycles that pawn's priority for that work type (via sim.command). Returns
-   true if consumed. Reads the live world for the pawn rows (like sim.command)."
+  "Offer screen click (sx,sy) to the open Work grid: a cell cycles that pawn's
+   priority for that work type (via sim.command). Returns true if consumed.
+   Reads the live world for the pawn rows (like sim.command)."
   [sx sy]
-  (let [vw (.getWidth Gdx/graphics)
-        vh (.getHeight Gdx/graphics)]
-    (cond
-      (in-rect? vh (button-rect vw vh) sx sy)
-      (do (ui/toggle-work-tab!) true)
-
-      (ui/work-tab-open?)
-      (if-let [{:keys [pawn-id wt-id]} (hit-cell vh (pawn-list @world/world) sx sy)]
-        (do (command/cycle-work-priority! pawn-id wt-id) true)
-        false)
-
-      :else false)))
+  (when (ui/work-tab-open?)
+    (let [vh (.getHeight Gdx/graphics)]
+      (when-let [{:keys [pawn-id wt-id]} (hit-cell vh (pawn-list @world/world) sx sy)]
+        (command/cycle-work-priority! pawn-id wt-id)
+        true))))

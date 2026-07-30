@@ -35,6 +35,7 @@
    [sim.ui.alert-stack                  :as alert-stack]
    [sim.ui.letter-stack                 :as letter-stack]
    [sim.ui.minimap                      :as minimap]
+   [sim.ui.main-tabs                    :as main-tabs]
    [sim.ui.letter-dialog                :as letter-dialog]
    [sim.ui.environment                  :as environment]
    [sim.ui.colonist-bar                 :as colonist-bar]
@@ -185,6 +186,9 @@
     ;; crisp at any zoom; everything below draws over them.
     (pawn-labels/draw batch (or font-small font) world tile-size)
     (hud/draw batch font pixel world)
+    ;; The main-tab row ON the HUD bar (Architect / Work / Menu): the command
+    ;; frame. Panes it opens are the widgets below.
+    (main-tabs/draw batch font pixel now-ms)
     ;; Top-right overlay toggles, flush with the corner: clickable buttons for the
     ;; path/region/grid/room/roof overlays (also on backtick/F1-F4).
     (overlay-toggles/draw batch font pixel)
@@ -274,6 +278,9 @@
                                       (detail-pane/click! x y)
                                       (build-menu/click! x y)
                                       (work-tab/click! x y)
+                                      ;; the tab row sits ON the bar, so it must
+                                      ;; run before the bar's catch-all
+                                      (main-tabs/click! x y)
                                       (hud/click! x y)))
     :on-toggle-pause    (fn [] (clock/toggle-pause!))
     ;; Selecting a speed un-pauses (RimWorld feel); set-speed! itself is

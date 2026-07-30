@@ -28,7 +28,8 @@
            (for [a rs b rs :when (< (:pawn-id a) (:pawn-id b))] [a b])))))
 
 (deftest chips-sit-on-the-top-edge-inside-the-reserved-band
-  (doseq [n [1 3 6]]
+  ;; n caps at 5: the 340px band fits five 58px chips per row at 800 wide
+  (doseq [n [1 3 5]]
     (let [rs (rects n)]
       (is (= n (count rs)) "one chip per colonist")
       (is (= (range 1 (inc n)) (map :pawn-id rs)) "id order is preserved")
@@ -36,7 +37,7 @@
         (is (every? #(= (- 600 8 bar/chip-h) (second (:rect %))) rs))
         (is (not (overlapping? rs))))
       (testing (str n " chips: clear of the corner clusters")
-        (is (>= (long (first (:rect (first rs)))) 80) "clear of the Work button")
+        (is (>= (long (first (:rect (first rs)))) 140) "clear of the resource readout")
         (let [[x _ w _] (:rect (last rs))]
           (is (<= (+ (long x) (long w)) (- 800 320)) "clear of the overlay toggles"))))))
 
@@ -49,20 +50,20 @@
           "with room to spare, left margin equals right margin"))))
 
 (deftest the-bar-wraps-instead-of-running-off-the-edge
-  ;; 800 wide, the top band is 800 - 80 - 320 = 400, chips 58 + gap 4 -> 6 per row
+  ;; 800 wide, the top band is 800 - 140 - 320 = 340, chips 58 + gap 4 -> 5 per row
   (let [rs (rects 27)
         ys (distinct (map #(second (:rect %)) rs))]
     (is (= 27 (count rs)))
-    (is (= 5 (count ys)) "six per row: 6+6+6+6+3 across five rows")
+    (is (= 6 (count ys)) "five per row: 5+5+5+5+5+2 across six rows")
     (is (apply > ys) "later rows hang BELOW the first")
     (is (not (overlapping? rs)) "wrapping never overlaps")
     (testing "the short final row is laid out independently of the full ones"
       (let [last-row (filter #(= (last ys) (second (:rect %))) rs)]
-        (is (= 3 (count last-row)))
+        (is (= 2 (count last-row)))
         (is (not= (first (:rect (first rs))) (first (:rect (first last-row))))
-            "a 3-chip row starts further right than a 6-chip one")))
+            "a 2-chip row starts further right than a 5-chip one")))
     (testing "every chip stays inside the band, never off the viewport"
-      (is (every? (fn [{[x _ w _] :rect}] (and (>= x 80) (<= (+ x w) 480))) rs)))))
+      (is (every? (fn [{[x _ w _] :rect}] (and (>= x 140) (<= (+ x w) 480))) rs)))))
 
 (deftest a-narrow-viewport-still-lays-out-one-chip-per-row
   (let [rs (bar/chip-rects 40 600 [1 2])]

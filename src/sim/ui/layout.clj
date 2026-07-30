@@ -68,8 +68,7 @@
   {:top-right    [{:id :overlays    :h 22}
                   {:id :minimap     :h 164}
                   {:id :alerts      :h :grow}]
-   :top-left     [{:id :work        :h 22}
-                  {:id :resources   :h :grow}]
+   :top-left     [{:id :resources   :h :grow}]
    :bottom-left  [{:id :build       :h 22}
                   {:id :detail      :h :grow}]
    :bottom-right [{:id :time        :h 22}
@@ -87,10 +86,11 @@
   "Width kept clear at each end of the TOP edge for the corner clusters, so a
    CENTERED top widget (the colonist bar) can never sit on top of one. The
    numbers are those clusters' declared footprints plus the standard pad: the
-   Work button on the left, the five overlay toggles on the right. This is the
+   resource readout on the left (the Work button moved into the bottom
+   main-tab bar in Wave 4), the five overlay toggles on the right. This is the
    reserved-corners half of the layout convention; the columns above handle
    widgets that share a corner, this handles a widget that shares an EDGE."
-  {:left 80 :right 320})
+  {:left 140 :right 320})
 
 (defn center-x
   "Pure: left x for a `w`-wide row centered on the top edge of a `vw` viewport,

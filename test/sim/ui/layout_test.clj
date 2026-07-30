@@ -78,9 +78,9 @@
     (is (= 232 (layout/center-x 800 248)) "clamped to the band's right edge")
     (is (>= (layout/center-x 800 248) 80) "and never onto the left cluster"))
   (testing "a row wider than the band still starts at the band, never off-screen"
-    (is (= 80 (layout/center-x 800 600)))))
+    (is (= 140 (layout/center-x 800 600)))))
 
 (deftest top-band-width-is-the-viewport-minus-both-corners
-  (is (= 400 (layout/top-band-width 800)))
-  (is (= 1200 (layout/top-band-width 1600)))
+  (is (= 340 (layout/top-band-width 800)))
+  (is (= 1140 (layout/top-band-width 1600)))
   (is (pos? (layout/top-band-width 100)) "never zero or negative on a tiny window"))

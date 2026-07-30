@@ -50,10 +50,15 @@
 (def ^:const ^:private gap 4)    ; gap between category buttons
 (def ^:const ^:private igap 2)   ; gap between stacked item buttons
 
+(def ^:const ^:private row-y
+  "The category row's y: just ABOVE the HUD bar, because the bar strip itself
+   now belongs to the main-tab row (sim.ui.main-tabs) and the strip only shows
+   while the Architect tab is open (RimWorld's architect flyout)."
+  (+ layout/hud-bar-h layout/gap))
+
 (defn category-row-width
   "Total pixel width of the bottom-left category row (from the screen's left edge
-   through the last button). The bottom HUD status text starts past this so the
-   row never overlaps it. Pure."
+   through the last button). Pure."
   []
   (+ layout/pad (* (count categories) (+ cw gap))))
 
@@ -63,12 +68,13 @@
   (first (keep-indexed (fn [i c] (when (= cat-id (:id c)) i)) categories)))
 
 (defn category-row-rects
-  "Pure: the bottom-left row of category buttons, left to right. UI-cam coords
-   (Y-up). Anchored at the bottom-left corner, so it needs no viewport dims."
+  "Pure: the bottom-left row of category buttons, left to right, sitting just
+   above the HUD bar. UI-cam coords (Y-up); bottom-left anchored, so it needs
+   no viewport dims."
   []
   (map-indexed (fn [i c]
                  {:kind :category :id (:id c) :label (:label c) :tooltip (:label c)
-                  :rect [(+ layout/pad (* i (+ cw gap))) layout/pad cw bh]})
+                  :rect [(+ layout/pad (* i (+ cw gap))) row-y cw bh]})
                categories))
 
 (defn item-column-rects
@@ -80,7 +86,7 @@
       (map-indexed (fn [j item]
                      {:kind :item :id (:id item) :label (:label item) :mode (:mode item)
                       :icon (:icon item) :tooltip (:label item)
-                      :rect [x (+ layout/pad bh gap (* j (+ bh igap))) cw bh]})
+                      :rect [x (+ row-y bh gap (* j (+ bh igap))) cw bh]})
                    (:items (nth categories i))))
     []))
 
@@ -124,7 +130,8 @@
    graphic path as world sprites); `small-font` renders the tooltip."
   ([batch font pixel] (draw batch font font pixel (System/currentTimeMillis)))
   ([^SpriteBatch batch ^BitmapFont font ^BitmapFont small-font ^Texture pixel now-ms]
-   (let [open  (ui/build-menu-open)
+   (when (ui/architect-open?)
+     (let [open  (ui/build-menu-open)
          mode  (ui/mode)
          rects (all-rects open)]
      (doseq [{:keys [rect label icon] :as spec} rects]
@@ -139,17 +146,18 @@
            my (- vh (.getY Gdx/input))]
        (when-let [{:keys [tooltip]} (panel/tooltip-at rects mx my)]
          (panel/tooltip! batch (or small-font font) pixel tooltip mx my vw vh)))
-     (screens/hover-cursor! (mapv :rect rects)))))
+     (screens/hover-cursor! (mapv :rect rects))))))
 
 (defn click!
   "Offer screen click (sx,sy) to the menu. Returns true if it landed on a button
    (consuming it). A category toggles open/closed; an item ARMS its tool (sets
    :mode) and leaves the category open, so you can place several or switch items."
   [sx sy]
-  (let [vh (.getHeight Gdx/graphics)]
-    (if-let [spec (hit (ui/build-menu-open) vh sx sy)]
-      (do (case (:kind spec)
-            :category (ui/toggle-build-menu-category! (:id spec))
-            :item     (ui/set-mode! (:mode spec)))
-          true)
-      false)))
+  (when (ui/architect-open?)
+    (let [vh (.getHeight Gdx/graphics)]
+      (if-let [spec (hit (ui/build-menu-open) vh sx sy)]
+        (do (case (:kind spec)
+              :category (ui/toggle-build-menu-category! (:id spec))
+              :item     (ui/set-mode! (:mode spec)))
+            true)
+        false))))

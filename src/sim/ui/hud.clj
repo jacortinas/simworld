@@ -16,6 +16,7 @@
    [sim.entity        :as entity]
    [sim.ui-state      :as ui]
    [sim.ui.build-menu :as build-menu]
+   [sim.ui.main-tabs  :as main-tabs]
    [sim.ui.layout     :as layout]
    [sim.ui.panel      :as panel])
   (:import
@@ -73,9 +74,9 @@
   (let [vw       (float (.getWidth Gdx/graphics))
         cap      (.getCapHeight font)
         bar-ty   (float (/ (+ bar-h cap) 2.0))           ; center line in [0,bar-h]
-        ;; Start the status text PAST the bottom-left build-menu category row so
-        ;; the buttons (which share this bar's vertical strip) never cover it.
-        status-x (float (+ (build-menu/category-row-width) 12))]
+        ;; Start the status text PAST the main-tab row, which owns the left end
+        ;; of this bar strip (the architect row now sits ABOVE the bar).
+        status-x (float (+ (main-tabs/row-width) 12))]
     ;; Full-width bar background, pinned to the bottom. This is the ONE panel
     ;; drawn without a border: it is a screen edge, not a floating panel, and a
     ;; hairline along the top of the viewport edge would read as an artifact.
@@ -84,7 +85,9 @@
     (.draw font batch (status-text world) status-x bar-ty)
     ;; Placement-mode banner just above the bar, so the stateful zoning mode is
     ;; visible (the only feedback besides the live drag preview). ASCII only.
+    ;; Starts PAST the architect strip, which now occupies the above-bar band
+    ;; on the left while the Architect tab is open (zoning is armed from it).
     (when (= :zone-stockpile (ui/mode))
       (.setColor font panel/label)
       (.draw font batch "STOCKPILE ZONING  -  drag to place, right-click or Esc to cancel"
-             (float 8) (float (+ bar-h 18))))))
+             (float (+ (build-menu/category-row-width) 12)) (float (+ bar-h 18))))))

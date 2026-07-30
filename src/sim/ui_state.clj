@@ -167,6 +167,17 @@
   (:build-menu-open
    (swap! ui-state update :build-menu-open #(when-not (= % cat-id) cat-id))))
 
+(defn architect-open?
+  "Is the Architect strip (the build-menu category row) showing? View state;
+   defaults false, so the bottom bar boots clean (RimWorld's collapsed tabs)."
+  []
+  (:architect-open? @ui-state false))
+
+(defn toggle-architect!
+  "Flip the Architect strip open/closed. Returns the new boolean."
+  []
+  (:architect-open? (swap! ui-state update :architect-open? not)))
+
 (defn work-tab-open?
   "Is the Work-priorities tab currently showing? View state; defaults false."
   []
