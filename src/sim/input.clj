@@ -156,9 +156,13 @@
                   (command/left-click! tx ty))
 
                 Input$Buttons/RIGHT
-                (if (tools/tool (ui/mode))
-                  (do (ui/set-mode! :select) (ui/clear-drag!))
-                  (command/right-click! tx ty))
+                (cond
+                  ;; The letter dialog is MODAL, and only LEFT clicks flow
+                  ;; through on-ui-click, so the right button must honor the
+                  ;; modality here: close the dialog, never a move order.
+                  (ui/open-letter)       (ui/set-open-letter! nil)
+                  (tools/tool (ui/mode)) (do (ui/set-mode! :select) (ui/clear-drag!))
+                  :else                  (command/right-click! tx ty))
 
                 nil))
             true)))

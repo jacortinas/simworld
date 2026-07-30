@@ -75,6 +75,28 @@
     :warn     sev-warn
     sev-note))
 
+;; Letter envelope accents (sim.letters): good news gets gold; threat and
+;; neutral reuse the severity hues so the right edge reads as ONE language.
+(def env-good      (Color. 0.83 0.66 0.24 1.00))
+(def env-good-wash (Color. 0.28 0.23 0.10 0.93))
+
+(defn envelope-color
+  "Accent Color for a letter envelope kind (:good/:neutral/:threat); an
+   unknown kind degrades to the calm neutral blue."
+  ^Color [env]
+  (case env
+    :threat sev-critical
+    :good   env-good
+    sev-note))
+
+(defn envelope-wash
+  "Panel-body Color for a letter envelope kind, the severity-wash analogue."
+  ^Color [env]
+  (case env
+    :threat sev-critical-wash
+    :good   env-good-wash
+    sev-note-wash))
+
 ;; Mood-band chip fills for the colonist bar (sim.mental/mood-band). Muted, not
 ;; saturated: a row of chips is glanced at, not stared into.
 (def mood-happy-fill (Color. 0.16 0.26 0.18 1.00))
@@ -141,6 +163,21 @@
   (and (>= (long x) 0) (>= (long y) 0)
        (<= (+ (long x) (long w)) (long vw))
        (<= (+ (long y) (long h)) (long vh))))
+
+(defn hit-index
+  "Pure hit-test shared by the stacked-pill widgets (alerts, letters, the
+   resource readout): the :index of the first {:index :rect} in `rects` whose
+   rect contains screen click (sx,sy), or nil. Screen coords are libGDX touch
+   coords (Y-DOWN), so each Y-up rect is flipped against `vh` first."
+  [rects vh sx sy]
+  (let [vh (double vh) sx (double sx) sy (double sy)]
+    (some (fn [{:keys [index rect]}]
+            (let [[x y w h] rect
+                  x   (double x) y (double y) w (double w) h (double h)
+                  top (- vh (+ y h))]
+              (when (and (<= x sx (+ x w)) (<= top sy (+ top h)))
+                index)))
+          rects)))
 
 (defn tooltip-at
   "Pure: the first spec in `rects` (each {:rect [x y w h] ...}) whose rect

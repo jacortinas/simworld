@@ -15,6 +15,7 @@
    ends the break, and the pawn re-deliberates normally."
   (:require
    [sim.entity   :as entity]
+   [sim.letters  :as letters]
    [sim.log      :as log]
    [sim.mood     :as mood]
    [sim.rng      :as rng]
@@ -102,6 +103,7 @@
         (entity/update-entity pid assoc
                               :mental-state {:id (:id break) :rare-left (:duration-rare break)}
                               :job nil)
+        (letters/post {:def :mental-break :subject (:name pawn) :targets [pid]})
         (log/append {:type :mental/break-start :pawn pid :break (:id break)}))))
 
 (defn- tick-break

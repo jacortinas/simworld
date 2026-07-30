@@ -67,17 +67,9 @@
 
 (defn hit-index
   "Pure hit-test: the index of the pill under screen click (sx,sy), or nil.
-   Screen coords are libGDX touch coords (Y-DOWN), so each Y-up rect is flipped
-   against `vh` first."
+   Delegates to panel/hit-index (the shared stacked-pill hit-test)."
   [rects vh sx sy]
-  (let [vh (double vh) sx (double sx) sy (double sy)]
-    (some (fn [{:keys [index rect]}]
-            (let [[x y w h] rect
-                  x   (double x) y (double y) w (double w) h (double h)
-                  top (- vh (+ y h))]
-              (when (and (<= x sx (+ x w)) (<= top sy (+ top h)))
-                index)))
-          rects)))
+  (panel/hit-index rects vh sx sy))
 
 (defn- draw-entry!
   [^SpriteBatch batch ^BitmapFont font ^Texture pixel {:keys [severity label count]} [x y w h] now-ms]

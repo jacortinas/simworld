@@ -13,6 +13,7 @@
    [sim.events     :as events]
    [sim.flora      :as flora]
    [sim.health     :as health]
+   [sim.letters    :as letters]
    [sim.mental     :as mental]
    [sim.mood       :as mood]
    [sim.roof-collapse :as roof-collapse]
@@ -114,15 +115,18 @@
             (entity/pawns world))))
 
 (defmethod events/handle :pawn-died
-  [world {:keys [pawn-id]}]
+  [world {:keys [pawn-id name]}]
   ;; Colony-wide grief: every remaining colonist takes the :colonist-died memory
   ;; thought. Registered HERE (not in sim.health) so health stays below sim.mood
   ;; in the require graph; Phase 4's social fallout becomes another consumer of
-  ;; the same event.
-  (reduce (fn [w p]
-            (entity/update-entity w (:id p) update :thoughts mood/add-thought :colonist-died))
-          world
-          (entity/pawns world)))
+  ;; the same event. The death letter posts here too, same reasoning: the event
+  ;; already carries the name (the pawn entity is gone, only its corpse item
+  ;; remains), and letters stay a consumer, not a health dependency.
+  (-> (reduce (fn [w p]
+                (entity/update-entity w (:id p) update :thoughts mood/add-thought :colonist-died))
+              world
+              (entity/pawns world))
+      (letters/post {:def :colonist-died :subject name})))
 
 (defn deteriorate-system
   "Long-band system that WOULD deteriorate the due :item entities. Deliberately

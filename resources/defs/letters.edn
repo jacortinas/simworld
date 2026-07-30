@@ -1,0 +1,18 @@
+;; Letter defs: the content half of the letter stack (sim.letters). A LETTER is
+;; a stored, saved event notification that persists until the player opens or
+;; dismisses it (contrast alerts: derived conditions that vanish on their own).
+;; :label is the pill/dialog title (a letter instance may add a ": subject"
+;; suffix); :body is the dialog text; :envelope colors the pill accent
+;; (:good / :neutral / :threat, see sim.ui.panel/envelope-color). Pure content:
+;; edit + (reload-defs!). An unknown letter def degrades to a neutral envelope
+;; and an empty body, never a crash.
+{:wanderer-joins {:label "Wanderer joins" :envelope :good
+                  :body "A wanderer has walked in from the wilds and decided to throw in their lot with the colony. Another pair of hands, another mouth to feed."}
+ :resource-drop  {:label "Cargo pods" :envelope :neutral
+                  :body "Cargo pods have streaked down from orbit and crashed nearby, scattering salvageable supplies. Haul them in before the weather finds them."}
+ :cold-snap      {:label "Cold snap" :envelope :threat
+                  :body "An unseasonal cold snap has settled over the region. Colonists caught outdoors will be miserable until it passes; keep them under a roof where you can."}
+ :colonist-died  {:label "Colonist died" :envelope :threat
+                  :body "A colonist has died. The survivors will carry the grief for a while; see to the body, and to them."}
+ :mental-break   {:label "Mental break" :envelope :threat
+                  :body "A colonist's mood has collapsed and they have stopped taking orders. The episode will pass on its own; keep them out of trouble until it does."}}

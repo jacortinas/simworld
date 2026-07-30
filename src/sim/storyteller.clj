@@ -28,6 +28,7 @@
    [sim.defs    :as defs]
    [sim.entity  :as entity]
    [sim.events  :as events]
+   [sim.letters :as letters]
    [sim.log     :as log]
    [sim.pawngen :as pawngen]
    [sim.rng     :as rng]
@@ -129,9 +130,12 @@
       (log/append world {:type :incident/fizzled :incident :wanderer-joins})
       (let [seed      (rng/derive-seed (:rng-seed world 0) (:clock world 0) cell-salt)
             [cell s1] (rng/pick seed cells)
-            [p _]     (pawngen/pawn s1 cell)]
-        (-> world
-            (entity/add-entity p)
+            [p _]     (pawngen/pawn s1 cell)
+            world'    (entity/add-entity world p)
+            ;; the id was minted at add (mint-at-add), so recover it for the letter
+            pid       (dec (long (:next-entity-id world')))]
+        (-> world'
+            (letters/post {:def :wanderer-joins :subject (:name p) :targets [pid]})
             (log/append {:type :incident/wanderer-joins :name (:name p) :at cell}))))))
 
 (defn- fire-resource-drop
@@ -153,9 +157,13 @@
                        [x y]
                        (recur (long s3) (inc tries))))))]
     (if cell
-      (-> world
-          (entity/add-entity (entity/make-item mat cell n))
-          (log/append {:type :incident/resource-drop :material mat :count n :at cell}))
+      (let [world' (entity/add-entity world (entity/make-item mat cell n))
+            iid    (dec (long (:next-entity-id world')))]
+        (-> world'
+            (letters/post {:def :resource-drop
+                           :subject (str n " " (name mat))
+                           :targets [iid]})
+            (log/append {:type :incident/resource-drop :material mat :count n :at cell})))
       (log/append world {:type :incident/fizzled :incident :resource-drop}))))
 
 (defn- fire-cold-snap
@@ -166,6 +174,7 @@
                  (long (:duration (defs/incident :cold-snap) 5400)))]
     (-> world
         (update :active-incidents (fnil conj []) {:def :cold-snap :until until})
+        (letters/post {:def :cold-snap})
         (log/append {:type :incident/cold-snap :until until}))))
 
 (defmethod events/handle :incident

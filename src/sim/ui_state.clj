@@ -177,6 +177,18 @@
   []
   (:work-tab-open? (swap! ui-state update :work-tab-open? not)))
 
+(defn open-letter
+  "Id of the letter currently open in the letter dialog, or nil. View state:
+   which letter you are READING is not world history."
+  []
+  (:open-letter @ui-state))
+
+(defn set-open-letter!
+  "Open letter `id` in the dialog (nil closes it). Returns id."
+  [id]
+  (swap! ui-state assoc :open-letter id)
+  id)
+
 (defn readout-collapsed
   "Set of resource-readout category ids the player has folded shut. View state;
    defaults to the empty set when absent (reload/reset-safe)."

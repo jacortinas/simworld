@@ -33,6 +33,8 @@
    [sim.ui.time-controls                :as time-controls]
    [sim.ui.overlay-toggles              :as overlay-toggles]
    [sim.ui.alert-stack                  :as alert-stack]
+   [sim.ui.letter-stack                 :as letter-stack]
+   [sim.ui.letter-dialog                :as letter-dialog]
    [sim.ui.environment                  :as environment]
    [sim.ui.colonist-bar                 :as colonist-bar]
    [sim.ui.resource-readout             :as resource-readout]
@@ -189,6 +191,9 @@
     ;; firing alert (sim.alerts). Nothing is drawn for a healthy colony;
     ;; critical accent bars breathe on now-ms (real-time, alive under pause).
     (alert-stack/draw batch font pixel world now-ms)
+    ;; Right-edge letter stack, below the alert corner: pending event letters
+    ;; (sim.letters), newest at the bottom. Quiet when the feed is empty.
+    (letter-stack/draw batch font pixel world)
     ;; Top-CENTER colonist bar: one mood-tinted chip per living colonist. Uses the
     ;; small font, since a chip is 58px wide and holds two letters.
     (colonist-bar/draw batch (or font-small font) pixel world)
@@ -216,6 +221,9 @@
     (environment/draw batch font font-title pixel world)
     ;; Hover inspect panel: reads (ui/hover). No-op when nothing is hovered.
     (inspect-panel/draw batch font pixel world)
+    ;; The letter dialog LAST: it is modal, so it must draw over every widget
+    ;; (its click handler is likewise first in the click chain).
+    (letter-dialog/draw batch font (or font-small font) pixel world tile-size)
     (.end batch)))
 
 (defmethod screens/draw-screen :play [_ ctx]
@@ -233,7 +241,10 @@
     ;; UI eats the click first, in roughly topmost-widget order, and the HUD bar
     ;; is the bottom catch-all: the input-side mirror of the draw z-order. Adding
     ;; a widget is one entry in this `or`.
-    :on-ui-click        (fn [x y] (or (time-controls/click! x y)
+    :on-ui-click        (fn [x y] (or ;; the letter dialog is MODAL: while a
+                                      ;; letter is open it consumes everything
+                                      (letter-dialog/click! x y tile-size)
+                                      (time-controls/click! x y)
                                       ;; The top-right column: overlay toggles at
                                       ;; the corner, then the alert stack under
                                       ;; them. Both sit ON TOP of the world, so
@@ -243,6 +254,8 @@
                                       ;; an alert click also centers the camera
                                       ;; on the colonist, hence tile-size
                                       (alert-stack/click! x y tile-size)
+                                      ;; a letter click opens the dialog
+                                      (letter-stack/click! x y)
                                       ;; top-center: uncontested, so order here is
                                       ;; free; a chip click just selects.
                                       (colonist-bar/click! x y)

@@ -12,6 +12,7 @@
    [sim.entity   :as entity]
    [sim.inspect  :as inspect]
    [sim.job      :as job]
+   [sim.letters  :as letters]
    [sim.think    :as think]
    [sim.tile     :as tile]
    [sim.zone     :as zone]))
@@ -353,4 +354,15 @@
   (swap! world/world entity/update-entity pawn-id
          (fn [p] (assoc-in p [:work-priorities wt-id]
                            (think/next-priority (get-in p [:work-priorities wt-id])))))
+  nil)
+
+(defn dismiss-letter!
+  "Remove letter `id` from the world's feed and close the dialog if it was
+   showing that letter. The letter-dialog's Dismiss verb; a world write, so it
+   lives here at the bridge (the letter STACK's open-click is pure view state
+   and calls ui/set-open-letter! directly)."
+  [id]
+  (swap! world/world letters/dismiss id)
+  (when (= id (ui/open-letter))
+    (ui/set-open-letter! nil))
   nil)

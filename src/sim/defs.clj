@@ -154,6 +154,11 @@
 (s/def ::hediff-entry  (s/keys :req-un [::label]
                                :opt-un [::pain-per-sev ::bleed-per-sev]))
 
+;; --- letters: stored event notifications (sim.letters) ---
+(s/def ::body     string?)
+(s/def ::envelope #{:good :neutral :threat})
+(s/def ::letter-entry (s/keys :req-un [::label] :opt-un [::body ::envelope]))
+
 ;; --- storyteller pacing + incident pool (sim.storyteller) ---
 (s/def ::grace-ticks  nat-int?)
 (s/def ::mtb-ticks    pos-int?)
@@ -179,6 +184,7 @@
    :backstory ::backstory-entry
    :storyteller ::storyteller-entry
    :incident    ::incident-entry
+   :letter    ::letter-entry
    :body      ::body-entry
    :hediff    ::hediff-entry})
 
@@ -200,6 +206,7 @@
    :backstory ["defs/backstories.edn"]
    :storyteller ["defs/storytellers.edn"]
    :incident    ["defs/incidents.edn"]
+   :letter      ["defs/letters.edn"]
    :body      ["defs/bodies.edn"]
    :hediff    ["defs/hediffs.edn"]})
 
@@ -358,6 +365,13 @@
   "Incident def for `k`, or nil."
   [k]
   (get-in @db [:incident k]))
+
+(defn letter
+  "Letter def for `k`, or nil. A use-time read (sim.letters): an unknown def
+   degrades to a neutral envelope and empty body, so a dangling ref shows a
+   bland letter rather than crashing."
+  [k]
+  (get-in @db [:letter k]))
 
 (defn body
   "Body def (part table) for body-type `k`, or nil."
