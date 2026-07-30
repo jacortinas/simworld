@@ -322,6 +322,29 @@ namespaces (the directory rename happened early, never use `colony.*`).
   white; a new layer (threats/wildlife/blueprints) is one entry. Click warps
   the camera (`ui/center-camera!`); drag-to-pan deferred because
   touchDragged does not flow through `on-ui-click`.
+- **UI campaign Wave 4: the command frame (tab bar + icons + portraits).**
+  (a) `sim.ui.main-tabs`: a tab REGISTRY (`{:id :label :icon :open?
+  :on-click}`) drawn ON the bottom HUD bar: Architect toggles the build menu
+  (now a true flyout: its category row LIFTED just above the bar, drawn/
+  clicked only while the tab is open), Work toggles the grid pane (its old
+  top-left button is gone; the pane geometry is unchanged), Menu opens the
+  pause menu. The freed top-left corner belongs to the resource readout
+  (`layout/reserved-top` :left widened 80 -> 140; colonist-bar wrap tests
+  re-derived). A future Research/Schedule tab is one registry entry + pane.
+  (b) THE ICON SET: an `:icon` generator in `sim.render.artgen` (12x12 glyph
+  mask -> `drop-shade` -> pad -> `:ui`-family outline; a new `:steel` ramp
+  for tool heads) with 13 glyphs: 3 tabs + the 10 architect items whose
+  `:icon/*` ids the widgets ALREADY referenced with text fallback, so art
+  shipped as data (registry pins + graphics.edn). `:no-roof` = the house
+  glyph + a programmatic red slash. (c) PORTRAITS: `artgen/portrait`
+  (seeded skin ramp x hair ramp x gendered style pool, 14x14) is RUNTIME
+  art, not a pinned asset: `sim.render.portraits` derives a stable seed
+  from pawn identity (name/gender/age; Murmur3 is JVM-stable so saves keep
+  faces), rasterizes Pixmap->Texture once on the GL thread, caches BY SEED
+  (re-minted ids cannot wear stale faces), disposes with the window. The
+  colonist bar blits faces at a crisp 2x; initials stay as the fallback.
+  Search + a top-right settings gear were folded into the Menu tab /
+  parked (search needs a text-input widget).
 
 - **One world atom.** `defonce`'d in `sim.world`. Survives REPL reload,
   recompile code, world state persists. The whole REPL-driven workflow
@@ -913,6 +936,12 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/{palette,gridfx,artgen,art_sheet}.clj`: the Art Forge (ramps,
   grid transforms, seeded generators, contact sheet); registry + PNG writing
   stay in `pixel_art.clj`. See the `pixel-art` skill for APIs + craft rules.
+- `src/sim/render/portraits.clj`: runtime colonist faces: stable identity seed
+  -> `artgen/portrait` grid -> Pixmap->Texture, cached by seed (GL thread);
+  `dispose!` from gdx. The one generator whose output is NOT a committed PNG.
+- `src/sim/ui/main_tabs.clj`: the bottom main-tab registry (Architect/Work/
+  Menu) on the HUD bar; `sim.ui.build-menu` is its Architect flyout,
+  `sim.ui.work-tab` its Work pane.
 - `src/sim/calendar.clj`: PURE sim-time calendar (30000 ticks/day; `day-fraction`
   `hour`/`day`/`night?`); consumed by the day/night tint and (Phase C) the HUD.
 - `src/sim/render/zsort.clj`: PURE y-sort core (`standing?`/`sort-key`/
