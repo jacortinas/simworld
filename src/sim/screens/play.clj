@@ -36,6 +36,7 @@
    [sim.ui.environment                  :as environment]
    [sim.ui.colonist-bar                 :as colonist-bar]
    [sim.ui.resource-readout             :as resource-readout]
+   [sim.ui.colony-plate                 :as colony-plate]
    [sim.ui.build-menu                   :as build-menu]
    [sim.ui.work-tab                     :as work-tab]
    [sim.ui.detail-pane                  :as detail-pane]
@@ -185,6 +186,9 @@
     ;; Top-CENTER colonist bar: one mood-tinted chip per living colonist. Uses the
     ;; small font, since a chip is 58px wide and holds two letters.
     (colonist-bar/draw batch (or font-small font) pixel world)
+    ;; Colony name plate, left of the bar's first chip: the settlement's name
+    ;; (worldgen's name-pass). Skipped when the top band cannot fit it.
+    (colony-plate/draw batch (or font-small font) pixel world)
     ;; Top-left resource readout, under the Work button: frameless shadowed
     ;; tallies of the colony's item holdings (sim.readout). Quiet when empty.
     (resource-readout/draw batch (or font-small font) world now-ms)

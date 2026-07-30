@@ -9,4 +9,9 @@
                   "Quinn" "Rosa" "Sable" "Tamsin" "Uma" "Vesna" "Wren" "Zara"]}
  :family {:names ["Vance" "Okafor" "Reyes" "Holt" "Sato" "Bauer" "Cole" "Drake"
                   "Ferro" "Greaves" "Kade" "Lang" "Mercer" "Novak" "Pike" "Quill"
-                  "Roux" "Stein" "Tran" "Ueda" "Varga" "Wolfe" "Xiang" "Zima"]}}
+                  "Roux" "Stein" "Tran" "Ueda" "Varga" "Wolfe" "Xiang" "Zima"]}
+ ;; Settlement names for worldgen's name-pass (the colony plate reads the
+ ;; result from world :colony-name). Same pool shape as the pawn pools.
+ :colony {:names ["New Haven" "Fallowmere" "Ashford" "Larkspur" "Duskwall"
+                  "Greenreach" "Stonebrook" "Windmere" "Thistledown" "Emberfall"
+                  "Coldharbor" "Bramblewick" "Sunhollow" "Redfern" "Mosgard"]}}

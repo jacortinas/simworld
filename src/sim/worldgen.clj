@@ -13,6 +13,8 @@
   (:require
    [gridnoise.noise :as noise]
    [gridnoise.grid  :as grid]
+   [sim.defs        :as defs]
+   [sim.rng         :as rng]
    [sim.tile        :as tile]
    [sim.roof        :as roof]
    [sim.entity      :as entity]))
@@ -194,6 +196,16 @@
   [state]
   (assoc-in state [:world :roof-grid] (roof/from-grid (:grid (:world state)))))
 
+(defn name-pass
+  "Detail phase: christen the colony. A seeded pick from the :colony name pool
+   (names.edn) via the pure sim.rng stream (salt 2000, clear of scatter-pass's
+   +1000 Random), so the same seed founds the same-named settlement. A missing
+   pool keeps initial-world's default name: content degrades, never crashes."
+  [state]
+  (let [pool   (:names (defs/name-pool :colony))
+        [nm _] (rng/pick (+ (long (:seed state)) 2000) pool)]
+    (cond-> state nm (assoc-in [:world :colony-name] nm))))
+
 ;; --- pipeline ------------------------------------------------------------
 
 (defn init-state
@@ -213,7 +225,7 @@
    clearing-pass carves the open spawn) then detail phase (scatter-pass adds
    entities). The pipeline is DATA -- add/remove/reorder by editing this vector, or
    override per-call with the :passes opt."
-  [base-pass clearing-pass scatter-pass roof-pass])
+  [base-pass clearing-pass scatter-pass roof-pass name-pass])
 
 (defn generate
   "Pure: (world opts) -> world'. Runs the pipeline (or opts :passes) by

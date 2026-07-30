@@ -33,6 +33,7 @@
   [{:keys [width height seed] :or {width 40 height 20 seed 12345}}]
   (let [grid (tile/make-grid width height :grass)]
     {:clock        0
+     :colony-name  "Colony"    ; settlement name; worldgen's name-pass re-christens it (seeded)
      :grid         grid
      :roof-grid    (roof/make-roof-grid width height)  ; per-cell overhead layer (see sim.roof); SAVED, authoritative
      :entities     {}
