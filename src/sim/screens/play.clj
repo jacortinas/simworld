@@ -37,6 +37,7 @@
    [sim.ui.colonist-bar                 :as colonist-bar]
    [sim.ui.resource-readout             :as resource-readout]
    [sim.ui.colony-plate                 :as colony-plate]
+   [sim.ui.pawn-labels                  :as pawn-labels]
    [sim.ui.build-menu                   :as build-menu]
    [sim.ui.work-tab                     :as work-tab]
    [sim.ui.detail-pane                  :as detail-pane]
@@ -176,6 +177,10 @@
     ;; --- Fixed UI cam: HUD that ignores pan/zoom ---
     (.setProjectionMatrix batch (.combined ui-cam))
     (.begin batch)
+    ;; Colonist name labels FIRST in the UI block: world-anchored (projected
+    ;; from the camera each frame) but drawn under the UI cam so the text stays
+    ;; crisp at any zoom; everything below draws over them.
+    (pawn-labels/draw batch (or font-small font) world tile-size)
     (hud/draw batch font pixel world)
     ;; Top-right overlay toggles, flush with the corner: clickable buttons for the
     ;; path/region/grid/room/roof overlays (also on backtick/F1-F4).
