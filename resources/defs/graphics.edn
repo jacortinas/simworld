@@ -73,4 +73,21 @@
  ;; layer picks one per puff, then tints, fades and grows it as the puff rises.
  :ambient/smoke-a {:image "graphics/smoke-a.png" :draw-size [0.5 0.5]}
  :ambient/smoke-b {:image "graphics/smoke-b.png" :draw-size [0.5 0.5]}
- :ambient/smoke-c {:image "graphics/smoke-c.png" :draw-size [0.5 0.5]}}
+ :ambient/smoke-c {:image "graphics/smoke-c.png" :draw-size [0.5 0.5]}
+
+ ;; UI icons (14px) for the main tabs and architect items: forged by the :icon
+ ;; generator. The widgets already referenced these ids with a text fallback,
+ ;; so shipping the art is exactly this data edit.
+ :icon/tab-architect {:image "graphics/icon-tab-architect.png"}
+ :icon/tab-work      {:image "graphics/icon-tab-work.png"}
+ :icon/tab-menu      {:image "graphics/icon-tab-menu.png"}
+ :icon/wall          {:image "graphics/icon-wall.png"}
+ :icon/wood-wall     {:image "graphics/icon-wood-wall.png"}
+ :icon/door          {:image "graphics/icon-door.png"}
+ :icon/campfire      {:image "graphics/icon-campfire.png"}
+ :icon/stockpile     {:image "graphics/icon-stockpile.png"}
+ :icon/roof-area     {:image "graphics/icon-roof-area.png"}
+ :icon/no-roof       {:image "graphics/icon-no-roof.png"}
+ :icon/chop          {:image "graphics/icon-chop.png"}
+ :icon/mine          {:image "graphics/icon-mine.png"}
+ :icon/deconstruct   {:image "graphics/icon-deconstruct.png"}}

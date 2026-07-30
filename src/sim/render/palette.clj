@@ -46,7 +46,10 @@
    :stone        [[112 112 120] [152 152 158] [188 188 192]]
    :fire         [[178 52 22]   [240 138 34]  [252 224 122]]
    :smoke        [[152 154 158]  [196 198 202] [232 234 238]]
-   :ui-slate     [[46 52 64]    [86 96 116]   [136 148 172]]})
+   :ui-slate     [[46 52 64]    [86 96 116]   [136 148 172]]
+   ;; tool heads / fittings on the UI icons: pulled BLUE of :stone so an axe
+   ;; head never reads as a rock at 14px
+   :steel        [[74 86 108]   [140 152 174] [206 216 236]]})
 
 (def outlines
   "Family -> outline color. One weight, one darkness band per family, so sprites

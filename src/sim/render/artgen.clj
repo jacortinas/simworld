@@ -431,6 +431,230 @@
      :palette (assoc (pal/palette-of {"kmM" :smoke})
                      \e (conj (vec (pal/light :smoke)) 104))}))
 
+;; ---------------------------------------------------------------------------
+;; UI icons (the Wave 4 command frame). One generator, a glyph-mask LIBRARY:
+;; the craft (ramps, top-left light, outline weight) is encoded once in `icon`,
+;; and a new icon costs one 12x12 mask entry. Masks are authored FLAT (b/m body
+;; masses) and drop-shade derives the light/shadow steps, except self-lit or
+;; line detail painted with explicit ramp chars (the campfire flame, mortar).
+;; ---------------------------------------------------------------------------
+
+(defn- slash
+  "Overlay a 2px top-left -> bottom-right stroke of `ch` over a 12x12 mask: the
+   universal NO overlay (:no-roof derives from :roof-area through it)."
+  [rows ch]
+  (gx/rows
+   (reduce (fn [cs i] (-> cs (gx/paint i i ch) (gx/paint (inc (long i)) i ch)))
+           (gx/cells rows)
+           (range 1 11))))
+
+(def ^:private house-rows
+  "The roof-area glyph, shared with :no-roof: gabled roof (b) over walls (m)
+   with a doorway gap."
+  ["............"
+   ".....bb....."
+   "....bbbb...."
+   "...bbbbbb..."
+   "..bbbbbbbb.."
+   ".bbbbbbbbbb."
+   "..mmmmmmmm.."
+   "..mmmmmmmm.."
+   "..mmm..mmm.."
+   "..mmm..mmm.."
+   "..mmmmmmmm.."
+   "............"])
+
+(def ^:private icon-masks
+  "Glyph id -> {:rows (12x12) :ramps (palette-of bindings)}. Chars: b/m are the
+   flat primary/secondary masses (drop-shade adds s/l and d/h); any other char
+   is an explicit ramp step (fire r/o/y, mortar/plank lines s, paper lines d)."
+  {:tab-architect            ; a builder's hammer: steel head, bark handle
+   {:rows ["............"
+           ".bbbbbbbb..."
+           ".bbbbbbbbb.."
+           ".bbbbbbbbb.."
+           "..bbbbbbb..."
+           ".....mm....."
+           ".....mm....."
+           ".....mm....."
+           ".....mm....."
+           ".....mm....."
+           ".....mmm...."
+           "............"]
+    :ramps {"sbl" :steel "dmh" :bark}}
+
+   :tab-work                 ; a clipboard: slate board, paper, task lines
+   {:rows ["....bbbb...."
+           ".bbbbbbbbbb."
+           ".bmmmmmmmmb."
+           ".bmddddddmb."
+           ".bmmmmmmmmb."
+           ".bmddddmmmb."
+           ".bmmmmmmmmb."
+           ".bmddddddmb."
+           ".bmmmmmmmmb."
+           ".bmmmmmmmmb."
+           ".bbbbbbbbbb."
+           "............"]
+    :ramps {"sbl" :ui-slate "dmh" :bloom-white}}
+
+   :tab-menu                 ; three bars
+   {:rows ["............"
+           "............"
+           ".bbbbbbbbbb."
+           ".bbbbbbbbbb."
+           "............"
+           ".bbbbbbbbbb."
+           ".bbbbbbbbbb."
+           "............"
+           ".bbbbbbbbbb."
+           ".bbbbbbbbbb."
+           "............"
+           "............"]
+    :ramps {"sbl" :ui-slate}}
+
+   :wall                     ; stone running bond, mortar in the shadow step
+   {:rows ["............"
+           ".bbbbsbbbbb."
+           ".bbbbsbbbbb."
+           ".ssssssssss."
+           ".bsbbbbbsbb."
+           ".bsbbbbbsbb."
+           ".ssssssssss."
+           ".bbbbsbbbbb."
+           ".bbbbsbbbbb."
+           ".ssssssssss."
+           ".bsbbbbbsbb."
+           "............"]
+    :ramps {"sbl" :stone}}
+
+   :wood-wall                ; vertical planks
+   {:rows ["............"
+           ".bbsbbsbbsb."
+           ".bbsbbsbbsb."
+           ".bbsbbsbbsb."
+           ".bbsbbsbbsb."
+           ".bbsbbsbbsb."
+           ".bbsbbsbbsb."
+           ".bbsbbsbbsb."
+           ".bbsbbsbbsb."
+           ".bbsbbsbbsb."
+           ".bbsbbsbbsb."
+           "............"]
+    :ramps {"sbl" :wood-built}}
+
+   :door                     ; a door slab with a steel knob
+   {:rows ["............"
+           "..bbbbbbbb.."
+           "..bbbbbbbb.."
+           "..bbbbbbbb.."
+           "..bbbbbbbb.."
+           "..bbbbbbbb.."
+           "..bbbbbbmb.."
+           "..bbbbbbbb.."
+           "..bbbbbbbb.."
+           "..bbbbbbbb.."
+           "..bbbbbbbb.."
+           "............"]
+    :ramps {"sbl" :wood-built "dmh" :steel}}
+
+   :campfire                 ; flame painted explicit (self-lit), bark logs
+   {:rows ["............"
+           ".....rr....."
+           "....roor...."
+           "....royr...."
+           "...royyor..."
+           "...royyor..."
+           "...rooor...."
+           "....ror....."
+           ".bb.....bb.."
+           "..bbbbbbb..."
+           ".bbbbbbbbb.."
+           "............"]
+    :ramps {"sbl" :bark "roy" :fire}}
+
+   :stockpile                ; zone corner brackets around a crate
+   {:rows ["............"
+           ".bbb....bbb."
+           ".b........b."
+           ".b..mmmm..b."
+           "....mmmm...."
+           "....dddd...."
+           "....mmmm...."
+           ".b..mmmm..b."
+           ".b........b."
+           ".bbb....bbb."
+           "............"
+           "............"]
+    :ramps {"sbl" :ui-slate "dmh" :wood-built}}
+
+   :roof-area {:rows house-rows :ramps {"sbl" :bark "dmh" :stone}}
+
+   :no-roof   {:rows (slash house-rows \r)
+               :ramps {"sbl" :bark "dmh" :stone "roy" :fire}}
+
+   :chop                     ; an axe: steel head, bark haft
+   {:rows ["............"
+           "...bbb......"
+           "..bbbbb....."
+           "..bbbbb....."
+           "..bbbbbm...."
+           "...bbmm....."
+           ".....mmm...."
+           "......mmm..."
+           ".......mmm.."
+           "........mmm."
+           ".........mm."
+           "............"]
+    :ramps {"sbl" :steel "dmh" :bark}}
+
+   :mine                     ; a pickaxe: steel arc, bark handle
+   {:rows ["............"
+           "...bbbbbb..."
+           ".bbb....bbb."
+           ".bb......bb."
+           ".b...mm...b."
+           ".....mm....."
+           ".....mm....."
+           ".....mm....."
+           ".....mm....."
+           ".....mm....."
+           ".....mm....."
+           "............"]
+    :ramps {"sbl" :steel "dmh" :bark}}
+
+   :deconstruct              ; a crumbling stone block, fragments falling right
+   {:rows ["............"
+           ".bbbbsbbb..."
+           ".bbbbsbbbb.."
+           ".sssssss.b.."
+           ".bsbbbbb...."
+           ".bsbbbb.b..."
+           ".sssss......"
+           ".bbbb..b...."
+           ".bbbbb......"
+           ".bbbb......."
+           "............"
+           "............"]
+    :ramps {"sbl" :stone}}})
+
+(defn icon
+  "One 14x14 UI icon from the glyph library: the 12x12 mask, drop-shaded under
+   the global top-left light (b -> s/l, m -> d/h), padded and outlined in the
+   :ui family color, its palette assembled from the mask's ramp bindings.
+   Deterministic by construction (no seeded draw), so a pinned entry reproduces
+   forever. Throws on an unknown glyph, like an unknown ramp."
+  [{:keys [glyph]}]
+  (let [{:keys [rows ramps]}
+        (or (icon-masks glyph)
+            (throw (ex-info "unknown icon glyph"
+                            {:glyph glyph :known (sort (keys icon-masks))})))]
+    {:rows    (-> rows
+                  (gx/drop-shade {\b [\s \l] \m [\d \h]})
+                  (gx/pad 1)
+                  (gx/outline \#))
+     :palette (pal/palette-of ramps \# :ui)}))
+
 (def generators
   "Generator id -> fn taking an args map (with :seed) and returning
    {:rows :palette}. sim.render.pixel-art's registry dispatches through this, so
@@ -439,7 +663,8 @@
    :sunflower    sunflower
    :campfire     campfire
    :butterfly    butterfly
-   :smoke-puff   smoke-puff})
+   :smoke-puff   smoke-puff
+   :icon         icon})
 
 (defn generate
   "Run the generator named by `gen-id` with `args`. Throws on an unknown id (an

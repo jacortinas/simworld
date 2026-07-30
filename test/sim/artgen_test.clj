@@ -83,3 +83,28 @@
 
 (deftest unknown-generators-fail-loudly
   (is (thrown? clojure.lang.ExceptionInfo (ag/generate :no-such-gen {}))))
+
+(deftest icons-are-deterministic-uniform-and-outlined
+  (let [glyphs [:tab-architect :tab-work :tab-menu :wall :wood-wall :door
+                :campfire :stockpile :roof-area :no-roof :chop :mine :deconstruct]]
+    (doseq [g glyphs]
+      (let [{:keys [rows palette]} (ag/icon {:glyph g})]
+        (testing (str g " is a 14x14 canvas (12px glyph + pad for the outline)")
+          (is (= 14 (count rows)))
+          (is (every? #(= 14 (count %)) rows)))
+        (testing (str g " carries a silhouette and maps every char")
+          (is (some #(re-find #"#" %) rows))
+          (is (every? (fn [row] (every? #(or (= \space %) (= \. %) (palette %)) row))
+                      rows)))))
+    (is (= (ag/icon {:glyph :wall}) (ag/icon {:glyph :wall}))
+        "no seeded draw: an icon reproduces exactly")))
+
+(deftest no-roof-derives-from-the-house-plus-the-red-slash
+  (let [house (:rows (ag/icon {:glyph :roof-area}))
+        no    (:rows (ag/icon {:glyph :no-roof}))]
+    (is (not= house no))
+    (is (some #(re-find #"r" %) no) "the NO stroke is present")
+    (is (not-any? #(re-find #"r" %) house))))
+
+(deftest unknown-icon-glyphs-fail-loudly
+  (is (thrown? clojure.lang.ExceptionInfo (ag/icon {:glyph :no-such-glyph}))))

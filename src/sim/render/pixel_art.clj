@@ -238,7 +238,24 @@
    ;; rising column is not one shape stamped four times.
    :smoke-a {:gen :smoke-puff :seed 2  :args {} :scale 1 :path "graphics/smoke-a.png"}
    :smoke-b {:gen :smoke-puff :seed 17 :args {} :scale 1 :path "graphics/smoke-b.png"}
-   :smoke-c {:gen :smoke-puff :seed 29 :args {} :scale 1 :path "graphics/smoke-c.png"}})
+   :smoke-c {:gen :smoke-puff :seed 29 :args {} :scale 1 :path "graphics/smoke-c.png"}
+
+   ;; Generated: the UI icon set (14x14) for the main tabs and architect items
+   ;; (the Wave 4 command frame). One :icon generator, one glyph per entry;
+   ;; the ids match the :icon/* graphic ids the widgets already reference.
+   :icon-tab-architect {:gen :icon :args {:glyph :tab-architect} :scale 1 :path "graphics/icon-tab-architect.png"}
+   :icon-tab-work      {:gen :icon :args {:glyph :tab-work}      :scale 1 :path "graphics/icon-tab-work.png"}
+   :icon-tab-menu      {:gen :icon :args {:glyph :tab-menu}      :scale 1 :path "graphics/icon-tab-menu.png"}
+   :icon-wall          {:gen :icon :args {:glyph :wall}          :scale 1 :path "graphics/icon-wall.png"}
+   :icon-wood-wall     {:gen :icon :args {:glyph :wood-wall}     :scale 1 :path "graphics/icon-wood-wall.png"}
+   :icon-door          {:gen :icon :args {:glyph :door}          :scale 1 :path "graphics/icon-door.png"}
+   :icon-campfire      {:gen :icon :args {:glyph :campfire}      :scale 1 :path "graphics/icon-campfire.png"}
+   :icon-stockpile     {:gen :icon :args {:glyph :stockpile}     :scale 1 :path "graphics/icon-stockpile.png"}
+   :icon-roof-area     {:gen :icon :args {:glyph :roof-area}     :scale 1 :path "graphics/icon-roof-area.png"}
+   :icon-no-roof       {:gen :icon :args {:glyph :no-roof}       :scale 1 :path "graphics/icon-no-roof.png"}
+   :icon-chop          {:gen :icon :args {:glyph :chop}          :scale 1 :path "graphics/icon-chop.png"}
+   :icon-mine          {:gen :icon :args {:glyph :mine}          :scale 1 :path "graphics/icon-mine.png"}
+   :icon-deconstruct   {:gen :icon :args {:glyph :deconstruct}   :scale 1 :path "graphics/icon-deconstruct.png"}})
 
 (defn resolve-sprite
   "Normalize a registry entry to {:rows :palette :scale :path}: a hand entry passes
