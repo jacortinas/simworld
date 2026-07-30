@@ -186,8 +186,9 @@
     ;; path/region/grid/room/roof overlays (also on backtick/F1-F4).
     (overlay-toggles/draw batch font pixel)
     ;; Top-right alert stack, under the toggles: one severity-colored pill per
-    ;; firing alert (sim.alerts). Nothing is drawn for a healthy colony.
-    (alert-stack/draw batch font pixel world)
+    ;; firing alert (sim.alerts). Nothing is drawn for a healthy colony;
+    ;; critical accent bars breathe on now-ms (real-time, alive under pause).
+    (alert-stack/draw batch font pixel world now-ms)
     ;; Top-CENTER colonist bar: one mood-tinted chip per living colonist. Uses the
     ;; small font, since a chip is 58px wide and holds two letters.
     (colonist-bar/draw batch (or font-small font) pixel world)
@@ -239,7 +240,9 @@
                                       ;; they eat the click before it can become a
                                       ;; world command.
                                       (overlay-toggles/click! x y)
-                                      (alert-stack/click! x y)
+                                      ;; an alert click also centers the camera
+                                      ;; on the colonist, hence tile-size
+                                      (alert-stack/click! x y tile-size)
                                       ;; top-center: uncontested, so order here is
                                       ;; free; a chip click just selects.
                                       (colonist-bar/click! x y)
