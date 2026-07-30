@@ -31,8 +31,9 @@
    [sim.ui-state      :as ui]
    [sim.ui.hud        :as hud]
    [sim.world         :as world]
-   [sim.render.fonts   :as fonts]
-   [sim.render.sprites :as sprites])
+   [sim.render.fonts     :as fonts]
+   [sim.render.portraits :as portraits]
+   [sim.render.sprites   :as sprites])
   (:import
    (com.badlogic.gdx ApplicationAdapter Gdx Input$Keys)
    (com.badlogic.gdx.backends.lwjgl3
@@ -149,6 +150,7 @@
         ;; exits; in the REPL it just halts ticking and leaves the session up.
         (clock/stop!)
         (sprites/dispose!)
+        (portraits/dispose!)   ; runtime-generated face textures
         ;; sim.render.fonts owns all three fonts; disposing @font here too would
         ;; double-free the :body handle.
         (fonts/dispose!)

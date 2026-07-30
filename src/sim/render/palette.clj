@@ -49,7 +49,11 @@
    :ui-slate     [[46 52 64]    [86 96 116]   [136 148 172]]
    ;; tool heads / fittings on the UI icons: pulled BLUE of :stone so an axe
    ;; head never reads as a rock at 14px
-   :steel        [[74 86 108]   [140 152 174] [206 216 236]]})
+   :steel        [[74 86 108]   [140 152 174] [206 216 236]]
+   ;; colonist portrait skin tones (the portrait generator picks one per pawn)
+   :skin-light   [[168 116 92]  [224 172 138] [248 210 176]]
+   :skin-tan     [[128 82 58]   [184 128 90]  [222 168 124]]
+   :skin-dark    [[70 46 34]    [116 78 54]   [160 112 80]]})
 
 (def outlines
   "Family -> outline color. One weight, one darkness band per family, so sprites

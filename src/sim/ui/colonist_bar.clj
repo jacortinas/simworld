@@ -27,6 +27,7 @@
    [sim.health     :as health]
    [sim.mental     :as mental]
    [sim.mood       :as mood]
+   [sim.render.portraits :as portraits]
    [sim.screens    :as screens]
    [sim.ui-state   :as ui]
    [sim.ui.layout  :as layout]
@@ -35,7 +36,7 @@
   (:import
    (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Color Texture)
-   (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont GlyphLayout)))
+   (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont GlyphLayout TextureRegion)))
 
 (set! *warn-on-reflection* true)
 
@@ -121,24 +122,32 @@
 ;; --- GL edge ---------------------------------------------------------------
 
 (defn- draw-face!
-  "The portrait seam. Today: centered initials in the small font. Tomorrow: a
-   head-crop region through sprites/draw-graphic!, with no other change to this
-   ns (geometry, tinting, pips and hit-testing are all portrait-agnostic)."
-  [^SpriteBatch batch ^BitmapFont font [x y w h] ^String name]
-  (let [s   (initials name)
-        cap (.getCapHeight font)
-        tw  (.width (GlyphLayout. font s))]
-    (.setColor font panel/label)
-    (.draw font batch s
-           (float (+ (double x) (/ (- (double w) tw) 2.0)))
-           (float (+ (double y) (/ (+ (double h) cap) 2.0) 1.0)))))
+  "The portrait seam, now FILLED: a generated head (sim.render.portraits,
+   deterministic from the pawn's identity) blitted at 2x, centered. The
+   initials remain as the fallback for a pawn the generator cannot face (it
+   cannot happen today, but a face seam that can crash the bar is worse than
+   two letters)."
+  [^SpriteBatch batch ^BitmapFont font [x y w h] pawn]
+  (if-let [^TextureRegion region (try (portraits/region-for pawn) (catch Exception _ nil))]
+    (let [s  28.0                                  ; 14px sprite at a crisp 2x
+          ix (+ (double x) (/ (- (double w) s) 2.0))
+          iy (+ (double y) (/ (- (double h) s) 2.0))]
+      (.setColor batch Color/WHITE)
+      (.draw batch region (float ix) (float iy) (float s) (float s)))
+    (let [s   (initials (:name pawn))
+          cap (.getCapHeight font)
+          tw  (.width (GlyphLayout. font s))]
+      (.setColor font panel/label)
+      (.draw font batch s
+             (float (+ (double x) (/ (- (double w) tw) 2.0)))
+             (float (+ (double y) (/ (+ (double h) cap) 2.0) 1.0))))))
 
 (defn- draw-chip!
   [^SpriteBatch batch ^BitmapFont font ^Texture pixel world pawn [x y w h]]
   (let [m    (mood/mood world pawn)
         band (mental/mood-band m)]
     (panel/draw! batch pixel [x y w h] {:fill (panel/mood-fill band)})
-    (draw-face! batch font [x y w h] (:name pawn))
+    (draw-face! batch font [x y w h] pawn)
     ;; mood FRACTION along the bottom edge: the categorical tint says which
     ;; bucket, this says how far into it
     (.setColor batch (panel/bar-color m))

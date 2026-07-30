@@ -655,6 +655,90 @@
                   (gx/outline \#))
      :palette (pal/palette-of ramps \# :ui)}))
 
+;; ---------------------------------------------------------------------------
+;; Colonist portraits (the colonist bar's draw-face! seam). Unlike every other
+;; generator, portraits are NOT pinned registry assets: a colonist is minted at
+;; runtime, so sim.render.portraits generates the grid on demand (deterministic
+;; from the pawn's identity) and rasterizes it to a cached texture. The craft
+;; still lives here, beside the other generators.
+;; ---------------------------------------------------------------------------
+
+(def ^:private head-rows
+  "The bare 12x12 head: skin mass (b) with eyes (e) placed; hair overlays on
+   top. Chin narrows at the base so the silhouette reads as a face, not a coin."
+  ["............"
+   "............"
+   "...bbbbbb..."
+   "..bbbbbbbb.."
+   "..bbbbbbbb.."
+   "..bebbbbeb.."
+   "..bbbbbbbb.."
+   "..bbbbbbbb.."
+   "...bbbbbb..."
+   "....bbbb...."
+   "............"
+   "............"])
+
+(def ^:private hair-overlays
+  "Hair style -> a 12x12 overlay of hair cells (m) merged over the head.
+   :bald is the absent entry."
+  {:short ["............"
+           "....mmmm...."
+           "..mmmmmmmm.."
+           "..mmmmmmmm.."
+           "............"]
+   ;; fringes stay OFF the eye row (index 5) past column 2, or the hair
+   ;; blinds the portrait
+   :side  ["............"
+           "....mmmm...."
+           "..mmmmmmmm.."
+           "..mmmmmmmm.."
+           "..mmm......."
+           "..m........."]
+   :long  ["............"
+           "....mmmm...."
+           "..mmmmmmmm.."
+           "..mmmmmmmm.."
+           "..m......m.."
+           "..m......m.."
+           "..m......m.."
+           "..m......m.."
+           "..m......m.."]})
+
+(defn- overlay
+  "Merge every filled cell of `over` onto `base` (both grids; `over` may be
+   shorter than `base`)."
+  [base over]
+  (gx/rows
+   (reduce (fn [cs [x y ch]] (gx/paint cs x y ch))
+           (gx/cells base)
+           (for [[y row] (map-indexed vector over)
+                 [x ch]  (map-indexed vector row)
+                 :when   (gx/filled? ch)]
+             [x y ch]))))
+
+(def ^:private skin-ramps  [:skin-light :skin-tan :skin-dark])
+(def ^:private hair-ramps  [:bark :seed-head :stone :bloom-yellow])
+
+(defn portrait
+  "A 14x14 colonist head from {:seed :gender}: seeded skin tone, hair color and
+   hair style (gender biases the style pool; either pool overlaps, so gender is
+   a lean, not a uniform). Deterministic: one pawn, one face, forever."
+  [{:keys [seed gender] :or {seed 0}}]
+  (let [seed  (long seed)
+        skin  (nth skin-ramps (one-in seed :skin 0 (dec (count skin-ramps))))
+        hair  (nth hair-ramps (one-in seed :hair 0 (dec (count hair-ramps))))
+        pool  (if (= :female gender) [:long :side :short] [:short :side :bald])
+        style (nth pool (one-in seed :style 0 (dec (count pool))))
+        rows  (cond-> head-rows
+                (hair-overlays style) (overlay (hair-overlays style)))]
+    {:rows    (-> rows
+                  (gx/drop-shade {\b [\s \l] \m [\d \h]})
+                  (gx/pad 1)
+                  (gx/outline \#))
+     :palette (assoc (pal/palette-of {"sbl" skin "dmh" hair} \# :bark)
+                     \e (pal/outline :ui))}))
+
 (def generators
   "Generator id -> fn taking an args map (with :seed) and returning
    {:rows :palette}. sim.render.pixel-art's registry dispatches through this, so
@@ -664,7 +748,8 @@
    :campfire     campfire
    :butterfly    butterfly
    :smoke-puff   smoke-puff
-   :icon         icon})
+   :icon         icon
+   :portrait     portrait})
 
 (defn generate
   "Run the generator named by `gen-id` with `args`. Throws on an unknown id (an

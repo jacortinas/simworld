@@ -108,3 +108,18 @@
 
 (deftest unknown-icon-glyphs-fail-loudly
   (is (thrown? clojure.lang.ExceptionInfo (ag/icon {:glyph :no-such-glyph}))))
+
+(deftest portraits-are-deterministic-and-identity-varied
+  (testing "one seed, one face, forever"
+    (is (= (ag/portrait {:seed 42 :gender :female})
+           (ag/portrait {:seed 42 :gender :female}))))
+  (testing "the canvas is the icon-standard 14x14"
+    (let [{:keys [rows palette]} (ag/portrait {:seed 7 :gender :male})]
+      (is (= 14 (count rows)))
+      (is (every? #(= 14 (count %)) rows))
+      (is (every? (fn [row] (every? #(or (= \space %) (= \. %) (palette %)) row))
+                  rows)
+          "every char maps, eyes included")))
+  (testing "seeds actually vary the face (skin, hair or style differs)"
+    (is (< 1 (count (distinct (map #(:rows (ag/portrait {:seed % :gender :male}))
+                                   (range 8))))))))
