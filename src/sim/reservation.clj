@@ -71,22 +71,30 @@
   (let [c (claimant world target)]
     (or (nil? c) (= c pawn-id))))
 
+(defn claim
+  "Add one pawn's active-job targets to a `claims` map (a no-op for an idle or
+   finished pawn). Ties keep the lowest pawn-id via `(fnil min ...)`, exactly as
+   `claimant` does. `claims` is a fold of this over every pawn, and a caller that
+   assigns jobs mid-pass uses it to keep its map current, so the from-scratch and
+   the incremental map share one rule and cannot drift."
+  [claims pawn]
+  (let [job (:job pawn)
+        id  (:id pawn)]
+    (if (active? job)
+      (reduce (fn [m t] (update m t (fnil min id) id))
+              claims (reserved-targets job))
+      claims)))
+
 (defn claims
   "Map of reserved-target to lowest claiming pawn-id, over every pawn's active
    job. ONE O(pawns) pass: a caller that then checks K targets against it pays
-   O(pawns + K), not O(pawns) PER target (the quadratic give-haul/give-eat used
-   to incur). Ties resolve to the lowest pawn-id via `(fnil min ...)`, exactly as
-   `claimant` does, so the chosen claimant is independent of pawn iteration order
-   (the same determinism the parallel-job path will need)."
+   O(pawns + K), not O(pawns) PER target. Build it once per deliberation PASS
+   (sim.think/context) and extend it with `claim` after each assignment: calling
+   this per pawn makes the pass quadratic in colony size. The chosen claimant is
+   independent of pawn iteration order (the determinism the parallel-job path
+   needs)."
   [world]
-  (reduce (fn [m p]
-            (let [job (:job p)]
-              (if (active? job)
-                (reduce (fn [m t] (update m t (fnil min (:id p)) (:id p)))
-                        m (reserved-targets job))
-                m)))
-          {}
-          (entity/pawns world)))
+  (reduce claim {} (entity/pawns world)))
 
 (defn reservable?
   "Claims-map twin of `can-reserve?`: true if `target` is unclaimed in the

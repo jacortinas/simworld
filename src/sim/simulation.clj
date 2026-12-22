@@ -20,6 +20,7 @@
    [sim.schedule   :as schedule]
    [sim.storyteller :as storyteller]
    [sim.store      :as store]
+   [sim.think      :as think]
    [sim.tick-delta :as tick-delta]))
 
 (set! *warn-on-reflection* true)
@@ -99,20 +100,29 @@
    Gates on `due?` FIRST (cheap id math that skips ~124/125 of pawns) before the
    entity fetch and idle check, so a non-due or busy pawn costs almost nothing.
    Behavior matches the old order: ai/redeliberate already no-ops a pawn with a
-   job, so skipping the call for a busy pawn is equivalent."
+   job, so skipping the call for a busy pawn is equivalent.
+
+   The O(pawns) deliberation context (who claims what, who needs a doctor) is built
+   ONCE, by the first pawn that deliberates this tick, then carried forward with
+   each new claim folded in. Rebuilding it per pawn made this pass quadratic in
+   colony size (87% of the tick at 1000 pawns). Later pawns still see earlier
+   pawns' same-tick claims, so the choices are identical."
   [world _due]
   (let [clock    (long (:clock world))
         interval (long (:rare schedule/bands))]
-    (reduce (fn [w stale]
-              (let [id (:id stale)]
-                (if (schedule/due? clock interval id)
-                  (let [pawn (entity/entity w id)]
-                    (if (and pawn (nil? (:job pawn)))
-                      (ai/redeliberate w pawn)
-                      w))
-                  w)))
-            world
-            (entity/pawns world))))
+    (first
+     (reduce (fn [[w ctx :as acc] stale]
+               (let [id (:id stale)]
+                 (if (schedule/due? clock interval id)
+                   (let [pawn (entity/entity w id)]
+                     (if (and pawn (nil? (:job pawn)))
+                       (let [ctx (or ctx (think/context w))
+                             w'  (ai/redeliberate w pawn ctx)]
+                         [w' (think/note-assigned ctx (entity/entity w' id))])
+                       acc))
+                   acc)))
+             [world nil]
+             (entity/pawns world)))))
 
 (defmethod events/handle :pawn-died
   [world {:keys [pawn-id name]}]

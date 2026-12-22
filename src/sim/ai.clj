@@ -54,10 +54,16 @@
    then assign the resulting job through the one chokepoint. The assignment is
    AUTO (not forced), so the reservation gate applies: a pawn won't be handed a
    target another pawn already claims. No job yielded -> the pawn stays idle this
-   pass. The CALLER sub-throttles this to the rare band. Pure: (world,pawn)->world."
-  [world pawn]
-  (if (:job pawn)
-    world
-    (if-let [job (think/deliberate world pawn)]
-      (job/assign world (:id pawn) job)
-      world)))
+   pass. The CALLER sub-throttles this to the rare band. Pure: (world,pawn)->world.
+   A caller looping over pawns passes a shared think/context as `ctx` and owns
+   keeping it current (think/note-assigned); the 2-arity builds a fresh one."
+  ([world pawn]
+   (if (:job pawn)
+     world
+     (redeliberate world pawn (think/context world))))
+  ([world pawn ctx]
+   (if (:job pawn)
+     world
+     (if-let [job (think/deliberate world pawn ctx)]
+       (job/assign world (:id pawn) job)
+       world))))

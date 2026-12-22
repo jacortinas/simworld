@@ -52,8 +52,29 @@
    ::downed?          downed?})
 
 ;; ---------------------------------------------------------------------------
-;; Job-givers — (world, pawn) -> job-or-nil. Referenced by keyword from the tree.
+;; Job-givers: (world, pawn, ctx) -> job-or-nil. Referenced by keyword from the
+;; tree. `ctx` is the shared per-pass view (see `context`): a giver reads claims
+;; from it and never rebuilds them, since every giver runs for every idle pawn.
 ;; ---------------------------------------------------------------------------
+
+(defn context
+  "The view of `world` shared by every giver across one deliberation PASS:
+     :claims    target -> claiming pawn-id (sim.reservation/claims)
+     :patients  delay of the placed pawns that need tending, ascending by id
+   Both cost O(pawns) to build, so a pass over many idle pawns builds ONE context
+   and calls `note-assigned` after each assignment. Assignment writes only a pawn's
+   :job (and the log), so :claims is the only part it can change; :patients holds
+   for the whole pass."
+  [world]
+  {:claims   (reservation/claims world)
+   :patients (delay (filterv #(and (:pos %) (health/needs-tending? %))
+                             (entity/pawns world)))})
+
+(defn note-assigned
+  "Fold `pawn`'s just-assigned job into `ctx`, so the next pawn in the pass sees
+   the new claim. Pass the pawn as it is AFTER the assignment."
+  [ctx pawn]
+  (update ctx :claims reservation/claim pawn))
 
 (defn- manhattan ^long [[ax ay] [bx by]]
   (+ (Math/abs (- (long ax) (long bx)))
@@ -63,9 +84,9 @@
   "Among ground food items this pawn can reserve, pick the nearest by Manhattan
    distance (ties broken by id for determinism) and mint an :eat job. Pathing is
    deferred to job execution, so this stays cheap (no per-candidate A*)."
-  [world pawn]
+  [world pawn ctx]
   (let [pos    (:pos pawn)
-        claims (reservation/claims world)
+        claims (:claims ctx)
         foods  (->> (entity/items world)
                     (filter #(and (= :food (:material %))
                                   (:pos %)
@@ -112,7 +133,7 @@
    matching reservable item exists, so the tree falls through. The in-flight cap
    stops the colony over-fetching for a site that's nearly satisfied. In RimWorld
    terms this is the Construction WorkType's haul-to-blueprint WorkGiver."
-  [world pawn]
+  [world pawn ctx]
   (let [bps (entity/blueprints world)]
     (when (seq bps)
       (let [in-flight (in-flight-deliveries world)
@@ -126,7 +147,7 @@
                            (remove (fn [[_ w]] (empty? w))))]
         (when (seq wants)
           (let [wanted-mats (into #{} (mapcat (comp keys second)) wants)
-                claims      (reservation/claims world)
+                claims      (:claims ctx)
                 pos         (:pos pawn)
                 items       (->> (entity/items world)
                                  (filter #(and (:pos %)
@@ -172,8 +193,8 @@
    exists, so the tree falls through to deliver/haul. The :construct reservation
    then stops two pawns building one site. RimWorld's Construction WorkType
    finish-the-frame WorkGiver."
-  [world pawn]
-  (let [claims (reservation/claims world)
+  [world pawn ctx]
+  (let [claims (:claims ctx)
         pos    (:pos pawn)
         ready  (->> (entity/blueprints world)
                     (filter #(and (empty? (material-needs %))
@@ -199,9 +220,9 @@
    a :chop job. Nil when nothing is marked or reachable, so the tree falls through.
    The :chop reservation then keeps two pawns off one tree. RimWorld's PlantCut/
    Fell WorkGiver, the SUPPLY side of the wood loop."
-  [world pawn]
+  [world pawn ctx]
   (let [pos    (:pos pawn)
-        claims (reservation/claims world)
+        claims (:claims ctx)
         marked (->> (entity/trees world)
                     (filter #(and (:chop? %)
                                   (reservation/reservable? claims (:id %) (:id pawn))
@@ -229,9 +250,9 @@
    standing at the nearest reachable adjacent cell. Cells with no reachable stand
    (sealed deep in rock) are dropped, so a miner never targets an unreachable face.
    RimWorld's Mining WorkGiver, the way you carve into a mountain."
-  [world pawn]
+  [world pawn ctx]
   (let [pos    (:pos pawn)
-        claims (reservation/claims world)
+        claims (:claims ctx)
         grid   (:grid world)
         cells  (->> (:mine-cells world)
                     (filter #(and (= :stone (tile/tile-at grid (first %) (second %)))
@@ -253,11 +274,11 @@
    REACH, pick the nearest and mint a :build-roof job standing on that cell. Nil
    when nothing needs roofing or none is reachable, so the tree falls through.
    RimWorld's BuildRoof WorkGiver, a Construction job."
-  [world pawn]
+  [world pawn ctx]
   (let [pos     (:pos pawn)
         pending (roof-plan/pending-cells world)]
     (when (seq pending)
-      (let [claims (reservation/claims world)
+      (let [claims (:claims ctx)
             cells  (filter #(and (reservation/reservable? claims % (:id pawn))
                                  (regions/reachable? world pos %))
                            pending)]
@@ -268,11 +289,11 @@
   "Among thin-roofed cells the player marked No-Roof (sim.roof-plan/removal-cells)
    this pawn can RESERVE and REACH, pick the nearest and mint a :remove-roof job.
    The teardown twin of give-roof; also a Construction job."
-  [world pawn]
+  [world pawn ctx]
   (let [pos     (:pos pawn)
         removal (roof-plan/removal-cells world)]
     (when (seq removal)
-      (let [claims (reservation/claims world)
+      (let [claims (:claims ctx)
             cells  (filter #(and (reservation/reservable? claims % (:id pawn))
                                  (regions/reachable? world pos %))
                            removal)]
@@ -302,7 +323,7 @@
 
 (defn- give-wander
   "Mint a go-to job to a random nearby passable cell (the aimless fallback)."
-  [world pawn]
+  [world pawn _ctx]
   (when-let [c (wander-target world pawn)]
     (job/go-to c)))
 
@@ -310,8 +331,8 @@
   "Behavior while in a mental break: wander aimlessly (refusing work and eating).
    Reuses the wander target picker; the reflex re-fires it each time the previous
    wander completes, so a breaking pawn loiters until sim.mental ends the break."
-  [world pawn]
-  (give-wander world pawn))
+  [world pawn ctx]
+  (give-wander world pawn ctx))
 
 (defn- give-haul
   "Among grounded items NOT already in a stockpile that this pawn can reserve,
@@ -321,11 +342,11 @@
    already on a stockpile cell is excluded, so a hauled item is never re-picked
    (self-terminating). In RimWorld terms this is the :hauling WorkType's first
    WorkGiver."
-  [world pawn]
+  [world pawn ctx]
   (let [pos   (:pos pawn)
         cells (zone/stockpile-cells world)]
     (when (seq cells)
-      (let [claims (reservation/claims world)
+      (let [claims (:claims ctx)
             loose  (->> (entity/items world)
                         (filter #(and (:pos %)
                                       (not (contains? cells (:pos %)))
@@ -338,7 +359,7 @@
 (defn- give-be-downed
   "Behavior while downed: the :downed job, which lies where it fell doing
    nothing until sim.health's capacities recover (the job self-completes)."
-  [_world _pawn]
+  [_world _pawn _ctx]
   (job/be-downed))
 
 (defn- give-tend
@@ -346,15 +367,13 @@
    pawn can reserve and REACH via a passable adjacent stand cell, pick the
    nearest and mint a :tend job. RimWorld's Doctor WorkType: tending stops the
    bleeding and speeds healing; the tend work ticks train Medicine."
-  [world pawn]
+  [world pawn ctx]
   (let [pos      (:pos pawn)
-        claims   (reservation/claims world)
-        patients (->> (entity/pawns world)
-                      (filter (fn [q]
-                                (and (not= (:id q) (:id pawn))
-                                     (:pos q)
-                                     (health/needs-tending? q)
-                                     (reservation/reservable? claims (:id q) (:id pawn))))))
+        claims   (:claims ctx)
+        patients (filter (fn [q]
+                           (and (not= (:id q) (:id pawn))
+                                (reservation/reservable? claims (:id q) (:id pawn))))
+                         @(:patients ctx))
         candidates (keep (fn [q]
                            (when-let [stand (->> (adjacent-passable world (:pos q))
                                                  (filter #(regions/reachable? world pos %))
@@ -458,19 +477,22 @@
   "First job from the pawn's enabled work types, scanned in priority order; within
    a work type the givers are tried in their listed order. Nil when no enabled work
    type yields a job."
-  [world pawn]
+  [world pawn ctx]
   (some (fn [wt]
-          (some (fn [g] ((givers g) world pawn)) (:givers wt)))
+          (some (fn [g] ((givers g) world pawn ctx)) (:givers wt)))
         (enabled-work pawn)))
 
 (defn deliberate
   "Pure (world, pawn) -> job-or-nil. RimWorld's selection order: REFLEXES first
    (eat when hungry, always wins), then the highest-PRIORITY enabled WORK type that
    yields a job (the per-pawn :work-priorities matrix, see pawn-priorities), then
-   wander. The work order is per-pawn data now, not a hardcoded tree."
-  [world pawn]
-  (or (some (fn [[pred-key giver-key]]
-              (when ((preds pred-key) world pawn) ((givers giver-key) world pawn)))
-            reflexes)
-      (work-job world pawn)
-      (give-wander world pawn)))
+   wander. The work order is per-pawn data now, not a hardcoded tree.
+   A caller deliberating for many pawns passes a shared `ctx` (see `context`); the
+   2-arity builds a fresh one."
+  ([world pawn] (deliberate world pawn (context world)))
+  ([world pawn ctx]
+   (or (some (fn [[pred-key giver-key]]
+               (when ((preds pred-key) world pawn) ((givers giver-key) world pawn ctx)))
+             reflexes)
+       (work-job world pawn ctx)
+       (give-wander world pawn ctx))))

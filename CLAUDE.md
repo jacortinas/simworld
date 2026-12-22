@@ -791,10 +791,10 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/reservation.clj`: PURE derived reservation queries
   (`reserved-targets`, `claimant`, `can-reserve?`) over pawns' active jobs; no
   stored state, release is automatic. Depends only on `sim.entity`. For a caller
-  checking MANY targets in one deliberation, build `claims` once (one O(pawns)
-  pass: target -> lowest-claimant) and filter with `reservable?`, instead of
-  `can-reserve?` per candidate (which re-scans all pawns); `think/give-haul` and
-  `give-eat` do this.
+  checking MANY targets, build `claims` once (one O(pawns) pass: target ->
+  lowest-claimant) and filter with `reservable?`, instead of `can-reserve?` per
+  candidate (which re-scans all pawns). `claim` adds one pawn to that map; the
+  idle-pawn pass uses it to share ONE map per tick (see `think/context`).
 - `src/sim/zone.clj`: PURE stockpile-zone model + rectangle geometry
   (`cells-in-rect`, `add-stockpile`, `stockpile-cells`, `cell-zoned?`). `:zones`
   is plain saved world state. The drag-rect core is reusable for future
@@ -803,6 +803,10 @@ old compiled loop body until `start!` respawns it.
   preview (pure rect geometry + untested GL fill); composed just above terrain.
 - `src/sim/think.clj`: the DATA think-tree + pure walker (`deliberate`) +
   pred/giver registries + `default-tree`. Idle behavior selection lives here.
+  Givers take `(world pawn ctx)`: `ctx` (`think/context`) holds the O(pawns) views
+  (claims, patients) built ONCE per tick by `simulation/redeliberate-idle-system`
+  and advanced with `note-assigned`. A giver must never scan all pawns itself if
+  `ctx` can carry the answer: that made the pass quadratic (87% of a 1000-pawn tick).
 - `src/sim/ai.clj`: `advance-job` (job execution, every tick, NO speed gate;
   speed lives in `movement/segment-cost`) + `redeliberate` (idle choice: walks
   `sim.think` then `job/assign`s the result; rare-throttled by the caller)

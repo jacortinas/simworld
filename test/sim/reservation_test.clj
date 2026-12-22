@@ -70,3 +70,17 @@
         [w2 b]  (with-pawn w1)]                       ; idle pawn
     (is (true?  (rsv/can-reserve? w2 7 a)) "the claimant may re-reserve its own target")
     (is (false? (rsv/can-reserve? w2 7 b)) "another pawn may not reserve a claimed target")))
+
+;; ---------------------------------------------------------------------------
+;; claim: the incremental step claims is built from
+;; ---------------------------------------------------------------------------
+
+(deftest claim-extends-a-claims-map
+  (is (= {7 3} (rsv/claim {} {:id 3 :job {:type :haul :item-id 7 :state :pending}})))
+  (is (= {7 3} (rsv/claim {7 3} {:id 9 :job {:type :haul :item-id 7 :state :pending}}))
+      "a tie keeps the lowest pawn id")
+  (is (= {7 3} (rsv/claim {7 9} {:id 3 :job {:type :haul :item-id 7 :state :pending}}))
+      "whichever order the pawns arrive in")
+  (is (= {} (rsv/claim {} {:id 3 :job nil})) "an idle pawn claims nothing")
+  (is (= {} (rsv/claim {} {:id 3 :job {:type :haul :item-id 7 :state :failed}}))
+      "a finished job claims nothing"))
