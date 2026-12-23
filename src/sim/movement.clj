@@ -56,17 +56,24 @@
      (td/assoc-in-op pid [:job :path-index] next-i)
      (td/assoc-in-op pid [:job :move] {:from from :to to :elapsed 0 :cost cost})]))
 
-(defn- next-cell-passable?
-  "Is path cell `next-i` still passable in `world`'s current PathGrid? A wall
-   built across a walking pawn's route turns this false."
+(defn- step-open?
+  "Can the pawn still step into path cell `next-i` in `world`'s current PathGrid?
+   The cell must be passable, and a diagonal step also needs both cells it passes
+   between open: the corner rule sim.pathfinding planned the path with. A wall
+   built since then turns this false."
   [world pawn next-i]
-  (let [[nx ny] ((get-in pawn [:job :path]) next-i)]
-    (pathgrid/passable? (pathgrid/for-world world) nx ny)))
+  (let [pg      (pathgrid/for-world world)
+        [px py] (:pos pawn)
+        [nx ny] ((get-in pawn [:job :path]) next-i)]
+    (and (pathgrid/passable? pg nx ny)
+         (or (= px nx) (= py ny)
+             (and (pathgrid/passable? pg nx py)
+                  (pathgrid/passable? pg px ny))))))
 
 (defn- step-or-replan
   "Begin gliding into path cell `next-i`, as a [result delta]. Three outcomes:
-   - a WALL now blocks the cell: nil the path so walk-toward's (nil? path) branch
-     replans for free (a runtime wall on the route);
+   - a WALL now blocks the cell, or a corner the step would cut: nil the path so
+     walk-toward's (nil? path) branch replans for free (a runtime wall on the route);
    - a not-yet-open DOOR holds the cell: STALL (empty delta). The pawn stays
      settled one cell away and re-polls next tick; sim.door's system, seeing this
      pawn waiting, swings the door open. Determinism is preserved: the wait is
@@ -78,7 +85,7 @@
   (let [cell ((get-in pawn [:job :path]) next-i)
         pid  (:id pawn)]
     (cond
-      (not (next-cell-passable? world pawn next-i))
+      (not (step-open? world pawn next-i))
       [:walking (td/delta [(td/assoc-in-op pid [:job :path] nil)
                            (td/assoc-in-op pid [:job :path-index] 0)
                            (td/assoc-in-op pid [:job :move] nil)])]

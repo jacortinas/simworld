@@ -534,6 +534,19 @@
       (is (not= [2 0] (:pos p')) "pawn did not step onto the wall cell")
       (is (nil? (get-in p' [:job :path])) "stale path dropped for a free replan"))))
 
+(deftest wall-on-a-cut-corner-forces-replan
+  (testing "a path planned across open ground must not squeeze diagonally past a
+            wall built since; one blocked side is enough, as in find-path"
+    (doseq [walls [[[1 0]] [[0 1]] [[1 0] [0 1]]]]
+      (let [w0       (reduce (fn [w c] (entity/add-entity w (entity/make-building c)))
+                             (world/initial-world {:width 4 :height 4}) walls)
+            [w pawn] (entity/spawn w0 (assoc (entity/make-pawn "p" [0 0])
+                                             :job {:type :go-to :state :in-progress :target [1 1]
+                                                   :path [[0 0] [1 1]] :path-index 0 :move nil}))
+            p'       (entity/entity (step w pawn) (:id pawn))]
+        (is (= [0 0] (:pos p')) (str "stayed put with walls at " walls))
+        (is (nil? (get-in p' [:job :path])) "stale path dropped for a free replan")))))
+
 ;; ---------------------------------------------------------------------------
 ;; assign — the one path all assignment routes through
 ;; ---------------------------------------------------------------------------

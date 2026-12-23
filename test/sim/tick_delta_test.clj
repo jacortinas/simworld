@@ -144,3 +144,28 @@
       (is (= (td/reconcile-parallel w ai/advance-job-delta)
              (td/reconcile-parallel w ai/advance-job-delta))
           "parallel propose-reconcile is a pure function of the snapshot"))))
+
+(deftest a-wall-never-finishes-on-top-of-a-pawn-stepping-in
+  (testing "one pawn starts gliding into the site on the very tick another finishes
+            the wall there, whichever of the two has the lower id"
+    (doseq [builder-first? [true false]
+            [label reconcile] {"sequential" td/reconcile-sequential
+                               "parallel"   td/reconcile-parallel}]
+      (let [w0     (world/initial-world {:width 7 :height 3})
+            [w bp] (entity/spawn w0 (assoc (entity/make-blueprint :wall [3 1])
+                                           :delivered {:stone 5} :work-done 1000000))
+            build  (assoc (entity/make-pawn "b" [3 0])
+                          :job (assoc (job/construct (:id bp) [3 0]) :phase :build :state :in-progress))
+            walk   (assoc (entity/make-pawn "w" [2 1])
+                          :job {:type :go-to :state :in-progress :target [4 1]
+                                :path [[2 1] [3 1] [4 1]] :path-index 0 :move nil})
+            w      (reduce entity/add-entity w (if builder-first? [build walk] [walk build]))
+            step   #(reconcile % ai/advance-job-delta)
+            built  (fn [w] (remove entity/blueprint? (entity/buildings w)))
+            sealed (fn [w] (let [walls (into #{} (map :pos) (built w))]
+                             (filter (comp walls :pos) (entity/pawns w))))
+            runs   (take 80 (iterate step w))]
+        (testing (str label (if builder-first? ", builder first" ", walker first"))
+          (is (every? #(empty? (sealed %)) runs) "nobody is ever inside a wall")
+          (is (= [[3 1]] (map :pos (built (last runs))))
+              "and the wall still goes up once the site is clear"))))))

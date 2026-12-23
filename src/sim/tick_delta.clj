@@ -129,6 +129,12 @@
           world
           (entity/pawns world)))
 
+(defn- raises-building?
+  "Does this delta put a building on the map? Such a delta was only valid if nobody
+   stood on the site, a fact about OTHER pawns that a frozen snapshot can get wrong."
+  [{:keys [ops]}]
+  (boolean (some #(and (= :add (:op %)) (= :building (:kind (:entity %)))) ops)))
+
 (defn reconcile-parallel
   "PROPOSE in parallel over a FROZEN snapshot, then apply the deltas in
    ascending-id order. Every pawn reads the SAME snapshot (start-of-tick state),
@@ -149,6 +155,12 @@
    always gets a correct grid and determinism holds (at worst a one-off redundant
    rebuild on the first tick after a grid change).
 
+   ONE EXCEPTION to acting on the snapshot: a pawn about to finish a building. Its
+   empty-site check read start-of-tick positions, and another pawn may step onto
+   the site this same tick, which would seal it inside the wall. So those few
+   deltas are thrown away, and their pawns propose again after everyone else has
+   been applied, ascending by id against the world-so-far (the sequential path).
+
    INVARIANT: if a future job ever writes a target it did not reserve, two deltas
    could touch one entity and the later-applied (higher-id) write would clobber the
    earlier; parallel would then diverge from sequential (though it stays
@@ -161,8 +173,17 @@
    apply."
   [world advance-fn]
   (let [pawns  (vec (entity/pawns world))
-        deltas (r/foldcat (r/map (fn [pawn] (advance-fn world pawn)) pawns))]
-    (reduce apply-delta world deltas)))
+        deltas (r/foldcat (r/map (fn [pawn] (let [d (advance-fn world pawn)]
+                                              (if (raises-building? d) (:id pawn) d)))
+                                 pawns))
+        ;; a bare id marks a builder to re-propose last
+        world' (reduce (fn [w d] (if (map? d) (apply-delta w d) w)) world deltas)]
+    (reduce (fn [w id]
+              (if-let [pawn (entity/entity w id)]
+                (apply-delta w (advance-fn w pawn))
+                w))
+            world'
+            (remove map? deltas))))
 
 (def ^:const parallel-threshold
   "Pawn count at or above which `reconcile` fans out in parallel. Set to r/fold's
