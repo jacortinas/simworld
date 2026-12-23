@@ -11,7 +11,8 @@
      left-click   → UI hit-test first; if nothing caught it, select a pawn
                     (in zoning mode: left-DRAG paints a stockpile rectangle;
                      SHIFT+left-DRAG erases cells from existing stockpiles)
-     right-click  → order (sim.command/right-click!); in zoning mode: cancel mode
+     right-click  → disarm the active tool; else order the selected pawn; else
+                    step back to the default view (sim.command/right-click!)
      middle-drag  → pan
      wheel        → zoom
      space        → toggle pause
@@ -145,7 +146,7 @@
                 ;; Left press: if a placement tool owns this mode, a drag tool
                 ;; begins a rectangle and a click tool fires immediately; with no
                 ;; tool active it is the default select command. Right press backs
-                ;; out of any active tool, else issues a move order.
+                ;; out of any active tool, else orders the selected pawn.
                 Input$Buttons/LEFT
                 (if-let [t (tools/tool (ui/mode))]
                   (if (:drag? t)
@@ -160,9 +161,8 @@
                   ;; The letter dialog is MODAL, and only LEFT clicks flow
                   ;; through on-ui-click, so the right button must honor the
                   ;; modality here: close the dialog, never a move order.
-                  (ui/open-letter)       (ui/set-open-letter! nil)
-                  (tools/tool (ui/mode)) (do (ui/set-mode! :select) (ui/clear-drag!))
-                  :else                  (command/right-click! tx ty))
+                  (ui/open-letter) (ui/set-open-letter! nil)
+                  :else            (command/right-click! tx ty))
 
                 nil))
             true)))

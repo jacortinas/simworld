@@ -84,20 +84,23 @@
   nil)
 
 (defn right-click!
-  "RimWorld right-click: order the selected pawn. For now the only verb is
-   'go here' — move to the clicked tile if it's in-bounds and passable.
-   Only PAWNS take orders: selection now spans any selectable kind (trees,
-   items), so a non-pawn selection ignores right-click rather than stamping a
-   dead job onto it. Context actions (haul item, harvest plant) arrive as we
+  "RimWorld right-click. With a tool armed it only disarms the tool. With a PAWN
+   selected it is an order: for now the only verb is 'go here', moving to the
+   clicked tile if it's in-bounds and passable (else nothing happens, and the
+   pawn stays selected). With neither, there is nobody to order, so it steps back
+   toward the default view (ui/back-out!): deselect the tree or item, then close
+   the build menu. Context actions (haul item, harvest plant) arrive as we
    add job types and a float-menu; today, move is the universal default."
   [tx ty]
-  (when-let [sel (ui/selected)]
-    (let [w    @world/world
-          grid (:grid w)]
-      (when (and (= :pawn (:kind (entity/entity w sel)))
-                 (in-bounds? grid tx ty)
+  (let [w    @world/world
+        grid (:grid w)
+        sel  (ui/selected)]
+    (if (and (= :select (ui/mode))
+             (= :pawn (:kind (entity/entity w sel))))
+      (when (and (in-bounds? grid tx ty)
                  (tile/passable? (tile/tile-at grid tx ty)))
-        (swap! world/world job/assign sel (job/go-to [tx ty]) job/forced-by-player))))
+        (swap! world/world job/assign sel (job/go-to [tx ty]) job/forced-by-player))
+      (ui/back-out!)))
   nil)
 
 (defn commit-stockpile!

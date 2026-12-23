@@ -226,6 +226,23 @@
   (swap! ui-state assoc :detail-tab id)
   id)
 
+(defn back-out
+  "Pure: `state` one step closer to the default view, or nil when there is nothing
+   left to back out of. One level per call, innermost first: the armed tool (and
+   its live drag), the selection, the open build-menu category, the Architect strip."
+  [state]
+  (cond
+    (not= :select (:mode state :select)) (assoc state :mode :select :drag nil)
+    (some? (:selected state))            (assoc state :selected nil)
+    (:build-menu-open state)             (assoc state :build-menu-open nil)
+    (:architect-open? state)             (assoc state :architect-open? false)))
+
+(defn back-out!
+  "Step the live view state back one level (see back-out)."
+  []
+  (swap! ui-state #(or (back-out %) %))
+  nil)
+
 (defn pan!
   "Shift the camera center by [dx dy] world units."
   [dx dy]

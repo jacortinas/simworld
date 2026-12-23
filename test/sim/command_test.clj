@@ -92,7 +92,36 @@
       (is (nil? (:job (get-in @world/world [:entities 1])))
           "tree must not receive a job")
       (is (empty? (filter #(= :job/assigned (:type %)) (:log @world/world)))
-          "and no false :job/assigned log entry is written"))))
+          "and no false :job/assigned log entry is written")
+      (is (nil? (ui/selected)) "nobody to order, so the click deselects"))))
+
+(deftest right-click-steps-back-to-the-default-view
+  (setup! [{:id 1 :kind :tree :pos [3 3]}])
+  (swap! ui/ui-state assoc :mode :build :drag {:start [0 0] :current [1 1]}
+         :selected 1 :build-menu-open :structure :architect-open? true)
+  (let [view  #(select-keys @ui/ui-state [:mode :drag :selected :build-menu-open :architect-open?])
+        after (fn [] (command/right-click! 4 4) (view))]
+    (is (= {:mode :select :drag nil :selected 1 :build-menu-open :structure :architect-open? true}
+           (after)) "first the armed tool")
+    (is (nil? (:selected (after))) "then the selection")
+    (is (nil? (:build-menu-open (after))) "then the open category")
+    (is (false? (:architect-open? (after))) "then the build menu")
+    (is (= (view) (after)) "and at the default view it does nothing")))
+
+(deftest right-click-with-a-tool-armed-never-orders-the-pawn
+  (setup! [{:id 2 :kind :pawn :name "Dave" :pos [3 3] :job nil}])
+  (ui/select! 2)
+  (ui/set-mode! :mine)
+  (command/right-click! 4 4)
+  (is (= :select (ui/mode)))
+  (is (= 2 (ui/selected)) "still selected, ready for the next order")
+  (is (nil? (:job (get-in @world/world [:entities 2])))))
+
+(deftest a-refused-order-keeps-the-pawn-selected
+  (setup! [{:id 2 :kind :pawn :name "Dave" :pos [3 3] :job nil}])
+  (ui/select! 2)
+  (command/right-click! 99 99)
+  (is (= 2 (ui/selected))))
 
 (deftest can-build-allows-open-passable-cells
   (let [w {:grid (tile/make-grid 3 3) :entities {} :kinds (entity/empty-kinds)}]

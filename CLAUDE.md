@@ -82,8 +82,10 @@ namespaces (the directory rename happened early, never use `colony.*`).
   will read. Same pure-core / untested-`draw` split as the debug layer.
 - **Input, RimWorld grammar.** `sim.input` proxies an InputAdapter:
   left-click cycles selection through a tile's selectable entities
-  (pawns/items/trees, by id; empty tile clears), right-click issues a forced
-  `:go-to`, but only to a selected PAWN (a tree/item selection is ignored),
+  (pawns/items/trees, by id; empty tile clears), right-click disarms an
+  active tool, else issues a forced `:go-to` to a selected PAWN, else steps back
+  one level toward the default view (`ui/back-out`: selection, open build
+  category, Architect strip). Double-clicking a colonist chip centers the camera,
   mouse-move records the hovered tile (`ui/set-hover!`) for the inspect panel,
   middle-drag pans, wheel zooms, WASD/arrows pan (polled per frame),
   backtick (`) toggles the debug overlay. `sim.command` is the one namespace
