@@ -81,16 +81,19 @@
      (Math/abs (- (long ay) (long by)))))
 
 (defn- give-eat
-  "Among ground food items this pawn can reserve, pick the nearest by Manhattan
-   distance (ties broken by id for determinism) and mint an :eat job. Pathing is
-   deferred to job execution, so this stays cheap (no per-candidate A*)."
+  "Among ground food items this pawn can reserve AND reach, pick the nearest by
+   Manhattan distance (ties broken by id for determinism) and mint an :eat job.
+   Without the reach check, walled-off food nearer than the rest is picked, fails,
+   and is picked again until the pawn starves. Pathing is deferred to job
+   execution, so this stays cheap (reachable? is O(1), no per-candidate A*)."
   [world pawn ctx]
   (let [pos    (:pos pawn)
         claims (:claims ctx)
         foods  (->> (entity/items world)
                     (filter #(and (= :food (:material %))
                                   (:pos %)
-                                  (reservation/reservable? claims (:id %) (:id pawn)))))]
+                                  (reservation/reservable? claims (:id %) (:id pawn))
+                                  (regions/reachable? world pos (:pos %)))))]
     (when (seq foods)
       (let [target (first (sort-by (juxt #(manhattan pos (:pos %)) :id) foods))]
         (job/eat (:id target))))))
@@ -335,25 +338,28 @@
   (give-wander world pawn ctx))
 
 (defn- give-haul
-  "Among grounded items NOT already in a stockpile that this pawn can reserve,
-   pick the nearest to the pawn (Manhattan, ties by :id) and haul it to the
-   nearest stockpile cell to that item (ties by [x y]). Nil when there is nothing
-   to haul or no stockpile exists, so the tree falls through to wander. An item
+  "Among grounded items NOT already in a stockpile that this pawn can reserve and
+   reach, pick the nearest to the pawn (Manhattan, ties by :id) and haul it to the
+   nearest REACHABLE stockpile cell to that item (ties by [x y]). Nil when there is
+   nothing to haul or no stockpile can be reached, so the tree falls through to wander. An item
    already on a stockpile cell is excluded, so a hauled item is never re-picked
    (self-terminating). In RimWorld terms this is the :hauling WorkType's first
    WorkGiver."
   [world pawn ctx]
   (let [pos   (:pos pawn)
-        cells (zone/stockpile-cells world)]
-    (when (seq cells)
+        cells (zone/stockpile-cells world)
+        ;; what the pawn can reach is what an item it can reach could be carried to
+        dests (filter #(regions/reachable? world pos %) cells)]
+    (when (seq dests)
       (let [claims (:claims ctx)
             loose  (->> (entity/items world)
                         (filter #(and (:pos %)
                                       (not (contains? cells (:pos %)))
-                                      (reservation/reservable? claims (:id %) (:id pawn)))))]
+                                      (reservation/reservable? claims (:id %) (:id pawn))
+                                      (regions/reachable? world pos (:pos %)))))]
         (when (seq loose)
           (let [item (first (sort-by (juxt #(manhattan pos (:pos %)) :id) loose))
-                dest (first (sort-by (juxt #(manhattan (:pos item) %) identity) cells))]
+                dest (first (sort-by (juxt #(manhattan (:pos item) %) identity) dests))]
             (job/haul (:id item) dest)))))))
 
 (defn- give-be-downed

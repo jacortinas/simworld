@@ -324,6 +324,43 @@
           j  (think/deliberate w (entity/entity w (:id p)))]
       (is (not= :deliver (:type j)) "the only stone is unreachable, so no delivery is attempted"))))
 
+(defn- split-world
+  "12x12 world cut in two by a full wall at x=5, with a pawn having `needs` at
+   [4 0]. Returns [world pawn-id]."
+  [needs]
+  (let [[w pid] (world+pawn needs [4 0])]
+    [(reduce (fn [w y] (entity/add-entity w (entity/make-building [5 y]))) w (range 12)) pid]))
+
+(deftest eat-giver-prefers-reachable-food-over-nearer-walled-off-food
+  (let [[w0 pid] (split-world {:food 0.1})
+        [w1 _]    (entity/spawn w0 (entity/make-item :food [6 0]))
+        [w  food] (entity/spawn w1 (entity/make-item :food [0 11]))
+        j         (think/deliberate w (entity/entity w pid))]
+    (is (= (:id food) (:item-id j)))
+    (is (= :go-to (:type (think/deliberate w1 (entity/entity w1 pid))))
+        "only walled-off food: no doomed eat job")))
+
+(deftest haul-giver-skips-what-it-cannot-reach
+  (let [[w0 pid] (split-world {:food 1.0})]
+    (testing "a nearer walled-off item does not hide a reachable one"
+      (let [w1       (zone/add-stockpile w0 [0 0] [0 0])
+            [w2 _]    (entity/spawn w1 (entity/make-item :wood [6 0]))
+            [w  item] (entity/spawn w2 (entity/make-item :wood [0 11]))
+            j         (think/deliberate w (entity/entity w pid))]
+        (is (= :haul (:type j)))
+        (is (= (:id item) (:item-id j)))))
+    (testing "a nearer walled-off stockpile cell does not hide a reachable one"
+      (let [w (-> w0
+                  (zone/add-stockpile [6 0] [6 0])
+                  (zone/add-stockpile [0 11] [0 11])
+                  (entity/add-entity (entity/make-item :wood [4 2])))]
+        (is (= [0 11] (:destination (think/deliberate w (entity/entity w pid)))))))
+    (testing "no reachable stockpile: no haul"
+      (let [w (-> w0
+                  (zone/add-stockpile [6 0] [6 0])
+                  (entity/add-entity (entity/make-item :wood [4 2])))]
+        (is (= :go-to (:type (think/deliberate w (entity/entity w pid)))))))))
+
 ;; ---------------------------------------------------------------------------
 ;; Work-priority matrix: per-pawn :work-priorities drive the WORK middle of
 ;; deliberation (RimWorld's Work tab). Reflexes (eat) still precede work; wander
