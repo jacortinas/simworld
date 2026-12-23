@@ -31,7 +31,7 @@
    [sim.ui.environment   :as environment]
    [sim.ui.overlay-toggles :as overlay-toggles]
    [sim.ui.time-controls :as time-controls]
-   [sim.ui.work-tab      :as work-tab]
+   [sim.ui.main-tabs     :as main-tabs]
    [sim.tile      :as tile]
    [sim.entity    :as entity]
    [sim.events    :as events]
@@ -182,7 +182,7 @@
       (map #(spec alrt (str "alert " (:index %)) (:rect %)) (alert-stack/stack-rects vw vh alerts))
       (map #(spec live (str "c" (:pawn-id %)) (:rect %))
            (colonist-bar/chip-rects vw vh (if (seq pawn-ids) pawn-ids [1 2 3])))
-      [(spec cool "work" (work-tab/button-rect vw vh))]
+      (map #(spec cool (name (:id %)) (:rect %)) (main-tabs/tab-rects))
       (map #(spec warm (str (:label %)) (:rect %)) (build-menu/all-rects build-menu-open))
       [(spec cool "detail" (:pane (detail-pane/layout rows :bio)))]
       (map #(spec live (:label %) (:rect %)) (time-controls/button-rects vw vh))
