@@ -267,8 +267,9 @@
                                       ;; a letter click opens the dialog
                                       (letter-stack/click! x y)
                                       ;; top-center: uncontested, so order here is
-                                      ;; free; a chip click just selects.
-                                      (colonist-bar/click! x y)
+                                      ;; free; a chip click selects, a double
+                                      ;; click also centers the camera.
+                                      (colonist-bar/click! x y tile-size)
                                       ;; top-left readout: header clicks fold a
                                       ;; category; any row hit is consumed.
                                       (resource-readout/click! x y)

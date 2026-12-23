@@ -20,8 +20,8 @@
    wraps to another row. Cheap, deterministic, no state. The bar stops at the top
    third of the screen: a colony too big to fit ends in a \"+N\" chip.
 
-   Double-click to center the camera is DEFERRED: it needs a last-click stamp in
-   ui-state and nothing else wants one yet."
+   A click selects; a DOUBLE click also centers the camera on the colonist, like
+   RimWorld's bar."
   (:require
    [clojure.string :as str]
    [sim.entity     :as entity]
@@ -31,6 +31,7 @@
    [sim.render.portraits :as portraits]
    [sim.screens    :as screens]
    [sim.ui-state   :as ui]
+   [sim.ui.alert-stack :as alert-stack]
    [sim.ui.layout  :as layout]
    [sim.ui.panel   :as panel]
    [sim.world      :as world])
@@ -212,11 +213,26 @@
             (draw-chip! batch font pixel world (nth pawns i) rect)))
         (screens/hover-cursor! (mapv :rect rects))))))
 
+;; {:id <chip> :ms <when>} of the last chip press, or nil. Input plumbing, not
+;; view state: nothing draws it. GL thread only.
+(defonce ^:private last-click (atom nil))
+
+(def ^:const ^:private double-click-ms 400)
+
+(defn double-click?
+  "Pure: does a press on chip `id` at `now-ms` complete a double click, given the
+   `prev` press {:id :ms}? The same chip, soon enough."
+  [prev id now-ms]
+  (boolean (and prev
+                (= id (:id prev))
+                (<= 0 (- (long now-ms) (long (:ms prev))) double-click-ms))))
+
 (defn click!
   "Offer screen click (sx,sy) to the bar. A hit SELECTS that colonist, which is
-   all it takes to open the detail pane (the pane is selection-driven). Returns
-   true if consumed."
-  [sx sy]
+   all it takes to open the detail pane (the pane is selection-driven); a second
+   hit in quick succession centers the camera on them (`tile-size` converts tile
+   to world pixels). Returns true if consumed."
+  [sx sy tile-size]
   (let [world @world/world
         ids   (mapv :id (colonists world))]
     (when (seq ids)
@@ -226,5 +242,12 @@
         (when-let [id (hit-id rects vh sx sy)]
           ;; the "+N" chip selects nobody but still eats the click
           (when-not (= ::more id)
-            (ui/select! id))
+            (ui/select! id)
+            ;; wall-clock, so it works while paused
+            (let [now (System/currentTimeMillis)]
+              (if (double-click? @last-click id now)
+                (do (reset! last-click nil)     ; a third press starts over
+                    (when-let [[wx wy] (alert-stack/jump-target world id tile-size)]
+                      (ui/center-camera! wx wy)))
+                (reset! last-click {:id id :ms now}))))
           true)))))

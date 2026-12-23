@@ -81,6 +81,14 @@
     (is (nil? (bar/hit-id rs 600 sx 400)) "below the bar hits nothing")
     (is (nil? (bar/hit-id rs 600 5 sy))   "left of the first chip hits nothing")))
 
+(deftest double-click-needs-the-same-chip-soon-enough
+  (let [prev {:id 7 :ms 1000}]
+    (is (bar/double-click? prev 7 1200))
+    (is (not (bar/double-click? nil 7 1200)) "first click ever")
+    (is (not (bar/double-click? prev 8 1200)) "two different colonists")
+    (is (not (bar/double-click? prev 7 1500)) "too slow: two single clicks")
+    (is (not (bar/double-click? prev 7 900)) "the system clock was set back")))
+
 (deftest a-huge-colony-ends-in-a-more-chip
   (let [cap (bar/capacity 1920 1080)]
     (testing "everyone shows while they fit"
