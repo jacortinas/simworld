@@ -8,10 +8,10 @@
 
    INVALIDATION is the pathgrid/regions/fog trick one layer up: tile/set-tile
    returns a NEW grid map, so (identical? grid cached-grid) is false exactly
-   when terrain changed and never otherwise. Mining a cell re-renders the whole
-   FBO (occasional, not per-frame; dirty-cell scissor is the deferred
-   optimization). Rock fog is a pure function of the SAME grid, so it bakes
-   into the same texture under the same key.
+   when terrain changed and never otherwise. On a miss the two grids are diffed
+   and only the cells around each change are repainted (`dirty-rects`), so mining
+   costs a 3x3 patch, not the whole map. Rock fog is a pure function of the SAME
+   grid, so it bakes into the same texture under the same key.
 
    TWO-CALL API (the begin/end nesting gotcha): `ensure!` re-renders on a miss
    and must run BEFORE the world batch's begin (it binds the FBO and uses its
@@ -29,6 +29,7 @@
    animated cells must move OFF the cached path (or the cache re-keys on the
    frame)."
   (:require
+   [sim.render.ground         :as ground]
    [sim.render.layers.fog     :as fog]
    [sim.render.layers.terrain :as terrain])
   (:import
@@ -41,7 +42,7 @@
 (set! *warn-on-reflection* true)
 
 (defonce ^{:private true
-           :doc "{:grid <cached grid> :fbo :region :batch :w-px :h-px} or nil.
+           :doc "{:grid <cached grid> :seed <its ground seed> :fbo :region :batch :w-px :h-px} or nil.
                  GL-thread only; defonce so resources survive hot reloads."}
   cache
   (atom nil))
@@ -62,33 +63,65 @@
      :w-px   (long w-px)
      :h-px   (long h-px)}))
 
+(def ^:const ^:private max-patches
+  "Most changed cells worth patching one by one; past this (a new map, a loaded
+   save) one full bake is simpler and no slower."
+  256)
+
+(defn dirty-rects
+  "Pure: the inclusive [x0 y0 x1 y1] cell rects to repaint so a texture baked from
+   grid `old` matches grid `new`, one per changed cell, or nil when only a full
+   bake will do (no comparable old grid, or more than max-patches changes).
+
+   Each rect is the changed cell plus its 8 neighbors, clamped to the map. That is
+   exact, not a guess: a cell's picture reads at most one cell out (edge fringes
+   look at the 4 neighbors, rock fog at 8), and nothing painted for a cell spills
+   past its own border, so repainting a rect never disturbs the cells around it."
+  [old new]
+  (let [w (long (:width new)) h (long (:height new))]
+    (when (and (map? old) (= w (:width old)) (= h (:height old)))
+      (let [^Iterable ta (:tiles old)
+            ^Iterable tb (:tiles new)
+            ia (.iterator ta)
+            ib (.iterator tb)]
+        (loop [i 0 rects []]
+          (cond
+            (not (.hasNext ib)) rects
+            (identical? (.next ia) (.next ib)) (recur (inc i) rects)
+            (= (count rects) (long max-patches)) nil
+            :else
+            (let [x (rem i w) y (quot i w)]
+              (recur (inc i)
+                     (conj rects [(max 0 (dec x)) (max 0 (dec y))
+                                  (min (dec w) (inc x)) (min (dec h) (inc y))])))))))))
+
 (defn- render!
-  "Render terrain + fog for `world` into the cache's FBO (full bounds, full
-   detail, block 1) and regenerate the texture's mipmaps so far-zoom samples
-   cleanly instead of shimmering. Must run OUTSIDE any other batch's begin.
+  "Paint terrain + fog for `world` into the cache's FBO over each of `rects` (full
+   detail, block 1), or over the whole map when `rects` is nil, then regenerate
+   the texture's mipmaps so far-zoom samples cleanly instead of shimmering. Must
+   run OUTSIDE any other batch's begin.
 
    Ground decoration (jitter, edge fringes, clutter) makes a bake cost several
-   draw calls PER CELL, so the elapsed time is logged: a bake is occasional by
-   design, but if mining ever visibly hitches, this line is the evidence, and the
-   dirty-cell scissor noted above is the fix."
-  [{:keys [^FrameBuffer fbo ^SpriteBatch batch w-px h-px]} world tile-size ^Texture pixel]
+   draw calls PER CELL, so a full bake is a visible hitch; its time is logged."
+  [{:keys [^FrameBuffer fbo ^SpriteBatch batch w-px h-px]} world tile-size ^Texture pixel rects]
   (let [t0     (System/nanoTime)
         grid   (:grid world)
         cam    (doto (OrthographicCamera.)
                  (.setToOrtho false (float w-px) (float h-px))
-                 (.update))
-        bounds [0 0 (dec (long (:width grid))) (dec (long (:height grid)))]]
+                 (.update))]
     (.begin fbo)
-    (.glClearColor Gdx/gl 0.0 0.0 0.0 1.0)
-    (.glClear Gdx/gl GL20/GL_COLOR_BUFFER_BIT)
+    (when (nil? rects)
+      (.glClearColor Gdx/gl 0.0 0.0 0.0 1.0)
+      (.glClear Gdx/gl GL20/GL_COLOR_BUFFER_BIT))
     (.setProjectionMatrix batch (.combined cam))
     (.begin batch)
-    (.setColor batch Color/WHITE)
-    (terrain/draw world batch tile-size pixel 0 bounds true 1)
-    ;; clutter sits ON the ground but UNDER the fog: a decal that grew where a
-    ;; mountain now stands stays buried with everything else in that rock.
-    (terrain/draw-clutter world batch tile-size 0 bounds)
-    (fog/draw world batch tile-size pixel bounds)
+    (doseq [bounds (or rects [[0 0 (dec (long (:width grid))) (dec (long (:height grid)))]])]
+      (.setColor batch Color/WHITE)
+      (terrain/draw world batch tile-size pixel 0 bounds true 1)
+      ;; clutter sits ON the ground but UNDER the fog: a decal that grew where a
+      ;; mountain now stands stays buried with everything else in that rock.
+      (terrain/draw-clutter world batch tile-size 0 bounds)
+      (fog/draw world batch tile-size pixel bounds))
     (.end batch)
     (.end fbo)
     (let [tex (.getColorBufferTexture fbo)]
@@ -96,9 +129,10 @@
       (.glGenerateMipmap Gdx/gl20 GL20/GL_TEXTURE_2D)
       (.setFilter tex Texture$TextureFilter/MipMapLinearLinear
                   Texture$TextureFilter/Linear))
-    (println (format "[terrain-cache] baked %dx%d cells in %.1f ms"
-                     (long (:width grid)) (long (:height grid))
-                     (/ (double (- (System/nanoTime) t0)) 1e6)))))
+    (when (nil? rects)
+      (println (format "[terrain-cache] baked %dx%d cells in %.1f ms"
+                       (long (:width grid)) (long (:height grid))
+                       (/ (double (- (System/nanoTime) t0)) 1e6))))))
 
 (defn invalidate!
   "Force the NEXT `ensure!` to re-bake even though the grid is unchanged, by
@@ -120,7 +154,7 @@
 
 (defn ensure!
   "Make the cached texture current for `world`: alloc on first use or a map-size
-   change, re-render on a grid-identity miss, no-op otherwise (the every-frame
+   change, repaint what changed on a grid-identity miss, no-op otherwise (the every-frame
    fast path is one identical? check). Call BEFORE the world batch's begin
    (the FBO render pass owns the GL target while it runs)."
   [world tile-size ^Texture pixel]
@@ -132,8 +166,13 @@
                c
                (let [c' (alloc! c w-px h-px)] (reset! cache c') c'))]
     (when-not (identical? grid (:grid c))
-      (render! c world tile-size pixel)
-      (swap! cache assoc :grid grid))))
+      ;; the ground decoration hashes off the world's seed, so another world's
+      ;; texture can never be patched into this one's
+      (let [seed  (ground/ground-seed world)
+            rects (when (= seed (:seed c)) (dirty-rects (:grid c) grid))]
+        (when-not (and rects (empty? rects))
+          (render! c world tile-size pixel rects))
+        (swap! cache assoc :grid grid :seed seed)))))
 
 (defn draw
   "Blit the cached terrain+fog as ONE quad at the map's world-pixel rect; the
