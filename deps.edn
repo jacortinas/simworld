@@ -63,7 +63,9 @@
   ;; clj -M:run   — start the game
   :run
   {:main-opts ["-m" "sim.core"]
-   :jvm-opts  ["-XX:+UseZGC"
+   ;; G1, not ZGC: the tick is throughput-bound (short-lived maps), and ZGC's
+   ;; barriers cost it about 20%.
+   :jvm-opts  ["-XX:+UseG1GC"
                "-Xmx4g"
                "-Xms1g"
                ;; libGDX/LWJGL load native .dll/.so via System.load — JDK now
@@ -89,7 +91,7 @@
    :extra-deps  {criterium/criterium                       {:mvn/version "0.4.6"}
                  com.clojure-goes-fast/clj-async-profiler  {:mvn/version "1.6.0"}}
    :main-opts   ["-m" "sim.core" "repl"]
-   :jvm-opts    ["-XX:+UseZGC"
+   :jvm-opts    ["-XX:+UseG1GC"
                  "-Xmx4g"
                  "-Xms1g"
                  ;; clj-async-profiler needs these
