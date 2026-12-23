@@ -84,7 +84,8 @@ reload live; edits to the clock loop body itself need `(restart!)`.
   Pawns mid-walk replan when a wall lands on their path.
 - **Stockpile zoning.** Drag to paint stockpile rectangles; the haul behavior
   delivers loose items into them.
-- **Rendering (libGDX, 32px sprites).** A layered compositor draws terrain, zones,
+- **Rendering (libGDX, original art).** Colonists are composed from interchangeable
+  parts, and every other image is drawn by code in this repo. A layered compositor draws terrain, zones,
   items, buildings, pawns, a selection box, and gated debug overlays, under one
   SpriteBatch with dual cameras (world + fixed HUD). A tile-inspect panel reads the
   hovered tile.
@@ -150,7 +151,9 @@ sim/
     ui_state.clj               camera + selection + hover + debug flags (view state)
     ui/{hud,inspect_panel}.clj on-screen widgets
     render/gdx.clj             libGDX window + layer compositor
-    render/sprites.clj         sprite-sheet loading + region cache
+    look.clj                   what each colonist looks like
+    art/*.clj                  the drawing code behind every image
+    render/sprites.clj         image atlas + the one sprite blit
     render/interp.clj          render-time glide interpolation
     render/layers/*.clj        pure draw layers (terrain, items, pawns, buildings, overlays, ...)
     render.clj                 terminal renderer (REPL path-viz only)

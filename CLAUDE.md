@@ -51,18 +51,24 @@ namespaces (the directory rename happened early, never use `colony.*`).
   bounded ring (500 entries). Logged at chokepoints: every event, every
   pickup/drop, every `mark-state` terminal transition. Lives in the world
   so it travels with `save-game!`.
-- **Rendering, libGDX, 32px sprites.** `sim.render.gdx` owns the window (own
+- **Rendering, libGDX, our own smooth art.** `sim.render.gdx` owns the window (own
   thread + GL context) and reads `@sim.world/world` every frame. Pure layer
-  fns compose under one SpriteBatch, drawing 32rogues sprites preloaded as
-  Textures by `sim.render.sprites` (Nearest-filtered for crisp pixel art):
-  `render.layers.terrain` / `.items` / `.pawns`. `tile-size` is 32. The terrain
-  layer stamps a per-terrain `:color` base quad (content in `terrain.edn`, via
-  the shared 1px pixel texture) then the detail sprite on top, transparent
-  "(no bg)" cells show the bright base; `:water` uses the real water tile on
-  `animated-tiles.png`. All layers
-  anchor at the tile's bottom-left with a `(height-1-y)` flip, matching
-  `sim.input/screen->tile` so clicks hit the right tile. Dual
-  `OrthographicCamera`, world cam pans/zooms, fixed UI cam for the HUD.
+  fns compose under one SpriteBatch. `tile-size` is 32 world units; art is drawn at
+  64 px per tile and sampled Linear + mipmaps. All layers anchor at the tile's
+  bottom-left with a `(height-1-y)` flip, matching `sim.input/screen->tile` so
+  clicks hit the right tile. Dual `OrthographicCamera`, world cam pans/zooms,
+  fixed UI cam for the HUD.
+- **Art is code and data, never a hand-edited PNG** (`art` skill: style, kit, loop).
+  Shapes are vectors shaded by ONE rule (`sim.art.ink/part!`). Two paths:
+  (a) OBJECTS: `sim.art.things` draws, `sim.art.forge` builds `graphics/*.png`
+  (committed; a test fails when they are stale). A graphic def's `:grid` + `:pick`
+  chooses the cell: `:seed` by position, `:links` by joined neighbours
+  (`sim.render.walls`), `:stack` by count, `:time` for animation.
+  (b) COLONISTS: `sim.look` rolls a look (a map of `looks.edn` ids, STORED on the
+  pawn as `:look`, seeded from identity and never from the pawngen stream);
+  `sim.art.person` composes it; `sim.render.people` caches it in atlas pages at a
+  few ms per frame at most. The colonist bar's portrait is the head of the same
+  image, and a corpse is the same person lying down. No asset packs.
 - **Debug overlay (dev).** `render.layers.debug` is a gated layer drawn LAST in
   the world block: for each pawn with a job path it draws the *remaining* route
   (sliced at `:path-index`) as cyan segments + an amber goal marker, reusing the
@@ -219,10 +225,11 @@ namespaces (the directory rename happened early, never use `colony.*`).
   consumer of the roof layer's indoors/outdoors signal). Determinism: every roll
   derives from `(:rng-seed, clock, salt)`, so same-seed runs replay the same
   incident timeline. A dangling storyteller def degrades to a quiet sandbox.
-- **Visual fidelity arc, Phases A-B + the Art Forge (kill the grid, add depth).**
+- **Visual fidelity arc, Phases A-B (kill the grid, add depth).**
   Phase A: `sim.render.ground` (pure, headless-tested) bakes two-octave tint
-  jitter, `:blend-priority` edge feathering (higher terrain fringes over lower
-  via a runtime alpha-ramp texture; stone/wall stay hard), and seeded per-terrain
+  jitter (sampled at cell CORNERS and blended across, so no cell shows),
+  `:blend-priority` ragged edges (higher terrain creeps over lower through the
+  `:ground/edge`/`:ground/corner` masks; stone/wall stay hard), and seeded per-terrain
   `:clutter` decal scatter into the FBO terrain cache, so the per-frame cost is
   still one quad; `terrain-cache/invalidate!` + `(recache!)` make
   `(reload-defs!)` re-bake live. Phase B: standing entities (anything whose
@@ -234,13 +241,6 @@ namespaces (the directory rename happened early, never use `colony.*`).
   (alpha-overlay night, warm dawn/dusk, glows scaled by darkness); the buildable
   `:campfire` carries `:light {:radius :color :intensity}`, read at USE time from
   the def (never stamped on the instance) and enumerated by `sim.render.light`.
-  THE ART FORGE: all art is in-house (no packs); `sim.render.palette` (named
-  material ramps) + `sim.render.gridfx` (pure grid transforms: mirror/outline/
-  drop-shade/recolor) + `sim.render.artgen` (seeded parametric generators;
-  pinned seeds in the `pixel-art` registry regenerate byte-identically) +
-  `sim.render.art-sheet` (labeled 1x/4x contact sheet for batch visual review).
-  Craft rules + workflow live in the `pixel-art` skill (`.claude/skills/`);
-  load it before touching any sprite.
 - **Visual fidelity arc, Phases C-D (the UI + ambient life).** Phase C:
   `sim.render.fonts` generates FreeType faces (12/15/20, HiDPI supersampled)
   and degrades to the default BitmapFont until a TTF lands in `fonts/ui.ttf`
@@ -324,7 +324,7 @@ namespaces (the directory rename happened early, never use `colony.*`).
   white; a new layer (threats/wildlife/blueprints) is one entry. Click warps
   the camera (`ui/center-camera!`); drag-to-pan deferred because
   touchDragged does not flow through `on-ui-click`.
-- **UI campaign Wave 4: the command frame (tab bar + icons + portraits).**
+- **UI campaign Wave 4: the command frame (tab bar + icons).**
   (a) `sim.ui.main-tabs`: a tab REGISTRY (`{:id :label :icon :open?
   :on-click}`) drawn ON the bottom HUD bar: Architect toggles the build menu
   (now a true flyout: its category row LIFTED just above the bar, drawn/
@@ -333,18 +333,7 @@ namespaces (the directory rename happened early, never use `colony.*`).
   pause menu. The freed top-left corner belongs to the resource readout
   (`layout/reserved-top` :left widened 80 -> 140; colonist-bar wrap tests
   re-derived). A future Research/Schedule tab is one registry entry + pane.
-  (b) THE ICON SET: an `:icon` generator in `sim.render.artgen` (12x12 glyph
-  mask -> `drop-shade` -> pad -> `:ui`-family outline; a new `:steel` ramp
-  for tool heads) with 13 glyphs: 3 tabs + the 10 architect items whose
-  `:icon/*` ids the widgets ALREADY referenced with text fallback, so art
-  shipped as data (registry pins + graphics.edn). `:no-roof` = the house
-  glyph + a programmatic red slash. (c) PORTRAITS: `artgen/portrait`
-  (seeded skin ramp x hair ramp x gendered style pool, 14x14) is RUNTIME
-  art, not a pinned asset: `sim.render.portraits` derives a stable seed
-  from pawn identity (name/gender/age; Murmur3 is JVM-stable so saves keep
-  faces), rasterizes Pixmap->Texture once on the GL thread, caches BY SEED
-  (re-minted ids cannot wear stale faces), disposes with the window. The
-  colonist bar blits faces at a crisp 2x; initials stay as the fallback.
+  (b) icons: `sim.art.things/icons`, one `graphics/icon-*.png` each.
   Search + a top-right settings gear were folded into the Menu tab /
   parked (search needs a text-input widget).
 
@@ -714,24 +703,16 @@ old compiled loop body until `start!` respawns it.
   removed the window spawn / `(go!)`-reopens-window path, so the old "can we
   restart libGDX in one REPL session?" question no longer applies,
   window-life = process-life, and a fresh run is a fresh JVM.
-- **Sprite migration is DONE.** All three world layers draw 32rogues sprites
-  (`sim.render.sprites` preloads the sheets; cell maps transcribed from the
-  `.txt` files, validated by `sim.sprites-test`). The world-space selection box
-  is now DONE (see "Tile inspect + entity selection"). Terrain now renders a
-  per-terrain `:color` base + "(no bg)" detail sprite (bright, not the old dark
-  dungeon look); `:water` uses the real water tile from `animated-tiles.png`
-  (static frame). Not yet done: tile ANIMATION (a real-time frame-stepper for
-  the water/fire frames), autotiling for walls/edges (`autotiles.png`), and a
-  HUD font upgrade (default BitmapFont at 1.0, crisp but small; gdx-freetype
-  would give larger crisp text).
+- **Not yet drawn:** terrain ANIMATION (water is still), furniture, animals, weapons
+  in hand, and a UI font (default BitmapFont until `fonts/ui.ttf` lands).
 - **Terrain render perf: the FBO cache SHIPPED (LOD retired from the terrain
   path).** `sim.render.terrain-cache` renders terrain+fog into an offscreen
   FrameBuffer once (full bounds, full detail), regenerates mipmaps (clean
   far-zoom), and blits ONE quad per frame: O(1) AND full fidelity at every zoom.
   Invalidation is grid IDENTITY (the pathgrid trick: `tile/set-tile` returns a
-  new grid); a miss diffs the two grids and repaints only a 3x3 patch per changed
+  new grid); a miss diffs the two grids and repaints only a 5x5 patch per changed
   cell (`dirty-rects`), so mining shows within a frame. A cell's picture must
-  therefore read at most ONE cell out and never spill past its border. A new map,
+  therefore read at most TWO cells out and never spill past its border. A new map,
   a content reload or 256+ changes bake in full; a map-size change reallocs.
   Two-call API for the GL begin/end nesting rule: `ensure!` BEFORE the world
   batch begins, `draw` inside it. `sim.render.cull` + the terrain layer's
@@ -892,7 +873,15 @@ old compiled loop body until `start!` respawns it.
   Reads `ui/selected` + `ui/detail-tab`; CONSUMES tab-switch clicks (unlike the
   hover panel). Content comes from the pure `sim.detail`.
 - `src/sim/render/gdx.clj`: libGDX window, layer compositor, HUD draw, input wiring
-- `src/sim/render/sprites.clj`: 32rogues sheet loading + cached region lookup + cell maps
+- `src/sim/render/sprites.clj`: every graphic image, cut into cells and packed into an
+  atlas with repeated edges (no seams between joined walls); `draw-graphic!` is the
+  one blit, taking a map of what the caller knows (`:seed :links :count :now-ms ...`)
+- `src/sim/render/graphic.clj`: PURE: `cell-index`, `cell-seed`, `links`, `draw-rect`,
+  `facing-for`
+- `src/sim/render/{people,walls}.clj`: composed colonists (atlas pages; `tidy!` frees
+  textures BEFORE any batch begins); what a wall or rock cell joins to
+- `src/sim/look.clj` + `resources/defs/looks.edn`: what a colonist looks like
+- `src/sim/art/{ink,person,things,forge}.clj`: the drawing side, Java2D, no GL
 - `src/sim/render/terrain_cache.clj`: the FBO terrain cache: `ensure!` (alloc/
   re-render on grid-identity miss, BEFORE batch begin) + `draw` (blit one
   v-flipped quad). Owns a FrameBuffer + its own SpriteBatch in a defonce atom
@@ -943,12 +932,6 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/ground.clj`: PURE Phase A ground math: `jitter-color` (two-
   octave tint), `blend-edges` (grid-space compass; each renderer maps it to its
   own y-direction), `clutter-at` (seeded 0-2 decals/cell). Headless-tested.
-- `src/sim/render/{palette,gridfx,artgen,art_sheet}.clj`: the Art Forge (ramps,
-  grid transforms, seeded generators, contact sheet); registry + PNG writing
-  stay in `pixel_art.clj`. See the `pixel-art` skill for APIs + craft rules.
-- `src/sim/render/portraits.clj`: runtime colonist faces: stable identity seed
-  -> `artgen/portrait` grid -> Pixmap->Texture, cached by seed (GL thread);
-  `dispose!` from gdx. The one generator whose output is NOT a committed PNG.
 - `src/sim/ui/main_tabs.clj`: the bottom main-tab registry (Architect/Work/
   Menu) on the HUD bar; `sim.ui.build-menu` is its Architect flyout,
   `sim.ui.work-tab` its Work pane.
@@ -971,7 +954,7 @@ old compiled loop body until `start!` respawns it.
   real-time GL layer (16px early-out, 48x48 anchor window memo).
 - `dev/user.clj`: REPL helpers (`go!`/`halt!`/`restart!`, `status`,
   spawn-*, assign-*, log, `debug!`, `recache!`, `spawn-flora!`,
-  `set-clock!`/`time-of-day!`, `snap-ui!`, etc.)
+  `set-clock!`/`time-of-day!`, `snap-ui!`, `art!`, etc.)
 
 ## Planning docs convention
 
