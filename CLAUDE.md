@@ -688,8 +688,8 @@ old compiled loop body until `start!` respawns it.
   dynamic obstacles will nil it for a free recompute). Correct ONLY while the
   grid is NO LONGER static mid-walk: player-built walls are the first runtime
   walkability change, so *step-validation* is LIVE: before entering the next cell,
-  `walk-toward` checks it against the `sim.pathgrid` PathGrid and nils `:path` when
-  a wall has appeared, so the existing `(nil? path)` branch replans for FREE.
+  `walk-toward` checks it (and, for a diagonal, both corner cells) against the
+  `sim.pathgrid` PathGrid and nils `:path` when a wall has appeared, so the existing `(nil? path)` branch replans for FREE.
   Passability is the derived PathGrid (terrain + building blockers) that
   `find-path` and `sim.regions` both read. Do NOT add recompute-every-
   tick (A* is now the array-backed `java.util.PriorityQueue` implementation in
@@ -727,7 +727,10 @@ old compiled loop body until `start!` respawns it.
   FrameBuffer once (full bounds, full detail), regenerates mipmaps (clean
   far-zoom), and blits ONE quad per frame: O(1) AND full fidelity at every zoom.
   Invalidation is grid IDENTITY (the pathgrid trick: `tile/set-tile` returns a
-  new grid, so mining re-renders within a frame); a map-size change reallocs.
+  new grid); a miss diffs the two grids and repaints only a 3x3 patch per changed
+  cell (`dirty-rects`), so mining shows within a frame. A cell's picture must
+  therefore read at most ONE cell out and never spill past its border. A new map,
+  a content reload or 256+ changes bake in full; a map-size change reallocs.
   Two-call API for the GL begin/end nesting rule: `ensure!` BEFORE the world
   batch begins, `draw` inside it. `sim.render.cull` + the terrain layer's
   detail?/block params are KEPT (entity culling later; the cache passes
@@ -751,8 +754,9 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/simulation.clj`: the pure tick function + band-system defs/registration
 - `src/sim/schedule.clj`: tick-band scheduler: bucket math, the derived bucket
   index, the band→systems registry, `run`/`run*`, `reindex`
-- `src/sim/clock.clj`: the simulation clock (fixed-timestep tick driver);
-  `start!`/`stop!` (liveness), `pause!`/`resume!`/`toggle-pause!` (sim-time)
+- `src/sim/clock.clj`: the simulation clock (fixed-timestep tick driver), which
+  runs slow under overload rather than banking owed ticks;
+  `start!`/`stop!` (liveness, one stop flag PER thread), `pause!`/`resume!`/`toggle-pause!` (sim-time)
 - `src/sim/job.clj`: defmulti `advance`, haul phases, `assign` (+ `prime-path`:
   eager go-to pathing at assign time), job constructors, state predicates, and the
   FSM transitions (`mark-state`/`next-phase`/`mark-in-progress`). The gliding
