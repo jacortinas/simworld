@@ -80,7 +80,8 @@
       (let [tint (if (ready? b) ready-tint ghost-tint)]
         ;; 1. ghost the real sprite across every footprint cell.
         (doseq [[cx cy] (entity/footprint b)]
-          (sprites/draw-graphic-tinted! batch (:graphic b) (tile-anchor cx cy height ts) ts tint now-ms))
+          (sprites/draw-graphic! batch (:graphic b) (tile-anchor cx cy height ts) ts
+                                 {:now-ms now-ms :color tint}))
         ;; 2. a work-progress bar along the footprint's bottom row.
         (let [[ox oy]            (:pos b)
               [w _]              (:size b [1 1])

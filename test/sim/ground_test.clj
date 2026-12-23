@@ -104,8 +104,8 @@
 (deftest blend-edges-covers-all-four-sides-deterministically
   (let [g  (grid-of :water [1 0 :grass] [1 2 :grass] [0 1 :grass] [2 1 :grass])
         es (ground/blend-edges g 1 1)]
-    (is (= 4 (count es)) "water (0) is outranked on every side")
-    (is (= [:n :s :w :e] (mapv :dir es)) "in a fixed order")
+    (is (= [:n :s :w :e :nw-in :ne-in :sw-in :se-in] (mapv :dir es))
+        "water (0) is outranked on every side and rounded at every corner, in a fixed order")
     (is (= (ground/blend-edges g 1 1) (ground/blend-edges g 1 1)) "and repeatably"))
   (testing "out-of-bounds neighbors never contribute"
     (is (= [] (ground/blend-edges (tile/make-grid 1 1 :water) 0 0)))))
@@ -197,13 +197,24 @@
             "adjacent windows drift, they do not jump")))))
 
 (deftest flower-reads-the-nectar-flag-not-the-id
-  (testing "the shipped nectar decals are exactly the blooms and the wildflowers"
-    (is (= #{:clutter/bloom-white :clutter/bloom-yellow :clutter/bloom-pink
-             :clutter/flower-pink :clutter/flower-white}
+  (testing "the shipped nectar decals are exactly the blooms"
+    (is (= #{:clutter/bloom-white :clutter/bloom-yellow :clutter/bloom-pink}
            (into #{} (filter ground/flower?) (defs/ids :graphic)))))
   (testing "tufts and pebbles bear no nectar"
-    (is (not (ground/flower? :clutter/tuft-a)))
-    (is (not (ground/flower? :clutter/pebble-a))))
+    (is (not (ground/flower? :clutter/tuft)))
+    (is (not (ground/flower? :clutter/pebble))))
   (testing "an unknown id degrades to false, like every use-time content read"
     (is (not (ground/flower? :clutter/no-such-thing)))
     (is (not (ground/flower? nil)))))
+
+(deftest blend-edges-round-the-corners
+  (testing "a higher terrain touching only diagonally creeps in at that corner"
+    (is (= [:nw] (map :dir (ground/blend-edges (grid-of :dirt [0 0 :grass]) 1 1))))
+    (is (= [:se] (map :dir (ground/blend-edges (grid-of :dirt [2 2 :grass]) 1 1)))))
+  (testing "a side that already brings it over makes the corner redundant"
+    (is (= [:n] (map :dir (ground/blend-edges (grid-of :dirt [0 0 :grass] [1 0 :grass]) 1 1)))))
+  (testing "the same terrain on both sides rounds the corner between them off"
+    (is (= [:n :w :nw-in] (map :dir (ground/blend-edges (grid-of :dirt [1 0 :grass] [0 1 :grass]) 1 1)))))
+  (testing "lower terrain is painted first, so the highest ends on top"
+    (is (= [:gravel :grass]
+           (map :terrain (ground/blend-edges (grid-of :dirt [1 0 :grass] [2 1 :gravel]) 1 1))))))

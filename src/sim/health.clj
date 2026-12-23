@@ -27,6 +27,7 @@
    [sim.defs     :as defs]
    [sim.entity   :as entity]
    [sim.events   :as events]
+   [sim.look :as look]
    [sim.log      :as log]
    [sim.rng      :as rng]
    [sim.schedule :as schedule]))
@@ -195,7 +196,8 @@
                  (entity/update-entity world item-id assoc :carried-by nil :pos pos)
                  world)
         corpse (assoc (entity/make-item :corpse pos 1)
-                      :name (str "Corpse of " (:name pawn "colonist")))]
+                      :name (str "Corpse of " (:name pawn "colonist"))
+                      :look (look/of pawn))]          ; still recognizably them
     (-> world
         (entity/remove-entity pid)
         (entity/add-entity corpse)

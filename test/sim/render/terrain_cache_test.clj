@@ -7,6 +7,7 @@
    [sim.fog                  :as fog]
    [sim.render.ground        :as ground]
    [sim.render.terrain-cache :as cache]
+   [sim.render.walls         :as walls]
    [sim.tile                 :as tile]))
 
 (defn- rock-grid
@@ -22,7 +23,9 @@
   [(tile/tile-at grid x y)
    (ground/blend-edges grid x y)
    (ground/clutter-at 7 grid x y)
-   (fog/fogged? grid x y)])
+   (walls/ground-links grid x y)
+   (fog/fogged? grid x y)
+   (ground/incoming (fn [nx ny] (when (fog/fogged? grid nx ny) true)) x y)])
 
 (deftest dirty-rects-cover-every-cell-that-looks-different
   (let [g (rock-grid)]

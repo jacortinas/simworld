@@ -92,30 +92,24 @@
                                       ::growth-rate ::reproduce-chance ::reproduce-radius ::crowd-limit ::sprout-growth ::yield ::work-to-chop]))
 
 ;; --- graphic defs: sprite selection as content (the render-side axis) ---
-(s/def ::cell        (s/tuple keyword? nat-int? nat-int?))   ; [sheet col row]
 (s/def ::image       string?)
 (s/def ::draw-size   (s/tuple (s/and number? pos?) (s/and number? pos?)))
 (s/def ::draw-offset (s/tuple number? number?))
-(s/def ::frames      (s/and int? pos?))
+(s/def ::grid        (s/tuple pos-int? pos-int?))        ; [cols rows] of equal cells in the image
+;; How one of those cells is chosen (sim.render.graphic/cell-index).
+(s/def ::pick        #{:seed :links :stack :time})
 (s/def ::fps         (s/and number? pos?))
-(s/def ::anim        (s/keys :req-un [::frames ::fps]))
-(s/def ::directional boolean?)
 ;; Does this decal bear nectar? The ambient-life layer (sim.render.particles)
 ;; anchors butterflies at :nectar? clutter, so which art attracts them is
 ;; CONTENT, not a naming convention baked into render code.
 (s/def ::nectar?     boolean?)
 (s/def ::graphic     keyword?)                  ; a thing/terrain def's graphic ref
-(s/def ::facing-src  (s/keys :opt-un [::cell ::image]))
-(s/def ::facings     (s/map-of #{:up :down :left :right} ::facing-src))
-
-(defn- one-source?
-  "A graphic names exactly one base source: :cell xor :image."
-  [m] (= 1 (count (keep #(get m %) [:cell :image]))))
+(s/def ::facings     (s/map-of #{:south :east :north :west} (s/keys :req-un [::image])))
 
 (s/def ::graphic-entry
-  (s/and (s/keys :opt-un [::cell ::image ::draw-size ::draw-offset
-                          ::anim ::directional ::facings ::nectar?])
-         one-source?))
+  (s/and (s/keys :req-un [::image]
+                 :opt-un [::draw-size ::draw-offset ::grid ::pick ::fps ::facings ::nectar?])
+         #(= (contains? % :grid) (contains? % :pick))))   ; a grid needs a chooser, and only a grid does
 
 ;; --- pawn-generation content: names, traits, skills, backstories (sim.pawngen) ---
 (s/def ::names      (s/coll-of string? :kind vector? :min-count 1))
@@ -170,6 +164,22 @@
 (s/def ::incident-entry
   (s/keys :req-un [::label] :opt-un [::weight ::duration ::stacks]))
 
+;; --- looks: the parts and colors a colonist is composed from (sim.look rolls,
+;; sim.art.person draws). Path strings are checked by the art tests, not here.
+(s/def ::layer  keyword?)
+(s/def ::rgb    (s/tuple (s/int-in 0 256) (s/int-in 0 256) (s/int-in 0 256)))
+(s/def ::gender #{:male :female})
+(s/def ::widths (s/tuple pos? pos? pos?))
+(s/def ::marks  (s/or :part (s/coll-of vector?) :garment (s/map-of #{:south :east :north} (s/coll-of vector?))))
+(s/def ::shape  string?)
+(s/def ::view   (s/or :path string? :drawing (s/keys :opt-un [::shape ::marks])))
+(s/def ::south  ::view)
+(s/def ::east   ::view)
+(s/def ::north  ::view)
+(s/def ::look-entry
+  (s/keys :req-un [::layer]
+          :opt-un [::weight ::gender ::rgb ::widths ::marks ::south ::east ::north]))
+
 (def ^:private entry-spec
   "Category -> the spec each of its entries must satisfy."
   {:terrain   ::terrain-entry
@@ -186,7 +196,8 @@
    :incident    ::incident-entry
    :letter    ::letter-entry
    :body      ::body-entry
-   :hediff    ::hediff-entry})
+   :hediff    ::hediff-entry
+   :look      ::look-entry})
 
 ;; ---------------------------------------------------------------------------
 ;; Default content sources. Category -> ordered resource paths; later files win
@@ -208,7 +219,8 @@
    :incident    ["defs/incidents.edn"]
    :letter      ["defs/letters.edn"]
    :body      ["defs/bodies.edn"]
-   :hediff    ["defs/hediffs.edn"]})
+   :hediff    ["defs/hediffs.edn"]
+   :look      ["defs/looks.edn"]})
 
 (def ^:const ^:private default-decay
   "Fallback decay rate for a need lacking a def (keeps decay graceful, never 0)."
@@ -334,6 +346,11 @@
    Used by sim.pawngen to enumerate/filter a category (e.g. backstories by slot)."
   [category]
   (get @db category))
+
+(defn look
+  "Colonist part or color `k` (sim.look), or nil."
+  [k]
+  (get-in @db [:look k]))
 
 (defn name-pool
   "Name pool `k` (:male/:female/:family) -> {:names [...]}, or nil."

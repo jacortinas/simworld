@@ -4,10 +4,7 @@
    the fastest read in the whole UI: how many colonists are there, and is any of
    them in trouble.
 
-   Chips first, PORTRAITS later. Everything except the face is portrait-agnostic
-   (geometry, wrapping, hit-testing, tinting, click routing), and the face is one
-   private fn: `draw-face!` writes initials today and blits a head-crop region
-   tomorrow, with nothing else changing. That is the whole seam.
+   A chip shows the colonist's own face: the head of the sprite walking the map.
 
    Reads, all of them already defined elsewhere so the bar can never disagree
    with the sim: (mental/mood-band (mood/mood ...)) for the tint,
@@ -28,7 +25,7 @@
    [sim.health     :as health]
    [sim.mental     :as mental]
    [sim.mood       :as mood]
-   [sim.render.portraits :as portraits]
+   [sim.render.people :as people]
    [sim.screens    :as screens]
    [sim.ui-state   :as ui]
    [sim.ui.alert-stack :as alert-stack]
@@ -45,6 +42,7 @@
 (def ^:const chip-w 58)
 (def ^:const chip-h 34)
 (def ^:const ^:private pip 6)         ; state marker, top-right corner of a chip
+(def ^:const ^:private face-size 30.0)
 (def ^:const ^:private meter-h 3)     ; mood fraction bar along the chip bottom
 
 (defn initials
@@ -147,18 +145,14 @@
 ;; --- GL edge ---------------------------------------------------------------
 
 (defn- draw-face!
-  "The portrait seam, now FILLED: a generated head (sim.render.portraits,
-   deterministic from the pawn's identity) blitted at 2x, centered. The
-   initials remain as the fallback for a pawn the generator cannot face (it
-   cannot happen today, but a face seam that can crash the bar is worse than
-   two letters)."
+  "The colonist's own head (sim.render.people), or their initials for the frame or
+   two before it has been composed."
   [^SpriteBatch batch ^BitmapFont font [x y w h] pawn]
-  (if-let [^TextureRegion region (try (portraits/region-for pawn) (catch Exception _ nil))]
-    (let [s  28.0                                  ; 14px sprite at a crisp 2x
-          ix (+ (double x) (/ (- (double w) s) 2.0))
-          iy (+ (double y) (/ (- (double h) s) 2.0))]
+  (if-let [^TextureRegion region (people/face pawn)]
+    (let [s  face-size
+          ix (+ (double x) (/ (- (double w) s) 2.0))]
       (.setColor batch Color/WHITE)
-      (.draw batch region (float ix) (float iy) (float s) (float s)))
+      (.draw batch region (float ix) (float (+ (double y) meter-h 1.0)) (float s) (float s)))
     (let [s   (initials (:name pawn))
           cap (.getCapHeight font)
           tw  (.width (GlyphLayout. font s))]

@@ -32,7 +32,7 @@
    [sim.ui.hud        :as hud]
    [sim.world         :as world]
    [sim.render.fonts     :as fonts]
-   [sim.render.portraits :as portraits]
+   [sim.render.people    :as people]
    [sim.render.sprites   :as sprites])
   (:import
    (com.badlogic.gdx ApplicationAdapter Gdx Input$Keys)
@@ -45,7 +45,8 @@
 
 ;; Single source of truth for pixels-per-tile. Public so REPL helpers
 ;; (user/look-at!) and the sprite layers reference it instead of re-hardcoding.
-;; 32 = native 32rogues cell size, so sprites draw 1:1 at zoom 1.0.
+;; Art is drawn at 64 px per tile (sim.art.ink), so it stays sharp zoomed in to 0.5
+;; and on a 2x display.
 (def ^:const tile-size  32)
 (def ^:const ^:private screen-w   800)
 (def ^:const ^:private screen-h   600)
@@ -80,7 +81,7 @@
         ;; has bound the OpenGL context to this thread.
         (reset! batch (SpriteBatch.))
         (reset! pixel (hud/make-pixel-texture))
-        (sprites/load!)                 ; preload the 32rogues sheets (GL thread)
+        (sprites/load!)                 ; pack every image (GL thread)
         ;; Fonts: three FreeType-rasterized sizes owned by sim.render.fonts.
         ;; The atom here caches only the :body handle, so every existing widget
         ;; signature (^BitmapFont font) is untouched; widgets that want another
@@ -150,7 +151,7 @@
         ;; exits; in the REPL it just halts ticking and leaves the session up.
         (clock/stop!)
         (sprites/dispose!)
-        (portraits/dispose!)   ; runtime-generated face textures
+        (people/dispose!)
         ;; sim.render.fonts owns all three fonts; disposing @font here too would
         ;; double-free the :body handle.
         (fonts/dispose!)

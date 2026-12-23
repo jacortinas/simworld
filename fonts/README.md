@@ -20,5 +20,5 @@ Two rules worth knowing before picking one:
 The one tuning knob is the atlas filter (Nearest by default). If a smooth face
 reads jagged, switch both filters to Linear in `sim.render.fonts`.
 
-This directory sits at the repo root next to `32rogues/` and `graphics/`, which
+This directory sits at the repo root next to `graphics/`, which
 is where libGDX's `internal` file resolution looks first.

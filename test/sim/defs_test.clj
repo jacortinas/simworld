@@ -134,47 +134,23 @@
          (defs/load-sources! {:thing [{:bad {:ticker-type :never}}]})))))
 
 (deftest graphic-lookup-returns-entry
-  (testing "an image-source graphic resolves to its entry"
-    (is (= "graphics/colonist.png" (:image (defs/graphic :colonist))))
-    (is (true? (:directional (defs/graphic :colonist)))))
-  (testing "the animated water graphic carries a cell source and anim data"
-    (is (= [:animated 0 10] (:cell (defs/graphic :water))))
-    (is (= {:frames 11 :fps 6} (:anim (defs/graphic :water)))))
+  (is (= "graphics/tree.png" (:image (defs/graphic :tree))))
+  (is (= :time (:pick (defs/graphic :campfire))))
   (testing "an unknown graphic is nil (the render path degrades, never throws)"
     (is (nil? (defs/graphic :no-such-graphic)))))
 
-(deftest graphics-load-and-validate
-  (testing "the bundled registry includes the :graphic category"
-    (is (contains? (defs/load!) :graphic)))
-  (testing "every shipped terrain/entity graphic id is present"
-    (is (= #{:grass :dirt :gravel :stone :wall :water
-             :colonist :tree :wood :rock :apple :door
-             :sunflower :campfire :campfire-b :campfire-c}
-           (into #{} (remove namespace) (defs/ids :graphic)))))
-  (testing "art that a system selects by CATEGORY is namespaced, so the consuming
-            table (terrain :clutter, the ambient layer's frames) references stable
-            ids while the art behind them is free to change"
-    (is (= #{:clutter/tuft-a :clutter/tuft-b
-             :clutter/bloom-white :clutter/bloom-yellow :clutter/bloom-pink
-             :clutter/pebble-a :clutter/pebble-b
-             :clutter/flower-pink :clutter/flower-white}
-           (into #{} (filter (comp #{"clutter"} namespace)) (defs/ids :graphic))))
-    (is (= #{:flora/wildflower-yellow :flora/wildflower-pink}
-           (into #{} (filter (comp #{"flora"} namespace)) (defs/ids :graphic))))
-    (is (= #{:ambient/butterfly-a :ambient/butterfly-b
-             :ambient/smoke-a :ambient/smoke-b :ambient/smoke-c}
-           (into #{} (filter (comp #{"ambient"} namespace)) (defs/ids :graphic))))))
-
 (deftest load-rejects-malformed-graphic-entry
-  (testing "a graphic with both :cell and :image fails (exactly one source)"
-    (is (thrown-with-msg?
-         clojure.lang.ExceptionInfo #"(?i)graphic"
-         (defs/load-sources! {:graphic [{:bad {:cell [:tiles 0 0] :image "x.png"}}]}))))
-  (testing "a graphic with neither source fails"
-    (is (thrown-with-msg?
-         clojure.lang.ExceptionInfo #"(?i)graphic"
-         (defs/load-sources! {:graphic [{:bad {:draw-size [1 1]}}]}))))
-  (testing "a non-positive :draw-size fails"
-    (is (thrown-with-msg?
-         clojure.lang.ExceptionInfo #"(?i)graphic"
-         (defs/load-sources! {:graphic [{:bad {:image "x.png" :draw-size [0 1]}}]})))))
+  (doseq [[why bad] {"no image"                     {:draw-size [1 1]}
+                     "a non-positive :draw-size"    {:image "x.png" :draw-size [0 1]}
+                     "a grid with nothing to pick"  {:image "x.png" :grid [4 1]}
+                     "a pick with no grid"          {:image "x.png" :pick :seed}
+                     "an unknown pick"              {:image "x.png" :grid [4 1] :pick :whim}}]
+    (testing why
+      (is (thrown-with-msg?
+           clojure.lang.ExceptionInfo #"(?i)graphic"
+           (defs/load-sources! {:graphic [{:bad bad}]}))))))
+
+(deftest load-rejects-malformed-look-entry
+  (doseq [bad [{:rgb [1 2 3]} {:layer :skin :rgb [1 2 300]} {:layer :hair :gender :robot}]]
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"(?i)look"
+                          (defs/load-sources! {:look [{:bad bad}]})))))

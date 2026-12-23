@@ -117,8 +117,8 @@
     (is (contains? (entity/make-item :stone [0 0]) :carried-by))))
 
 (deftest make-thing-copies-the-graphic-ref
-  (testing "a constructed pawn carries its thing-def's :graphic id"
-    (is (= :colonist (:graphic (entity/make-pawn "Riker" [0 0])))))
+  (testing "a pawn has none: it is drawn from its look"
+    (is (nil? (:graphic (entity/make-pawn "Riker" [0 0])))))
   (testing "items copy their own graphic, independent of material"
     (is (= :apple (:graphic (entity/make-item :food [1 1]))))
     (is (= :rock  (:graphic (entity/make-item :stone [1 1])))))

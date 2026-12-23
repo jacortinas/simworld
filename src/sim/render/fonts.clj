@@ -44,7 +44,7 @@
 
 (def ^:const font-path
   "Where the UI face is expected. Loose art lives at the REPO ROOT next to
-   32rogues/ and graphics/, not under resources/, so this resolves working-dir
+   graphics/, not under resources/, so this resolves working-dir
    relative through Gdx.files/internal."
   "fonts/ui.ttf")
 

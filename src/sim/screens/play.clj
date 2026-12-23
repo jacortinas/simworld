@@ -47,6 +47,7 @@
    [sim.ui.detail-pane                  :as detail-pane]
    [sim.ui.inspect-panel                :as inspect-panel]
    [sim.render.cull                     :as cull]
+   [sim.render.people                   :as people]
    [sim.render.terrain-cache            :as terrain-cache]
    [sim.render.layers.zones             :as zones-layer]
    [sim.render.layers.chop-overlay      :as chop-overlay-layer]
@@ -112,6 +113,7 @@
     ;; cull/LOD computation that used to live here. ensure! must run BEFORE the
     ;; world batch begins (the FBO render pass owns the GL target).
     (terrain-cache/ensure! world tile-size pixel)
+    (people/tidy!)                    ; frees textures, so also before any batch
     ;; --- Sync world cam from ui-state data, then draw world layers ---
     (.set (.position world-cam) (float (:x cam)) (float (:y cam)) (float 0.0))
     (set! (.zoom world-cam) (float (:zoom cam)))
@@ -130,7 +132,7 @@
     (roof-designation-layer/draw world batch tile-size pixel)
     ;; Ground items stay a FLAT layer below the bodies: an item lies on the floor
     ;; and has no silhouette to occlude with (see sim.render.zsort).
-    (items-layer/draw world batch tile-size bounds now-ms)
+    (items-layer/draw world batch tile-size bounds)
     ;; The depth-sorted bodies: pawns, flora and built structures in ONE pass,
     ;; far-to-near, so a tall plant occludes what stands behind it. The sort runs
     ;; once per frame and feeds two passes: shadows first (so a blob can never

@@ -11,9 +11,8 @@
    open-ticks and the floor shows through behind it. The retract axis and the
    sprite facing follow the door's orientation (sim.door/orientation, read from
    the flanking walls): a horizontal-wall door is face-on and slides along X, a
-   vertical-wall door is a strip sliding along Y. The facing selects the right
-   sprite once the :door graphic gains :facings art; today it degrades to the
-   single placeholder. Walls draw at full size.
+   vertical-wall door is a strip sliding along Y. Walls join their neighbours
+   (sim.render.walls).
 
    Watchpoint: a multi-cell building draws all of its footprint cells at ONE sort
    position (its anchor). Correct while structures are one tile tall; if tall
@@ -21,7 +20,8 @@
   (:require
    [sim.door           :as door]
    [sim.entity         :as entity]
-   [sim.render.sprites :as sprites])
+   [sim.render.sprites :as sprites]
+   [sim.render.walls   :as walls])
   (:import
    (com.badlogic.gdx.graphics.g2d SpriteBatch)))
 
@@ -46,14 +46,16 @@
       ;; retracting along the door's orientation axis with its facing; the
       ;; whole gate opens in unison (one :open). Fully open -> nothing.
       (let [[facing axis] (if (= :vertical (door/orientation world b))
-                            [:left :y]      ; vertical: strip, slides on Y
-                            [:down :x])     ; horizontal: face-on, slides on X
+                            [:east :y]      ; vertical: strip, slides on Y
+                            [:south :x])     ; horizontal: face-on, slides on X
             keep          (- 1.0 (door/open-fraction b))]
         (doseq [[cx cy] (entity/footprint b)]
           (let [[px py] (tile-anchor cx cy height ts)]
             (sprites/draw-graphic-clipped! batch (:graphic b) px py ts
-                                           keep axis facing now-ms))))
+                                           keep axis facing))))
       ;; wall/structure: tile the sprite across every footprint cell, so a
       ;; multi-cell building fills all of its tiles.
       (doseq [[cx cy] (entity/footprint b)]
-        (sprites/draw-graphic! batch (:graphic b) (tile-anchor cx cy height ts) ts now-ms)))))
+        (sprites/draw-graphic! batch (:graphic b) (tile-anchor cx cy height ts) ts
+                               {:now-ms now-ms
+                                :links  (when (walls/joins? (:graphic b)) (walls/links world cx cy))})))))

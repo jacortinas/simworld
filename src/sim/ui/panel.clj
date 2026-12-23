@@ -278,10 +278,10 @@
   "The TextureRegion for UI icon `graphic-id`, or nil when the graphic (or its
    art) does not resolve. nil is the caller's cue to fall back to a text label,
    which is what lets icon art arrive one piece at a time without the UI ever
-   breaking."
+   breaking. An item shows as a full pile, which reads best small."
   ^TextureRegion [graphic-id now-ms]
   (when graphic-id
-    (some-> (defs/graphic graphic-id) (sprites/graphic-region :down now-ms))))
+    (some-> (defs/graphic graphic-id) (sprites/graphic-region {:now-ms now-ms :count 99}))))
 
 (defn icon!
   "Blit `region` centered in `rect`, inset so it does not touch the border."

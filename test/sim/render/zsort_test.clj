@@ -130,12 +130,12 @@
       (is (< (Math/abs (- (+ x (/ w 2.0)) (+ cell-x (/ (double ts) 2.0)))) 1.0e-9)))
     (testing "at the cell's base, never below it and never past its middle"
       (is (<= cell-y y (+ cell-y (/ (double ts) 2.0))))))
-  (testing "a 2-wide graphic casts a proportionally wider shadow; a 1x2 (tall)
+  (testing "a 2-wide graphic casts a proportionally wider shadow; a tall
             one does NOT, since height grows away from the ground"
     (let [base (entity/make-pawn "P" [3 5])
           w-of (fn [g] (nth (zsort/shadow-rect (assoc base :graphic g) ts gh) 2))]
-      ;; :sunflower is 1 wide x 2 tall, :colonist is 1x1
-      (is (= (w-of :colonist) (w-of :sunflower)))))
+      ;; :sunflower is 0.8 wide x 1.6 tall, a plain item 1x1
+      (is (< (Math/abs (- (* 0.8 (double (w-of :rock))) (double (w-of :sunflower)))) 1.0e-9))))
   (testing "the rect follows a glider: mid-segment its x is strictly between the
             from- and to-cells"
     (let [at    (fn [pos] (first (zsort/shadow-rect (entity/make-pawn "P" pos) ts gh)))

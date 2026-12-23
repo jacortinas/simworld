@@ -106,8 +106,8 @@
   "Terrain edge blending: over each cell, a fade band per incoming fringe
    (sim.render.ground/blend-edges), tinted with the NEIGHBOR's jittered color so
    the band matches the ground it extends. Java2D gets a GradientPaint from
-   `fringe-alpha` at the shared border to fully transparent inward, which is the
-   same falloff the GL path samples out of its alpha-ramp texture. A separate
+   `fringe-alpha` at the shared border to fully transparent inward, a
+   plain stand-in for the ragged masks the GL path uses, on the four sides only. A separate
    pass over the whole grid, mirroring the GL layer's sub-pass order (fringes
    over ALL base fills, under any detail)."
   [^java.awt.Graphics2D g world ts height]
@@ -118,7 +118,8 @@
         depth (max 1 (long (* ts (double ground/fringe-depth))))]
     (dotimes [y height]
       (dotimes [x width]
-        (doseq [{:keys [dir cell terrain]} (ground/blend-edges grid x y)]
+        (doseq [{:keys [dir cell terrain]} (ground/blend-edges grid x y)
+              :when (#{:n :s :w :e} dir)]
           (let [[nx ny] cell
                 rgb     (ground/jitter-color seed nx ny (tile/terrain-color terrain)
                                              (boolean (:mottle? (defs/terrain terrain))))

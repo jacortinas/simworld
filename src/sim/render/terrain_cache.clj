@@ -10,7 +10,7 @@
    returns a NEW grid map, so (identical? grid cached-grid) is false exactly
    when terrain changed and never otherwise. On a miss the two grids are diffed
    and only the cells around each change are repainted (`dirty-rects`), so mining
-   costs a 3x3 patch, not the whole map. Rock fog is a pure function of the SAME
+   costs a small patch, not the whole map. Rock fog is a pure function of the SAME
    grid, so it bakes into the same texture under the same key.
 
    TWO-CALL API (the begin/end nesting gotcha): `ensure!` re-renders on a miss
@@ -24,10 +24,10 @@
    texture is then sampled upside down by SpriteBatch convention, so the blit
    goes through a TextureRegion flipped vertically, net flip identity.
 
-   Water renders its frame-0 tile into the cache, which matches the live
-   layer's current static-frame behavior; if terrain animation ever ships,
-   animated cells must move OFF the cached path (or the cache re-keys on the
-   frame)."
+   Baked at tile-size (32) px per tile, half the density of the objects standing on
+   it: a 250 x 250 map is already 8000 px square, and the ground is meant to stay
+   soft behind the things that matter. Terrain is static here; if it ever animates,
+   those cells must move OFF the cached path (or the cache re-keys on the frame)."
   (:require
    [sim.render.ground         :as ground]
    [sim.render.layers.fog     :as fog]
@@ -68,15 +68,18 @@
    save) one full bake is simpler and no slower."
   256)
 
+(def ^:const ^:private reach "How many cells out a cell's picture looks." 2)
+
 (defn dirty-rects
   "Pure: the inclusive [x0 y0 x1 y1] cell rects to repaint so a texture baked from
    grid `old` matches grid `new`, one per changed cell, or nil when only a full
    bake will do (no comparable old grid, or more than max-patches changes).
 
-   Each rect is the changed cell plus its 8 neighbors, clamped to the map. That is
-   exact, not a guess: a cell's picture reads at most one cell out (edge fringes
-   look at the 4 neighbors, rock fog at 8), and nothing painted for a cell spills
-   past its own border, so repainting a rect never disturbs the cells around it."
+   Each rect is the changed cell and everything within `reach`, clamped to the map.
+   That is exact, not a guess: fringes and rock joins look one cell out, and a rock
+   face looks two (is my neighbor fogged, which asks ITS neighbors). Nothing painted
+   for a cell spills past its own border, so repainting a rect never disturbs the
+   cells around it."
   [old new]
   (let [w (long (:width new)) h (long (:height new))]
     (when (and (map? old) (= w (:width old)) (= h (:height old)))
@@ -92,8 +95,8 @@
             :else
             (let [x (rem i w) y (quot i w)]
               (recur (inc i)
-                     (conj rects [(max 0 (dec x)) (max 0 (dec y))
-                                  (min (dec w) (inc x)) (min (dec h) (inc y))])))))))))
+                     (conj rects [(max 0 (- x reach)) (max 0 (- y reach))
+                                  (min (dec w) (+ x reach)) (min (dec h) (+ y reach))])))))))))
 
 (defn- render!
   "Paint terrain + fog for `world` into the cache's FBO over each of `rects` (full
@@ -114,13 +117,17 @@
       (.glClearColor Gdx/gl 0.0 0.0 0.0 1.0)
       (.glClear Gdx/gl GL20/GL_COLOR_BUFFER_BIT))
     (.setProjectionMatrix batch (.combined cam))
+    ;; Leave the target's alpha at 1. The default blend also mixes alpha, so every
+    ;; soft mark would thin the ground and let the window's clear color through.
+    (.setBlendFunctionSeparate batch GL20/GL_SRC_ALPHA GL20/GL_ONE_MINUS_SRC_ALPHA
+                               GL20/GL_ZERO GL20/GL_ONE)
     (.begin batch)
     (doseq [bounds (or rects [[0 0 (dec (long (:width grid))) (dec (long (:height grid)))]])]
       (.setColor batch Color/WHITE)
-      (terrain/draw world batch tile-size pixel 0 bounds true 1)
+      (terrain/draw world batch tile-size pixel bounds true 1)
       ;; clutter sits ON the ground but UNDER the fog: a decal that grew where a
       ;; mountain now stands stays buried with everything else in that rock.
-      (terrain/draw-clutter world batch tile-size 0 bounds)
+      (terrain/draw-clutter world batch tile-size bounds)
       (fog/draw world batch tile-size pixel bounds))
     (.end batch)
     (.end fbo)

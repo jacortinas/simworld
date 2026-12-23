@@ -1,0 +1,278 @@
+;; The parts and colors a colonist is composed from (sim.look rolls, sim.art.person
+;; draws). Content: add an entry and new colonists can wear it.
+;;
+;; :layer   which slot the entry fills.  :weight how often it is picked (default 1).
+;; :gender  restrict it to :male or :female.
+;; Canvas: 128 units wide. The head spans y 17-67 around x 64, the feet are at 117.
+;; Negative y is fine (tall hair, hats). Facings: :south (toward us), :east, :north;
+;; west is east mirrored. A facing is a path string, or {:shape path :marks [...]}.
+;; Marks, drawn in the part's own color pushed toward ink (or toward light when
+;; negative):  [:line path width strength]  [:fill path strength]  [:dot x y rx ry strength]
+;; An entry with no facings is "none" (bald, bare-headed).
+{;; ---- bodies: half-widths [shoulder waist hip] -----------------------------------
+ :body/average {:layer :body :gender :male   :weight 5 :widths [25 21 20]}
+ :body/slender {:layer :body :gender :female :weight 5 :widths [21 16 21]}
+ :body/thin    {:layer :body :weight 2 :widths [18 15 16]}
+ :body/hulk    {:layer :body :gender :male :weight 2 :widths [33 27 24]}
+ :body/stout   {:layer :body :weight 2 :widths [28 33 30]}
+
+ ;; ---- heads -----------------------------------------------------------------------
+ :head/round  {:layer :head :weight 3
+               :south "M64 17 C80 17 87 28 87 42 C87 57 77 67 64 67 C51 67 41 57 41 42 C41 28 48 17 64 17 Z"
+               :east  "M62 17 C78 17 85 28 85 37 C85 41 90 45 88 48 C87 50 84 49 84 51 C83 61 75 67 65 67 C50 67 42 57 42 42 C42 28 48 17 62 17 Z"}
+ :head/narrow {:layer :head :weight 2
+               :south "M64 16 C78 16 84 27 84 41 C84 55 75 69 64 69 C53 69 44 55 44 41 C44 27 50 16 64 16 Z"
+               :east  "M62 16 C77 16 83 27 83 37 C83 41 89 46 87 49 C86 51 82 50 82 52 C81 63 75 69 67 69 C52 69 43 56 43 41 C43 27 48 16 62 16 Z"}
+ :head/square {:layer :head :gender :male :weight 2
+               :south "M64 17 C82 17 87 27 87 40 C87 51 86 60 78 66 C72 69 56 69 50 66 C42 60 41 51 41 40 C41 27 46 17 64 17 Z"
+               :east  "M62 17 C79 17 85 27 85 37 C85 41 91 45 89 49 C88 51 85 50 85 53 C86 62 80 68 70 68 C52 68 42 58 42 42 C42 27 47 17 62 17 Z"}
+ :head/heart  {:layer :head :gender :female :weight 2
+               :south "M64 17 C80 17 88 27 87 40 C86 54 73 69 64 69 C55 69 42 54 41 40 C40 27 48 17 64 17 Z"
+               :east  "M62 17 C78 17 85 27 85 37 C85 41 89 45 87 48 C86 50 83 49 83 51 C82 61 74 69 67 68 C52 67 42 56 42 42 C42 28 48 17 62 17 Z"}
+
+ ;; ---- faces: marks only, in the skin color --------------------------------------
+ :face/plain  {:layer :face :weight 3
+               :south {:marks [[:dot 55 45 2.7 3.6 1.0] [:dot 73 45 2.7 3.6 1.0]
+                               [:line "M50 38 Q54 36 59 38" 2.4 0.6] [:line "M69 38 Q74 36 78 38" 2.4 0.6]
+                               [:line "M66 48 Q68 52 64 53" 2.2 0.34] [:line "M59 59 Q64 61 69 59" 2.4 0.5]]}
+               :east  {:marks [[:dot 77 44 2.5 3.6 1.0] [:line "M72 37 Q77 35 81 37" 2.4 0.6]
+                               [:line "M75 59 Q79 60 82 58" 2.4 0.5] [:line "M58 44 Q53 42 54 48 Q56 53 60 50" 2.2 0.34]]}}
+ :face/stern  {:layer :face :weight 0.7
+               :south {:marks [[:dot 55 45 2.6 3.0 1.0] [:dot 73 45 2.6 3.0 1.0]
+                               [:line "M49 37 L60 40" 3.2 0.72] [:line "M79 37 L68 40" 3.2 0.72]
+                               [:line "M66 48 Q68 53 63 53" 2.4 0.36] [:line "M58 60 L70 60" 2.4 0.52]]}
+               :east  {:marks [[:dot 77 44 2.4 3.0 1.0] [:line "M71 36 L82 39" 3.2 0.72]
+                               [:line "M75 60 L82 60" 2.4 0.52] [:line "M58 44 Q53 42 54 48 Q56 53 60 50" 2.2 0.34]]}}
+ :face/soft   {:layer :face :weight 2
+               :south {:marks [[:dot 55 46 3.0 3.9 1.0] [:dot 73 46 3.0 3.9 1.0]
+                               [:dot 54 44.6 1.0 1.1 -0.9] [:dot 72 44.6 1.0 1.1 -0.9]
+                               [:line "M50 41 Q54 38 60 41" 2.2 0.75] [:line "M68 41 Q74 38 78 41" 2.2 0.75]
+                               [:line "M65 50 Q66 53 63 53" 2.0 0.3] [:line "M60 59 Q64 62 68 59" 2.6 0.45]]}
+               :east  {:marks [[:dot 77 45 2.8 3.9 1.0] [:dot 78 43.6 1.0 1.1 -0.9]
+                               [:line "M72 40 Q77 37 82 40" 2.2 0.75] [:line "M75 59 Q79 61 82 58" 2.6 0.45]
+                               [:line "M58 44 Q53 42 54 48 Q56 53 60 50" 2.2 0.34]]}}
+ :face/weary  {:layer :face :weight 1
+               :south {:marks [[:dot 55 46 2.6 2.9 1.0] [:dot 73 46 2.6 2.9 1.0]
+                               [:line "M50 40 Q54 39 59 41" 2.6 0.6] [:line "M69 41 Q74 39 78 40" 2.6 0.6]
+                               [:line "M51 51 Q55 53 59 51" 1.9 0.32] [:line "M69 51 Q73 53 77 51" 1.9 0.32]
+                               [:line "M56 30 Q64 28 72 30" 1.9 0.26] [:line "M66 48 Q68 53 63 53" 2.2 0.34]
+                               [:line "M59 61 Q64 59 69 61" 2.4 0.5]]}
+               :east  {:marks [[:dot 77 45 2.5 2.9 1.0] [:line "M72 39 Q77 38 81 40" 2.6 0.6]
+                               [:line "M73 50 Q77 52 80 50" 1.9 0.32] [:line "M75 61 Q79 59 82 60" 2.4 0.5]
+                               [:line "M58 44 Q53 42 54 48 Q56 53 60 50" 2.2 0.34]]}}
+ :face/scar   {:layer :face :weight 0.5
+               :south {:marks [[:dot 55 45 2.7 3.4 1.0] [:dot 73 45 2.7 3.4 1.0]
+                               [:line "M50 38 Q54 36 59 38" 2.6 0.65] [:line "M69 38 Q74 36 78 38" 2.6 0.65]
+                               [:line "M77 34 L71 56" 2.6 0.42] [:line "M66 48 Q68 52 64 53" 2.2 0.34]
+                               [:line "M59 60 L69 59" 2.4 0.5]]}
+               :east  {:marks [[:dot 77 44 2.5 3.4 1.0] [:line "M72 37 Q77 35 81 37" 2.6 0.65]
+                               [:line "M72 34 L78 55" 2.6 0.42] [:line "M75 60 L82 59" 2.4 0.5]
+                               [:line "M58 44 Q53 42 54 48 Q56 53 60 50" 2.2 0.34]]}}
+
+ ;; ---- hair ------------------------------------------------------------------------
+ :hair/bald   {:layer :hair :gender :male :weight 1.5}
+ :hair/crop   {:layer :hair :weight 3
+               :south {:shape "M40 40 C38 20 50 11 64 11 C79 11 90 20 88 40 C85 34 82 30 76 28 C63 31 52 28 47 30 C43 32 42 36 40 40 Z"
+                       :marks [[:line "M54 18 Q50 22 49 27" 2.2 0.3] [:line "M66 16 Q63 21 63 26" 2.2 0.3] [:line "M77 19 Q76 23 77 26" 2.2 0.3]]}
+               :east  {:shape "M40 48 C36 24 48 11 63 11 C77 11 86 19 86 31 C78 28 71 30 66 32 C65 39 60 41 57 40 C52 41 52 47 53 51 C48 56 42 54 40 48 Z"
+                       :marks [[:line "M52 19 Q46 28 47 40" 2.2 0.3] [:line "M66 17 Q59 23 57 32" 2.2 0.3]]}
+               :north {:shape "M40 44 C37 21 50 11 64 11 C78 11 91 21 88 44 C86 57 76 60 64 60 C52 60 42 57 40 44 Z"
+                       :marks [[:line "M64 20 Q62 34 64 48" 2.2 0.26] [:line "M51 24 Q48 36 51 48" 2.2 0.26] [:line "M77 24 Q80 36 77 48" 2.2 0.26]]}}
+ :hair/sweep  {:layer :hair :weight 2
+               :south {:shape "M39 45 C35 20 49 9 66 9 C82 9 92 20 89 43 C86 38 84 35 82 31 C70 36 56 35 47 29 C46 36 43 41 39 45 Z"
+                       :marks [[:line "M50 24 C58 28 68 29 78 25" 2.2 0.3] [:line "M54 17 C62 20 70 20 77 18" 2.2 0.3]]}
+               :east  {:shape "M39 50 C34 22 48 9 64 9 C80 9 90 18 88 34 C80 34 72 30 68 28 C67 36 63 40 58 40 C53 41 53 47 54 52 C49 59 42 58 39 50 Z"
+                       :marks [[:line "M49 22 Q45 32 47 46" 2.2 0.3] [:line "M61 17 Q70 22 80 24" 2.2 0.3]]}
+               :north {:shape "M39 46 C35 20 49 9 64 9 C79 9 93 20 89 46 C88 59 76 63 64 62 C50 63 41 59 39 46 Z"
+                       :marks [[:line "M64 18 C54 26 50 38 53 52" 2.2 0.26] [:line "M68 20 C76 30 78 40 75 52" 2.2 0.26]]}}
+ :hair/long   {:layer :hair :gender :female :weight 3
+               :south {:shape "M38 72 C32 46 34 10 64 10 C94 10 96 46 90 72 C86 75 82 73 82 68 C86 50 84 38 76 29 C66 34 54 34 50 29 C43 38 42 52 46 68 C46 73 42 75 38 72 Z"
+                       :marks [[:line "M64 14 Q56 20 51 27" 2.2 0.3] [:line "M66 14 Q73 19 77 27" 2.2 0.3] [:line "M41 44 Q39 56 41 68" 2.2 0.3] [:line "M87 44 Q89 56 87 68" 2.2 0.3]]}
+               :east  {:shape "M36 80 C30 48 34 10 62 10 C78 10 87 19 87 32 C78 32 71 30 67 29 C68 42 64 54 61 64 C59 78 46 84 36 80 Z"
+                       :marks [[:line "M56 18 C46 32 44 54 46 74" 2.2 0.3] [:line "M63 22 C57 36 56 50 54 66" 2.2 0.3]]}
+               :north {:shape "M38 76 C33 44 36 10 64 10 C92 10 95 44 90 76 L85 86 L79 78 L72 90 L64 80 L56 90 L49 78 L43 86 Z"
+                       :marks [[:line "M64 14 Q63 46 64 76" 2.2 0.3] [:line "M50 26 Q45 52 49 74" 2.2 0.26] [:line "M78 26 Q83 52 79 74" 2.2 0.26]]}}
+ :hair/bob    {:layer :hair :gender :female :weight 2
+               :south {:shape "M37 56 C33 24 46 9 64 9 C82 9 95 24 91 56 C88 60 83 59 82 55 C84 44 82 38 79 33 C68 33 58 33 49 33 C46 38 44 44 46 55 C45 59 40 60 37 56 Z"
+                       :marks [[:line "M55 17 Q52 24 53 31" 2.2 0.3] [:line "M65 15 L65 31" 2.2 0.3] [:line "M75 17 Q77 24 76 31" 2.2 0.3]]}
+               :east  {:shape "M37 58 C32 24 46 9 63 9 C80 9 89 20 87 34 L70 34 C68 42 68 52 64 60 C56 65 42 64 37 58 Z"
+                       :marks [[:line "M54 18 C46 30 45 44 47 58" 2.2 0.3] [:line "M66 17 C60 28 58 44 56 58" 2.2 0.3]]}
+               :north {:shape "M37 58 C32 24 46 9 64 9 C82 9 96 24 91 58 C80 65 48 65 37 58 Z"
+                       :marks [[:line "M64 16 L64 58" 2.2 0.26] [:line "M50 22 Q46 40 49 58" 2.2 0.26] [:line "M78 22 Q82 40 79 58" 2.2 0.26]]}}
+ :hair/pony   {:layer :hair :gender :female :weight 2
+               :south {:shape "M40 40 C37 20 50 10 64 10 C78 10 91 20 88 40 C84 32 78 27 70 25 C60 26 48 30 40 40 Z"
+                       :marks [[:line "M69 14 Q56 18 48 29" 2.2 0.3] [:line "M73 14 Q82 20 85 30" 2.2 0.3]]}
+               :east  {:shape "M42 22 C28 18 22 32 27 48 C29 56 27 62 22 68 C36 68 42 56 41 44 C43 54 50 55 53 50 C52 42 54 40 58 39 C62 38 65 34 67 29 C74 27 80 28 86 32 C86 18 76 10 62 10 C52 10 45 14 42 22 Z"
+                       :marks [[:line "M35 28 Q31 40 34 56" 2.2 0.3] [:line "M64 16 Q52 20 47 32" 2.2 0.3]]}
+               :north {:shape "M40 44 C37 20 50 10 64 10 C78 10 91 20 88 44 C86 55 78 58 73 57 C76 70 72 84 64 92 C56 84 52 70 55 57 C50 58 42 55 40 44 Z"
+                       :marks [[:line "M54 36 Q64 42 74 36" 3.0 0.45] [:line "M64 44 L64 84" 2.2 0.3] [:line "M52 18 Q55 28 61 36" 2.2 0.26] [:line "M76 18 Q73 28 67 36" 2.2 0.26]]}}
+ :hair/braids {:layer :hair :gender :female :weight 1.5
+               :south {:shape "M39 42 C36 20 49 10 64 10 C79 10 92 20 89 42 L92 54 L88 62 L91 72 L86 80 L81 72 L84 62 L81 53 C84 42 80 32 72 27 L64 20 L56 27 C48 32 44 42 47 53 L44 62 L47 72 L42 80 L37 72 L40 62 L36 54 Z"
+                       :marks [[:line "M64 11 L64 20" 2.2 0.4] [:line "M39 55 L46 58 M39 65 L46 68" 2.4 0.4] [:line "M89 55 L82 58 M89 65 L82 68" 2.4 0.4]]}
+               :east  {:shape "M40 46 C36 22 48 10 63 10 C77 10 87 19 87 33 C79 30 72 30 67 30 C66 38 62 42 58 44 L62 54 L56 62 L60 72 L53 81 L47 72 L50 62 L45 54 C42 52 40 50 40 46 Z"
+                       :marks [[:line "M47 56 L59 58 M49 66 L58 69" 2.4 0.4] [:line "M58 17 Q48 26 47 40" 2.2 0.3]]}
+               :north {:shape "M39 44 C36 20 49 10 64 10 C79 10 92 20 89 44 L92 56 L87 65 L90 76 L84 84 L79 75 L81 65 L77 57 L64 58 L51 57 L47 65 L49 75 L44 84 L38 76 L41 65 L36 56 Z"
+                       :marks [[:line "M64 12 L64 56" 2.4 0.4] [:line "M39 58 L48 61 M40 69 L48 71 M89 58 L80 61 M88 69 L80 71" 2.4 0.4]]}}
+ :hair/bun    {:layer :hair :weight 1.5
+               :south {:shape "M52 13 C50 2 57 -2 64 -2 C71 -2 78 2 76 13 C86 17 90 28 88 40 C84 32 76 25 64 25 C52 25 44 32 40 40 C38 28 42 17 52 13 Z"
+                       :marks [[:line "M53 13 Q64 17 75 13" 2.8 0.42] [:line "M60 3 Q64 6 70 3" 2.0 0.28] [:line "M57 17 Q50 21 46 29" 2.2 0.28] [:line "M71 17 Q79 21 83 29" 2.2 0.28]]}
+               :east  {:shape "M42 18 C30 20 27 9 34 4 C42 -1 50 5 50 12 C66 8 84 14 86 31 C76 25 68 27 66 30 C65 37 61 40 57 40 C53 41 53 46 54 50 C48 55 41 52 40 46 C37 34 38 24 42 18 Z"
+                       :marks [[:line "M42 18 Q47 17 50 12" 2.8 0.42] [:line "M56 16 Q48 26 47 42" 2.2 0.28] [:line "M66 15 Q62 20 60 28" 2.2 0.28]]}
+               :north {:shape "M52 14 C49 2 57 -2 64 -2 C71 -2 79 2 76 14 C88 18 91 32 88 46 C84 58 76 60 64 60 C52 60 44 58 40 46 C37 32 40 18 52 14 Z"
+                       :marks [[:line "M53 14 Q64 18 75 14" 2.8 0.42] [:line "M60 20 Q52 34 53 50" 2.2 0.26] [:line "M68 20 Q76 34 75 50" 2.2 0.26]]}}
+ :hair/mohawk {:layer :hair :weight 0.7
+               :south {:shape "M56 32 C53 12 58 1 64 -1 C70 1 75 12 72 32 C67 35 61 35 56 32 Z"
+                       :marks [[:line "M64 6 L64 28" 2.2 0.3]]}
+               :east  {:shape "M83 27 C84 8 75 0 62 0 C45 0 33 14 34 38 C35 48 40 51 45 48 C44 34 52 23 66 22 C74 21 79 23 83 27 Z"
+                       :marks [[:line "M76 9 L71 20 M62 6 L60 21 M48 12 L51 25 M40 24 L46 33" 2.2 0.3]]}
+               :north {:shape "M56 58 C52 14 58 1 64 -1 C70 1 76 14 72 58 C67 61 61 61 56 58 Z"
+                       :marks [[:line "M64 8 L64 52" 2.2 0.3]]}}
+ :hair/spikes {:layer :hair :gender :male :weight 1.5
+               :south {:shape "M39 42 L32 27 L44 25 L42 10 L55 15 L62 2 L71 14 L85 8 L84 22 L97 26 L89 42 C85 34 80 30 74 31 L68 36 L62 30 L54 36 L48 31 C44 34 41 38 39 42 Z"
+                       :marks [[:line "M52 20 L54 28 M63 12 L64 25 M75 19 L72 27" 2.2 0.3]]}
+               :east  {:shape "M40 52 L29 48 L36 38 L27 26 L39 24 L37 9 L51 13 L60 2 L69 12 L83 8 L82 20 L92 28 C82 31 74 29 68 31 C67 38 62 40 58 40 C53 42 53 47 54 51 C50 57 45 57 40 52 Z"
+                       :marks [[:line "M46 20 L50 29 M60 12 L61 26 M40 36 L47 40" 2.2 0.3]]}
+               :north {:shape "M39 46 L32 28 L44 25 L42 10 L55 15 L62 2 L71 14 L85 8 L84 22 L97 28 L89 46 L85 57 L75 54 L64 62 L53 54 L43 57 Z"
+                       :marks [[:line "M52 22 L54 40 M64 14 L64 44 M76 22 L74 40" 2.2 0.26]]}}
+ :hair/afro   {:layer :hair :weight 1
+               :south {:shape "M37 48 C28 44 28 32 33 27 C32 15 42 7 50 7 C56 0 72 0 78 7 C87 7 96 15 95 27 C100 32 100 44 91 48 C90 38 84 31 76 29 C68 33 58 33 51 29 C44 31 38 38 37 48 Z"
+                       :marks [[:line "M43 20 Q47 16 51 19 M59 13 Q64 9 68 13 M77 19 Q82 16 85 21 M35 36 Q37 32 40 34 M89 34 Q93 33 93 38" 2.4 0.32]]}
+               :east  {:shape "M37 57 C27 54 26 42 29 36 C25 22 34 12 43 10 C50 0 68 0 75 8 C86 9 92 20 89 32 C82 32 74 29 69 31 C68 38 63 41 58 40 C53 42 54 48 55 53 C50 61 42 61 37 57 Z"
+                       :marks [[:line "M37 24 Q41 19 45 22 M53 14 Q58 10 62 14 M34 42 Q38 38 42 42 M71 17 Q76 15 79 20" 2.4 0.32]]}
+               :north {:shape "M38 60 C28 56 26 42 31 34 C28 18 40 8 50 8 C56 0 72 0 78 8 C88 8 100 18 97 34 C102 42 100 56 90 60 C82 67 46 67 38 60 Z"
+                       :marks [[:line "M43 24 Q48 19 52 23 M62 15 Q67 11 71 15 M80 27 Q85 23 88 28 M39 46 Q43 42 47 46 M59 38 Q64 34 68 38 M79 50 Q84 46 87 50" 2.4 0.28]]}}
+ :hair/fringe {:layer :hair :gender :male :weight 1
+               :south {:shape "M41 44 C38 37 39 31 42 27 C46 31 46 36 45 43 Z M87 44 C90 37 89 31 86 27 C82 31 82 36 83 43 Z"}
+               :east  {:shape "M40 40 C39 34 41 29 45 28 C52 32 58 32 62 35 C62 39 58 40 55 41 C52 43 53 48 53 51 C47 55 41 50 40 40 Z"}
+               :north {:shape "M41 40 C44 34 52 36 64 36 C76 36 84 34 87 40 C88 54 77 60 64 60 C51 60 40 54 41 40 Z"
+                       :marks [[:line "M52 40 L53 54 M64 40 L64 56 M76 40 L75 54" 2.2 0.26]]}}
+
+ ;; ---- beards ----------------------------------------------------------------------
+ :beard/none     {:layer :beard :weight 5}
+ :beard/full     {:layer :beard :gender :male :weight 2
+                  :south {:shape "M42 45 C45 51 49 54 55 53 C60 51 68 51 73 53 C79 54 83 51 86 45 C88 64 77 76 64 76 C51 76 40 64 42 45 Z"
+                          :marks [[:line "M57 59 Q64 62 71 59" 2.6 0.6] [:line "M55 66 L57 71 M64 67 L64 73 M73 66 L71 71" 2.0 0.3]]}
+                  :east  {:shape "M57 46 C60 53 68 55 74 53 C79 52 83 53 86 55 C87 67 79 77 70 76 C59 74 54 60 57 46 Z"
+                          :marks [[:line "M75 60 Q80 61 84 59" 2.6 0.6] [:line "M66 64 L69 71 M74 66 L75 72" 2.0 0.3]]}}
+ :beard/stubble  {:layer :beard :gender :male :weight 1.5
+                  :south {:marks [[:fill "M43 50 C48 55 54 54 58 55 L70 55 C74 54 80 55 85 50 C83 61 75 66 64 66 C53 66 45 61 43 50 Z" 0.0 0.32]]}
+                  :east  {:marks [[:fill "M58 50 C64 57 74 54 83 54 C82 62 75 66 66 66 C58 64 56 57 58 50 Z" 0.0 0.32]]}}
+ :beard/moustache {:layer :beard :gender :male :weight 1
+                   :south {:shape "M64 54 C68 51 76 54 78 60 C73 60 68 59 64 58 C60 59 55 60 50 60 C52 54 60 51 64 54 Z"}
+                   :east  {:shape "M85 54 C79 52 73 55 71 61 C77 61 82 59 85 58 Z"}}
+ :beard/goatee   {:layer :beard :gender :male :weight 1
+                  :south {:shape "M55 57 C58 53 70 53 73 57 C74 68 70 74 64 75 C58 74 54 68 55 57 Z"
+                          :marks [[:line "M59 60 Q64 62 69 60" 2.4 0.6]]}
+                  :east  {:shape "M72 57 C76 53 83 54 85 56 C86 66 82 73 76 74 C71 72 70 64 72 57 Z"
+                          :marks [[:line "M76 60 Q80 61 84 59" 2.4 0.6]]}}
+
+ ;; ---- hats. :brim is where hair stops: everything above it is under the hat --------
+ :hat/none    {:layer :hat :weight 9}
+ :hat/cowboy  {:layer :hat :weight 1.2 :brim 27
+               :south {:shape "M26 25 C34 31 44 27 46 24 C45 9 51 1 57 2 C62 5 66 5 71 2 C77 1 83 9 82 24 C84 27 94 31 102 25 C96 35 82 36 64 36 C46 36 32 35 26 25 Z"
+                       :marks [[:line "M47 23 Q64 29 81 23" 4.6 0.5] [:line "M64 6 Q62 12 64 18" 2.2 0.3]]}
+               :east  {:shape "M24 27 C32 30 41 27 44 23 C43 8 50 2 58 3 C68 0 80 5 82 22 C86 25 98 30 106 23 C102 34 84 36 64 36 C46 36 30 36 24 27 Z"
+                       :marks [[:line "M45 22 Q64 29 82 22" 4.6 0.5]]}
+               :north {:shape "M26 25 C34 31 44 27 46 24 C45 9 51 1 57 2 C62 5 66 5 71 2 C77 1 83 9 82 24 C84 27 94 31 102 25 C96 35 82 36 64 36 C46 36 32 35 26 25 Z"
+                       :marks [[:line "M47 23 Q64 29 81 23" 4.6 0.5]]}}
+ :hat/beanie  {:layer :hat :weight 1.2 :brim 30
+               :south {:shape "M40 35 C36 12 48 4 64 4 C80 4 92 12 88 35 C80 38 48 38 40 35 Z"
+                       :marks [[:line "M41 26 Q64 30 87 26" 2.6 0.45] [:line "M50 29 L50 35 M58 30 L58 36 M66 30 L66 36 M74 30 L74 36 M81 28 L81 35" 2.2 0.3]]}
+               :east  {:shape "M39 38 C35 13 47 4 62 4 C78 4 89 13 87 33 C76 35 52 38 39 38 Z"
+                       :marks [[:line "M39 29 Q62 29 86 24" 2.6 0.45] [:line "M48 31 L49 36 M57 30 L58 36 M66 29 L67 35 M75 28 L76 33" 2.2 0.3]]}
+               :north {:shape "M40 37 C36 12 48 4 64 4 C80 4 92 12 88 37 C80 40 48 40 40 37 Z"
+                       :marks [[:line "M41 28 Q64 32 87 28" 2.6 0.45] [:line "M50 31 L50 37 M58 32 L58 38 M66 32 L66 38 M74 32 L74 38 M81 30 L81 37" 2.2 0.3]]}}
+ :hat/helmet  {:layer :hat :weight 0.7 :brim 36
+               :south {:shape "M37 45 C33 14 46 3 64 3 C82 3 95 14 91 45 C88 48 84 46 84 42 L82 32 C72 29 56 29 46 32 L44 42 C44 46 40 48 37 45 Z"
+                       :marks [[:line "M64 6 L64 28" 3.0 0.4] [:line "M44 32 Q64 25 84 32" 2.4 0.4]]}
+               :east  {:shape "M37 48 C31 14 46 3 63 3 C80 3 91 14 90 32 C80 31 72 31 67 32 L64 47 C58 53 42 53 37 48 Z"
+                       :marks [[:line "M38 30 Q62 24 88 27" 2.4 0.4]]}
+               :north {:shape "M37 50 C32 14 46 3 64 3 C82 3 96 14 91 50 C82 56 46 56 37 50 Z"
+                       :marks [[:line "M64 6 L64 52" 3.0 0.4] [:line "M39 36 Q64 42 89 36" 2.4 0.4]]}}
+ :hat/bandana {:layer :hat :weight 0.8 :brim 28
+               :south {:shape "M40 33 C38 16 49 9 64 9 C79 9 90 16 88 33 C78 28 50 28 40 33 Z"
+                       :marks [[:line "M52 16 Q64 21 76 16" 2.2 0.3]]}
+               :east  {:shape "M41 36 L29 44 L33 32 L26 26 L42 25 C45 14 53 9 63 9 C77 9 86 17 86 29 C70 28 54 31 41 36 Z"
+                       :marks [[:line "M43 27 L42 36" 2.6 0.4]]}
+               :north {:shape "M40 37 C38 16 49 9 64 9 C79 9 90 16 88 37 C82 40 74 41 70 41 L74 56 L64 47 L54 56 L58 41 C54 41 46 40 40 37 Z"
+                       :marks [[:line "M57 40 Q64 44 71 40" 3.0 0.45]]}}
+
+ ;; ---- clothes. CUT FROM THE BODY, so one entry fits every body type -----------------
+ ;; :from/:to   the band of the body it covers (shoulders 60, hem 98, feet 117)
+ ;; :grow       how much wider than the body.  :flare widens it below the waist.
+ ;; :open       {facing path} cut away (an open front).  :pattern :check | :stripe | :knit
+ ;; :marks      {facing [mark ...]}
+ :shirt/plain   {:layer :shirt :weight 4 :from 0 :to 98 :grow 2
+                 :marks {:south [[:fill "M52 60 Q64 74 76 60 Z" 0.3] [:line "M44 74 Q42 86 45 96 M84 74 Q86 86 83 96" 2.6 0.34]]
+                         :east  [[:line "M60 72 C56 80 57 88 61 95 M70 72 C73 80 72 88 69 95" 2.6 0.34]]
+                         :north [[:line "M44 74 Q42 86 45 96 M84 74 Q86 86 83 96" 2.6 0.34]]}}
+ :shirt/buttons {:layer :shirt :weight 3 :from 0 :to 98 :grow 2
+                 :marks {:south [[:fill "M52 60 L64 74 L76 60 Z" 0.34] [:line "M64 74 L64 97" 2.2 0.4]
+                                 [:fill "M49 60 L64 74 L55 80 Z" -0.4] [:fill "M79 60 L64 74 L73 80 Z" -0.4]
+                                 [:dot 67.5 80 1.5 1.5 0.7] [:dot 67.5 88 1.5 1.5 0.7]
+                                 [:line "M44 74 Q42 86 45 96 M84 74 Q86 86 83 96" 2.6 0.34]]
+                         :east  [[:line "M60 72 C56 80 57 88 61 95 M70 72 C73 80 72 88 69 95" 2.6 0.34]]
+                         :north [[:line "M44 74 Q42 86 45 96 M84 74 Q86 86 83 96" 2.6 0.34]]}}
+ :shirt/flannel {:layer :shirt :weight 2 :from 0 :to 98 :grow 2 :pattern :check
+                 :marks {:south [[:fill "M52 60 L64 74 L76 60 Z" 0.34] [:line "M64 74 L64 97" 2.2 0.5]]}}
+ :shirt/sweater {:layer :shirt :weight 2 :from 0 :to 100 :grow 3 :pattern :knit
+                 :marks {:south [[:line "M52 63 Q64 72 76 63" 4.0 0.3] [:line "M44 76 Q42 88 45 97 M84 76 Q86 88 83 97" 2.6 0.34]]
+                         :east  [[:line "M60 74 C56 82 57 90 61 97 M70 74 C73 82 72 90 69 97" 2.6 0.34]]
+                         :north [[:line "M44 76 Q42 88 45 97 M84 76 Q86 88 83 97" 2.6 0.34]]}}
+ :shirt/striped {:layer :shirt :weight 1.5 :from 0 :to 98 :grow 2 :pattern :stripe
+                 :marks {:south [[:fill "M52 60 Q64 74 76 60 Z" 0.3]]}}
+
+ :coat/none     {:layer :coat :weight 6}
+ :coat/jacket   {:layer :coat :weight 2 :from 0 :to 102 :grow 4
+                 :open  {:south "M57 54 L71 54 L68 78 L71 106 L57 106 L60 78 Z"}
+                 :marks {:south [[:line "M52 61 L60 76 M76 61 L68 76" 3.0 0.5] [:line "M42 76 Q40 88 43 98 M86 76 Q88 88 85 98" 2.6 0.36] [:line "M47 88 L55 89 M81 88 L73 89" 2.4 0.4]]
+                         :east  [[:line "M60 72 C56 80 57 90 61 98 M70 72 C73 80 72 90 69 98" 2.6 0.36]]
+                         :north [[:line "M50 66 Q64 71 78 66" 2.6 0.36] [:line "M42 76 Q40 88 43 98 M86 76 Q88 88 85 98" 2.6 0.36]]}}
+ :coat/duster   {:layer :coat :weight 1.5 :from 0 :to 115 :grow 4 :flare 5
+                 :open  {:south "M58 54 L70 54 L67 80 L75 126 L53 126 L61 80 Z"}
+                 :marks {:south [[:line "M50 60 L60 78 M78 60 L68 78" 3.4 0.5] [:line "M42 76 Q40 88 43 97 M86 76 Q88 88 85 97" 2.6 0.36]]
+                         :east  [[:line "M60 72 C56 80 57 90 61 97 M70 72 C73 80 72 90 69 97" 2.6 0.36] [:line "M44 93 L84 93" 3.0 0.42]]
+                         :north [[:line "M50 66 Q64 72 78 66" 2.8 0.4] [:line "M34 93 L94 93" 3.2 0.42] [:line "M64 95 L64 114" 2.6 0.42]]}}
+ :coat/vest     {:layer :coat :weight 1 :from 65 :to 97 :grow 3 :pattern :plate
+                 :marks {:south [[:line "M52 58 L52 68 M76 58 L76 68" 5.0 0.4]]}}
+ :coat/poncho   {:layer :coat :weight 0.7 :from 0 :to 94 :grow 7 :pattern :band
+                 :marks {:south [[:fill "M53 60 L64 78 L75 60 Z" 0.45]]}}
+
+ ;; ---- colors ----------------------------------------------------------------------
+ :skin/pale     {:layer :skin :weight 2 :rgb [240 208 178]}
+ :skin/fair     {:layer :skin :weight 3 :rgb [230 188 152]}
+ :skin/tan      {:layer :skin :weight 3 :rgb [204 152 110]}
+ :skin/brown    {:layer :skin :weight 2 :rgb [156 106 72]}
+ :skin/dark     {:layer :skin :weight 2 :rgb [108 74 54]}
+
+ :hair-color/black  {:layer :hair-color :weight 3 :rgb [52 45 48]}
+ :hair-color/brown  {:layer :hair-color :weight 3 :rgb [96 65 43]}
+ :hair-color/auburn {:layer :hair-color :weight 1.5 :rgb [134 66 40]}
+ :hair-color/sandy  {:layer :hair-color :weight 2 :rgb [160 114 66]}
+ :hair-color/blond  {:layer :hair-color :weight 1.5 :rgb [208 170 98]}
+ :grey/iron         {:layer :grey :rgb [128 126 130]}
+ :grey/white        {:layer :grey :rgb [200 198 194]}
+
+ :cloth/red    {:layer :cloth :rgb [172 70 58]}
+ :cloth/blue   {:layer :cloth :rgb [78 116 164]}
+ :cloth/green  {:layer :cloth :rgb [98 124 82]}
+ :cloth/mustard {:layer :cloth :rgb [204 164 78]}
+ :cloth/plum   {:layer :cloth :rgb [126 86 138]}
+ :cloth/cream  {:layer :cloth :weight 1.5 :rgb [214 204 180]}
+ :cloth/slate  {:layer :cloth :weight 1.5 :rgb [98 104 114]}
+ :cloth/rust   {:layer :cloth :rgb [168 106 66]}
+ :cloth/teal   {:layer :cloth :rgb [76 122 120]}
+
+ :trouser/khaki {:layer :trouser :rgb [128 110 82]}
+ :trouser/denim {:layer :trouser :rgb [74 86 110]}
+ :trouser/ash   {:layer :trouser :rgb [90 88 86]}
+ :trouser/olive {:layer :trouser :rgb [92 94 66]}
+
+ :leather/tan    {:layer :leather :rgb [146 104 66]}
+ :leather/brown  {:layer :leather :weight 1 :rgb [104 74 54]}
+ :leather/black  {:layer :leather :rgb [70 66 70]}
+ :leather/hide   {:layer :leather :rgb [168 140 104]}
+ :leather/moss   {:layer :leather :rgb [88 98 72]}
+ :leather/navy   {:layer :leather :weight 1.5 :rgb [58 70 96]}
+ :leather/bone   {:layer :leather :rgb [206 194 168]}
+ :leather/oxblood {:layer :leather :rgb [112 48 48]}}

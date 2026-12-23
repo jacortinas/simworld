@@ -18,16 +18,16 @@
 ;; per cell (a per-cell roll yields 0, 1 or 2), :graphics is the pool drawn from
 ;; uniformly, so repeating an id is how you weight it. Turn a field busy or bare
 ;; by editing :density alone.
-{:grass  {:char \. :move-cost 1.0  :passable? true  :color [0.36 0.62 0.30] :graphic :grass
+{:grass  {:char \. :move-cost 1.0  :passable? true  :color [0.40 0.52 0.30] :graphic :grass
           :mottle? true :blend-priority 30
           :clutter {:density 0.30
-                    :graphics [:clutter/tuft-a :clutter/tuft-a :clutter/tuft-b :clutter/tuft-b
+                    :graphics [:clutter/tuft :clutter/tuft :clutter/tuft :clutter/tuft
                                :clutter/bloom-white :clutter/bloom-yellow :clutter/bloom-pink]}}
- :dirt   {:char \, :move-cost 1.15 :passable? true  :color [0.55 0.43 0.28] :graphic :dirt
+ :dirt   {:char \, :move-cost 1.15 :passable? true  :color [0.50 0.41 0.30] :graphic :dirt
           :blend-priority 10
           :clutter {:density 0.10
-                    :graphics [:clutter/pebble-a :clutter/pebble-b]}}
- :gravel {:char \: :move-cost 1.30 :passable? true  :color [0.60 0.60 0.62] :graphic :gravel
+                    :graphics [:clutter/pebble]}}
+ :gravel {:char \: :move-cost 1.30 :passable? true  :color [0.53 0.52 0.49] :graphic :gravel
           :blend-priority 20}
  ;; :stone is mountain rock: impassable, MINEABLE, and OPAQUE. :mine-work is ticks
  ;; of mining labor to break it; :yield is the stone stack it drops; :mine-floor is
@@ -36,8 +36,8 @@
  ;; until mining exposes it. Distinct from :passable? false (a player :wall is
  ;; impassable but NOT opaque). These are read at job time (sim.job :mine), like a
  ;; thing-def's :cost/:work-to-build.
- :stone  {:char \# :move-cost 1.0  :passable? false :opaque? true :color [0.40 0.40 0.42] :graphic :stone
+ :stone  {:char \# :move-cost 1.0  :passable? false :opaque? true :color [0.42 0.40 0.40] :graphic :stone
           :mine-work 100 :yield {:stone 10} :mine-floor :gravel}
- :water  {:char \~ :move-cost 2.5  :passable? true  :color [0.20 0.45 0.75] :graphic :water
+ :water  {:char \~ :move-cost 2.5  :passable? true  :color [0.25 0.43 0.56] :graphic :water
           :blend-priority 0}
  :wall   {:char \# :move-cost 1.0  :passable? false :color [0.30 0.30 0.32] :graphic :wall}}

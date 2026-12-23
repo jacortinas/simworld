@@ -16,6 +16,7 @@
   (:require
    [sim.defs   :as defs]
    [sim.entity :as entity]
+   [sim.look :as look]
    [sim.rng    :as rng]))
 
 (set! *warn-on-reflection* true)
@@ -113,7 +114,10 @@
 (defn pawn
   "Generate a fully-realized colonist entity (id-less, mint-at-add) at `pos` from
    rng `state`. Returns [pawn-entity state']. The generated identity overwrites the
-   colonist def's empty :traits/:skills templates."
+   colonist def's empty :traits/:skills templates. The look comes from the identity,
+   not from `state`, so art content never changes who is generated."
   [state pos]
   (let [[fields s'] (generate state)]
-    [(merge (entity/make-pawn (:name fields) pos) fields) s']))
+    [(assoc (merge (entity/make-pawn (:name fields) pos) fields)
+            :look (look/roll fields))
+     s']))

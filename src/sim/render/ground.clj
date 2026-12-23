@@ -135,6 +135,8 @@
 (def ^:const fringe-depth 0.40)   ; how far into the receiving cell the band reaches (tile fraction)
 (def ^:const fringe-alpha 0.55)   ; band opacity AT the shared border, fading to 0 inward
 
+;; (The GL bake uses the ragged masks of graphics.edn :ground/edge instead.)
+
 (def ^:private edge-dirs
   "[edge dx dy] toward the neighbor sitting on that edge, in a fixed order so the
    fringe list is deterministic. The compass is GRID space, not screen space:
@@ -144,6 +146,35 @@
    each maps the edge onto its own rect."
   [[:n 0 -1] [:s 0 1] [:w -1 0] [:e 1 0]])
 
+(def ^:private corner-dirs
+  "[corner inner dx dy side side]. `corner` is for something that touches only
+   there; `inner` for something on both sides beside it, which rounds the corner off."
+  [[:nw :nw-in -1 -1 :n :w] [:ne :ne-in 1 -1 :n :e] [:sw :sw-in -1 1 :s :w] [:se :se-in 1 1 :s :e]])
+
+(def masks
+  "Direction -> [mask graphic, row] of the :ground/... mask images."
+  {:n  [:ground/edge 0]   :s  [:ground/edge 1]   :w  [:ground/edge 2]   :e  [:ground/edge 3]
+   :nw [:ground/corner 0] :ne [:ground/corner 1] :sw [:ground/corner 2] :se [:ground/corner 3]
+   :nw-in [:ground/fillet 0] :ne-in [:ground/fillet 1] :sw-in [:ground/fillet 2] :se-in [:ground/fillet 3]})
+
+(defn incoming
+  "What creeps into cell (x, y) from around it: [[dir [nx ny] v] ...], sides then
+   corners, where `v` is whatever `(over nx ny)` returns non-nil for that neighbor."
+  [over x y]
+  (let [x (long x) y (long y)
+        look  (fn [[dir dx dy]]
+                (let [nx (+ x (long dx)) ny (+ y (long dy))]
+                  (when-some [v (over nx ny)] [dir [nx ny] v])))
+        sides (into [] (keep look) edge-dirs)
+        has   (into {} (map (fn [[dir _ v]] [dir v])) sides)]
+    (into sides
+          (keep (fn [[dir inner dx dy a b]]
+                  (if (and (some? (has a)) (= (has a) (has b)))
+                    [inner [(+ x (long dx)) (+ y (long dy))] (has a)]
+                    (when-let [[_ _ v :as hit] (look [dir dx dy])]
+                      (when-not (or (= v (has a)) (= v (has b))) hit)))))
+          corner-dirs)))
+
 (defn- blend-priority
   "Edge-blend rank of a terrain, or nil when it never blends. nil in means nil
    out: an out-of-bounds neighbor must not blend, and defs/terrain would happily
@@ -152,9 +183,10 @@
   (when terrain-key (:blend-priority (defs/terrain terrain-key))))
 
 (defn blend-edges
-  "Incoming fringes for the cell at (x, y): one entry per 4-neighbor whose
-   terrain outranks mine, as
-     {:dir :n/:s/:e/:w  :cell [nx ny]  :terrain <key>  :color [r g b]}.
+  "Incoming fringes for the cell at (x, y): one entry per neighbor whose terrain
+   outranks mine (a diagonal one only where no side already brings it), as
+     {:dir <a key of `masks`>  :cell [nx ny]  :terrain <key>  :color [r g b]}
+   in drawing order, lowest rank first.
 
    The RECEIVING cell computes its own fringes, which is what keeps this to one
    grid pass with no double-draw: each border is claimed by exactly one side (the
@@ -172,18 +204,14 @@
         mine (blend-priority (tile/tile-at grid x y))]
     (if (nil? mine)
       []
-      (into []
-            (keep (fn [[dir dx dy]]
-                    (let [nx (+ x (long dx))
-                          ny (+ y (long dy))
-                          nt (tile/tile-at grid nx ny)
-                          np (blend-priority nt)]
-                      (when (and np (> (long np) (long mine)))
-                        {:dir     dir
-                         :cell    [nx ny]
-                         :terrain nt
-                         :color   (tile/terrain-color nt)}))))
-            edge-dirs))))
+      (->> (incoming (fn [nx ny]
+                       (let [nt (tile/tile-at grid nx ny)
+                             np (blend-priority nt)]
+                         (when (and np (> (long np) (long mine))) nt)))
+                     x y)
+           (sort-by (fn [[_ _ nt]] (blend-priority nt)))
+           (mapv (fn [[dir cell nt]]
+                   {:dir dir :cell cell :terrain nt :color (tile/terrain-color nt)}))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Clutter. Jitter and blending make the ground stop looking like a grid; scatter

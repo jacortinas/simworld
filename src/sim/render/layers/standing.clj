@@ -9,10 +9,8 @@
    and what is left here is the dispatch. Adding a new standing kind is a case
    branch plus a draw-one, with the sort untouched.
 
-   Cost note: sorting interleaves textures, and every loose graphic PNG is its own
-   Texture (there is no atlas yet), so SpriteBatch flushes on each switch. Fine at
-   today's entity counts; the fix if it ever bites is a TextureAtlas page, which
-   would speed up the old layered path too."
+   Cost note: objects share one atlas page and colonists share others, so
+   SpriteBatch only flushes where the sorted order crosses between the two."
   (:require
    [sim.render.layers.buildings :as buildings]
    [sim.render.layers.flora     :as flora]
@@ -30,7 +28,7 @@
         h  (long height)]
     (doseq [e standing]
       (case (:kind e)
-        :pawn     (pawns/draw-one batch e ts h now-ms)
-        :tree     (flora/draw-one batch e ts h now-ms)
+        :pawn     (pawns/draw-one batch e ts h)
+        :tree     (flora/draw-one batch e ts h)
         :building (buildings/draw-one world batch e ts h now-ms)
-        (items/draw-one batch e ts h now-ms)))))
+        (items/draw-one batch e ts h)))))

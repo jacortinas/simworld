@@ -23,8 +23,8 @@
       (let [l (first ls)]
         (is (= [5 5] (:pos l)))
         (is (= 6.0 (:radius l)))
-        (is (= [1.0 0.72 0.40] (:color l)))
-        (is (= 0.9 (:intensity l))))))
+        (is (= [1.0 0.58 0.26] (:color l)))
+        (is (= 0.55 (:intensity l))))))
   (testing "a wall emits nothing (no :light key)"
     (is (empty? (light/lights (w-with (entity/make-building [5 5])) all-bounds))))
   (testing "an UNBUILT campfire is a plan, not a fire"

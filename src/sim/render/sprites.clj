@@ -1,106 +1,35 @@
 (ns sim.render.sprites
-  "Sprite-sheet loading + region lookup for the 32rogues tileset.
+  "Every graphic def's image, on the GPU, and the one blit that draws them.
 
-   Each sheet (`32rogues/*.png`) is a grid of 32px cells. We:
-     1. PRELOAD each sheet as a GPU `Texture` once (on the GL thread, from
-        gdx `create`), because uploading to the GPU mid-frame would stutter.
-     2. Slice cells into `TextureRegion`s on demand and CACHE them: a region
-        is just (texture + source rect), cheap, but we still cache to avoid
-        allocating one per tile per frame.
+   At load each image is cut into its :grid cells and the cells are packed onto
+   shared atlas pages, so drawing a mixed scene does not switch texture per object.
+   The art is smooth, drawn at 64 px per 32-unit tile, so it is sampled linearly
+   with mipmaps. That makes neighbouring cells of a page blend into each other at
+   their edges, which would show as seams between joined walls; so every cell is
+   packed with its own edge pixels repeated around it (`gutter`).
 
-   Cell coords are 0-based [col row]. The sibling `.txt` files map the
-   tileset's `<row>.<letter>` labels to contents (row 1-indexed, a=col 0).
-   The cell refs now live in resources/defs/graphics.edn (the lookup tables
-   that used to sit here were transcribed from 32rogues/tiles.txt and
-   32rogues/rogues.txt).
+   Colonists are not here (sim.render.people composes them). GL thread only.
 
-   Asset path note: `Gdx.files.internal` resolves relative to the working
-   directory on desktop, and we always launch from `sim/` (where deps.edn
-   lives), so `\"32rogues/...\"` resolves. Move the sheets under resources/ and
-   switch to `.classpath` if that ever stops holding."
+   Asset path note: `Gdx.files.internal` resolves relative to the working directory
+   on desktop, and the game launches from the project root, where graphics/ lives."
   (:require
    [sim.defs :as defs]
    [sim.render.graphic :as graphic])
   (:import
    (com.badlogic.gdx Gdx)
-   (com.badlogic.gdx.graphics Color Pixmap Pixmap$Format Texture Texture$TextureFilter)
-   (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)))
+   (com.badlogic.gdx.graphics Color Pixmap Pixmap$Blending Pixmap$Format Texture Texture$TextureFilter)
+   (com.badlogic.gdx.graphics.g2d PixmapPacker SpriteBatch TextureAtlas TextureRegion)))
 
 (set! *warn-on-reflection* true)
 
-(def ^:const sprite-size 32)
-
-(def ^:private sheet-files
-  {:tiles    "32rogues/tiles.png"
-   :rogues   "32rogues/rogues.png"
-   :items    "32rogues/items.png"
-   :animated "32rogues/animated-tiles.png"})
-
 ;; GL resources. defonce so the atoms survive ns reload; load!/dispose! manage
 ;; their contents against the window's GL-context lifetime.
-(defonce ^:private sheets       (atom {}))   ; sheet-key -> Texture
-(defonce ^:private region-cache (atom {}))   ; [sheet col row] -> TextureRegion
-(defonce ^:private images     (atom {}))   ; image path -> Texture
-(defonce ^:private flip-cache (atom {}))   ; base TextureRegion -> flipped copy
-(defonce ^:private ramps      (atom nil))  ; {:textures [...] :regions {:n :s :e :w}}
-(defonce ^:private radials    (atom nil))  ; {:textures [...] :regions {:blob :glow}}
-
-;; ---------------------------------------------------------------------------
-;; The alpha ramp: a RUNTIME-GENERATED gradient, the terrain edge-blend's only
-;; asset. It lives here rather than in the layer because it is a GL resource with
-;; the same load!/dispose! lifetime as the sheets (the 1px pixel texture's
-;; sibling, one step up in complexity).
-;; ---------------------------------------------------------------------------
-
-(def ^:private ^:const ramp-steps 16)
-
-(defn- ramp-texture
-  "White fading from fully opaque to fully transparent over `ramp-steps` texels:
-   1 x N running top-to-bottom when `vertical?`, else N x 1 left-to-right.
-   LINEAR filtered on purpose, unlike every Nearest sprite sheet: this is the
-   hybrid art rule in one texture, smoothness allowed for low-frequency
-   atmosphere (a fade) and never for the pixel objects sitting on top of it."
-  ^Texture [vertical?]
-  (let [n  (int ramp-steps)
-        pm (Pixmap. (if vertical? (int 1) n) (if vertical? n (int 1)) Pixmap$Format/RGBA8888)]
-    (dotimes [i n]
-      (let [a (- 1.0 (/ (double i) (double (dec n))))
-            c (Color/rgba8888 (float 1.0) (float 1.0) (float 1.0) (float a))]
-        (if vertical? (.drawPixel pm (int 0) (int i) c) (.drawPixel pm (int i) (int 0) c))))
-    (let [t (Texture. pm)]
-      (.setFilter t Texture$TextureFilter/Linear Texture$TextureFilter/Linear)
-      (.dispose pm)
-      t)))
-
-(defn- load-ramps!
-  "Build the two ramp textures and the four edge-oriented regions over them.
-   SpriteBatch paints a region's TOP image row at the TOP of the destination
-   rect, so the unflipped vertical ramp is opaque at the top (:n) and its
-   v-flipped copy is opaque at the bottom (:s); likewise the horizontal ramp is
-   opaque at the left (:w) and its mirror at the right (:e)."
-  []
-  (let [v (ramp-texture true)
-        h (ramp-texture false)]
-    (reset! ramps
-            {:textures [v h]
-             :regions  {:n (TextureRegion. v)
-                        :s (doto (TextureRegion. v) (.flip false true))
-                        :w (TextureRegion. h)
-                        :e (doto (TextureRegion. h) (.flip true false))}})))
-
-(defn alpha-ramp
-  "The fade region for a cell edge (:n/:s/:e/:w), opaque against that edge and
-   transparent away from it. nil before load! (so a headless caller degrades)."
-  ^TextureRegion [dir]
-  (get-in @ramps [:regions dir]))
+(defonce ^:private atlas   (atom nil))  ; {:atlas TextureAtlas :cells {path [TextureRegion ...]}}
+(defonce ^:private radials (atom nil))  ; {:textures [...] :regions {:blob :glow}}
 
 ;; ---------------------------------------------------------------------------
 ;; Radial gradients: the blob shadow and the light glow. Both are RUNTIME-
-;; GENERATED for the alpha ramp's reasons (a GL resource with the load!/dispose!
-;; lifetime, and 20 lines of math beats an asset dependency), and both are
-;; LINEAR filtered: the hybrid art rule allows smoothness for low-frequency
-;; ATMOSPHERE and forbids it for the pixel objects on top. A shadow and a glow
-;; are the canonical low-frequency elements.
+;; GENERATED (20 lines of math beats an asset dependency) and linear filtered.
 ;; ---------------------------------------------------------------------------
 
 (def ^:private ^:const radial-size 64)
@@ -145,197 +74,145 @@
 
 (defn blob-region
   "The soft radial region used for blob shadows. nil before load! (headless
-   callers degrade, matching alpha-ramp)."
+   callers degrade)."
   ^TextureRegion [] (get-in @radials [:regions :blob]))
 
 (defn glow-region
   "The soft radial region used for additive light glows. nil before load!."
   ^TextureRegion [] (get-in @radials [:regions :glow]))
 
-(defn- graphic-image-paths
-  "Every :image path referenced by the loaded graphic defs (top-level + facings)."
-  []
-  (->> (defs/ids :graphic)
-       (map defs/graphic)
-       (mapcat (fn [g] (keep :image (cons g (vals (:facings g))))))
-       distinct))
+(def ^:const ^:private gutter 8)      ; px; good for three halvings, past which art is tiny
+(def ^:const ^:private page-px 2048)
+
+(defn- cell-pixmap
+  "Cell (cx, cy) of `src`, `w` x `h` px, with its edges repeated out into the gutter."
+  ^Pixmap [^Pixmap src cx cy w h]
+  (let [g   (int gutter)
+        w   (int w) h (int h)
+        x   (int (* (long cx) w)) y (int (* (long cy) h))
+        out (Pixmap. (int (+ w (* 2 g))) (int (+ h (* 2 g))) Pixmap$Format/RGBA8888)]
+    (.setBlending out Pixmap$Blending/None)
+    (.drawPixmap out src g g x y w h)
+    (dotimes [i g]
+      (let [i (int i) far-x (int (+ g w i)) far-y (int (+ g h i))]
+        (.drawPixmap out src g i x y w (int 1))
+        (.drawPixmap out src g far-y x (int (+ y (dec h))) w (int 1))
+        (.drawPixmap out src i g x y (int 1) h)
+        (.drawPixmap out src far-x g (int (+ x (dec w))) y (int 1) h)))
+    (doseq [[sx dx] [[x 0] [(+ x (dec w)) (+ g w)]]
+            [sy dy] [[y 0] [(+ y (dec h)) (+ g h)]]]
+      (.drawPixmap out src (int sx) (int sy) (int 1) (int 1) (int dx) (int dy) g g))
+    out))
 
 (defn- load-images!
-  "Load every graphic :image as a Nearest-filtered Texture, cached by path.
-   GL thread only (called from load!)."
+  "Pack every cell of every graphic's image. A missing file is skipped, so that
+   graphic draws nothing instead of stopping the game."
   []
-  (reset! flip-cache {})
-  (reset! images
-          (into {}
-                (map (fn [path]
-                       (let [t (Texture. (.internal Gdx/files ^String path))]
-                         (.setFilter t Texture$TextureFilter/Nearest
-                                     Texture$TextureFilter/Nearest)
-                         [path t])))
-                (graphic-image-paths))))
+  (let [packer (PixmapPacker. (int page-px) (int page-px) Pixmap$Format/RGBA8888 (int 0) false)
+        sizes  (into {}
+                     (for [id   (defs/ids :graphic)
+                           :let [g (defs/graphic id) [cols rows] (:grid g [1 1])]
+                           path (cons (:image g) (keep :image (vals (:facings g))))]
+                       [path [cols rows]]))
+        counts (into {}
+                     (for [[path [cols rows]] sizes
+                           :let [file (.internal Gdx/files ^String path)]
+                           :when (.exists file)]
+                       (let [src (Pixmap. file)
+                             w   (quot (.getWidth src) (long cols))
+                             h   (quot (.getHeight src) (long rows))]
+                         (dotimes [i (* (long cols) (long rows))]
+                           (let [c (cell-pixmap src (rem i (long cols)) (quot i (long cols)) w h)]
+                             (.pack packer (str path "#" i) c)
+                             (.dispose c)))
+                         (.dispose src)
+                         [path (* (long cols) (long rows))])))
+        ^TextureAtlas ta (.generateTextureAtlas packer Texture$TextureFilter/MipMapLinearLinear
+                                                Texture$TextureFilter/Linear true)
+        trim   (fn [^TextureRegion r]
+                 (TextureRegion. r (int gutter) (int gutter)
+                                 (int (- (.getRegionWidth r) (* 2 (long gutter))))
+                                 (int (- (.getRegionHeight r) (* 2 (long gutter))))))]
+    (.dispose packer)
+    (reset! atlas
+            {:atlas ta
+             :cells (into {} (map (fn [[path n]]
+                                    [path (mapv #(trim (.findRegion ta (str path "#" %))) (range n))]))
+                          counts)})))
 
 (defn load!
-  "Load every sheet as a Texture. MUST run on the GL thread (gdx `create`).
-   Nearest filtering keeps the pixel art crisp instead of blurry under zoom."
+  "Load all art. MUST run on the GL thread (gdx `create`)."
   []
-  (reset! region-cache {})
-  (reset! sheets
-          (into {}
-                (map (fn [[k path]]
-                       (let [t (Texture. (.internal Gdx/files ^String path))]
-                         (.setFilter t Texture$TextureFilter/Nearest
-                                     Texture$TextureFilter/Nearest)
-                         [k t])))
-                sheet-files))
   (load-images!)
-  (load-ramps!)
   (load-radials!))
 
 (defn dispose!
   "Free the GPU textures. Call from gdx `dispose`."
   []
-  (doseq [[_ ^Texture t] @sheets] (.dispose t))
-  (reset! sheets {})
-  (reset! region-cache {})
-  (doseq [[_ ^Texture t] @images] (.dispose t))
-  (reset! images {})
-  (reset! flip-cache {})
-  (doseq [^Texture t (:textures @ramps)] (.dispose t))
-  (reset! ramps nil)
+  (when-let [{:keys [^TextureAtlas atlas]} @atlas] (.dispose atlas))
+  (reset! atlas nil)
   (doseq [^Texture t (:textures @radials)] (.dispose t))
   (reset! radials nil))
 
-(defn region
-  "Cached TextureRegion for cell (col,row) of `sheet-key`, or nil if the sheet is
-   not loaded (degrade, matching graphic-region's contract). Source pixels are
-   measured from the sheet's TOP-LEFT: (col*32, row*32)."
-  ^TextureRegion [sheet-key col row]
-  (let [k [sheet-key col row]]
-    (or (@region-cache k)
-        (when-let [^Texture t (@sheets sheet-key)]
-          (let [r (TextureRegion. t
-                                  (int (* (long col) sprite-size))
-                                  (int (* (long row) sprite-size))
-                                  (int sprite-size) (int sprite-size))]
-            (swap! region-cache assoc k r)
-            r)))))
-
-(defn- image-region
-  "Cached full-texture TextureRegion for a loaded image path, or nil if the path
-   was not loaded (degrade, matching graphic-region's contract)."
-  ^TextureRegion [path]
-  (let [k [:image path]]
-    (or (@region-cache k)
-        (when-let [^Texture t (@images path)]
-          (let [r (TextureRegion. t)]
-            (swap! region-cache assoc k r)
-            r)))))
-
-(defn- flipped
-  "A distinct horizontally-flipped copy of `r`, cached by `r`'s identity so the
-   shared source region is never mutated."
-  ^TextureRegion [^TextureRegion r]
-  (or (@flip-cache r)
-      (let [f (doto (TextureRegion. r) (.flip true false))]
-        (swap! flip-cache assoc r f)
-        f)))
-
 (defn graphic-region
-  "TextureRegion to draw for `graphic-def` at `facing` and wall-clock `now-ms`.
-   Resolves the source + flip via sim.render.graphic/source-for, reads pixels from
-   a sheet cell or a loaded image, steps an animated cell's column by time
-   (sim.render.graphic/frame), and mirrors for a derived :right facing. Returns nil
-   if the source can't resolve (the layer degrades). The param is `graphic-def` to
-   avoid shadowing the `graphic` ns alias."
-  ^TextureRegion [graphic-def facing now-ms]
-  (let [[source flip?] (graphic/source-for graphic-def facing)
-        base (cond
-               (:cell source)
-               (let [[sheet col row] (:cell source)
-                     col (if-let [{:keys [frames fps]} (:anim graphic-def)]
-                           (graphic/frame now-ms fps frames)
-                           col)]
-                 (region sheet col row))
-               (:image source)
-               (image-region (:image source)))]
-    (when base
-      (if flip? (flipped base) base))))
+  "The TextureRegion for graphic def `gr`, given what the caller knows about this
+   drawing: :facing, plus what graphic/cell-index reads (:seed :links :count
+   :now-ms :index). nil when the art is missing (the layer degrades)."
+  ^TextureRegion [gr which]
+  (get-in @atlas [:cells (graphic/source-for gr (:facing which)) (graphic/cell-index gr which)]))
 
 (defn draw-graphic!
-  "Blit the graphic referenced by `graphic-id` at world-pixel anchor [px py],
-   untinted. Resolves the graphic def, its TextureRegion (at `facing` + wall-clock
-   `now-ms`), and the draw-rect, then issues the SpriteBatch draw. A no-op
-   (degrade) when the graphic id or its region can't resolve — the render-path
-   contract every layer shares. `facing` defaults to :down; only a directional
-   graphic reads it (source-for ignores facing otherwise), so non-pawn layers omit
-   it. This is the one blit shared by the terrain/flora/items/pawns layers; it
-   sets the tint to white per draw so a layer can't inherit a stale color.
-
-   GL (the .draw), so it lives on the untested side of the pure-core / GL split —
-   the size/flip/facing math it calls (graphic/draw-rect, source-for) stays pure
-   and headless-tested."
-  ([batch graphic-id anchor tile-size now-ms]
-   (draw-graphic! batch graphic-id anchor tile-size now-ms :down))
-  ([^SpriteBatch batch graphic-id anchor tile-size now-ms facing]
-   (when-let [gr (defs/graphic graphic-id)]
-     (when-let [region (graphic-region gr facing now-ms)]
-       (let [[gx gy gw gh] (graphic/draw-rect gr anchor tile-size)]
-         (.setColor batch Color/WHITE)
-         (.draw batch region (float gx) (float gy) (float gw) (float gh)))))))
-
-(defn draw-decal!
-  "Blit a ground-clutter decal: `graphic-id` at world-pixel anchor [px py],
-   horizontally MIRRORED when `flip?`. Mirroring doubles the silhouettes a small
-   authored pool provides, which is what keeps a 0.30-density scatter from
-   reading as a repeating stamp. draw-graphic! can only mirror through a
-   pawn-style :right facing, and a decal has no facing, so its flip is an
-   explicit argument. Same untested-GL side as the other blits."
-  [^SpriteBatch batch graphic-id anchor tile-size flip? now-ms]
+  "THE blit: graphic `graphic-id` at world-pixel anchor [px py]. `which` picks the
+   cell (see graphic-region) and may add :color (tint, default white), :scale and
+   :flip? (mirror left to right). Leaves the batch white. Unknown or missing art
+   draws nothing, the contract every layer shares."
+  [^SpriteBatch batch graphic-id anchor tile-size which]
   (when-let [gr (defs/graphic graphic-id)]
-    (when-let [base (graphic-region gr :down now-ms)]
-      (let [^TextureRegion r (if flip? (flipped base) base)
-            [gx gy gw gh]    (graphic/draw-rect gr anchor tile-size)]
-        (.setColor batch Color/WHITE)
-        (.draw batch r (float gx) (float gy) (float gw) (float gh))))))
-
-(defn draw-graphic-tinted!
-  "Like draw-graphic! but blits with `color` as the tint (a translucent ghost, a
-   colored highlight) instead of white, then resets the batch to white so a later
-   layer can't inherit the tint. The one tinted blit; same untested-GL side as
-   draw-graphic! (the size/flip/facing math it calls stays pure)."
-  ([batch graphic-id anchor tile-size color now-ms]
-   (draw-graphic-tinted! batch graphic-id anchor tile-size color now-ms :down))
-  ([^SpriteBatch batch graphic-id anchor tile-size ^Color color now-ms facing]
-   (when-let [gr (defs/graphic graphic-id)]
-     (when-let [region (graphic-region gr facing now-ms)]
-       (let [[gx gy gw gh] (graphic/draw-rect gr anchor tile-size)]
-         (.setColor batch color)
-         (.draw batch region (float gx) (float gy) (float gw) (float gh))
-         (.setColor batch Color/WHITE))))))
+    (when-let [region (graphic-region gr which)]
+      (let [[x y w h] (graphic/draw-rect gr anchor tile-size (:scale which 1.0))
+            x (double x) w (double w)
+            ^Color color (:color which Color/WHITE)]
+        (.setColor batch color)
+        (if (:flip? which)
+          (.draw batch region (float (+ x w)) (float y) (float (- w)) (float h))
+          (.draw batch region (float x) (float y) (float w) (float h)))
+        (.setColor batch Color/WHITE)))))
 
 (defn draw-graphic-clipped!
-  "Draw `keep` fraction (0..1) of `graphic-id` at world-pixel anchor [px py],
-   retracting along `axis`: :x narrows the width (a horizontal door sliding into
-   the wall, revealing the floor beside it), :y narrows the height (a vertical
-   door). Used for a door retracting open with keep = 1 - open-fraction and axis =
-   the wall axis (sim.door/orientation). The region is CLIPPED (a copy with a
-   reduced dimension), not squished, so the art keeps its proportions; `facing`
-   selects an orientation-specific sprite once the graphic has :facings (ignored
-   by a plain single-image graphic today). No-op when keep <= 0 or the graphic
-   can't resolve. GL side of the door-open visual; the keep math and the axis
-   choice live in sim.door (open-fraction / orientation)."
-  [^SpriteBatch batch graphic-id px py tile-size keep axis facing now-ms]
+  "Draw the `keep` fraction (0..1) of a one-tile graphic at [px py], retracting along
+   `axis`: :x narrows its width, :y its height. A door sliding into the wall, with
+   keep = 1 - open-fraction. The region is CLIPPED, not squeezed, so the art keeps
+   its proportions."
+  [^SpriteBatch batch graphic-id px py tile-size keep axis facing]
   (when (pos? (double keep))
-    (when-let [gr (defs/graphic graphic-id)]
-      (when-let [^TextureRegion base (graphic-region gr facing now-ms)]
-        (let [k  (double keep)
-              ts (double tile-size)]
-          (.setColor batch Color/WHITE)
-          (if (= axis :y)
-            (let [clip (doto (TextureRegion. base)       ; copy, never mutate the cached base
-                         (.setRegionHeight (int (Math/round (* (double (.getRegionHeight base)) k)))))]
+    (when-let [base (some-> (defs/graphic graphic-id) (graphic-region {:facing facing}))]
+      (let [k    (double keep)
+            ts   (double tile-size)
+            clip (TextureRegion. base)             ; a copy: never mutate the shared one
+            cut  (fn [n] (int (Math/round (* k (double n)))))]
+        (.setColor batch Color/WHITE)
+        (if (= axis :y)
+          (do (.setRegionHeight clip (cut (.getRegionHeight base)))
               (.draw batch clip (float px) (float py) (float ts) (float (* ts k))))
-            (let [clip (doto (TextureRegion. base)
-                         (.setRegionWidth (int (Math/round (* (double (.getRegionWidth base)) k)))))]
-              (.draw batch clip (float px) (float py) (float (* ts k)) (float ts)))))))))
+          (do (.setRegionWidth clip (cut (.getRegionWidth base)))
+              (.draw batch clip (float px) (float py) (float (* ts k)) (float ts))))))))
 
+(def ^:private quad (float-array 20))
+
+(defn draw-shaded!
+  "Blit `region` over [px py size size] with its own color at each corner, blended
+   across: `colors` is [bottom-left top-left top-right bottom-right], each [r g b]
+   0..1. This is what keeps ground tint from showing the cells it is sampled on."
+  [^SpriteBatch batch ^TextureRegion region px py size colors]
+  (let [x0 (double px) y0 (double py) x1 (+ x0 (double size)) y1 (+ y0 (double size))
+        u0 (.getU region) u1 (.getU2 region) v0 (.getV2 region) v1 (.getV region)
+        ^floats quad quad
+        put (fn [i x y u v]
+              (let [i (* 5 (long i)) [r g b] (nth colors (quot i 5))]
+                (aset quad i (float x))
+                (aset quad (+ i 1) (float y))
+                (aset quad (+ i 2) (Color/toFloatBits (float r) (float g) (float b) (float 1.0)))
+                (aset quad (+ i 3) (float u))
+                (aset quad (+ i 4) (float v))))]
+    (put 0 x0 y0 u0 v0) (put 1 x0 y1 u0 v1) (put 2 x1 y1 u1 v1) (put 3 x1 y0 u1 v0)
+    (.draw batch (.getTexture region) quad (int 0) (int 20))))

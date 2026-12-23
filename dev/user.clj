@@ -20,6 +20,8 @@
    [sim.pathfinding :as pathfinding]
    [sim.render    :as render]
    [sim.render.gdx :as gdx]
+   [sim.art.forge :as forge]
+   [sim.render.people :as people]
    [sim.render.snapshot :as snapshot]
    [sim.render.terrain-cache :as terrain-cache]
    [sim.ui-state  :as ui]
@@ -273,6 +275,7 @@
   []
   (let [cats (keys (defs/load!))]
     (terrain-cache/invalidate!)
+    (people/refresh!)
     cats))
 
 (defn save-game!
@@ -464,3 +467,12 @@
   ;; …make changes, then: (require 'user :reload-all)…
   (load-game! "before-experiment")
   (stop!))
+
+(defn art!
+  "Rebuild graphics/*.png from the drawing code, run the automatic review, and write
+   the review sheet to .snapshots/art-sheet.png. Colonists recompose right away; the
+   PNGs are read when the window opens. See the `art` skill."
+  []
+  (forge/build!)
+  (people/refresh!)
+  {:sheet (forge/sheet! ".snapshots/art-sheet.png") :problems (forge/problems)})

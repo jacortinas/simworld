@@ -74,10 +74,6 @@
    [1.00 0.95 0.62]      ; pale yellow
    [1.00 0.76 0.48]])    ; soft orange
 
-(def ^:private smoke-graphics
-  "Puff silhouettes, indexed by the pure core's per-puff :variant."
-  [:ambient/smoke-a :ambient/smoke-b :ambient/smoke-c])
-
 ;; A faint warm cast, kept near white: the puff art is deliberately high-key (a
 ;; mid-grey puff reads as a pebble), so the tint must not undo that.
 (def ^:private ^:const smoke-tint-r 0.96)
@@ -124,18 +120,16 @@
 
 (defn- blit
   "Draw `graphic-id` CENTRED on world-pixel (px, py) at `size` pixels square, tinted
-   `color`. Rounds to whole pixels: the sprites are Nearest-filtered, so a sub-pixel
-   anchor makes the art shimmer between neighbouring texels as it drifts.
+   `color`, showing cell `index` of its image.
 
    The pixel args are unhinted and re-bound as doubles inside: a primitive-hinted
    fn caps at 4 args, and this one needs seven."
-  [^SpriteBatch batch graphic-id px py size ^Color color now-ms]
+  [^SpriteBatch batch graphic-id index px py size ^Color color]
   (when-let [gr (defs/graphic graphic-id)]
-    (when-let [^TextureRegion region (sprites/graphic-region gr :down now-ms)]
-      (let [size (double size)
-            w    (Math/round size)
-            x    (Math/round (- (double px) (/ size 2.0)))
-            y    (Math/round (- (double py) (/ size 2.0)))]
+    (when-let [^TextureRegion region (sprites/graphic-region gr {:index index})]
+      (let [w (double size)
+            x (- (double px) (/ w 2.0))
+            y (- (double py) (/ w 2.0))]
         (.setColor batch color)
         (.draw batch region (float x) (float y) (float w) (float w))
         (.setColor batch Color/WHITE)))))
@@ -154,13 +148,10 @@
     (when (pos? alpha)
       (doseq [p live]
         (let [[x y]   (particles/particle-pos p now-ms)
-              [r g b] (nth butterfly-tints (mod (long (:i p)) (count butterfly-tints)))
-              gid     (if (zero? (particles/flap-frame p now-ms flap-fps))
-                        :ambient/butterfly-a
-                        :ambient/butterfly-b)]
-          (blit batch gid (* (double x) ts) (* (double y) ts) size
-                (Color. (float r) (float g) (float b) (float alpha))
-                now-ms))))))
+              [r g b] (nth butterfly-tints (mod (long (:i p)) (count butterfly-tints)))]
+          (blit batch :ambient/butterfly (particles/flap-frame p now-ms flap-fps)
+                (* (double x) ts) (* (double y) ts) size
+                (Color. (float r) (float g) (float b) (float alpha))))))))
 
 (defn- draw-smoke
   "One rising column per lit emitter. Emitters come from sim.render.light/lights,
@@ -178,12 +169,11 @@
             origin  [(+ (double cx) 0.5) (+ (- h (double cy) 1.0) 0.7)]
             seed    (rng/derive-seed base (long (:id l)))]
         (doseq [{:keys [pos alpha scale variant]} (particles/smoke-puffs origin now-ms seed)]
-          (blit batch (nth smoke-graphics (mod (long variant) (count smoke-graphics)))
+          (blit batch :ambient/smoke variant
                 (* (double (nth pos 0)) ts) (* (double (nth pos 1)) ts)
                 (* size (double scale))
                 (Color. (float smoke-tint-r) (float smoke-tint-g) (float smoke-tint-b)
-                        (float alpha))
-                now-ms))))))
+                        (float alpha))))))))
 
 (defn draw
   "Draw the frame's ambient particles. `bounds` is the frame's visible tile rect

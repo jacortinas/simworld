@@ -1,0 +1,449 @@
+(ns sim.art.things
+  "Every world object and icon, as drawing functions over sim.art.ink. Each takes
+   [g i]: a Graphics2D whose origin is the cell's top-left, and the cell's index.
+   What an index MEANS is the graphic def's :pick (sim.render.graphic/cell-index):
+   a seed for trees and ground, a neighbour mask for walls and rock, a stack-size
+   step for items, a moment for fire.
+
+   Units are 128 per tile, y down. All randomness is seeded by the index."
+  (:require
+   [sim.art.ink :as ink :refer [box clipped fill! line! minus mix oval part! plus poly round
+                                turned]])
+  (:import
+   (java.util Random)))
+
+(set! *warn-on-reflection* true)
+
+(defn- rnd ^Random [salt i] (Random. (+ (* 7919 (long salt)) (* 104729 (inc (long i))))))
+(defn- between ^double [^Random r a b] (+ (double a) (* (.nextDouble r) (- (double b) (double a)))))
+(defn- pt [cx cy radius deg]
+  (let [a (Math/toRadians (double deg))]
+    [(+ (double cx) (* (double radius) (Math/cos a))) (+ (double cy) (* (double radius) (Math/sin a)))]))
+(defn- p "format, for path strings" [s & xs] (apply format s (map double xs)))
+(defn- dark  [c t] (mix c ink/shade t))
+(defn- light [c t] (mix c ink/glow t))
+
+(def stone-grey [128 124 126])
+(def timber     [150 106 66])
+(def bark       [104 78 58])
+(def steel      [138 150 164])
+
+;; --- joined solids ----------------------------------------------------------
+
+(def links
+  "Neighbour -> bit of a joined cell's index. North is up the screen."
+  {:n 1 :s 2 :e 4 :w 8})
+(defn- open? [i side] (zero? (bit-and (long i) (long (links side)))))
+
+(defn- wall!
+  "A wall cell: a flat top, a darker front face where nothing stands to the south,
+   and ink only along sides that do not join."
+  [g i rgb courses!]
+  (let [front (when (open? i :s) (box 0 84 128 44))]
+    (fill! g (box 0 0 128 128) (light rgb 0.10))
+    (courses! (if front 84 128))
+    (when front
+      (fill! g front (dark rgb 0.36))
+      (clipped g front #(doseq [x [20 64 108]] (line! g (p "M%.0f 88 L%.0f 126" x x) (dark rgb 0.50) 3)))
+      (line! g "M0 84 L128 84" (dark rgb 0.62) 4)
+      (line! g "M0 88 L128 88" (dark rgb 0.24) 2.4))
+    (when (open? i :n) (line! g "M0 8 L128 8" (light rgb 0.5) 4))
+    (when (open? i :w) (line! g (if front "M8 8 L8 82" "M8 0 L8 128") (light rgb 0.36) 3))
+    (when (open? i :e) (line! g (if front "M120 8 L120 82" "M120 0 L120 128") (dark rgb 0.26) 4))
+    (doseq [[side d] {:n "M0 2 L128 2" :s "M0 126 L128 126" :w "M2 0 L2 128" :e "M126 0 L126 128"}]
+      (when (open? i side) (line! g d ink/ink 6)))))
+
+(defn stone-wall! [g i]
+  (wall! g i stone-grey
+         (fn [bottom]
+           (clipped g (box 0 0 128 bottom)
+                    (fn []
+                      ;; three courses of four joints, meeting themselves at the cell edge
+                      (doseq [[row xs] [[0 [44 108]] [1 [12 76]] [2 [44 108]]]
+                              :let [y (* 42.67 (double row))]]
+                        (line! g (p "M0 %.1f L128 %.1f" (+ y 42.67) (+ y 42.67)) (dark stone-grey 0.40) 3)
+                        (line! g (p "M0 %.1f L128 %.1f" (+ y 3) (+ y 3)) (light stone-grey 0.30) 2)
+                        (doseq [x xs] (line! g (p "M%.1f %.1f L%.1f %.1f" x y x (+ y 42.67)) (dark stone-grey 0.40) 3)))
+                      (let [r (rnd 11 i)]
+                        (dotimes [_ 9] (fill! g (oval (between r 8 120) (between r 8 120) (between r 2 5) (between r 1.4 2.6))
+                                              (dark stone-grey 0.22)))))))))
+
+(defn- upright-planks! [g i]
+  (doseq [[k x] (map-indexed vector [0 32 64 96])]
+    (fill! g (box x 0 32 128) (if (odd? (long k)) (dark timber 0.07) (light timber 0.05)))
+    (line! g (p "M%.0f 0 L%.0f 128" (+ (long x) 32) (+ (long x) 32)) (dark timber 0.5) 3.4)
+    (let [r (rnd 14 (+ (* 16 (long k)) (long i)))]
+      (dotimes [_ 2]
+        (let [y (between r 6 80) xx (+ (long x) (between r 10 25))]
+          (line! g (p "M%.1f %.1f Q%.1f %.1f %.1f %.1f" xx y (- xx 3) (+ y 18) xx (+ y 38)) (dark timber 0.24) 2))))))
+
+(defn wood-wall! "Planks run along the wall." [g i]
+  (wall! g i timber
+         (fn [bottom]
+           (clipped g (box 0 0 128 bottom)
+                    (if (#{1 2 3} i) #(upright-planks! g i) (fn []
+                      (doseq [[k y] (map-indexed vector [0 32 64 96])]
+                        (fill! g (box 0 y 128 32) (if (odd? (long k)) (dark timber 0.07) (light timber 0.05)))
+                        (line! g (p "M0 %.0f L128 %.0f" (+ (long y) 32) (+ (long y) 32)) (dark timber 0.5) 3.4)
+                        (line! g (p "M0 %.0f L128 %.0f" (+ (long y) 3) (+ (long y) 3)) (light timber 0.3) 2)
+                        (let [r (rnd 12 (+ (* 16 (long k)) (long i)))]
+                          (dotimes [_ 2]
+                            (let [x (between r 6 80) yy (+ (long y) (between r 10 25))]
+                              (line! g (p "M%.1f %.1f Q%.1f %.1f %.1f %.1f" x yy (+ x 18) (- yy 3) (+ x 38) yy) (dark timber 0.24) 2)))))
+                      (doseq [y [16 48 80 112] x [8 120]] (fill! g (oval x y 2.6 2.6) (dark timber 0.55)))))))))
+
+(def ^:private rock-rgb [112 107 108])
+
+(defn rock!
+  "Living mountain rock. Joined like a wall but rough: boulders pressed together, a
+   broken edge where the mountain ends. The corners outside the edge are rubble."
+  [g i]
+  (let [r    (rnd 13 i)
+        in   (fn [side] (if (open? i side) 9.0 -12.0))
+        [l t rr b] [(in :w) (in :n) (- 128.0 (double (in :e))) (- 128.0 (double (in :s)))]
+        w    (fn [v] (+ (double v) (between r -4 4)))
+        ;; the wobble runs only along open sides, so joined ones meet exactly
+        body (poly [[(+ l 10) (w t)] [(w 40) (w t)] [(w 84) (w t)] [(- rr 12) (w t)]
+                    [(w rr) (+ t 12)] [(w rr) (w 44)] [(w rr) (w 88)] [(w rr) (- b 12)]
+                    [(- rr 10) (w b)] [(w 86) (w b)] [(w 42) (w b)] [(+ l 12) (w b)]
+                    [(w l) (- b 10)] [(w l) (w 86)] [(w l) (w 42)] [(w l) (+ t 10)]])
+        body (cond-> body ; close the notches on joined sides
+               (not (open? i :n)) (plus (box (max 0 l) -2 (- (min 128 rr) (max 0 l)) 26))
+               (not (open? i :s)) (plus (box (max 0 l) 102 (- (min 128 rr) (max 0 l)) 28))
+               (not (open? i :w)) (plus (box -2 (max 0 t) 26 (- (min 128 b) (max 0 t))))
+               (not (open? i :e)) (plus (box 102 (max 0 t) 28 (- (min 128 b) (max 0 t)))))]
+    (fill! g (box 0 0 128 128) [92 88 86])
+    (part! g body rock-rgb {:line 5 :depth 9 :dark 0.34})
+    (clipped g body
+             (fn []
+               (dotimes [_ 4]
+                 (let [x (between r 26 102) y (between r 22 (if (open? i :s) 66 102)) s (between r 22 38)
+                       slab (poly (for [k (range 6)] (pt x y (* s (between r 0.75 1.1)) (+ (* 60 (long k)) (between r -14 14)))))]
+                   (fill! g slab (light rock-rgb (between r 0.03 0.09)))
+                   (fill! g (minus slab (ink/moved slab -5 -5)) (dark rock-rgb 0.16))))
+               (when (open? i :s)
+                 (fill! g (box -4 82 136 50) (dark rock-rgb 0.44))
+                 (line! g "M-4 82 L132 82" (light rock-rgb 0.22) 4)
+                 (dotimes [k 3]
+                   (let [x (+ 22 (* 40 k) (between r -9 9))]
+                     (line! g (p "M%.1f 86 L%.1f 104 L%.1f 126" x (+ x (between r -7 7)) (+ x (between r -5 5))) (dark rock-rgb 0.62) 3))))))))
+
+;; --- ground: sparse marks over the terrain's own color ----------------------
+
+(defn grass! [g i]
+  (let [r (rnd 21 i)]
+    (dotimes [_ 5]
+      (let [x (between r 14 112) y (between r 20 118) c (if (.nextBoolean r) [58 92 46] [138 166 92])]
+        (dotimes [k 3]
+          (let [dx (* 5 (dec k))]
+            (line! g (p "M%.1f %.1f Q%.1f %.1f %.1f %.1f" (+ x dx) y (+ x dx) (- y 6) (+ x (* 1.9 dx)) (- y (between r 8 14)))
+                   c 2.6 0.42)))))))
+(defn dirt! [g i]
+  (let [r (rnd 22 i)]
+    (dotimes [_ 4] (fill! g (oval (between r 18 110) (between r 18 110) (between r 7 16) (between r 3 7)) [88 66 44] 0.20))
+    (dotimes [_ 9] (fill! g (oval (between r 8 120) (between r 8 120) (between r 1.6 3.6) (between r 1.2 2.6))
+                          (if (.nextBoolean r) [74 56 40] [178 150 112]) 0.55))))
+(defn gravel! [g i]
+  (let [r (rnd 23 i)]
+    (dotimes [_ 15]
+      (let [x (between r 10 118) y (between r 10 118) s (between r 4 9) c (mix [118 114 112] [172 168 162] (.nextDouble r))
+            a (poly (for [k (range 6)] (pt x y (* s (between r 0.75 1.1)) (* 60 (long k)))))]
+        (fill! g (ink/moved a 1.6 2.4) [58 54 56] 0.5)
+        (fill! g a c)
+        (fill! g (minus a (ink/moved a 2 2)) (light c 0.35))))))
+(defn water! [g i]
+  (let [r (rnd 24 i)]
+    (dotimes [_ 4]
+      (let [x (between r 12 72) y (between r 16 112) w (between r 22 42)]
+        (line! g (p "M%.1f %.1f Q%.1f %.1f %.1f %.1f Q%.1f %.1f %.1f %.1f" x y (+ x (* 0.25 w)) (- y 5) (+ x (* 0.5 w)) y
+                    (+ x (* 0.75 w)) (+ y 5) (+ x w) y)
+               (if (.nextBoolean r) [186 214 226] [38 78 122]) 3.0 0.34)))))
+;; Edge masks: white, tinted when drawn. One terrain creeping over the next, or fog
+;; over rock. Every edge starts and ends at the same depth, so neighbouring cells meet.
+(def ^:private ^:const creep 40.0)
+
+(defn- wobble "Noise over t 0..1 that is 0 at both ends." [^Random r]
+  (let [as (vec (for [k [2 3 5 8]] [k (between r -1 1)]))]
+    (fn [t] (reduce + (map (fn [[k a]] (* (double a) (/ 22.0 (double k)) (Math/sin (* (double k) Math/PI (double t))))) as)))))
+
+(defn- mask! [g alpha-at]
+  (doseq [y (range 0 128 2) x (range 0 128 2)]
+    (let [a (max 0.0 (min 1.0 (+ 0.5 (/ (double (alpha-at (inc (long x)) (inc (long y)))) 15.0))))]
+      (when (pos? a) (fill! g (box x y 2 2) [255 255 255] (* a a (- 3.0 (* 2.0 a))))))))
+
+(defn edge!
+  "Rows n s w e, four variants each: the side the other terrain is on."
+  [g i]
+  (let [side (quot (long i) 4) f (wobble (rnd 71 i))]
+    (mask! g (fn [x y]
+               (let [[along away] (case side 0 [x y] 1 [x (- 128 (long y))] 2 [y x] 3 [y (- 128 (long x))])]
+                 (- (+ creep (double (f (/ (double along) 128.0)))) (double away)))))))
+
+(defn corner!
+  "Rows nw ne sw se: the other terrain touches only at that corner."
+  [g i]
+  (let [c (quot (long i) 4) f (wobble (rnd 72 i))]
+    (mask! g (fn [x y]
+               (let [dx (double (if (even? c) x (- 128 (long x)))) dy (double (if (< c 2) y (- 128 (long y))))]
+                 (- (+ creep (double (f (/ (Math/atan2 dy dx) (/ Math/PI 2))))) (Math/sqrt (+ (* dx dx) (* dy dy)))))))))
+
+
+(defn fillet!
+  "Rows nw ne sw se: the other terrain is on BOTH sides of that corner, and cuts it
+   off on a curve. This is what turns a staircase of cells into a slope."
+  [g i]
+  (let [c (quot (long i) 4) f (wobble (rnd 73 i))]
+    (mask! g (fn [x y]
+               ;; distance from the far corner, past which the other terrain lies
+               (let [dx (double (if (even? c) (- 128 (long x)) x)) dy (double (if (< c 2) (- 128 (long y)) y))]
+                 (- (Math/sqrt (+ (* dx dx) (* dy dy)))
+                    (- 128.0 creep (double (f (/ (Math/atan2 dy dx) (/ Math/PI 2)))))))))))
+
+;; --- plants -----------------------------------------------------------------
+
+(defn- trunk! [g rgb lean]
+  (part! g (p "M80 280 C90 262 88 230 %.1f 176 L%.1f 176 C104 230 102 262 114 280 C106 284 100 279 97 283 C92 279 86 285 80 280 Z"
+              (+ 86 (double lean)) (+ 106 (double lean))) rgb {:depth 9})
+  (line! g "M95 214 C93 234 94 252 92 268 M101 232 C100 246 101 256 102 268" (dark rgb 0.42) 2.6))
+
+(defn- canopy! [g ^Random r rgb lobes spread]
+  (let [cx 96 cy 116
+        cs (cons (oval cx cy 52 48)
+                 (for [k (range lobes)]
+                   (let [[x y] (pt cx cy (* (double spread) (between r 0.85 1.1)) (+ (* (/ 360.0 (double lobes)) (long k)) (between r -12 12)))
+                         s (between r 25 35)]
+                     (oval x (- (double cy) (* 0.94 (- (double cy) (double y)))) s (* 0.94 s)))))
+        a  (apply plus cs)]
+    (part! g a rgb {:line 5 :depth 13 :dark 0.34})
+    (clipped g a
+             (fn []
+               ;; leaf masses: lit clumps up-left, dark pockets down-right
+               (dotimes [_ 9]
+                 (let [x (between r 48 144) y (between r 66 166) s (between r 12 21)
+                       lit? (< (+ x y) (+ 200 (between r -22 22)))
+                       a  (oval x y s (* 0.8 s))]
+                   (fill! g (minus a (ink/moved a (if lit? 5 -5) (if lit? 6 -6))) (if lit? (light rgb 0.30) (dark rgb 0.42)) 0.85)))
+               (dotimes [_ 12]
+                 (let [x (between r 48 140) y (between r 66 164)]
+                   (line! g (p "M%.1f %.1f Q%.1f %.1f %.1f %.1f" (- x 6) y x (- y 7) (+ x 6) y) (dark rgb 0.36) 2.4 0.7)))))))
+
+(defn- pine! [g ^Random r]
+  (let [c [70 98 72]]
+    (part! g "M86 282 L89 232 L103 232 L106 282 Z" bark)
+    (doseq [[y w h] [[250 64 74] [204 54 70] [158 43 64] [112 30 60]]]
+      (let [y (double y) w (+ (double w) (between r -4 4)) h (double h)
+            a (p "M96 %.1f C%.1f %.1f %.1f %.1f %.1f %.1f Q%.1f %.1f %.1f %.1f Q%.1f %.1f 96 %.1f Q%.1f %.1f %.1f %.1f Q%.1f %.1f %.1f %.1f C%.1f %.1f %.1f %.1f 96 %.1f Z"
+                 (- y h) (+ 104 (* 0.2 w)) (- y (* 0.6 h)) (+ 96 (* 0.6 w)) (- y (* 0.3 h)) (+ 96 w) (- y 4)
+                 (+ 96 (* 0.8 w)) (+ y 8) (+ 96 (* 0.5 w)) (- y 1) (+ 96 (* 0.25 w)) (+ y 11) (+ y 1)
+                 (- 96 (* 0.25 w)) (+ y 11) (- 96 (* 0.5 w)) (- y 1) (- 96 (* 0.8 w)) (+ y 8) (- 96 w) (- y 4)
+                 (- 96 (* 0.6 w)) (- y (* 0.3 h)) (- 88 (* 0.2 w)) (- y (* 0.6 h)) (- y h))]
+        (part! g a c {:line 5 :depth 10 :dark 0.36})
+        (clipped g a #(doseq [d [-0.55 -0.2 0.2 0.55]]
+                        (line! g (p "M%.1f %.1f L%.1f %.1f" (+ 96 (* d w)) (- y 4) (+ 96 (* 0.55 d w)) (- y (* 0.4 h))) (dark c 0.4) 2.6 0.7)))))))
+
+(defn tree!
+  "192 x 288 units, eight individuals: four oaks from wide to tall, two birches, two
+   pines."
+  [^java.awt.Graphics2D g i]
+  (let [r (rnd 31 i) i (long i)
+        [sx sy] (nth [[1.1 0.80] [0.80 1.04] [1.02 0.98] [0.92 0.86] [0.76 1.04] [0.66 0.84] [1.0 1.0] [0.76 0.84]] i)]
+    (.translate g 96.0 282.0) (.scale g (double sx) (double sy)) (.translate g -96.0 -282.0)
+    (cond
+      (< i 4) (do (trunk! g bark (between r -5 5))
+                  (canopy! g r (mix [92 124 64] [116 134 60] (.nextDouble r)) (+ 7 (rem i 2)) 46))
+      (< i 6) (do (trunk! g [198 192 178] (between r -5 5))
+                  (doseq [y [206 226 246 262]] (line! g (p "M91 %.0f L%.1f %.0f" y (between r 96 100) (+ (long y) 2)) [72 66 66] 4))
+                  (canopy! g r [146 156 78] 8 40))
+      :else   (pine! g r))))
+
+(defn- leaf! [g x y w deg rgb]
+  (let [a (turned (p "M%.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f Z"
+                     x y (+ x (* 0.25 w)) (- y (* 0.42 w)) (+ x (* 0.75 w)) (- y (* 0.38 w)) (+ x w) y
+                     (+ x (* 0.75 w)) (+ y (* 0.26 w)) (+ x (* 0.25 w)) (+ y (* 0.26 w)) x y) x y deg)]
+    (part! g a rgb {:depth 5 :line 4})))
+
+(defn sunflower! "128 x 256 units, four individuals." [g i]
+  (let [r (rnd 32 i) stem [98 128 66] lean (between r -7 7) hx (+ 64 lean) hy (between r 62 72)
+        petal [224 172 62]]
+    (let [d (p "M64 246 C62 200 %.1f 150 %.1f %.1f" (- 64 lean) hx hy)]
+      (line! g d ink/ink 15) (line! g d stem 9) (line! g d (light stem 0.3) 2.5))
+    (leaf! g 63 206 46 (between r -34 -20) stem)
+    (leaf! g 63 178 44 (between r 196 212) stem)
+    (leaf! g 62 150 34 (between r -38 -24) stem)
+    (doseq [[n len c off] [[14 44 (dark petal 0.22) 12] [14 39 petal 0]]]
+      (let [ps (for [k (range n)]
+                 (let [deg (+ (double off) (* (/ 360.0 (double n)) (long k)))]
+                   (turned (oval (+ hx (* 0.6 (double len))) hy (* 0.42 (double len)) 7.4) hx hy deg)))
+            a  (apply plus ps)]
+        (part! g a c {:depth 4 :line 4})
+        (doseq [q ps] (line! g q (dark c 0.45) 1.6 0.6))))
+    (part! g (oval hx hy 21 20) [98 68 44] {:depth 6 :line 4})
+    (dotimes [k 26]
+      (let [[x y] (pt hx hy (* 3.5 (Math/sqrt k)) (* 137.5 k))] (fill! g (oval x y 1.5 1.5) [58 40 32])))))
+
+;; --- buildings ----------------------------------------------------------------
+
+(defn door! "Face-on, set in an east-west wall." [g _]
+  (let [c [142 96 58]]
+    (part! g (box 3 3 122 122) c {:line 4 :depth 6})
+    (doseq [x [33 64 95]] (line! g (p "M%.0f 5 L%.0f 123" x x) (dark c 0.5) 3.4)
+           (line! g (p "M%.0f 5 L%.0f 123" (+ (long x) 3) (+ (long x) 3)) (light c 0.22) 1.8))
+    (doseq [y [18 92]]
+      (part! g (box 6 y 116 14) (dark c 0.18) {:line 3 :depth 3})
+      (doseq [x [18 49 80 110]] (fill! g (oval x (+ (long y) 7) 2.8 2.8) [58 50 52])))
+    (part! g (oval 106 64 7 7) [196 164 92] {:line 3.4 :depth 3})))
+
+(defn door-side! "Edge-on, set in a north-south wall." [g _]
+  (let [c [142 96 58]]
+    (fill! g (box 4 0 120 128) [84 78 78])          ; threshold: meets both wall ends
+    (line! g "M4 0 L4 128 M124 0 L124 128" ink/ink 6)
+    (fill! g (box 34 0 60 128) (dark c 0.55))
+    (part! g (box 40 2 48 124) c {:line 4 :depth 6})
+    (line! g "M64 5 L64 123" (dark c 0.5) 3.4)
+    (doseq [y [22 98]] (part! g (box 42 y 44 11) (dark c 0.18) {:line 3 :depth 3}))
+    (part! g (oval 64 64 6 7) [196 164 92] {:line 3.4 :depth 3})))
+
+(defn- log! [g x y len deg]
+  (let [a (turned (round (- (double x) (/ (double len) 2)) (- (double y) 8) len 16 14) x y deg)]
+    (part! g a bark {:depth 6 :line 4})
+    (clipped g a #(line! g (turned (box (- (double x) (/ (double len) 2)) (- (double y) 1) len 0.6) x y deg) (dark bark 0.4) 2.2))))
+
+(defn campfire! "Four flame frames over a ring of stones." [g i]
+  (let [r (rnd 41 0) t (* 90.0 (long i))
+        stones (vec (for [k (range 11)] [(* (long k) (/ 360.0 11)) (between r 8.5 11.5)]))
+        stone! (fn [[deg s]]
+                 (let [[x y] (pt 64 0 46 deg) y (+ 92 (* 0.5 (double y)))]
+                   (part! g (oval x y s (* 0.8 (double s))) (mix [120 116 118] [150 146 142] (/ (double deg) 360.0)) {:depth 4 :line 4})))
+        sway   (fn [k] (* 6.0 (Math/sin (Math/toRadians (+ t (* 70.0 (double k)))))))
+        flame  (fn [w h k]
+                 (let [w (double w) top (- 98 (+ (double h) (* 5.0 (Math/cos (Math/toRadians (+ t (* 110.0 (double k)))))))) s (sway k)]
+                   (p "M%.1f 98 C%.1f 74 %.1f 70 %.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f C%.1f 66 %.1f 72 %.1f 98 C%.1f 108 %.1f 108 %.1f 98 Z"
+                      (- 64 w) (- 58 w) (- 66 (* 0.4 w)) (- 60 (* 0.55 w)) (+ top 20)
+                      (- 64 (* 0.2 w)) (+ top 26) (+ 60 s) (+ top 14) (+ 64 s) top
+                      (+ 68 (* 0.7 w) s) (+ 66 w) (+ 64 w) (+ 64 (* 0.6 w)) (- 64 (* 0.6 w)) (- 64 w))))]
+    (fill! g (oval 64 94 42 20) [48 40 42])
+    (doseq [s (filter #(> (double (first %)) 180) stones)] (stone! s))
+    (log! g 56 94 62 24) (log! g 73 94 62 -26)
+    (part! g (flame 25 72 0) [214 92 38] {:line 4 :depth 0.1 :dark 0.0 :light 0.0})
+    (fill! g (flame 18 54 1) [240 150 52])
+    (fill! g (flame 10 34 2) [255 224 132])
+    (log! g 64 101 66 2)
+    (doseq [s (filter #(<= (double (first %)) 180) stones)] (stone! s))))
+
+;; --- items: index 0 one, 1 a few, 2 a pile -----------------------------------
+
+(defn- each-of [i sets f] (doseq [s (nth sets (min (long i) (dec (count sets))))] (apply f s)))
+
+(defn wood! [g i]
+  (let [end [196 156 106]
+        one (fn [x y]
+              (let [x (double x) y (double y)]
+                (part! g (round (- x 40) (- y 11) 74 22 20) bark {:depth 7 :line 4.4})
+                (line! g (p "M%.1f %.1f L%.1f %.1f M%.1f %.1f L%.1f %.1f" (- x 28) (- y 3) (- x 4) (- y 3) (- x 16) (+ y 4) (+ x 12) (+ y 4)) (dark bark 0.42) 2.4)
+                (part! g (oval (+ x 31) y 9 11) end {:depth 3 :line 4})
+                (line! g (oval (+ x 31) y 4.6 6) (dark end 0.4) 1.8)))]
+    (each-of i [[[64 78]] [[58 92] [70 92] [64 70]] [[54 100] [74 100] [60 78] [72 78] [64 56]]] one)))
+
+(defn- chunk! [g seed x y s]
+  (let [r (rnd 52 seed) x (double x) y (double y) s (double s) c (mix [120 116 118] [150 144 138] (.nextDouble r))
+        ps (vec (for [k (range 8)] (let [[a b] (pt 0 0 (* s (between r 0.84 1.12)) (+ (* 45 (long k)) (between r -10 10)))]
+                                     [(+ x (double a)) (+ y (* 0.8 (double b)))])))
+        m  [(+ x (* s (between r -0.15 0.1))) (- y (* s (between r 0.1 0.3)))]
+        a  (poly ps)]
+    (part! g a c {:depth 0.1 :dark 0.0 :light 0.0})
+    (clipped g a (fn []
+                   (fill! g (poly [m (ps 7) (ps 0) (ps 1) (ps 2)]) (dark c 0.22))
+                   (fill! g (poly [m (ps 2) (ps 3)]) (dark c 0.40))
+                   (fill! g (poly [m (ps 4) (ps 5) (ps 6)]) (light c 0.26))
+                   (doseq [k [2 4 7]] (line! g (p "M%.1f %.1f L%.1f %.1f" (m 0) (m 1) ((ps k) 0) ((ps k) 1)) (dark c 0.5) 2.2))))))
+(defn stone-chunks! [g i]
+  (each-of i [[[1 64 76 33]] [[2 44 84 27] [3 84 88 25] [4 64 62 24]]
+              [[5 38 94 25] [6 88 96 26] [7 63 100 24] [8 50 68 24] [9 78 70 23] [10 64 46 20]]]
+           (fn [seed x y s] (chunk! g seed x y s))))
+
+(defn- apple! [g x y]
+  (let [x (double x) y (double y) c [176 62 52]]
+    (part! g (p "M%.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f Z"
+                x (- y 11) (+ x 8) (- y 19) (+ x 20) (- y 13) (+ x 18) (+ y 1)
+                (+ x 17) (+ y 12) (+ x 8) (+ y 19) x (+ y 15)
+                (- x 8) (+ y 19) (- x 17) (+ y 12) (- x 18) (+ y 1)
+                (- x 20) (- y 13) (- x 8) (- y 19) x (- y 11)) c {:depth 6 :line 4})
+    (fill! g (oval (- x 9) (- y 5) 3 4.4) [255 226 206] 0.75)
+    (line! g (p "M%.1f %.1f Q%.1f %.1f %.1f %.1f" x (- y 10) x (- y 17) (+ x 4) (- y 21)) [72 50 40] 3.4)
+    (part! g (turned (oval (+ x 11) (- y 19) 7 3.6) (+ x 11) (- y 19) -18) [112 142 70] {:line 3 :depth 2})))
+(defn food! [g i]
+  (each-of i [[[64 76]] [[44 86] [84 88] [64 66]] [[36 96] [92 98] [64 100] [49 72] [79 73] [64 50]]]
+           (fn [x y] (apple! g x y))))
+
+;; --- decals: 32 x 32 units, drawn at a quarter tile ---------------------------
+
+(defn tuft! [g i]
+  (let [r (rnd 61 i)]
+    (doseq [k (range 5)]
+      (let [d (- (long k) 2)]
+        (line! g (p "M%.1f 28 Q%.1f %.1f %.1f %.1f" (+ 16 (* 2.2 d)) (+ 16 (* 2.4 d)) 18 (+ 16 (* 5.2 d)) (between r 6 14))
+               (if (even? (long k)) [54 84 42] [166 190 104]) 2.8)))))
+(defn bloom! [petal]
+  (fn [g i]
+    (let [r (rnd 62 i)]
+      (dotimes [k 2]
+        (let [x (+ 10 (* 12 k) (between r -1 1)) y (between r 9 16)]
+          (line! g (p "M%.1f 29 Q%.1f 22 %.1f %.1f" (+ 14 (* 3 k)) (+ 14 (* 3 k)) x y) [80 112 56] 2)
+          (doseq [q (range 5)] (let [[a b] (pt x y 3.6 (* 72 (long q)))] (fill! g (oval a b 2.9 2.9) (if (< (long q) 2) (dark petal 0.2) petal))))
+          (fill! g (oval x y 1.9 1.9) (if (= petal [236 200 92]) [150 96 44] [232 190 84])))))))
+(defn pebble! [g i]
+  (let [r (rnd 63 i)]
+    (dotimes [k 3]
+      (let [x (+ 7 (* 9 k)) y (between r 14 24) s (between r 3 5)]
+        (fill! g (oval (+ x 1) (+ y 1.6) s (* 0.8 s)) [52 46 48] 0.55)
+        (fill! g (oval x y s (* 0.76 s)) [146 140 134])
+        (fill! g (oval (- x 1) (- y 1) (* 0.5 s) (* 0.36 s)) [186 180 170])))))
+
+;; near-white: the particle layer tints one drawing into several species
+(defn butterfly! [g i]
+  (let [w (if (zero? (long i)) 1.0 0.5)
+        wing (fn [d] (plus (oval (+ 16 (* d w 6.6)) 12 (* w 6) 6) (oval (+ 16 (* d w 5.4)) 20 (* w 4.6) 4.6)))]
+    (doseq [d [-1 1]] (part! g (wing d) [250 248 240] {:line 1.6 :depth 2}))
+    (line! g "M16 9 L16 25" [58 48 50] 2.6)
+    (line! g "M16 9 Q14 5 12 4 M16 9 Q18 5 20 4" [58 48 50] 1.2)))
+(defn smoke! [g i]
+  (let [r (rnd 65 i)
+        puffs (vec (for [k (range 6)] (let [[x y] (pt 32 32 (between r 7 12) (* 60 (long k)))] [x y (between r 10 14)])))]
+    ;; soft by stacking faint discs: smoke is the one thing with no outline
+    (doseq [k (range 7) [x y s] puffs]
+      (fill! g (oval x y (* (double s) (- 1.0 (* 0.12 (long k)))) (* (double s) (- 1.0 (* 0.12 (long k))))) [236 236 238] 0.09))))
+
+;; --- icons: 128 x 128 units ----------------------------------------------------
+
+(defn- handle! [g x1 y1 x2 y2]
+  (let [d (p "M%.1f %.1f L%.1f %.1f" x1 y1 x2 y2)]
+    (line! g d ink/ink 21) (line! g d timber 13) (line! g d (light timber 0.3) 3.5)))
+(defn- house! [g]
+  (part! g (box 28 58 72 52) [186 170 142])
+  (part! g (box 54 76 20 34) [92 66 50] {:depth 4})
+  (part! g "M64 14 L116 62 L102 70 L64 36 L26 70 L12 62 Z" [150 84 62]))
+
+(def icons
+  {:tab-architect (fn [g _] (handle! g 64 48 64 112) (part! g "M18 20 L46 20 L50 26 L78 26 C94 24 108 16 116 8 C114 24 108 32 118 46 C104 42 94 46 80 48 L50 48 L46 56 L18 56 Z" steel))
+   :tab-work      (fn [g _]
+                    (part! g (round 24 20 80 96 12) [150 110 70]) (part! g (box 34 32 60 74) [236 228 206] {:line 3})
+                    (part! g (round 46 10 36 20 8) steel)
+                    (doseq [y [50 68 86]] (line! g (p "M54 %.0f L84 %.0f" y y) [110 102 98] 5) (fill! g (oval 44 y 3.6 3.6) [98 140 82])))
+   :tab-menu      (fn [g _] (doseq [y [26 55 84]] (part! g (round 18 y 92 18 12) [198 196 188])))
+   :wall          (fn [g _] (clipped g (round 12 20 104 92 8) #(stone-wall! g 0)) (line! g (round 12 20 104 92 8) ink/ink 6))
+   :wood-wall     (fn [g _] (clipped g (round 12 20 104 92 8) #(wood-wall! g 0)) (line! g (round 12 20 104 92 8) ink/ink 6))
+   :door          (fn [g _] (part! g (box 26 10 76 108) [116 108 108]) (part! g (box 38 20 52 98) [142 96 58])
+                    (line! g "M56 22 L56 116 M72 22 L72 116" (dark [142 96 58] 0.5) 3.4) (part! g (oval 80 70 5.5 5.5) [206 174 96] {:line 3 :depth 2}))
+   :campfire      campfire!
+   :stockpile     (fn [g _]
+                    (doseq [d ["M12 34 L12 12 L34 12" "M94 12 L116 12 L116 34" "M116 94 L116 116 L94 116" "M34 116 L12 116 L12 94"]]
+                      (line! g d ink/ink 14) (line! g d [228 200 96] 7.5))
+                    (part! g (box 34 38 60 56) [168 122 76]) (line! g "M36 56 L92 56 M36 76 L92 76 M50 40 L50 92 M78 40 L78 92" (dark [168 122 76] 0.4) 3.4))
+   :roof-area     (fn [g _] (house! g))
+   :no-roof       (fn [g _] (house! g) (line! g "M20 108 L108 20" ink/ink 21) (line! g "M20 108 L108 20" [206 66 54] 13))
+   :chop          (fn [g _] (handle! g 88 44 34 114) (part! g "M58 40 C52 24 58 10 72 6 L112 38 C110 54 98 64 82 62 C80 52 70 42 58 40 Z" steel))
+   :mine          (fn [g _] (handle! g 64 34 64 110) (part! g "M12 58 C22 28 43 14 64 14 C85 14 106 28 116 58 C102 42 83 34 64 34 C45 34 26 42 12 58 Z" steel))
+   :deconstruct   (fn [g _]
+                    (clipped g (minus (box 10 30 88 86) "M60 26 L74 48 L60 62 L80 78 L70 96 L104 100 L104 26 Z") #(stone-wall! g 0))
+                    (line! g (minus (box 10 30 88 86) "M60 26 L74 48 L60 62 L80 78 L70 96 L104 100 L104 26 Z") ink/ink 6)
+                    (chunk! g 3 100 58 15) (chunk! g 4 108 98 13) (chunk! g 6 90 24 11))})

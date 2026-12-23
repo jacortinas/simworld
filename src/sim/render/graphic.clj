@@ -1,73 +1,82 @@
 (ns sim.render.graphic
-  "Pure render-side helpers for graphic defs. No GL here: sim.render.sprites
-   turns a source into a TextureRegion and the layers issue the draw. Headless-
+  "Pure render-side helpers for graphic defs. No GL here: sim.render.sprites turns
+   an image cell into a TextureRegion and the layers issue the draw. Headless-
    tested, the same pure-core / untested-GL split as every layer.
 
-   Four pure fns: which way a moving pawn faces (facing-for), which source and
-   whether to mirror it (source-for), the world-pixel quad given the tile-unit
-   draw-size/offset (draw-rect), and the wall-clock animation frame index (frame,
-   relocated here when the one-fn sim.render.anim ns was removed).")
+   Which image (source-for), which cell of it (cell-index, fed by cell-seed and
+   links), where it goes (draw-rect), and which way a walker faces (facing-for).")
 
 (set! *warn-on-reflection* true)
 
 (defn facing-for
-  "Facing keyword (:up/:down/:left/:right) for a pawn's in-flight :move segment
-   {:from [fx fy] :to [tx ty]}, or :down when idle (nil move) or the segment is
-   zero-length. Horizontal motion dominates, so diagonals collapse to :left/:right;
-   pure vertical is :up/:down. Grid Y grows downward on the render flip, so a
-   to-cell with smaller y (dy<0) is :up."
+  "Compass facing (:north up the screen) for a pawn's in-flight :move segment
+   {:from [fx fy] :to [tx ty]}, or :south (toward the viewer) when idle. Horizontal
+   motion dominates, so diagonals face east or west. Grid y grows down the screen."
   [move]
-  (if-let [{:keys [from to]} move]
-    (let [[fx fy] from
-          [tx ty] to
-          dx (- (long tx) (long fx))
-          dy (- (long ty) (long fy))]
-      (cond
-        (pos? dx) :right
-        (neg? dx) :left
-        (neg? dy) :up
-        (pos? dy) :down
-        :else     :down))
-    :down))
+  (let [{[fx fy] :from [tx ty] :to} move
+        dx (if move (- (long tx) (long fx)) 0)
+        dy (if move (- (long ty) (long fy)) 0)]
+    (cond
+      (pos? dx) :east
+      (neg? dx) :west
+      (neg? dy) :north
+      :else     :south)))
 
 (defn source-for
-  "Resolve [source flip?] for `graphic` at `facing`. `source` is a map carrying
-   :cell or :image (the shared draw-size/anim live on the graphic, not the source).
-   A non-directional graphic ignores facing and never flips. A directional graphic:
-   :up/:down/:left use the :facings override if present else the base source;
-   :right uses an explicit :facings :right as-is (asymmetric art) else the resolved
-   :left source flipped horizontally (the cheap mirror default)."
+  "The image path of `graphic` at `facing` (its :facings override, else :image)."
   [graphic facing]
-  (let [base    (select-keys graphic [:cell :image])
-        facings (:facings graphic)
-        pick    (fn [f] (or (get facings f) base))]
-    (cond
-      (not (:directional graphic)) [base false]
-      (= facing :right)            (if-let [r (:right facings)]
-                                     [r false]
-                                     [(pick :left) true])
-      :else                        [(pick facing) false])))
+  (or (get-in graphic [:facings facing :image]) (:image graphic)))
+
+(defn cell-seed
+  "A well-mixed non-negative number for cell (x, y): the :seed that picks a variant.
+   By position, not id or draw order, so neighbours differ and nothing reshuffles."
+  ^long [x y]
+  (let [h (unchecked-multiply (bit-xor (unchecked-multiply (long x) 73856093)
+                                       (unchecked-multiply (long y) 19349663))
+                              -7046029254386353131)]
+    (bit-and (bit-xor h (unsigned-bit-shift-right h 32)) 0x7fffffff)))
+
+(defn links
+  "The :links index of cell (x, y): a bit per neighbour that `(joined? nx ny)` says it
+   connects to. North 1, south 2, east 4, west 8, the order sim.art.things draws in."
+  ^long [joined? x y]
+  (let [x (long x) y (long y)]
+    (cond-> 0
+      (joined? x (dec y)) (+ 1)
+      (joined? x (inc y)) (+ 2)
+      (joined? (inc x) y) (+ 4)
+      (joined? (dec x) y) (+ 8))))
+
+(defn cell-index
+  "Which cell of `graphic`'s :grid to draw. `which` holds what the caller knows:
+   :seed, :links, :count (stack size), :now-ms, or :index to choose outright."
+  ^long [{:keys [grid pick fps]} which]
+  (if-not grid
+    0
+    (let [n (* (long (nth grid 0)) (long (nth grid 1)))
+          i (or (:index which)
+                (case pick
+                  :seed  (:seed which 0)
+                  :links (:links which 0)
+                  :stack (let [c (long (:count which 1))] (cond (< c 2) 0 (< c 6) 1 :else 2))
+                  :time  (quot (long (* (double (:now-ms which 0)) (double (or fps 1)))) 1000)
+                  0))]
+      (mod (long i) n))))
 
 (defn draw-rect
   "World-pixel [x y w h] to draw `graphic` at, given the layer-computed bottom-left
    anchor [px py] (already Y-flipped) and the pixel `tile-size`. :draw-size [sw sh]
    (tile units, default [1 1]) scales the quad; :draw-offset [ox oy] (tile units,
    default [0 0]) shifts it. A [1 2] sprite grows two tiles tall from the anchor,
-   so it extends upward."
-  [graphic [px py] tile-size]
-  (let [ts      (double tile-size)
-        [sw sh] (:draw-size graphic [1 1])
-        [ox oy] (:draw-offset graphic [0 0])]
-    [(+ (double px) (* (double ox) ts))
-     (+ (double py) (* (double oy) ts))
-     (* (double sw) ts)
-     (* (double sh) ts)]))
-
-(defn frame
-  "0-based frame index of a `frames`-long loop at `fps`, at wall-clock `now-ms`.
-   Pure real-time animation math: same (now-ms, fps, frames) gives the same frame,
-   so it never perturbs determinism. now-ms is non-negative, so the integer quot
-   floors as intended. sim.render.sprites/graphic-region uses this to step an
-   animated graphic's cell column."
-  [now-ms fps frames]
-  (mod (quot (* (long now-ms) (long fps)) 1000) (long frames)))
+   so it extends upward. `scale` (default 1) shrinks it about the middle of its foot."
+  ([graphic anchor tile-size] (draw-rect graphic anchor tile-size 1.0))
+  ([graphic [px py] tile-size scale]
+   (let [ts      (double tile-size)
+         k       (double scale)
+         [sw sh] (:draw-size graphic [1 1])
+         [ox oy] (:draw-offset graphic [0 0])
+         w       (* (double sw) ts)]
+     [(+ (double px) (* (double ox) ts) (* 0.5 (- 1.0 k) w))
+      (+ (double py) (* (double oy) ts))
+      (* k w)
+      (* k (double sh) ts)])))
