@@ -9,7 +9,7 @@
    conceptual game loop, split with the world atom as the hand-off.
 
    Two distinct axes, easy to conflate:
-     - `running?` is LIFECYCLE — does the clock thread exist? Flipped by
+     - `running?*` is LIFECYCLE — does the clock thread exist? Flipped by
        start!/stop!, which spawn/join the thread (heavyweight, done rarely).
      - `paused?` is sim-TIME control — should the live clock advance ticks?
        Flipped by pause!/resume!/toggle-pause! (just an atom write, instant
@@ -27,8 +27,11 @@
 (def ^:const tick-hz             30)
 (def ^:const ^long tick-nanos    (long (/ 1e9 tick-hz)))
 
-(defonce ^:private running? (atom false))
-(defonce ^:private loop-future (atom nil))
+;; The live clock's handle, {:alive? (atom bool) :done (promise)}, or nil when
+;; stopped. Each thread owns its OWN :alive? flag: with one shared flag, a stop!
+;; that timed out on a slow tick followed by a start! would flip the flag back on
+;; and revive the old thread beside the new one.
+(defonce ^:private clock-thread (atom nil))
 
 ;; Boots PAUSED: the clock thread comes up alive but idle, so the first
 ;; action is to press play. Nothing in the world moves until then.
@@ -42,62 +45,79 @@
 ;; bit-identical. Orthogonal to pause: un-pausing resumes at the last speed.
 (defonce ^:private speed (atom 1.0))
 
+(def ^:const ^long max-drain-nanos
+  "Longest one drain may keep ticking before it gives up on catching up (50 ms).
+   Generous enough to absorb a GC pause or one slow tick at 1x."
+  50000000)
+
 (defn- drain-ticks
   "Apply simulation ticks until the accumulator is below one effective tick
    interval. `interval` is tick-nanos divided by the speed multiplier, so a
    faster speed crosses the threshold more often and drains more ticks per
-   call. Returns the remaining accumulator. The inner loop returns a value
-   (the leftover acc) rather than trying to recur up to a caller."
-  ^long [^long acc ^long interval]
-  (loop [acc acc]
-    (if (>= acc interval)
-      (do (swap! world/world simulation/tick)
-          (recur (- acc interval)))
-      acc)))
+   call. Returns the remaining accumulator, always less than one interval.
 
-(defn- run-loop! []
-  (loop [prev    (System/nanoTime)
-         sim-acc 0]
-    (when @running?
-      (let [now      (System/nanoTime)
-            elapsed  (- now prev)
-            sim-acc' (if @paused?
-                       sim-acc
-                       (drain-ticks (+ sim-acc elapsed)
-                                    (long (/ (double tick-nanos) (double @speed)))))]
-        (Thread/sleep 1)
-        (recur now sim-acc')))))
+   Stops early when `go?` turns false (paused or stopped, checked every tick so
+   the button acts within one tick) or after max-drain-nanos. The whole intervals
+   still owed are then DROPPED: when ticks cost more than their interval the
+   game runs slower than asked, instead of banking a debt it can never repay."
+  ^long [^long acc ^long interval go?]
+  (let [deadline (+ (System/nanoTime) (long max-drain-nanos))]
+    (loop [acc acc]
+      (if (and (>= acc interval)
+               (go?)
+               (neg? (- (System/nanoTime) deadline)))
+        (do (swap! world/world simulation/tick)
+            (recur (- acc interval)))
+        (rem acc interval)))))
+
+(defn- run-loop!
+  "The clock thread's body: runs until its own `alive?` flag turns false."
+  [alive?]
+  (let [go? (fn [] (and @alive? (not @paused?)))]
+    (loop [prev    (System/nanoTime)
+           sim-acc 0]
+      (when @alive?
+        (let [now      (System/nanoTime)
+              elapsed  (- now prev)
+              sim-acc' (if @paused?
+                         sim-acc
+                         (drain-ticks (+ sim-acc elapsed)
+                                      (long (/ (double tick-nanos) (double @speed)))
+                                      go?))]
+          (Thread/sleep 1)
+          (recur now (long sim-acc')))))))
 
 (defn start!
-  "Start the simulation clock on a background thread. Idempotent — does
-   nothing if already running."
+  "Start the simulation clock on a background thread. Idempotent: does nothing
+   if already running."
   []
-  (when-not @running?
-    (reset! running? true)
-    (reset! loop-future
-            (future
-              (try (run-loop!)
-                   (catch Throwable e
-                     (binding [*out* *err*]
-                       (println "[sim.clock] crashed:" (.getMessage e))
-                       (.printStackTrace e)))
-                   (finally
-                     (reset! running? false)))))
-    :started))
+  (let [{:keys [alive? done] :as handle} {:alive? (atom true) :done (promise)}]
+    (when (compare-and-set! clock-thread nil handle)
+      (future
+        (try (run-loop! alive?)
+             (catch Throwable e
+               (binding [*out* *err*]
+                 (println "[sim.clock] crashed:" (.getMessage e))
+                 (.printStackTrace e)))
+             (finally
+               ;; a crash leaves the clock stopped; a no-op if stop! already
+               ;; cleared the handle (or a newer clock owns the slot)
+               (compare-and-set! clock-thread handle nil)
+               (deliver done true))))
+      :started)))
 
 (defn stop!
-  "Signal the clock to stop and wait briefly for the thread to exit."
+  "Signal the clock to stop and wait briefly for the thread to exit. A tick that
+   outlasts the wait still finishes, but its thread can never tick again."
   []
-  (reset! running? false)
-  (when-let [f @loop-future]
-    (try
-      (deref f 1000 :timeout)
-      (catch Throwable _))
-    (reset! loop-future nil))
+  (when-let [{:keys [alive? done] :as handle} @clock-thread]
+    (reset! alive? false)
+    (deref done 1000 :timeout)
+    (compare-and-set! clock-thread handle nil))
   :stopped)
 
 (defn running?* []
-  @running?)
+  (some? @clock-thread))
 
 ;; ---------------------------------------------------------------------------
 ;; Pause control. These only flip an atom — instant and thread-safe, so the
