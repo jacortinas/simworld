@@ -17,7 +17,8 @@
    Order is entity/pawns order, i.e. ascending by id, which is stable frame to
    frame (that is why the :kinds index uses sorted sets). Wrapping, not
    scrolling: past ~12 colonists a row would run off the edge, so chip-rects
-   wraps to another row. Cheap, deterministic, no state.
+   wraps to another row. Cheap, deterministic, no state. The bar stops at the top
+   third of the screen: a colony too big to fit ends in a \"+N\" chip.
 
    Double-click to center the camera is DEFERRED: it needs a last-click stamp in
    ui-state and nothing else wants one yet."
@@ -58,6 +59,30 @@
            (map #(str/upper-case (subs % 0 1)))
            (apply str)))))
 
+(defn- chips-per-row
+  "How many chips fit side by side in the top band of a `vw`-wide viewport."
+  ^long [vw]
+  (max 1 (long (quot (+ (long (layout/top-band-width vw)) (long layout/gap))
+                     (+ (long chip-w) (long layout/gap))))))
+
+(defn capacity
+  "Pure: the most chips the bar shows on a `vw` x `vh` viewport, namely the full
+   rows that fit in the top third of the screen (always at least one)."
+  ^long [vw vh]
+  (* (chips-per-row vw)
+     (max 1 (long (quot (- (quot (long vh) 3) (long layout/pad))
+                        (+ (long chip-h) (long layout/gap)))))))
+
+(defn visible-ids
+  "Pure: the chip ids to lay out for `pawn-ids`. All of them when they fit
+   `capacity`; otherwise the first capacity-1 followed by ::more, the \"+N\" chip."
+  [pawn-ids capacity]
+  (let [ids (vec pawn-ids)
+        cap (long capacity)]
+    (if (<= (count ids) cap)
+      ids
+      (conj (subvec ids 0 (dec cap)) ::more))))
+
 (defn chip-rects
   "Pure: [{:pawn-id id :rect [x y w h]} ...] for `pawn-ids`, centered along the
    TOP edge of a `vw` x `vh` viewport and wrapping to further rows when a row
@@ -71,8 +96,7 @@
   [vw vh pawn-ids]
   (let [ids     (vec pawn-ids)
         step    (+ (long chip-w) (long layout/gap))
-        avail   (layout/top-band-width vw)
-        per-row (max 1 (long (quot (+ avail (long layout/gap)) step)))
+        per-row (chips-per-row vw)
         top     (- (long vh) (long layout/pad) (long chip-h))]
     (vec
      (map-indexed
@@ -160,6 +184,18 @@
              (float pip) (float pip)))
     (.setColor batch Color/WHITE)))
 
+(defn- draw-more!
+  "The \"+N\" chip: how many colonists did not fit."
+  [^SpriteBatch batch ^BitmapFont font ^Texture pixel hidden [x y w h]]
+  (let [s   (str "+" hidden)
+        cap (.getCapHeight font)
+        tw  (.width (GlyphLayout. font s))]
+    (panel/draw! batch pixel [x y w h])
+    (.setColor font panel/label)
+    (.draw font batch s
+           (float (+ (double x) (/ (- (double w) tw) 2.0)))
+           (float (+ (double y) (/ (+ (double h) cap) 2.0))))))
+
 (defn draw
   "Draw the colonist bar. No-op for an empty colony. `font` is the small font
    (chip initials); the caller passes whichever size it wants the faces in."
@@ -168,9 +204,12 @@
     (when (seq pawns)
       (let [vw    (.getWidth Gdx/graphics)
             vh    (.getHeight Gdx/graphics)
-            rects (chip-rects vw vh (map :id pawns))]
-        (doseq [[pawn {:keys [rect]}] (map vector pawns rects)]
-          (draw-chip! batch font pixel world pawn rect))
+            ids   (visible-ids (map :id pawns) (capacity vw vh))
+            rects (chip-rects vw vh ids)]
+        (doseq [[i {:keys [pawn-id rect]}] (map-indexed vector rects)]
+          (if (= ::more pawn-id)
+            (draw-more! batch font pixel (- (count pawns) (long i)) rect)
+            (draw-chip! batch font pixel world (nth pawns i) rect)))
         (screens/hover-cursor! (mapv :rect rects))))))
 
 (defn click!
@@ -183,7 +222,9 @@
     (when (seq ids)
       (let [vw    (.getWidth Gdx/graphics)
             vh    (.getHeight Gdx/graphics)
-            rects (chip-rects vw vh ids)]
+            rects (chip-rects vw vh (visible-ids ids (capacity vw vh)))]
         (when-let [id (hit-id rects vh sx sy)]
-          (ui/select! id)
+          ;; the "+N" chip selects nobody but still eats the click
+          (when-not (= ::more id)
+            (ui/select! id))
           true)))))

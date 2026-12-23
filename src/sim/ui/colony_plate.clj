@@ -33,7 +33,9 @@
   (let [w   (+ (long tw) (* 2 (long panel/ipad)))
         y   (- (long vh) (long layout/pad) (long plate-h))
         x   (if (pos? (long pawn-count))
-              (let [{:keys [rect]} (first (colonist-bar/chip-rects vw vh (range pawn-count)))
+              (let [{:keys [rect]} (first (colonist-bar/chip-rects
+                                             vw vh (range (min (long pawn-count)
+                                                               (colonist-bar/capacity vw vh)))))
                     [cx _ _ _] rect]
                 (- (long cx) (long layout/gap) w))
               (layout/center-x vw w))]

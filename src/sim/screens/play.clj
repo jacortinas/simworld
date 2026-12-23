@@ -99,7 +99,7 @@
         vw     (.viewportWidth world-cam)
         vh     (.viewportHeight world-cam)
         ;; Viewport geometry, computed ONCE per frame and shared: `bounds` is the
-        ;; clamped tile rect the standing pass culls against; `view-rect` is the
+        ;; clamped tile rect the item and standing passes cull against; `view-rect` is the
         ;; unclamped world-pixel rect the full-screen tint quad covers.
         bounds (cull/visible-bounds cam vw vh tile-size (:width grid) height)
         view-rect (cull/visible-world-rect cam vw vh)
@@ -107,7 +107,7 @@
         ;; shadow sub-pass and the body pass.
         standing (zsort/standing-entities world bounds tile-size height)]
     ;; Terrain + rock fog come from the FBO cache (sim.render.terrain-cache):
-    ;; re-rendered only when the grid's identity changes (mining), then blitted
+    ;; repainted only where the grid changed (mining), then blitted
     ;; as ONE quad per frame at full fidelity, which retired the per-frame
     ;; cull/LOD computation that used to live here. ensure! must run BEFORE the
     ;; world batch begins (the FBO render pass owns the GL target).
@@ -130,7 +130,7 @@
     (roof-designation-layer/draw world batch tile-size pixel)
     ;; Ground items stay a FLAT layer below the bodies: an item lies on the floor
     ;; and has no silhouette to occlude with (see sim.render.zsort).
-    (items-layer/draw world batch tile-size now-ms)
+    (items-layer/draw world batch tile-size bounds now-ms)
     ;; The depth-sorted bodies: pawns, flora and built structures in ONE pass,
     ;; far-to-near, so a tall plant occludes what stands behind it. The sort runs
     ;; once per frame and feeds two passes: shadows first (so a blob can never

@@ -80,3 +80,17 @@
     (is (= pawn-id (bar/hit-id rs 600 sx sy)))
     (is (nil? (bar/hit-id rs 600 sx 400)) "below the bar hits nothing")
     (is (nil? (bar/hit-id rs 600 5 sy))   "left of the first chip hits nothing")))
+
+(deftest a-huge-colony-ends-in-a-more-chip
+  (let [cap (bar/capacity 1920 1080)]
+    (testing "everyone shows while they fit"
+      (is (= (range cap) (bar/visible-ids (range cap) cap))))
+    (testing "past that, the last slot becomes the +N chip and the bar stays put"
+      (let [ids (bar/visible-ids (range 5000) cap)
+            rs  (bar/chip-rects 1920 1080 ids)]
+        (is (= cap (count ids)))
+        (is (= ::bar/more (peek ids)))
+        (is (every? (fn [{[_ y _ _] :rect}] (>= (long y) 720)) rs)
+            "never lower than the top third")))
+    (testing "a tiny window still shows one row"
+      (is (pos? (bar/capacity 40 60))))))

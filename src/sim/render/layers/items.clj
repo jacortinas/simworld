@@ -9,6 +9,7 @@
    standing pass then draws it through draw-one here."
   (:require
    [sim.entity :as entity]
+   [sim.render.cull :as cull]
    [sim.render.interp :as interp]
    [sim.render.sprites :as sprites])
   (:import
@@ -24,11 +25,14 @@
                          (interp/draw-pos item tile-size height) tile-size now-ms))
 
 (defn draw
-  "Every ground item that is NOT in the depth sort. A :standing? item is skipped
+  "Every ground item inside the visible tile rect `bounds` (sim.render.cull) that
+   is NOT in the depth sort. A :standing? item is skipped
    here and drawn by the standing pass, so it can never be blitted twice."
-  [world ^SpriteBatch batch tile-size now-ms]
+  [world ^SpriteBatch batch tile-size bounds now-ms]
   (let [height (long (:height (:grid world)))
         ts     (long tile-size)]
     (doseq [item (entity/items world)]
-      (when (and (:pos item) (not (:standing? item)))
+      (when (and (:pos item)
+                 (cull/in-bounds? bounds (:pos item))
+                 (not (:standing? item)))
         (draw-one batch item ts height now-ms)))))
