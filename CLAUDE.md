@@ -96,9 +96,9 @@ namespaces (the directory rename happened early, never use `colony.*`).
   (pawns/items/trees, by id; empty tile clears), right-click disarms an
   active tool, else issues a forced `:go-to` to a selected PAWN, else steps back
   one level toward the default view (`ui/back-out`: selection, open build
-  category, Architect strip). Double-clicking a colonist chip centers the camera,
-  mouse-move records the hovered tile (`ui/set-hover!`) for the inspect panel,
-  middle-drag pans, wheel zooms, WASD/arrows pan (polled per frame),
+  category, Architect strip). Double-clicking a colonist chip centers the camera
+  on them at `ui/standard-zoom` (where the game starts), mouse-move records the
+  hovered tile (`ui/set-hover!`) for the inspect panel, middle-drag pans, wheel zooms, WASD/arrows pan (polled per frame),
   backtick (`) toggles the debug overlay. `sim.command` is the one namespace
   that touches BOTH the world and ui-state atoms. (Space→pause is injected to
   avoid an `input→clock` dep; backtick→debug and mouse-move→hover call `ui/…`
