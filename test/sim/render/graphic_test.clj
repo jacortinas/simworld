@@ -22,6 +22,8 @@
     (is (= 1 (i {:grid [8 1] :pick :seed} {:seed 9})))
     (is (= 13 (i {:grid [4 4] :pick :links} {:links 13 :seed 9})))
     (is (= [0 1 1 2 2] (map #(i {:grid [3 1] :pick :stack} {:count %}) [1 2 5 6 75])))
+    (is (= [0 1 1 2] (map #(i {:grid [3 1] :pick :stack :steps [11 40]} {:count %}) [10 11 39 40])))
+    (is (= [1 5 9] (map #(i {:grid [4 3] :pick :stage} {:stage % :seed 9}) [0 1 2])) "a row for each stage")
     (is (= [0 0 1 3 0] (map #(i {:grid [4 1] :pick :time :fps 10} {:now-ms %}) [0 99 100 399 400])))
     (is (= 2 (i {:grid [3 1] :pick :seed} {:index 5})) "an explicit index wins, wrapped")
     (is (= 0 (i {:grid [3 1] :pick :stack} {})) "knowing nothing still draws something")))

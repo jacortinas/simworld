@@ -127,7 +127,9 @@
 (s/def ::draw-offset (s/tuple number? number?))
 (s/def ::grid        (s/tuple pos-int? pos-int?))        ; [cols rows] of equal cells in the image
 ;; How one of those cells is chosen (sim.render.graphic/cell-index).
-(s/def ::pick        #{:seed :links :stack :time})
+(s/def ::pick        #{:seed :links :stack :stage :time})
+(s/def ::steps       (s/tuple pos-int? pos-int?))        ; :stack: from how many on it is a few, and a pile
+(s/def ::sprout-size ::share)                            ; a plant: how big a sprout is drawn, to a grown one
 (s/def ::fps         (s/and number? pos?))
 ;; Does this decal bear nectar? The ambient-life layer (sim.render.particles)
 ;; anchors butterflies at :nectar? clutter, so which art attracts them is
@@ -140,7 +142,7 @@
 
 (s/def ::graphic-entry
   (s/and (s/keys :req-un [::image]
-                 :opt-un [::draw-size ::draw-offset ::grid ::pick ::fps ::facings ::nectar?
+                 :opt-un [::draw-size ::draw-offset ::grid ::pick ::steps ::sprout-size ::fps ::facings ::nectar?
                           ::whole? ::cover])
          #(= (contains? % :grid) (contains? % :pick))))   ; a grid needs a chooser, and only a grid does
 
