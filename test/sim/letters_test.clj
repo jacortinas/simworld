@@ -35,13 +35,22 @@
     (is (some #(= :letter/posted (:type %)) (seq (:log w)))
         "every post leaves a log entry; producers cannot skip it")))
 
-(deftest cap-drops-the-oldest
+(deftest no-letter-is-thrown-away-unread
   (let [w (reduce (fn [w i] (letters/post w {:def :cold-snap :subject (str i)}))
-                  (base-world)
-                  (range (+ letters/max-letters 3)))
-        ls (letters/letters w)]
-    (is (= letters/max-letters (count ls)))
-    (is (= "3" (:subject (first ls))) "subjects 0..2 fell off the front")))
+                  (base-world) (range 200))]
+    (is (= (map str (range 200)) (map :subject (letters/letters w))))))
+
+(deftest a-letter-that-will-not-wait-counts-the-hours-and-then-goes
+  (let [w  (-> (base-world)
+               (letters/post {:def :cold-snap})
+               (letters/post {:def :colonist-died :subject "Bo" :expires 30000}))
+        at (fn [tick] (letters/lapse (assoc w :clock tick)))
+        l  (letters/by-id w 2)]
+    (is (= ["Colonist died: Bo (24h)" "Colonist died: Bo (1h)"]
+           [(letters/heading w l) (letters/heading (at 29000) l)]))
+    (is (= "Cold snap" (letters/heading w (letters/by-id w 1))))
+    (is (= [1 2] (map :id (letters/letters (at 29999)))))
+    (is (= [1] (map :id (letters/letters (at 30000)))) "the other one stays")))
 
 (deftest dismiss-removes-by-id-and-tolerates-absence
   (let [w  (-> (base-world)

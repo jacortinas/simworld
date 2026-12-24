@@ -4,10 +4,11 @@
    condition that vanishes when the world improves; a LETTER records that
    something HAPPENED, and history cannot be derived from present state, so
    letters live in the world (:letters, plain data, saves for free) until the
-   player dismisses them.
+   player dismisses them. None is ever thrown away unread: the letter stack folds
+   what does not fit.
 
    One writer: ALL posting goes through `post` (the job/assign discipline), so
-   id minting, tick stamping, the cap and the log entry can never drift
+   id minting, tick stamping and the log entry can never drift
    between producers. Producers today: the storyteller's incident executors,
    the :pawn-died consumer, and mental/start-break. A future system posts a
    letter with one `post` call and zero UI changes; WHAT it says is content
@@ -15,24 +16,23 @@
 
    A letter:
      {:id n :def kw :tick n :subject str-or-nil :targets [entity-id ...]
-      :params {kw str}}                          ; only when it has any
+      :params {kw str}                           ; only when it has any
+      :expires n                                 ; tick at which it goes by itself
+      :joiner pawn}                              ; the person asking to join in it
    :subject is the instance half of the title (\"Colonist died: Mira\");
    :targets is what the dialog's Jump-to centers the camera on; :params fills the
-   {words in braces} of the def's :body. No :read? flag
+   {words in braces} of the def's :body. A letter with a :joiner is a question: it is
+   accepted or rejected (sim.storyteller), not dismissed. No :read? flag
    yet: opening the dialog is transient view state, and un-dismissed letters
    staying visibly pending IS the RimWorld behavior. Ids mint from
    :next-letter-id (the :next-zone-id pattern)."
   (:require
    [clojure.string :as str]
+   [sim.calendar :as calendar]
    [sim.defs :as defs]
    [sim.log  :as log]))
 
 (set! *warn-on-reflection* true)
-
-(def ^:const max-letters
-  "Cap on pending letters; past it the OLDEST is dropped (the log's ring
-   discipline). A player ignoring 30 letters has stopped reading them."
-  30)
 
 (defn letters
   "The pending letters of `world`, oldest first. [] when none."
@@ -40,21 +40,19 @@
   (:letters world []))
 
 (defn post
-  "Append a letter to `world`'s feed: {:def kw, :subject str?, :targets ids?, :params?}.
-   Mints the id, stamps the tick, drops the oldest past max-letters, and logs
-   :letter/posted. The ONE writer; producers never touch :letters directly."
-  [world {:keys [def subject targets params]}]
+  "Append a letter to `world`'s feed: {:def kw, :subject str?, :targets ids?, :params?,
+   :expires?, :joiner?}. Mints the id, stamps the tick, and logs :letter/posted. The ONE
+   writer; producers never touch :letters directly."
+  [world {:keys [def subject targets] :as letter}]
   (let [id (long (:next-letter-id world 1))
-        l  (cond-> {:id      id
-                    :def     def
-                    :tick    (:clock world 0)
-                    :subject subject
-                    :targets (vec (or targets []))}
-             params (assoc :params params))
-        ls (conj (letters world) l)
-        ls (if (> (count ls) max-letters) (subvec ls 1) ls)]
+        l  (merge {:id      id
+                   :def     def
+                   :tick    (:clock world 0)
+                   :subject subject
+                   :targets (vec targets)}
+                  (select-keys letter [:params :expires :joiner]))]
     (-> world
-        (assoc :letters ls :next-letter-id (inc id))
+        (assoc :letters (conj (letters world) l) :next-letter-id (inc id))
         (log/append {:type :letter/posted :letter-id id :def def :subject subject}))))
 
 (defn dismiss
@@ -62,6 +60,15 @@
    double-click cannot throw)."
   [world id]
   (update world :letters (fn [ls] (filterv #(not= id (:id %)) (or ls [])))))
+
+(defn lapse
+  "Remove the letters whose time is up."
+  [world]
+  (let [clock (long (:clock world 0))
+        up?   (fn [{:keys [expires]}] (and expires (<= (long expires) clock)))]
+    (if (some up? (letters world))
+      (update world :letters #(filterv (complement up?) %))
+      world)))
 
 (defn by-id
   "The pending letter with `id`, or nil."
@@ -79,6 +86,15 @@
     (if-let [s (:subject letter)]
       (str base ": " s)
       base)))
+
+(defn heading
+  "`title`, with the hours left to answer a letter that will not wait for ever."
+  ^String [world {:keys [expires] :as letter}]
+  (if expires
+    (let [left (- (long expires) (long (:clock world 0)))
+          hour (long calendar/ticks-per-hour)]
+      (str (title letter) " (" (quot (+ left hour -1) hour) "h)"))
+    (title letter)))
 
 (defn fill
   "`text` with every {word} that `params` has (keyed by keyword) filled in."
