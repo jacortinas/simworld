@@ -270,7 +270,7 @@
     (let [bps (entity/blueprints @world/world)]
       (is (= 1 (count bps)))
       (is (= :campfire (:def (first bps))))
-      (is (= {:wood 5} (:cost (defs/thing :campfire))))
+      (is (= {:wood 20} (:cost (defs/thing :campfire))))
       (is (nil? (:light (first bps)))
           "the :light key is content read at USE time, never stamped on the instance"))))
 
@@ -281,10 +281,11 @@
     (swap! world/world #(-> %
                             (entity/add-entity (entity/make-tree [3 3]))
                             (entity/add-entity (entity/make-tree [4 4]))
+                            (entity/add-entity (entity/make-tree [5 5] 0.4))
                             (entity/add-entity (entity/make-tree [9 9]))))
     (command/designate-chop! [2 2] [5 5])
     (let [marked (set (map :pos (filter :chop? (entity/trees @world/world))))]
-      (is (= #{[3 3] [4 4]} marked) "only trees in the rect are marked")
+      (is (= #{[3 3] [4 4]} marked) "only trees in the rect are marked, and no sapling")
       (is (not (contains? marked [9 9])) "a tree outside the rect is untouched"))
     (command/cancel-chop! [2 2] [5 5])
     (is (not-any? :chop? (entity/trees @world/world)) "shift-cancel clears the marks")))

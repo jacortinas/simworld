@@ -71,6 +71,21 @@
             deliveries (:sites job))
     deliveries))
 
+(defn- obstacles
+  "Blueprint id -> what has to go before it can be built: any tree on its site, and any
+   item too, except where a door will stand."
+  [world]
+  (let [site (into {} (for [b (entity/blueprints world) c (entity/footprint b)] [c b]))]
+    (if (empty? site)
+      {}
+      (reduce (fn [m thing]
+                (let [b (site (:pos thing))]
+                  (if (and b (or (= :tree (:kind thing)) (not (:portal? (defs/thing (:def b))))))
+                    (update m (:id b) (fnil conj []) thing)
+                    m)))
+              {}
+              (concat (entity/trees world) (entity/items world))))))
+
 (defn context
   "The view of `world` shared by every giver across one deliberation PASS:
      :claims     target -> claiming pawn-id (sim.reservation/claims)
@@ -79,6 +94,7 @@
      :ground     delay of what is in the way of putting things down (entity/ground)
      :storage    delay of the usable stockpile cells
      :loose      delay of the items to be brought to a stockpile, ascending by id
+     :obstacles  delay of blueprint-id -> the trees and items on its site
    They cost O(pawns) or O(items) to build, so a pass over many idle pawns builds ONE
    context and calls `note-assigned` after each assignment. Assignment writes only a
    pawn's :job (and the log), so :claims and :deliveries are all it can change; the rest
@@ -95,7 +111,8 @@
      ;; the dead are left where they fell until there is a grave to bring them to
      :loose      (delay (let [stored (zone/stockpile-cells world)]
                           (filterv #(and (:pos %) (not (stored (:pos %))) (not= :corpse (:def %)))
-                                   (entity/items world))))}))
+                                   (entity/items world))))
+     :obstacles  (delay (obstacles world))}))
 
 (defn note-assigned
   "Fold `pawn`'s just-assigned job into `ctx`, so the next pawn in the pass sees
@@ -170,7 +187,7 @@
         ;; material -> [[blueprint units-still-to-fetch] ...]
         wants (reduce (fn [m [b material units]] (update m material (fnil conj []) [b units]))
                       {}
-                      (for [b            (entity/blueprints world)
+                      (for [b            (remove (comp @(:obstacles ctx) :id) (entity/blueprints world))
                             [material n] (job/material-needs b)
                             :let         [left (- (long n) (long (get deliveries [(:id b) material] 0)))]
                             :when        (pos? left)]
@@ -209,6 +226,7 @@
         pos    (:pos pawn)
         ready  (->> (entity/blueprints world)
                     (filter #(and (empty? (job/material-needs %))
+                                  (not (@(:obstacles ctx) (:id %)))
                                   (reservation/reservable? claims (:id %) (:id pawn)))))
         ;; Pair each ready site with its nearest REACHABLE adjacent stand cell, and
         ;; drop sites with none (boxed in / unreachable). Without this a single
@@ -222,26 +240,9 @@
       (let [[bp stand] (first (sort-by (fn [[b _]] [(manhattan pos (:pos b)) (:id b)]) candidates))]
         (job/construct (:id bp) stand)))))
 
-(defn- give-chop
-  "Among chop-DESIGNATED trees (:chop? set by the player's chop designator) this
-   pawn can reserve and reach, pick the nearest (Manhattan, ties by :id) and mint
-   a :chop job. Nil when nothing is marked or reachable, so the tree falls through.
-   The :chop reservation then keeps two pawns off one tree. RimWorld's PlantCut/
-   Fell WorkGiver, the SUPPLY side of the wood loop."
-  [world pawn ctx]
-  (let [pos    (:pos pawn)
-        claims (:claims ctx)
-        marked (->> (entity/trees world)
-                    (filter #(and (:chop? %)
-                                  (reservation/reservable? claims (:id %) (:id pawn))
-                                  (regions/reachable? world pos (:pos %)))))]
-    (when (seq marked)
-      (let [target (first (sort-by (juxt #(manhattan pos (:pos %)) :id) marked))]
-        (job/chop (:id target))))))
-
 (defn- adjacent-passable
-  "Passable, in-bounds cells 8-adjacent to rock `cell` where a miner can stand
-   (rock is impassable, so mining is done from outside)."
+  "Passable, in-bounds cells 8-adjacent to `cell`, to work on it from (rock is
+   impassable, and a tree falls)."
   [world [x y]]
   (let [{:keys [width height] :as grid} (:grid world)
         x (long x) y (long y)]
@@ -252,8 +253,27 @@
                      (tile/passable? (tile/tile-at grid nx ny)))]
       [nx ny])))
 
+(defn- chop-job [world pawn ctx tree]
+  (when-let [stand (nearest-stand world pawn ctx (adjacent-passable world (:pos tree)))]
+    (job/chop (:id tree) stand)))
+
+(defn- give-chop
+  "Among chop-DESIGNATED trees (:chop? set by the player's chop designator) this
+   pawn can reserve and get beside, pick the nearest (Manhattan, ties by :id) and mint
+   a :chop job. Nil when nothing is marked or reachable, so the tree falls through.
+   The :chop reservation then keeps two pawns off one tree. RimWorld's PlantCut/
+   Fell WorkGiver, the SUPPLY side of the wood loop."
+  [world pawn ctx]
+  (let [pos    (:pos pawn)
+        claims (:claims ctx)
+        marked (->> (entity/trees world)
+                    (filter #(and (:chop? %)
+                                  (reservation/reservable? claims (:id %) (:id pawn)))))]
+    (some #(chop-job world pawn ctx %)
+          (sort-by (juxt #(manhattan pos (:pos %)) :id) marked))))
+
 (defn- give-mine
-  "Among designated rock cells (:mine-cells, still :stone) this pawn can reserve and
+  "Among designated rock cells (:mine-cells) this pawn can reserve and
    reach via a passable adjacent stand cell, pick the nearest and mint a :mine job
    standing at the nearest reachable adjacent cell. Cells with no reachable stand
    (sealed deep in rock) are dropped, so a miner never targets an unreachable face.
@@ -263,7 +283,7 @@
         claims (:claims ctx)
         grid   (:grid world)
         cells  (->> (:mine-cells world)
-                    (filter #(and (= :stone (tile/tile-at grid (first %) (second %)))
+                    (filter #(and (tile/minable? (tile/tile-at grid (first %) (second %)))
                                   (reservation/reservable? claims % (:id pawn)))))
         candidates (keep (fn [cell]
                            (when-let [stand (nearest-stand world pawn ctx (adjacent-passable world cell))]
@@ -398,6 +418,25 @@
                             part))
                     part)))
           (zone/zones world))))
+
+(defn- give-clear
+  "Make room for the buildings to come: fell the nearest tree that stands on a site, or
+   carry the nearest item off it, to the first cell around that has room."
+  [world pawn ctx]
+  (let [pos    (:pos pawn)
+        claims (:claims ctx)
+        free?  #(reservation/reservable? claims % (:id pawn))]
+    (->> (vals @(:obstacles ctx))
+         (into [] (comp cat (filter #(and (free? (:id %)) (regions/reachable? world pos (:pos %))))))
+         (sort-by (juxt #(manhattan pos (:pos %)) :id))
+         (some (fn [thing]
+                 (if (= :tree (:kind thing))
+                   (some-> (chop-job world pawn ctx thing) (assoc :clears? true))
+                   (when-let [aside (->> (entity/outward world (:pos thing))
+                                         (filter #(and (free? %)
+                                                       (pos? (entity/room @(:ground ctx) thing %))))
+                                         first)]
+                     (job/haul (:id thing) aside))))))))
 
 (defn- give-be-downed
   "Behavior while downed: the :downed job, which lies where it fell doing
@@ -555,6 +594,7 @@
    ::chop          give-chop
    ::haul          give-haul
    ::merge         give-merge
+   ::clear         give-clear
    ::wander        give-wander
    ::mental-break  give-mental-break
    ::be-downed     give-be-downed
@@ -600,7 +640,7 @@
   [{:id :patient  :label "Patient"  :givers [::patient] :handless? true}
    {:id :doctor   :label "Doctor"   :givers [::tend ::feed ::rescue]}
    {:id :bed-rest :label "Bed rest" :givers [::recover] :handless? true}
-   {:id :build  :label "Build"  :givers [::construct ::deliver ::roof ::unroof]}
+   {:id :build  :label "Build"  :givers [::clear ::construct ::deliver ::roof ::unroof]}
    {:id :mine   :label "Mine"   :givers [::mine]}
    {:id :chop   :label "Chop"   :givers [::chop]}
    {:id :research :label "Research" :givers [::research]}

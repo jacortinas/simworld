@@ -209,26 +209,27 @@
   (assoc (sleep bed-id) :patient? true))
 
 (defn chop
-  "A job to FELL tree `tree-id`: walk onto its cell (a tree is passable, so the
-   pawn stands ON it like :eat stands on food) and accumulate chop work on the
-   TREE (so an interrupted chop never loses progress, RimWorld keeps it on the
-   plant) until it is felled into wood. Reserves the tree, so one chopper per tree."
-  [tree-id]
+  "A job to FELL tree `tree-id` from the cell `stand` beside it. The work done banks on
+   the JOB, as in RimWorld: somebody called away starts over. It stops when the tree is
+   no longer marked, unless the job is `:clears?`, for a tree in the way of a building.
+   Reserves the tree, so one chopper per tree."
+  [tree-id stand]
   {:type       :chop
    :state      :pending
    :priority   :normal
    :source     :auto-assigned
    :tree-id    tree-id
+   :stand      stand
    :phase      :go-to-tree    ; :go-to-tree | :chop
    :path       nil
    :path-index 0})
 
 (defn mine
   "A job to MINE rock cell `cell`: walk to adjacent passable `stand` (rock is
-   impassable, so the miner works from OUTSIDE the cell), accumulate mine work on
-   the JOB, then break the rock into floor (:mine-floor) and a stone stack
-   (:yield). Progress banks on the job; mining is uninterruptible today, so it runs
-   to completion. Reserves the cell (one miner per cell)."
+   impassable, so the miner works from OUTSIDE the cell), wear it down (the work done
+   stays with the rock, in the world's :mine-progress, so whoever comes next goes on
+   from there), then break it into floor (:mine-floor) and perhaps some stone (:yield).
+   Reserves the cell (one miner per cell)."
   [cell stand]
   {:type       :mine
    :state      :pending
@@ -242,7 +243,7 @@
 
 (def ^:const roof-work-ticks
   "Ticks of construction labor (at work-speed 1.0) to build one roof tile. Quicker
-   than mining a rock (terrain :mine-work ~100): a roof is light overhead work."
+   than mining a rock (terrain :mine-work): a roof is light overhead work."
   50)
 
 (defn build-roof
@@ -430,31 +431,43 @@
   (let [cells (set (entity/footprint b))]
     (boolean (some #(cells (:pos %)) (entity/pawns world)))))
 
-(defn- yield-ops
-  "Add-ops dropping a felled tree's wood as STACKS on the tree's cell. For each
-   material in the def's :yield, ONE item stack of round(units * :growth) (min 1 so
-   a sapling still drops something), so the wood is hauled/delivered in a single
-   trip (a stack), not unit-by-unit. The new items are id-less, so they mint
-   deterministically when the reconcile applies the ops in id order. Yield scaling
-   by :growth is the sustainability incentive: felling saplings wastes."
-  [tree]
-  (let [growth (double (:growth tree 1.0))
-        pos    (:pos tree)
-        yield  (:yield (defs/thing (:def tree)) {})]
-    (into []
-          (map (fn [[material base]]
-                 (let [n (max 1 (long (Math/round (* (double base) growth))))]
-                   (td/add-op (entity/make-item material pos n)))))
-          yield)))
+(defn- roll
+  "A seeded number in [0,1) for what `pawn` does this tick to the target at `coords`."
+  [world pawn & coords]
+  (first (rng/next-double (apply rng/derive-seed (:rng-seed world 0) (:clock world 0) (:id pawn) coords))))
 
-(defn- mine-yield-ops
-  "Add-ops dropping a mined rock's stone as a stack on the now-open `cell`. Reads
-   the rock terrain def's :yield (material -> units); one stack per material. The
-   items are id-less, minted in id order when the reconcile applies the ops."
-  [cell tdef]
-  (into []
-        (map (fn [[material n]] (td/add-op (entity/make-item material cell (long n)))))
-        (:yield tdef {})))
+(defn- whole
+  "`x` as a whole number: up or down by `luck` (0..1), so that it comes out at `x` on
+   average."
+  ^long [^double x ^double luck]
+  (long (Math/floor (+ x luck))))
+
+(defn- ripeness
+  "How far `tree` is past the :growth from which it gives anything, 0..1."
+  ^double [tree]
+  (let [from (double (:harvest-from (defs/thing (:def tree)) 0.0))]
+    (max 0.0 (/ (- (double (:growth tree 1.0)) from) (- 1.0 from)))))
+
+(defn ripe?
+  "Is `tree` grown enough to give anything when it is felled?"
+  [tree]
+  (pos? (ripeness tree)))
+
+(defn- harvest
+  "What felling `tree` gives, material -> units: all of its :yield when full grown, down to
+   half of it when only just ripe, and nothing before."
+  [tree luck]
+  (into {}
+        (keep (fn [[material base]]
+                (let [n (whole (* (double base) (+ 0.5 (* 0.5 (ripeness tree)))) (double luck))]
+                  (when (and (ripe? tree) (pos? n)) [material n]))))
+        (:yield (defs/thing (:def tree)) {})))
+
+(defn- place-ops
+  "Ops putting `units` (material -> how many) on the ground at `cell`."
+  [units cell]
+  (for [[material n] units]
+    (td/place-op (entity/make-item material cell n) cell)))
 
 ;; ---------------------------------------------------------------------------
 ;; advance-delta: the public dispatch. (world, pawn) -> delta. Each method reads
@@ -775,7 +788,8 @@
   (let [job   (:job pawn)
         pid   (:id pawn)
         bp-id (:blueprint-id job)
-        bp    (entity/entity world bp-id)]
+        bp    (entity/entity world bp-id)
+        speed (skill/work-speed pawn :build)]
     (cond
       (done? job) td/empty-delta
 
@@ -795,22 +809,36 @@
             :walking (td/cat-delta d (mark-in-progress-delta pawn))))
 
         :build
-        ;; Accumulate one tick of work; on reaching the def's :work-to-build,
-        ;; PROMOTE the blueprint via remove + add (entity/promote-blueprint reuses
-        ;; the id, honored by add-entity, so the tick mints nothing yet
-        ;; disj-then-conj still changes the (:kinds :building) set so the pathgrid
-        ;; memo rebuilds and the finished wall blocks paths). remove-before-add is
-        ;; the ops vector order.
+        ;; Accumulate one tick of work, scaled by the builder's work speed; on reaching
+        ;; the def's :work-to-build, PROMOTE the blueprint via remove + add
+        ;; (entity/promote-blueprint reuses the id, honored by add-entity, so the tick
+        ;; mints nothing yet disj-then-conj still changes the (:kinds :building) set so
+        ;; the pathgrid memo rebuilds and the finished wall blocks paths).
+        ;; remove-before-add is the ops vector order.
         (let [work-to (long (:work-to-build (defs/thing (:def bp)) 1))
-              ;; one tick of work scaled by the builder's work speed (trait offsets
-              ;; x construction-skill level factor; 1.0 for a bare pawn, so the
-              ;; tick count is unchanged); a skilled hard-worker accumulates
-              ;; faster. :work-done becomes a double accumulator. Every work tick
-              ;; also grants construction xp (work-xp-delta).
-              done    (+ (double (:work-done bp 0)) (skill/work-speed pawn :build))]
+              before  (double (:work-done bp 0))
+              done    (+ before speed)
+              ;; the chance to finish, spread evenly over the work
+              safe    (Math/pow (skill/build-success pawn) (/ speed (double work-to)))]
           (td/cat-delta
            (work-xp-delta pawn :build)
            (cond
+             ;; Botched: all of the work is lost and about half of the material, the rest
+             ;; lies beside the site.
+             (and (< before work-to) (>= (double (roll world pawn bp-id)) safe))
+             (let [luck (roll world pawn bp-id 1)
+                   left (update-vals (:delivered bp {}) #(max 1 (whole (* 0.5 (double %)) luck)))]
+               (td/cat-delta
+                {:ops (into [(td/update-op bp-id {:work-done 0 :delivered {}})]
+                            (place-ops left (:pos pawn)))
+                 :log [{:type      :job/botched
+                        :pawn      pid
+                        :blueprint bp-id
+                        :building  (:def bp)
+                        :lost      (merge-with - (:delivered bp {}) left)
+                        :at        (:pos bp)}]}
+                (mark-state-delta pawn :failed)))
+
              (< done work-to)
              (td/delta [(td/update-op bp-id {:work-done done})])
 
@@ -820,15 +848,21 @@
              (td/delta [(td/update-op bp-id {:work-done work-to})])
 
              :else
-             (td/cat-delta
-              {:ops [(td/remove-op bp-id)
-                     (td/add-op (entity/promote-blueprint bp))]
-               :log [{:type      :job/built
-                      :pawn      pid
-                      :blueprint bp-id
-                      :building  (:def bp)
-                      :at        (:pos bp)}]}
-              (mark-state-delta pawn :complete)))))))))
+             (let [built (entity/promote-blueprint bp)]
+               (td/cat-delta
+                {:ops (into [(td/remove-op bp-id)
+                             (td/add-op built)]
+                            ;; whatever fell on the site meanwhile must not end up in the wall
+                            (when (:blocks-path? built)
+                              (for [i     (entity/items world)
+                                    :when (and (:pos i) (entity/building-covers? built (:pos i)))]
+                                (td/place-op i (:pos i)))))
+                 :log [{:type      :job/built
+                        :pawn      pid
+                        :blueprint bp-id
+                        :building  (:def bp)
+                        :at        (:pos bp)}]}
+                (mark-state-delta pawn :complete))))))))))
 
 (defmethod advance-delta :chop
   [world pawn]
@@ -842,38 +876,39 @@
       ;; Tree gone (already felled), or the player cancelled the chop designation
       ;; (:chop? cleared): stop cleanly. A chopper carries nothing, so a plain fail
       ;; suffices (no drop-carried).
-      (or (nil? tree) (not (:chop? tree)))
+      (or (nil? tree) (not (or (:chop? tree) (:clears? job))))
       (mark-state-delta pawn :failed)
 
       :else
       (case (:phase job)
         :go-to-tree
-        ;; Walk onto the tree's cell (passable), exactly like :eat walks to food.
-        (let [[result d] (movement/walk-toward world pawn (:pos tree))]
+        (let [[result d] (movement/walk-toward world pawn (:stand job))]
           (case result
             :arrived (td/cat-delta d (next-phase-delta pid :chop))
             :failed  (td/cat-delta d (mark-state-delta pawn :failed))
             :walking (td/cat-delta d (mark-in-progress-delta pawn))))
 
+        ;; One tick of chop labor, scaled by the pawn's work speed. A thin young stem goes
+        ;; quicker, up to 3.3 times for a sprout. At :work-to-chop the tree is gone and its
+        ;; wood lies where the chopper stands. One too young for wood teaches nothing.
         :chop
-        ;; Accumulate one tick of chop labor on the TREE (scaled by the pawn's work
-        ;; speed); at :work-to-chop, FELL it: remove the tree and drop its wood
-        ;; (yield-ops, scaled by :growth). Progress lives on the reserved tree, so a
-        ;; mid-chop interruption (hunger) resumes where it left off.
         (let [work-to (long (:work-to-chop (defs/thing (:def tree)) 1))
-              done    (+ (double (:chop-progress tree 0)) (skill/work-speed pawn :chop))]
+              done    (+ (double (:chop-progress job 0))
+                         (* (skill/work-speed pawn :chop)
+                            (- 3.3 (* 2.3 (double (:growth tree 1.0))))))]
           (td/cat-delta
-           (work-xp-delta pawn :chop)
+           (if (ripe? tree) (work-xp-delta pawn :chop) td/empty-delta)
            (if (< done work-to)
-             (td/delta [(td/update-op tree-id {:chop-progress done})])
-             (td/cat-delta
-              {:ops (into [(td/remove-op tree-id)] (yield-ops tree))
-               :log [{:type  :job/chopped
-                      :pawn  pid
-                      :tree  tree-id
-                      :at    (:pos tree)
-                      :yield (:yield (defs/thing (:def tree)) {})}]}
-              (mark-state-delta pawn :complete)))))))))
+             (td/delta [(td/assoc-in-op pid [:job :chop-progress] done)])
+             (let [wood (harvest tree (roll world pawn tree-id))]
+               (td/cat-delta
+                {:ops (into [(td/remove-op tree-id)] (place-ops wood (:pos pawn)))
+                 :log [{:type  :job/chopped
+                        :pawn  pid
+                        :tree  tree-id
+                        :at    (:pos tree)
+                        :yield wood}]}
+                (mark-state-delta pawn :complete))))))))))
 
 (defmethod advance-delta :mine
   [world pawn]
@@ -888,8 +923,7 @@
 
       ;; The cell was de-designated (player cancel) or is already broken to floor
       ;; (mined out): stop. A miner carries nothing, so a plain fail suffices.
-      (or (not (contains? (:mine-cells world) cell))
-          (tile/passable? terr))
+      (not (and (contains? (:mine-cells world) cell) (tile/minable? terr)))
       (mark-state-delta pawn :failed)
 
       :else
@@ -903,28 +937,29 @@
             :walking (td/cat-delta d (mark-in-progress-delta pawn))))
 
         :mine
-        ;; Accumulate one tick of mine labor on the JOB (scaled by work speed); at
-        ;; :mine-work, BREAK the rock: set the cell to :mine-floor, drop its stone
-        ;; (:yield), and clear it from :mine-cells. The set-terrain op makes a new
-        ;; grid, so the pathgrid/region memos rebuild and the opened cell is pathable.
-        (let [tdef    (defs/terrain terr)
-              work-to (long (:mine-work tdef 100))
-              done    (+ (double (:mine-progress job 0)) (skill/work-speed pawn :mine))
-              floor   (:mine-floor tdef :gravel)]
+        ;; Wear the rock down by one tick of labor (scaled by work speed); at :mine-work,
+        ;; BREAK it: set the cell to :mine-floor, drop its stone if this one has any, and
+        ;; clear it from :mine-cells. The set-terrain op makes a new grid, so the
+        ;; pathgrid/region memos rebuild and the opened cell is pathable.
+        (let [{:keys [mine-work mine-floor yield drop-chance]
+               :or   {mine-floor :gravel drop-chance 1.0}} (defs/terrain terr)
+              speed (skill/work-speed pawn :mine)
+              found (if (< (double (roll world pawn cx cy)) (double drop-chance)) (or yield {}) {})]
           (td/cat-delta
            (work-xp-delta pawn :mine)
-           (if (< done work-to)
-             (td/delta [(td/assoc-in-op pid [:job :mine-progress] done)])
+           (if (< (+ (double (get-in world [:mine-progress cell] 0)) speed) (double mine-work))
+             (td/delta [(td/tally-world-op [:mine-progress cell] speed)])
              (td/cat-delta
-              {:ops (into [(td/set-terrain-op cell floor)
+              {:ops (into [(td/set-terrain-op cell mine-floor)
                            (td/disj-world-op [:mine-cells] cell)
+                           (td/dissoc-world-op [:mine-progress] cell)
                            (research/deed-op :rock-mined pid)]
-                          (mine-yield-ops cell tdef))
+                          (place-ops found cell))
                :log [{:type  :job/mined
                       :pawn  pid
                       :cell  cell
-                      :floor floor
-                      :yield (:yield tdef {})}]}
+                      :floor mine-floor
+                      :yield found}]}
               (mark-state-delta pawn :complete)))))))))
 
 (defmethod advance-delta :build-roof

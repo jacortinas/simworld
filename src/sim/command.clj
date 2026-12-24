@@ -242,8 +242,8 @@
 
 (defn mark-chop
   "Pure: set (`on?` true) or clear (`on?` false) the :chop? designation on every
-   tree whose cell falls inside the rectangle spanned by `start`..`current`. World
-   -> world. A chop-marked tree is what give-chop offers to pawns with Chop work;
+   tree whose cell falls inside the rectangle spanned by `start`..`current`; one too
+   young to give anything is passed over. World -> world. A chop-marked tree is what give-chop offers to pawns with Chop work;
    the mark is plain tree state, so it saves for free and a felled tree takes its
    mark with it."
   [w start current on?]
@@ -251,8 +251,9 @@
     (reduce (fn [w t]
               (cond
                 (not (cells (:pos t))) w
-                on?                    (entity/update-entity w (:id t) assoc :chop? true)
-                :else                  (entity/update-entity w (:id t) dissoc :chop?)))
+                (not on?)              (entity/update-entity w (:id t) dissoc :chop?)
+                (job/ripe? t)          (entity/update-entity w (:id t) assoc :chop? true)
+                :else                  w))
             w
             (entity/trees w))))
 
@@ -271,16 +272,15 @@
   nil)
 
 (defn mark-mine
-  "Pure: add (`on?` true) / remove (false) :mine-cells for every ROCK (:stone) cell
-   in the rect spanned by `start`..`current`. Only stone is minable, so non-rock
-   cells in the drag are ignored. World -> world. The mark is plain world state, so
+  "Pure: add (`on?` true) / remove (false) :mine-cells for every minable cell in the
+   rect spanned by `start`..`current`; the rest of the drag is ignored. World -> world. The mark is plain world state, so
    it saves for free, and a mined-out cell is cleared by the :mine job."
   [w start current on?]
   (let [{:keys [width height] :as grid} (:grid w)]
     (reduce (fn [w [x y :as cell]]
               (cond
                 (not (and (tile/in-bounds? width height x y)
-                          (= :stone (tile/tile-at grid x y)))) w
+                          (tile/minable? (tile/tile-at grid x y)))) w
                 on?   (update w :mine-cells (fnil conj #{}) cell)
                 :else (update w :mine-cells (fnil disj #{}) cell)))
             w

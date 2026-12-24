@@ -5,6 +5,7 @@
    (eat picks nearest reservable food; wander yields a go-to) through behavior."
   (:require
    [clojure.test :refer [deftest is testing]]
+   [sim.defs   :as defs]
    [sim.world    :as world]
    [sim.entity   :as entity]
    [sim.job      :as job]
@@ -470,6 +471,18 @@
       (is (= :chop (:type j)))
       (is (= (:id tree) (:tree-id j))))))
 
+(deftest what-stands-on-a-building-site-goes-first
+  (let [site (fn [def-id thing]
+               (let [[w0 pid] (world+pawn {:food 1.0} [0 0])
+                     bp (assoc (entity/make-blueprint def-id [5 5]) :delivered (:cost (defs/thing def-id)))
+                     w  (reduce entity/add-entity w0 [bp thing])
+                     j  (think/deliberate w (entity/entity w pid))]
+                 [(:type j) (:pos (entity/entity w (or (:tree-id j) (:item-id j)))) (:destination j)]))]
+    (is (= [:chop [5 5] nil] (site :bed (entity/make-tree [5 5] 0.2))) "a tree, marked or not")
+    (is (= [:haul [5 5] [5 4]] (site :wood-wall (entity/make-item :stone [5 5] 9))) "an item is set aside")
+    (is (= [:construct nil nil] (site :door (entity/make-item :stone [5 5] 9))) "but may lie in a doorway")
+    (is (= [:construct nil nil] (site :wood-wall (entity/make-tree [6 6]))))))
+
 (deftest chop-giver-ignores-undesignated-tree
   (testing "an unmarked tree is NOT work, so the fed pawn wanders past it"
     (let [[w0 pid] (world+pawn {:food 1.0} [0 0])
@@ -489,7 +502,7 @@
     (let [[w0 pid]   (world+pawn {:food 1.0} [0 0])
           [w1 tree]  (entity/spawn w0 (assoc (entity/make-tree [3 0]) :chop? true))
           [w2 other] (entity/spawn w1 (entity/make-pawn "other" [3 0]))
-          w          (entity/update-entity w2 (:id other) assoc :job (job/chop (:id tree)))
+          w          (entity/update-entity w2 (:id other) assoc :job (job/chop (:id tree) [4 0]))
           j          (think/deliberate w (entity/entity w pid))]
       (is (not= :chop (:type j)) "the reserved tree is skipped (this pawn wanders)"))))
 

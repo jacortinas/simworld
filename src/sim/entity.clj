@@ -396,7 +396,7 @@
       (= (:def there) (:def item))  (max 0 (- (stack-limit item) (long (:count there 1))))
       :else                         0)))
 
-(defn- outward
+(defn outward
   "`cell`, then the cells one can walk to from it, nearest first. Straight steps only, so
    it never looks past the corner of a wall."
   [world cell]

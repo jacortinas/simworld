@@ -43,6 +43,7 @@
      :zones        []          ; stockpile zones (see sim.zone); plain saved state
      :next-zone-id 1           ; monotonic zone-id counter
      :next-entity-id 1         ; monotonic entity-id counter (mint-at-add; see sim.entity)
+     :mine-progress {}         ; cell -> mining work done on it so far
      :mine-cells   #{}         ; rock cells designated for mining (see sim.command/sim.job :mine)
      :roof-cells   #{}         ; cells the player forced a roof on (manual roof area; see sim.roof-plan)
      :no-roof-cells #{}        ; cells the player forbids roofing / tears down (no-roof area; see sim.roof-plan)

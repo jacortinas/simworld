@@ -29,6 +29,11 @@
   [terrain-key]
   (:passable? (terrain-info terrain-key)))
 
+(defn minable?
+  "Can a miner break it? Any terrain with work to do it (:mine-work) can be."
+  [terrain-key]
+  (some? (:mine-work (terrain-info terrain-key))))
+
 (defn opaque?
   "True iff this terrain blocks vision: natural rock you must mine into. Drives the
    rock fog of war (sim.fog) -- an interior of opaque cells is hidden until exposed

@@ -18,11 +18,13 @@
  ;;   :crowd-limit      a mature tree will NOT sprout if it already has this many
  ;;                     trees within :reproduce-radius (keeps forests from packing)
  ;;   :sprout-growth    a new sapling's starting :growth
- ;;   :yield            wood dropped when fully chopped (scaled by :growth at fell)
- ;;   :work-to-chop     ticks of chop labor to fell it
+ ;;   :yield            wood from a full-grown one, down to half of it for a young one
+ ;;   :harvest-from     up to this :growth it gives nothing at all
+ ;;   :work-to-chop     ticks of chop labor to fell a full-grown one; the younger, the
+ ;;                     quicker (sim.job :chop)
  :tree     {:kind :tree :ticker-type :rare :graphic :tree
             :growth-rate 0.02 :reproduce-chance 0.006 :reproduce-radius 4
-            :crowd-limit 4 :sprout-growth 0.05 :yield {:wood 6} :work-to-chop 60}
+            :crowd-limit 4 :sprout-growth 0.05 :yield {:wood 46} :harvest-from 0.4 :work-to-chop 700}
  ;; A sunflower: the first flora whose ART is taller than its cell (:sunflower is
  ;; :draw-size [1 2], so the quad grows two tiles UP from the base cell). Logical
  ;; occupancy is still ONE cell -- pathing, selection, reservations and chopping
@@ -33,7 +35,7 @@
  ;; spread compared with a tree, and it yields a token of wood when felled.
  :sunflower {:kind :tree :ticker-type :rare :graphic :sunflower
              :growth-rate 0.05 :reproduce-chance 0.004 :reproduce-radius 3
-             :crowd-limit 3 :sprout-growth 0.05 :yield {:wood 1} :work-to-chop 20}
+             :crowd-limit 3 :sprout-growth 0.05 :yield {:wood 1} :harvest-from 0.4 :work-to-chop 20}
  ;; :category groups an item type under a resource-readout heading (sim.readout).
  ;; A use-time read like :cost/:light, never copied onto the instance; an item
  ;; def without one files under :misc, so the readout degrades, not crashes.
@@ -82,11 +84,11 @@
  ;; built the ordinary way: a blueprint a colonist hauls wood to and constructs.
  :campfire {:kind :building :ticker-type :long :material :wood :from-start? true
             :graphic :campfire :blocks-path? true
-            :cost {:wood 5} :work-to-build 59
+            :cost {:wood 20} :work-to-build 59
             :light {:radius 6 :color [1.0 0.58 0.26] :intensity 0.55}}
  :door     {:kind :building :ticker-type :long :material :wood :from-start? true
             :graphic :door :blocks-path? false :portal? true :open-ticks 20
-            :cost {:wood 3} :work-to-build 175}
+            :cost {:wood 25} :work-to-build 175}
  ;; Where research is done. :bench-for names the WORK TYPE done at it, so any
  ;; building with :bench-for :research is a research bench. It blocks paths: the
  ;; researcher works from a cell beside it.
@@ -94,7 +96,7 @@
                   :label "Research bench"
                   :graphic :research-bench :blocks-path? true :size [2 1]
                   :bench-for :research
-                  :cost {:wood 12} :work-to-build 576}
+                  :cost {:wood 75} :work-to-build 576}
  ;; A bed, headboard at the top cell. Any building with a :sleep-quality is a bed.
  ;; The number is both how fast a sleeper rests and how rested they can get; the
  ;; bare ground is :ground-sleep in rules.edn. It must not block paths: the sleeper
@@ -103,4 +105,4 @@
             :label "Bed"
             :graphic :bed :blocks-path? false :size [1 2]
             :sleep-quality 1.0 :heal-per-day 4
-            :cost {:wood 8} :work-to-build 165}}
+            :cost {:wood 45} :work-to-build 165}}

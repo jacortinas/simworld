@@ -94,6 +94,16 @@
             (level-factor pawn skill-id)
             (body-factor pawn (:capacities (defs/skill skill-id)))))))
 
+(defn build-success
+  "The chance that `pawn` finishes a building without botching it on the way. Nobody
+   without the skill (a bare template pawn) ever does."
+  ^double [pawn]
+  (if-let [entry (get-in pawn [:skills :construction])]
+    (let [{:keys [by-level capacities]} (:success (defs/skill :construction))]
+      (min 1.0 (* (double (get by-level (:level entry 0) (peek by-level)))
+                  (body-factor pawn capacities))))
+    1.0))
+
 (defn- learn
   "Skill `entry` with `xp` more in it, or less when that is negative: a level up or down
    when it crosses the line."

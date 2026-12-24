@@ -30,14 +30,16 @@
  :gravel {:char \: :move-cost 1.30 :passable? true  :color [0.53 0.52 0.49] :graphic :gravel
           :blend-priority 20}
  ;; :stone is mountain rock: impassable, MINEABLE, and OPAQUE. :mine-work is ticks
- ;; of mining labor to break it; :yield is the stone stack it drops; :mine-floor is
- ;; the terrain the cell becomes once mined out (rough rubble = gravel). :opaque?
+ ;; of mining labor to break it, and having one is what makes a terrain mineable;
+ ;; :yield is the stone it drops, in one cell out of so many (:drop-chance, always
+ ;; without one); :mine-floor is the terrain the cell becomes once mined out (rough
+ ;; rubble = gravel). :opaque?
  ;; blocks vision: a solid interior of opaque cells is hidden by rock fog (sim.fog)
  ;; until mining exposes it. Distinct from :passable? false (a player :wall is
  ;; impassable but NOT opaque). These are read at job time (sim.job :mine), like a
  ;; thing-def's :cost/:work-to-build.
  :stone  {:char \# :move-cost 1.0  :passable? false :opaque? true :color [0.42 0.40 0.40]
-          :mine-work 350 :yield {:stone 10} :mine-floor :gravel}
+          :mine-work 350 :yield {:stone 20} :drop-chance 0.25 :mine-floor :gravel}
  :water  {:char \~ :move-cost 2.5  :passable? true  :color [0.25 0.43 0.56] :graphic :water
           :blend-priority 0}
  :wall   {:char \# :move-cost 1.0  :passable? false :color [0.30 0.30 0.32] :graphic :wall}}
