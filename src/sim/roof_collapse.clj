@@ -14,9 +14,8 @@
        held up by what fell. Dig that out with nothing else to hold it, and it falls again.
    One letter per cave-in names whoever was underneath.
 
-   A normal-band system, self-throttled to every `check-interval` ticks: the
-   support field it reads is memoized on PathGrid identity, so a tick with no holder
-   change is cheap, and a real cave-in lands within ~1 s of the dig. PURE
+   A normal-band system, self-throttled to every `check-interval` ticks: the support
+   field it reads is memoized (sim.roof-support), so a tick with no holder change is cheap, and a real cave-in lands within ~1 s of the dig. PURE
    (world -> world); deterministic (doomed cells processed in sorted order, and each
    blow derives from (rng-seed, clock, cell, pawn-id), so same-seed runs wound
    identically)."

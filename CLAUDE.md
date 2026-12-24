@@ -145,18 +145,21 @@ where we differ and why.
   nils `:path` when the next cell is now blocked). `F1`/`F2` toggle transparent
   region / pathgrid debug overlays. Stage 2 (a chunked incremental region
   graph with O(1) component reachability) is now in; next is rooms (Stage 3).
-- **Rock fog of war (RimWorld's mountain model).** Natural rock (`:stone`, flagged
-  `:opaque? true` in `terrain.edn`) hides its buried interior: `sim.fog/fogged?` is
-  true for an opaque cell with NO open 8-neighbor, so the exposed rock FACE stays
-  visible and the interior reads as solid black (`render.layers.fog`, drawn just
-  above the rock, whose pixels carry the dark on raggedly over the face). It is a
-  PURE function of the
-  grid (no stored fog, no flood fill): mining a face to open floor reveals the next
-  layer on the very next frame, because `tile/set-tile` returns a fresh grid.
-  Mining is permissive (you may paint a dig plan over fog); the give-mine
-  reachability gate digs the reachable rim first, revealing inward. KNOWN LEAK: a
-  fully-enclosed pocket of OPEN terrain inside a mountain shows through (the local
-  rule only looks one cell out); a region-reachability fog would close it, deferred.
+- **Fog of war (RimWorld's mountain model).** The colony starts at the middle of the map and
+  has SEEN all open land that joins on to it, walkable or not. `sim.fog/fogged?` is true for
+  a cell neither seen nor the face of rock beside a seen one: the inside of a mountain, and
+  any cave sealed in it, which is seen all at once when somebody breaks in. One flood per
+  terrain grid, memoized by its identity, so nothing is stored. Nothing may be built, grown,
+  dropped or zoned on a fogged cell. Mining is permissive (you may paint a dig plan over
+  fog); the give-mine reachability gate digs the reachable rim first, revealing inward.
+- **Wild plants.** Nothing seeds anything. Every cell of soil has a number of wild plants
+  that belong on it (terrain `:fertility`, `:plant-density` in `rules.edn`), and an empty one
+  sooner or later gets one. `sim.flora/wild-plant` chooses what, from every thing def that
+  says `:wild {:share :cluster-radius :cluster-weight}` (with `:grow-days`, `:fertility-min`,
+  `:fertility-sensitivity`); worldgen asks it for every cell once, `refill-system` for a few
+  cells every hour. So a new plant is a def, and it has to be `:kind :tree` and
+  `:ticker-type :rare`. Plants grow by day only (`grow-system`), and never under a roof. A
+  160x160 map has about 1,240 trees; an oak takes 47 days, and a felled forest is back in 60.
 - **Living Colonists: identity, stats, skills, mood, mental breaks.** Pawns are PEOPLE.
   `sim.pawngen` rolls a deterministic identity (name/gender/age/backstory/traits/
   skills+passions) from the defs. `sim.stats` derives numbers as pure `base + trait
@@ -176,27 +179,27 @@ where we differ and why.
   colonist in two weeks.
   All of it shows in the tabbed **details pane** (`sim.ui.detail-pane` + the pure
   `sim.detail`): Bio / Needs / Health / Gear / Social; Gear and Social are stubs.
-- **Roofs + indoors/outdoors (the shelter layer).** A stored, saved `:roof-grid`
-  (`nil`/`:thin`/`:thick`, mirroring the tile grid) is AUTHORITATIVE state, not a
-  projection: mining a rock cell leaves its `:thick` roof overhead, so roof DIVERGES
-  from terrain (the fog `revealed`-mask reasoning). `sim.roof` exposes
-  `roofed?`/`indoors?`/`outdoors?`, the shelter signal that supersedes the wall-based
-  `sim.rooms/enclosed?`; worldgen seeds `:thick` over natural rock. Auto-roof
-  (`sim.roof-plan`): enclosed rooms roof themselves (a sealed house becomes indoors)
-  via a `:build-roof` Construction WorkGiver. Player controls: Roof Area + No Roof
-  designators (Architect Zone tab); No Roof suppresses auto-roof and tears down via
-  `:remove-roof`. Support + collapse (`sim.roof-support`/`sim.roof-collapse`): a roof
-  needs a holder (wall/rock = a PathGrid blocker) within 6 cells, so pending-roof
-  intersects the SUPPORTED set (no unbuildable roof; a too-large room keeps an open
-  courtyard center), and removing a holder (deconstruct/mine) caves in stranded roof
-  with rubble + a `:roof-collapse` mood hit. An `F4` overlay plus a top-right
-  toggle-button row (`sim.ui.overlay-toggles`, exposing the path/region/grid/room/roof
-  overlays as RimWorld-style buttons) surface it. See
-  `.context/specs/2026-06-27-roofs-and-roofing-design.md`.
+- **Roofs + indoors (the shelter layer).** A stored, saved `:roof-grid` (`nil`/`:thin`/
+  `:thick`, mirroring the tile grid; see the decision below). Worldgen roofs rock by its
+  height: open at the rim, then thin, then overhead mountain (`:thick`). AUTO-ROOF
+  (`sim.roof-plan`): a closed room of at most 320 cells with at least one wall or door of
+  ours is covered whole, walls and doors included. Roofs go up in 3x3 patches (`:build-roof`,
+  a Build giver; no xp). Player controls: Roof Area + No Roof designators (Architect Zone
+  tab); No Roof suppresses auto-roof and has thin roof taken down (`:remove-roof`).
+  SHELTER is a question about a room: `sim.rooms/indoors?` is true in a closed one with less
+  than a quarter of it open to the sky, so a roof on posts keeps no cold out.
+  `roof/roofed?` answers for one cell (what falls, what grows).
+  COLLAPSE: a roof that loses its hold falls. Thin roof wounds those below, 15 to 30 points on
+  whatever is uppermost. Overhead mountain kills whoever is there, buries the cell in
+  `:collapsed-rocks` and stays overhead. An `F4` overlay plus a top-right toggle-button row
+  (`sim.ui.overlay-toggles`) surface it.
 
 - **Health: body parts, wounds, capacities, bleeding, downed, dead, tend.** Plain pawn
   fields: `:health [{:def :cut :part :left-leg :severity 7.0 :age 250 :tended? false}
-  ...]` + `:blood` 0..1 (absent = pristine, the fast path every derived read guards on).
+  ...]` + `:blood` 0..1 + `:malnutrition` 0..1 (each absent = pristine, the fast path every
+  derived read guards on). MALNUTRITION is a state of the whole body and never a wound: it
+  grows 0.45 a day at exactly 0 food, weakens by the `:stages` in `hediffs.edn` and kills at 1
+  (`health/starving?`, `malnutrition-stage`, `starving-to-death?`).
   Parts are `bodies.edn` (`:inside`, `:core?`, `:skin?`, `:top?`, `:vital?`, `:bleed`),
   kinds of wound `hediffs.edn` (`:overkill`, `:on-skin`, pain and bleeding per point).
   A part that is gone is ONE `{:def :missing}` entry in place of its wounds and never
@@ -556,23 +559,18 @@ where we differ and why.
   fills a stub (Health/Gear/Social) by swapping ONE `:rows` fn, the shell untouched.
 - **Roofs are STORED, not derived (the one exception to the pure-projection rule).**
   fog/regions/pathgrid/rooms are pure projections of the grid; the roof grid is NOT,
-  because mining a rock cell leaves its `:thick` roof overhead, so roof state diverges
-  from terrain the moment you mine. It lives in the world (`:roof-grid`) and saves with
-  it, like a player-knowledge fog mask. Only the auto-roof PLAN (`sim.roof-plan`) and
-  the support field (`sim.roof-support`) are pure functions on top. `indoors? =
-  roofed?` supersedes the wall-based `sim.rooms/enclosed?` for shelter (a walled
-  unroofed courtyard is OUTDOORS; a mined-out mountain interior is INDOORS).
-- **Roof support reuses the PathGrid; collapse fires ONLY on removal.** A roof holder
-  (wall or rock) is exactly a PathGrid IMPASSABLE cell, so `sim.roof-support` floods a
-  support field from the pathgrid blockers (memoized on PathGrid identity, no new
-  state). Because `sim.roof-plan/pending-cells` intersects the SUPPORTED set, a pawn
-  never builds roof that would fall (and a room too big to support keeps an open
-  courtyard center), so the ONLY way roof becomes unsupported is a holder vanishing.
-  That makes the normal-band `sim.roof-collapse` scan a no-op in steady state and a
-  cave-in the signature of over-mining: it clears stranded roof, drops rubble, and
-  rattles pawns under it with a `:roof-collapse` memory thought (the mood system was
-  already the consequence channel). It logs `:crushed` pawn ids for the Phase 2 health
-  crush-damage hook. Determinism holds: sorted collapse order, no new RNG.
+  because mining a rock cell leaves its roof overhead, so roof state diverges from terrain
+  the moment you mine. It lives in the world (`:roof-grid`) and saves with it. Only the
+  auto-roof PLAN (`sim.roof-plan`), the support field (`sim.roof-support`) and `indoors?`
+  are pure functions on top.
+- **What holds a roof says so in content; collapse fires ONLY on removal.** `:holds-roof?`
+  terrain and built things (rock, fallen rock, walls, doors) hold what lies within 6.9 cells
+  and is joined to them edge to edge through roof. Being in the way is not enough: a
+  campfire or deep water holds nothing. Because `sim.roof-plan` offers only SUPPORTED cells, a
+  pawn never builds roof that would fall (and a hall too wide to support keeps an open
+  middle), so the ONLY way roof becomes unsupported is a holder vanishing. That makes the
+  normal-band `sim.roof-collapse` scan a no-op in steady state and a cave-in the signature of
+  over-mining. Determinism holds: sorted collapse order, seeded damage.
 
 ## Clojure gotchas we've already paid for
 
@@ -917,26 +915,26 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/layers/{debug_regions,debug_pathgrid}.clj`: gated transparent
   overlays: per-region tint (`F1`) and blocked-cell wash (`F2`); pure
   `region->color` + untested GL fill
-- `src/sim/fog.clj`: PURE rock fog of war (`fogged?`): an opaque (`tile/opaque?`)
-  cell with no open 8-neighbor is buried interior. Derived projection of the grid
-  like pathgrid/regions: never saved, self-invalidates on `tile/set-tile`. Depends
-  only on `sim.tile`.
+- `src/sim/fog.clj`: PURE fog of war (`seen`, `fogged?`), one flood from the map centre,
+  memoized by grid identity. Depends only on `sim.tile`.
+- `src/sim/flora.clj`: wild plants: `soil`, `wild-plant` (what comes up on a cell), `grown`,
+  `mature?`, `grow-system` (rare band) and `refill-system` (hourly).
+- `src/sim/worldgen.clj`: the pipeline: base, clearing, way-out (one can always walk from the
+  start to the map's edge), scatter (stone, plants, `:supplies`), roof, name.
 - `src/sim/render/layers/fog.clj`: opaque-dark overlay over the fogged cells in the
   cull bounds (pure `fogged-cells` + untested GL fill). Drawn just above terrain.
   Also baked into `sim.render.snapshot` (same layer order) for headless eyeballing.
-- `src/sim/roof.clj`: the STORED, SAVED roof grid (`nil`/`:thin`/`:thick`, mirroring
-  the tile grid) + `roofed?`/`indoors?`/`outdoors?` (the shelter signal). Authoritative
-  state, NOT a projection (roof diverges from terrain when you mine). Depends on tile.
-- `src/sim/roof_plan.clj`: PURE auto-roof planner: `pending-cells` (enclosed rooms +
-  manual area, minus no-roof, minus roofed, minus UNSUPPORTED) and `removal-cells`
-  (thin roof inside a no-roof area). `enclosed-cells` memoized on rooms-index identity.
-  Depends on roof/rooms/roof-support.
-- `src/sim/roof_support.clj`: PURE support field, a 6-step flood from the PathGrid's
-  IMPASSABLE cells (walls + rock are the holders), memoized on PathGrid identity;
-  `supported?` / `unsupported-roof-cells`.
-- `src/sim/roof_collapse.clj`: the cave-in (normal-band system, self-throttled): clears
-  stranded roof, drops stone rubble, rattles crushed pawns with a `:roof-collapse`
-  thought; logs `:crushed` ids for the future health crush-damage hook.
+- `src/sim/roof.clj`: the STORED, SAVED roof grid (`nil`/`:thin`/`:thick`, mirroring the tile
+  grid) + `roofed?` for one cell. Depends on tile.
+- `src/sim/rooms.clj`: rooms from the region graph (doors divide, deep water is no wall):
+  `room-at`, `enclosed?`, `indoors?` (the shelter signal). Memoized by region-index identity.
+- `src/sim/roof_plan.clj`: PURE auto-roof planner: `pending-cells` (closed rooms + manual
+  area, minus no-roof, minus roofed), `ready-cells` (those that would hold: the work on
+  offer), `patch` (the 3x3 one job covers), `removal-cells`. Memoized on rooms-index identity.
+- `src/sim/roof_support.clj`: PURE support field: `holds?`, `in-reach?`, `supported?`,
+  `unsupported-roof-cells`; two memos, on grid + buildings and on the roof grid.
+- `src/sim/roof_collapse.clj`: the cave-in (normal-band system, self-throttled): what falls,
+  whom it hits, and the one letter that names them.
 - `src/sim/render/layers/roof.clj`: `F4` roof overlay (thick = slate, thin = tan);
   `src/sim/render/layers/roof_designation.clj`: roof-area (tan) / no-roof (red) tints.
 - `src/sim/ui/overlay_toggles.clj`: top-right overlay toggle-button row
