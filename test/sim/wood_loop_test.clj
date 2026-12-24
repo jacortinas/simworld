@@ -42,5 +42,5 @@
                    (update :mine-cells conj [5 5]))
         [w1 _] (entity/spawn w0 (assoc (entity/make-pawn "Digger" [5 7]) :needs {:food 1.0}))
         wf     (tick-until w1 #(not (contains? (:mine-cells %) [5 5])) 4000)]
-    (is (= :gravel (tile/tile-at (:grid wf) 5 5))   "the rock was mined to floor")
+    (is (= :rough-stone (tile/tile-at (:grid wf) 5 5)) "the rock was mined to floor")
     (is (not (contains? (:mine-cells wf) [5 5]))    "the designation cleared")))

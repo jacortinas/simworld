@@ -42,6 +42,9 @@
 (s/def ::mine-floor keyword?)
 (s/def ::drop-chance (s/and number? #(< 0.0 (double %) 1.0)))   ; of a mined cell giving its :yield
 (s/def ::opaque?    boolean?)                   ; rock fog: vision-blocking interior (sim.fog)
+(s/def ::known?     boolean?)                   ; rock fog: but no secret to the colony, nor what is behind it
+(s/def ::holds-roof? boolean?)                  ; terrain or building: a support for the roof (sim.roof-support)
+(s/def ::fertility  (s/and number? #(<= 0.0 (double %))))   ; how well plants grow in it; ordinary soil 1.0
 ;; ground decoration (sim.render.ground), all render-only content baked into the
 ;; terrain cache: green-pulled patch noise, edge-blend rank, and a decal table.
 (s/def ::mottle?        boolean?)
@@ -51,6 +54,7 @@
 (s/def ::clutter        (s/keys :req-un [::density ::graphics]))
 (s/def ::terrain-entry  (s/keys :req-un [::passable?]
                                 :opt-un [::path-cost ::avoid-cost ::char ::color ::graphic ::mine-work ::yield ::drop-chance ::mine-floor ::opaque?
+                                         ::known? ::holds-roof? ::fertility
                                          ::mottle? ::blend-priority ::clutter]))
 (s/def ::material-entry (s/keys :opt-un [::weight ::char]))
 (s/def ::seek-below-night ::seek-below)          ; rest: the threshold after dark
@@ -78,12 +82,14 @@
 (s/def ::size         (s/tuple (s/and int? pos?) (s/and int? pos?)))   ; building footprint [w h]
 (s/def ::work-to-build (s/and int? pos?))                              ; construction: ticks of labor to finish a blueprint
 (s/def ::cost         (s/map-of keyword? (s/and int? pos?)))           ; construction: material-keyword -> unit count (one item per unit)
-;; --- flora: tree growth/propagation/harvest content (sim.flora, sim.job :chop) ---
-(s/def ::growth-rate      (s/and number? #(<= 0.0 (double %) 1.0)))    ; growth gained per rare tick while immature
-(s/def ::reproduce-chance (s/and number? #(<= 0.0 (double %) 1.0)))    ; per-rare-tick chance a mature tree sprouts
-(s/def ::reproduce-radius (s/and int? pos?))                           ; Chebyshev reach a sprout may land on grass
-(s/def ::crowd-limit      (s/and int? pos?))                           ; max trees within radius before a tree stops sprouting
-(s/def ::sprout-growth    (s/and number? #(<= 0.0 (double %) 1.0)))    ; a new sapling's starting :growth
+;; --- plants: growing, coming up wild and being harvested (sim.flora, sim.job :chop) ---
+(s/def ::grow-days      (s/and number? pos?))                          ; days of growing from nothing to full grown
+(s/def ::fertility-min  ::fertility)                                   ; the poorest soil it grows in
+(s/def ::fertility-sensitivity (s/and number? #(<= 0.0 (double %) 1.0)))   ; how much of the soil's :fertility tells
+(s/def ::cluster-radius (s/and number? pos?))                          ; wild: "near one of its kind", in cells
+(s/def ::cluster-weight (s/and number? pos?))                          ; wild: how much likelier it is there
+(s/def ::wild           (s/keys :req-un [::share] :opt-un [::cluster-radius ::cluster-weight]))
+(s/def ::blocks-roof?   boolean?)                                      ; must go before its cell can be roofed
 (s/def ::yield        (s/map-of keyword? (s/and int? pos?)))           ; harvest: material-keyword -> unit count dropped
 (s/def ::harvest-from (s/and number? #(<= 0.0 (double %) 1.0)))        ; harvest: :growth up to which it yields nothing
 (s/def ::work-to-chop (s/and int? pos?))                              ; harvest: ticks of chop labor to fell a tree
@@ -112,7 +118,8 @@
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
                              :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::stack-limit
                                       ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
-                                      ::growth-rate ::reproduce-chance ::reproduce-radius ::crowd-limit ::sprout-growth ::yield ::harvest-from ::work-to-chop]))
+                                      ::holds-roof? ::blocks-roof?
+                                      ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::yield ::harvest-from ::work-to-chop]))
 
 ;; --- graphic defs: sprite selection as content (the render-side axis) ---
 (s/def ::image       string?)

@@ -179,19 +179,25 @@
         (toward c fog-c (max (* 0.45 (clamp01 (/ f 0.14))) (clamp01 (/ (- f 0.11) 0.05))))))
     (if (pos? (+ body shadow)) (pack c body (* shadow (- 1.0 body))) 0)))
 
+(defn- rock?
+  "Rock, as far as the colony can tell: a cave nobody has broken into must not show in the
+   shape of the rock around it."
+  [grid x y]
+  (or (tile/opaque? (tile/tile-at grid x y)) (fog/fogged? grid x y)))
+
 (defn shows?
-  "Could any pixel of cell (x, y) show rock or its shadow? Buried cells do not: the
+  "Could any pixel of cell (x, y) show rock or its shadow? Hidden cells do not: the
    fog layer fills them."
   [grid x y]
   (and (not (fog/fogged? grid x y))
-       (boolean (some #(= 1.0 %) (around grid x y #(tile/opaque? (tile/tile-at grid %1 %2)))))))
+       (boolean (some #(= 1.0 %) (around grid x y #(rock? grid %1 %2))))))
 
 (defn cell-pixels
   "Cell (x, y) as n*n RGBA8888 ints, row by row from the top. Clear where the ground
    shows, a soft shadow just outside the rock."
   ^ints [grid seed x y n]
   (let [n     (long n)
-        rocks (around grid x y #(tile/opaque? (tile/tile-at grid %1 %2)))
+        rocks (around grid x y #(rock? grid %1 %2))
         fogs  (around grid x y #(fog/fogged? grid %1 %2))
         ox    (* 128.0 (long x)) oy (* 128.0 (long y))
         step  (/ 128.0 n)

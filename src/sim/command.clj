@@ -11,6 +11,7 @@
    [sim.ui-state :as ui]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
+   [sim.fog      :as fog]
    [sim.inspect  :as inspect]
    [sim.job      :as job]
    [sim.letters  :as letters]
@@ -43,7 +44,7 @@
 (defn can-build?
   "True if a building of footprint `size` ([w h], default [1 1]) anchored at
    origin [ox oy] may be placed: EVERY footprint cell is in-bounds, on passable
-   terrain, free of pawns, and free of existing buildings. The rule is
+   terrain, in sight, free of pawns, and free of existing buildings. The rule is
    independent of WHAT is placed (walls and doors share it); can-place? adds whether
    the colony knows how. Pure."
   ([world origin] (can-build? world origin [1 1]))
@@ -53,6 +54,7 @@
      (every? (fn [[x y]]
                (and (in-bounds? grid x y)
                     (tile/passable? (tile/tile-at grid x y))
+                    (not (fog/fogged? grid x y))
                     (nil? (pawn-at world x y))
                     (nil? (building-at world x y))))
              (for [dy (range h) dx (range w)] [(+ ox (long dx)) (+ oy (long dy))])))))
@@ -306,14 +308,15 @@
 
 (defn- mark-passable-cells
   "Pure: add (`on?` true) / remove (false) the rect's in-bounds PASSABLE cells in
-   the world-level set at `set-key`. Shared by the roof-area / no-roof designators
-   (a roof sits over a walkable floor, so the gesture ignores walls/rock)."
+   the world-level set at `set-key`. Shared by the roof-area / no-roof designators.
+   The gesture ignores rock, and a cave nobody has found, which it would give away."
   [w set-key start current on?]
   (let [{:keys [width height] :as grid} (:grid w)]
     (reduce (fn [w [x y :as cell]]
               (cond
                 (not (and (tile/in-bounds? width height x y)
-                          (tile/passable? (tile/tile-at grid x y)))) w
+                          (tile/passable? (tile/tile-at grid x y))
+                          (not (fog/fogged? grid x y)))) w
                 on?   (update w set-key (fnil conj #{}) cell)
                 :else (update w set-key (fnil disj #{}) cell)))
             w
