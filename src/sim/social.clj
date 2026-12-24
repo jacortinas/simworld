@@ -9,7 +9,7 @@
      sim.render.layers.speech    speech bubbles, the dust of a brawl, lines to friends and rivals
 
    Here is what the rest of the game does to them: whoever is nursed or carried to bed is
-   grateful, and a death weighs on everybody by what they thought of the dead. That comes on
+   grateful, a tale is remembered, and a death weighs on everybody by what they thought of the dead. That comes on
    top of what the whole colony feels at a death (sim.simulation).
 
    State: under :social in the world {:brawls :lost who died last :founders ids}, and under
@@ -26,7 +26,8 @@
    [sim.social.brawl]
    [sim.social.opinion :as opinion]
    [sim.social.tab]
-   [sim.social.talk]))
+   [sim.social.talk]
+   [sim.social.words   :as words]))
 
 (set! *warn-on-reflection* true)
 
@@ -113,6 +114,18 @@
               (assoc-in world [:social :lost] {:name name :at (:clock world 0)})
               (entity/colonists world)))))
 
+;; ---------------------------------------------------------------------------
+;; A story told by somebody from elsewhere.
+;; ---------------------------------------------------------------------------
+
+(defn- hear-a-tale
+  "Everybody who sat there remembers it as something that was said. The teller does too, for the
+   bubble over their head, which hangs there for ten seconds."
+  [world {:keys [pawn hear says]}]
+  (words/keep-in-mind world {:kind :tale :by pawn :to (first hear) :says says :picture :talk-deep :shown 300}
+                      (cons pawn hear)))
+
+(plug/add! :event {:id :tale        :on :tale      :hear hear-a-tale})
 (plug/add! :event {:id :nursed      :on :tended    :hear (grateful :tended-me)})
 (plug/add! :event {:id :carried     :on :rescued   :hear (grateful :rescued-me)})
 (plug/add! :event {:id :friend-died :on :pawn-died :hear take-to-heart})

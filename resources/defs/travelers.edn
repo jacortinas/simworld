@@ -4,21 +4,43 @@
 ;;   :lasts  [least most] ticks that visitors stay, once they are here
 ;;   :budget, :stack, :max-stacks  how much a present is worth in silver, and how it is
 ;;           stacked, as in cargo pods. What it is, is one of the :goods of their people
+;;   :stories  (of a :faction) what they tell of at the fire: "Ana Reyes of the Kilners told of ..."
 ;;   :tales  how the idea came that one of them may leave us. {teller}, of the {people}, tells
 ;;           it, {name} is the one of ours who hears it, {node} what it is about
 {:faction
  {:saltwalkers {:label "Saltwalker" :plural "Saltwalkers" :peaceful? true
                 :about "The Saltwalkers carry salt from the coast to anybody who will have it, and have been on the road since before there were roads."
                 :dress {:coat :coat/poncho :coat-color :leather/bone :hat :hat/cowboy :hat-color :leather/navy}
-                :goods {:food 24 :rice 1.2}}
+                :goods {:food 24 :rice 1.2}
+                :stories ["a dog that walked the salt road alone, twice, and was paid for it"
+                          "a town that moves house every spring and always forgets one family"
+                          "a storm that took the wagon, the oxen and the bill they owed"
+                          "a king who weighed his visitors, before dinner and after"
+                          "the sea, to somebody who did not believe a word of it"
+                          "a bridge whose keeper will only let you cross backwards"
+                          "a man who sold his shadow and wants it back"]}
   :fenlanders  {:label "Fenlander" :plural "Fenlanders" :peaceful? true
                 :about "The Fenlanders live on stilts in the marshes, where nothing is ever quite dry, and are slow to talk and slow to leave."
                 :dress {:coat :coat/duster :coat-color :leather/moss :hat :hat/beanie :hat-color :leather/bone}
-                :goods {:berries 1.2 :wood 1.2}}
+                :goods {:berries 1.2 :wood 1.2}
+                :stories ["a heron that has run the village for eleven years, and rather well"
+                          "an aunt who sank up to the knees, and did her cooking from there"
+                          "lights over the water that know your name but get it slightly wrong"
+                          "a wedding on two boats, and what happened when the rope let go"
+                          "an eel so long that two families have a claim to it"
+                          "the great dry summer, when for nine days nobody knew what to do with their feet"
+                          "a frog that was asked for advice, and gave it"]}
   :kilners     {:label "Kilner" :plural "Kilners" :peaceful? true
                 :about "The Kilners fire bricks and pots in the red hills. They can tell a good wall from a bad one, and will say so."
                 :dress {:coat :coat/jacket :coat-color :leather/oxblood :hat :hat/bandana :hat-color :leather/tan}
-                :goods {:stone 0.9 :wood 1.2}}}
+                :goods {:stone 0.9 :wood 1.2}
+                :stories ["a pot that sings when somebody in the house is lying"
+                          "the straightest wall in the world, and the marriage it ended"
+                          "a kiln that has not gone out in ninety years, nor has the argument about it"
+                          "a brick that was thrown over the hills and came back glazed"
+                          "a master potter with no thumbs, and what they thought of people with thumbs"
+                          "the year the red rain fell and every cup came out with a face"
+                          "a tower built upside down, which stood until somebody pointed it out"]}}
 
  ;; RimWorld sends 6 parties of travelers in 60 days, from day 1 on, a day apart at least. Of
  ;; visitors it sends 4, from day 3 on and 5 days apart, and besides them 5 caravans that

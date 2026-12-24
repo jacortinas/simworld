@@ -31,13 +31,15 @@
 
 (defn said-now
   "What `pawn` has said so recently that it still hangs over their head, or nil: the newest of
-   their own talks, as in their log."
+   their own talks, as in their log, with its :picture and for how long it is :shown."
   [world pawn]
   (let [clock (long (:clock world 0))]
-    (->> (rseq (:log (:social pawn) []))
-         (take-while #(< (- clock (long (:at %))) (long shown-for)))
-         (filter #(and (= (:id pawn) (:by %)) (defs/entry :talk (:kind %))))
-         first)))
+    (some (fn [{:keys [at by kind picture shown] :as said}]
+            (let [shown (long (or shown shown-for))]
+              (when (and (< (- clock (long at)) shown) (= by (:id pawn)))
+                (when-let [picture (or picture (:picture (defs/entry :talk kind)))]
+                  (assoc said :picture picture :shown shown)))))
+          (rseq (:log (:social pawn) [])))))
 
 (defn- swell
   "The size of a bubble `age` ticks old, against its full one: it comes up with a little
@@ -48,8 +50,8 @@
           (< t 2.0) (- 1.1 (* 0.1 (- t 1.0)))
           :else     1.0)))
 
-(defn- opacity ^double [age]
-  (max 0.0 (min 1.0 (/ (- (double shown-for) (double age)) (double fades)))))
+(defn- opacity ^double [age shown]
+  (max 0.0 (min 1.0 (/ (- (double shown) (double age)) (double fades)))))
 
 (defn bubble-size
   "How wide a bubble is, in tiles, for the camera's `zoom`: big enough to be made out from
@@ -74,7 +76,7 @@
   [batch id [x y size] opts]
   (sprites/draw-graphic! batch id [x y] size opts))
 
-(defn- draw-bubble! [{:keys [batch world tile-size now-ms]} pawn {:keys [at to kind]} height zoom]
+(defn- draw-bubble! [{:keys [batch world tile-size now-ms]} pawn {:keys [at to picture shown]} height zoom]
   (let [age   (- (long (:clock world 0)) (long at))
         body  (body/rect world pawn tile-size height)
         other (entity/entity world to)
@@ -82,9 +84,9 @@
                             (< (double (first (body/rect world other tile-size height))) (double (first body)))))
         size  (* (double tile-size) (bubble-size zoom) (swell age))
         rect  (bubble-rect body size left?)
-        color (.set ^Color tint 1.0 1.0 1.0 (float (opacity age)))]
+        color (.set ^Color tint 1.0 1.0 1.0 (float (opacity age shown)))]
     (draw-image! batch :talk-bubble rect {:flip? left? :color color :now-ms now-ms})
-    (draw-image! batch (:picture (defs/entry :talk kind)) rect {:color color :now-ms now-ms})))
+    (draw-image! batch picture rect {:color color :now-ms now-ms})))
 
 ;; ---------------------------------------------------------------------------
 ;; A brawl.
@@ -139,7 +141,7 @@
   (let [height (:height (:grid world))
         zoom   (:zoom (ui/camera) 1.0)]
     (doseq [brawl (brawl/brawls world)] (draw-brawl! frame brawl height))
-    (doseq [pawn (entity/colonists world)
+    (doseq [pawn (entity/pawns world)
             :when (:pos pawn)
             :let  [said (said-now world pawn)]
             :when said]

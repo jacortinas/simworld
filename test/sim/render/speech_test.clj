@@ -4,7 +4,9 @@
    [clojure.test              :refer [deftest is testing use-fixtures]]
    [sim.defs                  :as defs]
    [sim.entity                :as entity]
+   [sim.events                :as events]
    [sim.render.layers.speech  :as speech]
+   [sim.social]
    [sim.social.opinion        :as opinion]
    [sim.social.talk           :as talk]
    [sim.world                 :as world]))
@@ -26,6 +28,19 @@
     (testing "an answer does not hide what was said before"
       (let [w (talk/talk (update w :clock + 20) :small-talk (person w 1) (person w 0) 2)]
         (is (= [:insult :small-talk] (map #(:kind (speech/said-now w (person w %))) [0 1])))))))
+
+(deftest a-tale-hangs-there-for-longer
+  (let [w      (camp)
+        [a b]  (map :id (entity/colonists w))
+        w      (entity/add-entity w (assoc (entity/make-pawn "Grub" [6 6]) :faction :saltwalkers))
+        grub   (first (remove entity/ours? (entity/pawns w)))
+        w      (events/handle w (events/event :tale {:pawn (:id grub) :hear [a b] :says "Grub told of the sea."}))
+        said   (fn [later id] (speech/said-now (update w :clock + later) (entity/entity w id)))]
+    (is (= :talk-deep (:picture (said 0 (:id grub))) (:picture (said 299 (:id grub)))) "even over a stranger")
+    (is (nil? (said 300 (:id grub))))
+    (is (nil? (said 0 a)))
+    (is (= [["Grub told of the sea."] ["Grub told of the sea."]]
+           (for [id [a b]] (map :says (:log (:social (entity/entity w id)))))))))
 
 (deftest every-kind-of-talk-has-a-picture
   (doseq [id (defs/ids :talk)]

@@ -11,6 +11,7 @@
    [sim.health      :as health]
    [sim.job         :as job]
    [sim.letters     :as letters]
+   [sim.log         :as log]
    [sim.party       :as party]
    [sim.pathgrid    :as pathgrid]
    [sim.plug        :as plug]
@@ -99,8 +100,8 @@
     (is (<= 2 (count peoples)))
     (is (apply distinct? (map (comp :dress val) peoples)))
     (is (apply distinct? (map (comp (juxt :coat :coat-color) :dress val) peoples)) "from afar")
-    (doseq [[id {:keys [plural about goods]}] peoples]
-      (is (and plural about (seq goods)) id))))
+    (doseq [[id {:keys [plural about goods stories]}] peoples]
+      (is (and plural about (seq goods) (seq stories)) id))))
 
 (deftest what-is-said-has-no-holes-in-it
   (let [w (meadow)
@@ -327,7 +328,13 @@
        (is (= 0 (get (heard w) "Bo")) "who is far away")
        (is (every? zero? (vals (heard (listen (at-the-fire [22 30] true)))))
            "and nobody tells one to somebody who is asleep")
-       (is (empty? (get-in w [:research :ideas])))))))
+       (is (empty? (get-in w [:research :ideas])))
+       (testing "and that it was told is announced, once, with who heard it"
+         (let [[{:keys [pawn hear says]} & more] (filter #(= :tale (:type %)) (map :event (log/of-type w :event)))]
+           (is (nil? more))
+           (is (= ["Ana"] (map #(:name (entity/entity w %)) hear)))
+           (is (str/starts-with? says (:name (entity/entity w pawn))))
+           (is (str/includes? says (:plural (defs/entry :faction (:faction (the-party w))))))))))))
 
 (deftest most-have-nothing-new-to-tell
   (let [told? (fn [seed]

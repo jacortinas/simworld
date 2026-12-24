@@ -10,6 +10,7 @@
      :tended     {:pawn :patient}             a wound was dressed (sim.job)
      :rescued    {:pawn :patient}             somebody was carried to a bed (sim.job)
      :opened     {:id :pawn}                  a container was opened (sim.job)
+     :tale       {:pawn :hear :says}          somebody told a story to those with the ids :hear (sim.travelers)
      :incident   {:incident}                  the storyteller's next beat
 
    Most gameplay should be expressible as 'tick reads world + events, produces

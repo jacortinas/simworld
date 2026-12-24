@@ -2,6 +2,8 @@
   "What is told of two colonists: the sentence somebody could write down about a talk or a
    brawl, and the last few of those that each of them keeps (:social :log on the pawn, newest
    last): {:at tick :kind :small-talk :by id :to id :says \"Ana and Bo talked about soup.\"}.
+   One that is no :talk of social.edn says itself what is seen of it: :picture, the graphic in
+   the speech bubble, and :shown, for how many ticks it hangs there.
    The sentence is kept as it was told, so it still reads the same when one of them is dead."
   (:require
    [clojure.string :as str]
@@ -27,15 +29,20 @@
         short      (mapv first-name [a b])]
     (if (apply = short) (mapv #(:name % "Somebody") [a b]) short)))
 
-(defn note
-  "The world after both people with these ids keep `says`, of `kind`, which `by` said or began."
-  [world kind by to says]
-  (let [entry {:at (:clock world 0) :kind kind :by by :to to :says says}]
+(defn keep-in-mind
+  "The world after everybody with these `ids` keeps `entry`, of now."
+  [world entry ids]
+  (let [entry (assoc entry :at (:clock world 0))]
     (reduce (fn [w id]
               (entity/update-entity w id update-in [:social :log]
                                     #(let [log (conj (or % []) entry)]
                                        (subvec log (max 0 (- (count log) (long remembered)))))))
-            world [by to])))
+            world ids)))
+
+(defn note
+  "The world after both people with these ids keep `says`, of `kind`, which `by` said or began."
+  [world kind by to says]
+  (keep-in-mind world {:kind kind :by by :to to :says says} [by to]))
 
 ;; ---------------------------------------------------------------------------
 ;; Subjects.

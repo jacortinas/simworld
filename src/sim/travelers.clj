@@ -11,7 +11,7 @@
    OURS, not RimWorld's: where there is a fire (any building with :gather-spot?) visitors sit
    down with the colony there, and one of them tells a tale. It does everybody of ours good who
    is awake and near, and now and then there is an idea for research in it. So it pays to
-   have a fire, and somebody with an evening to spare.
+   have a fire, and somebody with an evening to spare. That it was told is an event, :tale.
 
    What we remember, under :travelers: {:next-id n :parties {id party}}, and in a party
      :errand  :pass or :visit
@@ -33,6 +33,7 @@
    [sim.cargo       :as cargo]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
+   [sim.events      :as events]
    [sim.health      :as health]
    [sim.job         :as job]
    [sim.letters     :as letters]
@@ -299,15 +300,22 @@
           world
           (let [s         (seed world :tale id)
                 [node s'] (rng/pick (rng/derive-seed s 1) (research/open-questions world))
-                [tale _]  (rng/pick s' (:tales (defs/incident :visitors)))
+                [tale s'] (rng/pick s' (:tales (defs/incident :visitors)))
+                people    (defs/entry :faction faction)
+                [story _] (rng/pick s' (:stories people))
                 world     (reduce (fn [w {pid :id}]
                                     (entity/update-entity w pid update :thoughts mood/add-thought :tale-at-the-fire))
                                   (change world id :told? true)
-                                  hear)]
+                                  hear)
+                world     (cond-> world
+                            story (events/enqueue
+                                   (events/event :tale {:pawn (:id teller) :hear (mapv :id hear)
+                                                        :says (str (:name teller) " of the " (:plural people)
+                                                                   " told of " story ".")})))]
             (if (and node (chance? s (defs/rule :tale-chance)))
               (research/told world (:id (first hear)) node
                              (letters/fill tale {:teller (:name teller)
-                                                 :people (:plural (defs/entry :faction faction))}))
+                                                 :people (:plural people)}))
               world)))))))
 
 (defn- look-after
