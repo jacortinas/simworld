@@ -123,7 +123,7 @@
   (testing "the bundled registry includes the :thing category"
     (is (contains? (defs/load!) :thing)))
   (testing "ids enumerates every shipped thing type"
-    (is (= #{:colonist :tree :sunflower :wood :food :berries :stone :wall :door :wood-wall
+    (is (= #{:colonist :tree :sunflower :berry-bush :wood :food :berries :stone :wall :door :wood-wall
              :corpse :campfire :research-bench :bed}
            (defs/ids :thing)))))
 

@@ -17,7 +17,8 @@
    for-walking adds the trees, keyed on the tree set as well:
      :plan     what a route planner counts: terrain, trees, furniture, plus what people
                avoid without it slowing them (water) and the wait at a door
-     :stand    cells one may stop on: open ones with no tree or furniture to climb
+     :stand    cells one may stop on: open ones with no tree or furniture to climb (a
+               :standable? bush is none)
      :least    the cheapest :plan cost there is, for A*'s estimate
 
    What comes and goes all day, loose items and the frame of a half-built wall, is not in
@@ -176,7 +177,8 @@
         (when (and (pos? cost) x (tile/in-bounds? width height x y))
           (let [i     (tile/idx width x y)
                 extra (- cost (aget ground i))]
-            (aset stand i false)
+            (when-not (:standable? (defs/thing (:def t)))
+              (aset stand i false))
             (when (pos? extra)                   ; never on a blocked cell: infinite already
               (aset ground i cost)
               (aset plan i (+ (aget plan i) extra)))))))
@@ -196,7 +198,7 @@
         pg))))
 
 (defn standable?
-  "May somebody stop on [x y]? Open, with no tree or furniture in it."
+  "May somebody stop on [x y]? Open, with nothing in it to climb over."
   [world [x y]]
   (let [{:keys [width height stand]} (for-walking world)
         ^booleans stand stand]

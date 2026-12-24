@@ -83,8 +83,9 @@
    (assoc (make-thing def-id pos) :carried-by nil :count (long count))))
 
 ;; Trees are passable flora: one can push through, at a price (sim.pathgrid), but not
-;; stop there (RimWorld's model: walk through, chop later). They GROW and come up by
-;; themselves (sim.flora) and can be felled for wood (sim.job :chop).
+;; stop there (RimWorld's model: walk through, chop later), unless it is a :standable? bush.
+;; They GROW and come up by themselves (sim.flora), and are felled for wood or picked for
+;; berries (sim.job :chop).
 (defn make-flora
   "Construct flora of thing-def `def-id` (any :kind :tree def: an oak, a
    sunflower) at [x y]. Stamps :growth (runtime state, like a pawn's :job)

@@ -39,6 +39,20 @@
   (is (< 3 (days-to-grow (entity/make-flora :sunflower [1 1] flora/sprout-growth) :gravel 10) 5)
       "a flower is up in days, on any soil"))
 
+(deftest a-picked-bush-is-ripe-again-in-four-days
+  (let [ripe-after (fn [growth terrain]
+                     (let [[w p] (entity/spawn (update (world/initial-world {:width 3 :height 3}) :grid tile/set-tile 1 1 terrain)
+                                               (entity/make-flora :berry-bush [1 1] growth))]
+                       (loop [w w, clock 0]
+                         (let [p (entity/entity w (:id p))]
+                           (if (or (flora/ripe? p) (> clock (* 20 day)))
+                             (/ clock (double day))
+                             (recur (flora/grow-system (assoc w :clock clock) [p]) (+ clock 125)))))))]
+    (is (< 3.4 (ripe-after 0.3 :grass) 3.5) "2.1 days of growing, in days that are 0.55 of it")
+    (is (< (ripe-after 0.3 :grass) (ripe-after 0.3 :gravel) 5.5) "slower on poor soil"))
+  (testing "ten and a half from seed to full grown, which is 6 of growing"
+    (is (< 10.4 (days-to-grow (entity/make-flora :berry-bush [1 1] 0.001) :grass 20) 10.5))))
+
 (deftest plants-rest-at-night
   (let [[w t]   (entity/spawn (world/initial-world {:width 3 :height 3}) (entity/make-tree [1 1] 0.5))
         grown   (fn [day-fraction]

@@ -16,7 +16,8 @@
    world that must stay legible under a pawn standing on it. Those two keep their
    own flat layers, below and above the sorted pass respectively. Content can
    opt a thing-def in with :standing? true (a barrel, a sculpture) without
-   touching this code.
+   touching this code. A stack that lies in a bush is drawn once more over it, or nobody
+   would find it there.
 
    Pure, like sim.render.interp and sim.render.cull: no GL, headless-tested. The
    layer (sim.render.layers.standing) is the dumb walker over what this returns,
@@ -58,8 +59,8 @@
   "Draw-order key for `e`: [screen-depth layer id]. `sort-by` this and the result is
    far-to-near, ties broken by id ASCENDING.
 
-   Within a row, a building one can walk onto (a bed, a door) draws before everything
-   else, so that whoever is on it shows.
+   Within a row, plants and the buildings one can walk onto (a bed, a door) draw before
+   everything else, so that whoever is on them shows.
 
    The depth term is the NEGATED py from interp/draw-pos. In the y-up world
    camera a LARGER py is further up the screen, hence further away, hence drawn
@@ -74,7 +75,10 @@
   [e tile-size grid-height]
   (let [[_ py] (interp/draw-pos e tile-size grid-height)]
     [(- (double py))
-     (if (and (= :building (:kind e)) (not (:blocks-path? e))) 0 1)
+     (case (:kind e)
+       :tree     0
+       :building (if (:blocks-path? e) 1 0)
+       1)
      (long (:id e))]))
 
 (defn expand-bounds
@@ -94,11 +98,15 @@
    Computed ONCE per frame in the play screen and handed to both the shadow and
    body passes."
   [world bounds tile-size grid-height]
-  (let [b (expand-bounds bounds margin-cells)]
-    (->> (concat (entity/pawns world) (entity/trees world)
-                 (entity/buildings world) (entity/items world))
-         (filter standing?)
-         (filter #(cull/in-bounds? b (:pos %)))
+  (let [b     (expand-bounds bounds margin-cells)
+        near? #(cull/in-bounds? b (:pos %))
+        trees (filterv near? (entity/trees world))]
+    (->> (concat (entity/pawns world) (entity/buildings world) (entity/items world))
+         (filter #(and (standing? %) (near? %)))
+         (concat trees
+                 (mapcat #(when (:standable? (defs/thing (:def %)))
+                            (entity/items-at world (:pos %)))
+                         trees))
          (sort-by #(sort-key % tile-size grid-height))
          vec)))
 

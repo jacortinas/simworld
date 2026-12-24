@@ -42,6 +42,16 @@
              :grow-days 2.5 :fertility-min 0.05 :fertility-sensitivity 0
              :wild {:share 0.005 :cluster-radius 4 :cluster-weight 8}
              :work-to-chop 20}
+ ;; A berry bush. It is picked, not felled: with :regrows-from it stays where it is, at that
+ ;; :growth, and is ripe again some days later. It goes for good only when something is to
+ ;; be built there, and what was ripe on it is not lost then. :delicate? is where the skill of
+ ;; the picker comes in (:success of :plants in skills.edn). One can wade through it, stop in
+ ;; it and leave things in it, hence :standable?.
+ :berry-bush {:kind :tree :ticker-type :rare :graphic :berry-bush :path-cost 15 :standable? true
+              :grow-days 6 :fertility-min 0.5 :fertility-sensitivity 0.5
+              :wild {:share 0.0049 :cluster-radius 5 :cluster-weight 250}
+              :yield {:berries 10} :harvest-from 0.65 :regrows-from 0.3 :delicate? true
+              :work-to-chop 125}
  ;; :category groups an item type under a resource-readout heading (sim.readout).
  ;; A use-time read like :cost/:light, never copied onto the instance; an item
  ;; def without one files under :misc, so the readout degrades, not crashes.

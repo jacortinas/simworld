@@ -96,6 +96,30 @@
   [plant]
   (>= (double (:growth plant 1.0)) 1.0))
 
+(defn ripeness
+  "How far `plant` is past the :growth from which it gives anything, 0..1."
+  ^double [plant]
+  (let [from (double (:harvest-from (defs/thing (:def plant)) 0.0))]
+    (max 0.0 (/ (- (double (:growth plant 1.0)) from) (- 1.0 from)))))
+
+(defn ripe?
+  "Would `plant` give anything if it were harvested now?"
+  [plant]
+  (boolean (and (:yield (defs/thing (:def plant))) (pos? (ripeness plant)))))
+
+(defn stage
+  "What a plant that gets picked looks like: 0 young, 1 grown but bare, 2 ripe."
+  ^long [plant]
+  (cond (ripe? plant) 2
+        (< (double (:growth plant 1.0)) (double (:regrows-from (defs/thing (:def plant)) 0.0))) 0
+        :else 1))
+
+(defn order
+  "The order that harvests `plant`: :harvest for one that stands there afterwards and grows
+   again, :chop for one that is felled."
+  [plant]
+  (if (:regrows-from (defs/thing (:def plant))) :harvest :chop))
+
 (defn grown
   "The plant's :growth after one more rare tick of growing in `terrain`."
   ^double [plant terrain]

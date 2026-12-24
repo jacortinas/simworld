@@ -93,7 +93,10 @@
 (s/def ::blocks-roof?   boolean?)                                      ; must go before its cell can be roofed
 (s/def ::yield        (s/map-of keyword? (s/and int? pos?)))           ; harvest: material-keyword -> unit count dropped
 (s/def ::harvest-from (s/and number? #(<= 0.0 (double %) 1.0)))        ; harvest: :growth up to which it yields nothing
+(s/def ::regrows-from (s/and number? #(< 0.0 (double %) 1.0)))         ; harvest: it is picked, not felled, and left at this :growth
+(s/def ::delicate?    boolean?)                                       ; harvest: the unskilled may spoil it
 (s/def ::work-to-chop (s/and int? pos?))                              ; harvest: ticks of chop labor to fell a tree
+(s/def ::standable?   boolean?)   ; plant: one may stop in it, and store things there, whatever its :path-cost
 (s/def ::gather-spot? boolean?)   ; building: people with nothing to do drift to it
 (s/def ::standing?    boolean?)   ; render: join the y-sorted body pass (sim.render.zsort)
 (s/def ::nutrition    (s/and number? pos?))   ; food: share of a full stomach in one unit
@@ -123,7 +126,7 @@
                              :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::keeps-days ::stack-limit
                                       ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
                                       ::holds-roof? ::blocks-roof?
-                                      ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::yield ::harvest-from ::work-to-chop]))
+                                      ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::yield ::harvest-from ::regrows-from ::delicate? ::work-to-chop ::standable?]))
 
 ;; --- graphic defs: sprite selection as content (the render-side axis) ---
 (s/def ::image       string?)

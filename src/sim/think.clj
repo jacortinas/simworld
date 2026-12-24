@@ -111,7 +111,7 @@
      :storage    delay of the usable stockpile cells
      :loose      delay of the items to be brought to a stockpile, ascending by id
      :obstacles  delay of blueprint-id -> the trees and items on its site
-     :marked     delay of the trees to fell, ascending by id
+     :marked     delay of the trees to fell and the bushes to pick, ascending by id
      :to-roof    delay of the cells to roof (sim.roof-plan/ready-cells)
      :no-roof    delay of cell -> the tree to fell before it can be roofed
      :taken      delay of cell -> how many pawns stand there or are on their way to it
@@ -132,7 +132,9 @@
      :bed-owners (delay (into {} (keep (fn [p] (when (:own-bed p) [(:own-bed p) (:id p)]))) pawns))
      :ground     ground
      :storage    (delay (reduce disj (zone/stockpile-cells world)
-                                (concat (:sites @ground) (map :pos (entity/trees world)))))
+                                (concat (:sites @ground)
+                                        (map :pos (remove #(:standable? (defs/thing (:def %)))
+                                                          (entity/trees world))))))
      ;; the dead are left where they fell until there is a grave to bring them to
      :loose      (delay (let [stored (zone/stockpile-cells world)]
                           (filterv #(and (:pos %) (not (stored (:pos %))) (not= :corpse (:def %)))
@@ -341,11 +343,11 @@
     (job/chop (:id tree) stand)))
 
 (defn- give-chop
-  "Among chop-DESIGNATED trees (:chop? set by the player's chop designator) this
+  "Among the MARKED plants (:chop? set by the player's chop and harvest orders) this
    pawn can reserve and get beside, pick the nearest (Manhattan, ties by :id) and mint
    a :chop job. Nil when nothing is marked or reachable, so the tree falls through.
-   The :chop reservation then keeps two pawns off one tree. RimWorld's PlantCut/
-   Fell WorkGiver, the SUPPLY side of the wood loop."
+   The :chop reservation then keeps two pawns off one plant. RimWorld's PlantCut
+   WorkGiver, the SUPPLY side of the wood loop, and of berries."
   [world pawn ctx]
   (let [pos    (:pos pawn)
         claims (:claims ctx)
@@ -799,7 +801,7 @@
    {:id :bed-rest :label "Bed rest" :givers [::recover] :handless? true}
    {:id :build  :label "Build"  :givers [::roof ::unroof ::clear ::construct ::deliver ::deconstruct]}
    {:id :mine   :label "Mine"   :givers [::mine]}
-   {:id :chop   :label "Chop"   :givers [::chop]}
+   {:id :chop   :label "Plants" :givers [::chop]}
    {:id :haul   :label "Haul"   :givers [::haul ::clear ::deliver ::merge]}
    {:id :research :label "Research" :givers [::research]}])
 

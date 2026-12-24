@@ -337,7 +337,7 @@
     (get-in w' [:entities (dec (long (:next-entity-id w')))])))
 
 (defn spawn-flora!
-  "Plant flora of thing-def `def-id` (:tree, :sunflower, ...) at [x y], mature by
+  "Plant flora of thing-def `def-id` (:tree, :berry-bush, ...) at [x y], mature by
    default. The scene-building twin of spawn-item!, for eyeballing the depth sort
    against taller-than-one-tile art. Returns the entity."
   ([def-id pos] (spawn-flora! def-id pos 1.0))

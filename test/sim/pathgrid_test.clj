@@ -87,11 +87,13 @@
   (let [w (reduce entity/add-entity (world/initial-world {:width 6 :height 6})
                   [(entity/make-tree [1 1]) (entity/make-flora :sunflower [2 1])
                    (entity/make-built :campfire [3 1]) (entity/make-built :bed [4 1])
-                   (entity/make-built :research-bench [1 4])])]
+                   (entity/make-built :research-bench [1 4]) (entity/make-flora :berry-bush [5 5])])]
     (doseq [cell [[1 1] [3 1] [4 1] [4 2] [1 4] [2 4]]]
       (is (pathgrid/passable? (pathgrid/for-world w) (first cell) (second cell)) (str cell))
       (is (not (pathgrid/standable? w cell)) (str cell)))
     (is (pathgrid/standable? w [2 1]) "a sunflower is nothing to climb")
+    (is (pathgrid/standable? w [5 5]) "one can stop in a bush")
+    (is (< (pathgrid/plan-cost w [0 0]) (pathgrid/plan-cost w [5 5]) (pathgrid/plan-cost w [1 1])) "but it is slow going")
     (is (pathgrid/standable? w [0 0]))
     (is (not (pathgrid/standable? w [-1 0])))))
 
