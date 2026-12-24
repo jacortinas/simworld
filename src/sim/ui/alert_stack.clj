@@ -31,7 +31,7 @@
 
 (set! *warn-on-reflection* true)
 
-(def ^:const ^:private entry-w 190)   ; pill width
+(def ^:const ^:private entry-w layout/pill-w)
 (def ^:const ^:private entry-h 22)    ; pill height
 (def ^:const ^:private accent-w 3)    ; severity bar along the left edge
 

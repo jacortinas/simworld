@@ -6,15 +6,15 @@
    [clojure.test        :refer [deftest is testing]]
    [sim.ui.alert-stack  :as stack]))
 
-;; 800x600 viewport. Pills are 190x22 in the :alerts slot of the top-right
+;; 800x600 viewport. Pills are 252x22 in the :alerts slot of the top-right
 ;; column, below the overlay toggles (22 + gap) AND the minimap (164 + gap):
-;;   x = 800-8-190 = 602; y0 = 600-8-22-194 = 376; each next pill is 26 lower.
+;;   x = 800-8-252 = 540; y0 = 600-8-22-194 = 376; each next pill is 26 lower.
 
 (deftest stack-rects-stack-downward-from-the-slot
   (let [rects (stack/stack-rects 800 600 3)]
     (is (= [0 1 2] (mapv :index rects)) "index 0 is the topmost (highest severity)")
     (testing "right-pinned at the standard pad, one column"
-      (is (every? #(= 602.0 (double (first (:rect %)))) rects))
+      (is (every? #(= 540.0 (double (first (:rect %)))) rects))
       (is (every? #(= 792.0 (+ (double (first (:rect %))) (double (nth (:rect %) 2)))) rects)))
     (testing "each pill sits below the last, gap included, never overlapping"
       (let [ys (mapv #(double (second (:rect %))) rects)]

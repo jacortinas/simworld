@@ -28,7 +28,7 @@
 
 (set! *warn-on-reflection* true)
 
-(def ^:const ^:private entry-w 230)   ; holds the longest name with the hours left to answer
+(def ^:const ^:private entry-w layout/pill-w)
 (def ^:const ^:private entry-h 22)
 (def ^:const ^:private accent-w 3)
 
