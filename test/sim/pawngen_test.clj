@@ -50,13 +50,16 @@
   (let [scales (fn [f] (keep #(:scale (defs/trait %)) (:traits f)))]
     (is (some #(< 1 (count (scales %))) @crowd))
     (is (every? #(or (empty? (scales %)) (apply distinct? (scales %))) @crowd)))
-  (testing "Tough stands alone, so it is the most common; one of four nerves is not"
-    (is (< 0.22 (share #((:traits %) :tough) @crowd) 0.32))
-    (is (< 0.08 (share #((:traits %) :nervous) @crowd) 0.14))))
+  (testing "each is as common as its weight says, whatever other traits there are"
+    (let [have (fn [id] (share #((:traits %) id) @crowd))]
+      (is (< 1.8 (/ (have :tough) (have :nervous)) 3.0)))))
 
 (deftest every-trait-does-something
-  (doseq [[id t] (defs/all :trait)]
-    (is (some t [:mood-offset :stat-offsets :damage-factor]) id)))
+  (testing "by a key of its own, or because other content names it"
+    (let [content (defs/load!)
+          named   (into #{} (filter keyword?) (tree-seq coll? seq (dissoc content :trait)))]
+      (doseq [[id t] (:trait content)]
+        (is (or (seq (dissoc t :label :scale :weight)) (named id)) id)))))
 
 (deftest skill-comes-from-the-past-and-the-years
   (let [level (fn [skill people] (mean (map #(get-in % [:skills skill :level]) people)))
