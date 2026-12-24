@@ -1,11 +1,21 @@
 ;; Incident defs: the pool the storyteller draws from when a beat is due.
-;; :weight biases the seeded pick; :duration (ticks) marks a LINGERING incident
-;; (tracked in the world's :active-incidents, no restack while active); :stacks
-;; is resource-drop content (material -> stack size, one picked per drop).
+;; :weight biases the seeded pick; :newcomer? sets an incident apart, to be drawn as often
+;; as the colony's size asks for (storytellers.edn); :min-refire is how long after it
+;; came it cannot come again. The rest is one incident's own:
+;;   :answer-within  how long a wanderer waits for a yes or a no
+;;   :contents       what cargo pods can hold, with the worth of one unit in silver. A drop
+;;                   is one of these: stacks of :stack units until a worth between the two of
+;;                   :budget is used up, :max-stacks at most
+;;   :lasts          [shortest longest] of a LINGERING incident, tracked in the world's
+;;                   :active-incidents; :end-letter tells that it is over
+;; Times are in ticks, 30000 a day.
 ;; The EXECUTORS are code (sim.storyteller's events/handle :incident), matched
 ;; by id, the same content-points-at-code seam as the think-tree registries.
 ;; Pure content: edit + (reload-defs!).
-{:wanderer-joins {:label "A wanderer joins" :weight 1.0}
- :resource-drop  {:label "Cargo pods"       :weight 1.0
-                  :stacks {:wood 8 :stone 8 :food 4}}
- :cold-snap      {:label "Cold snap"        :weight 1.0 :duration 5400}}
+{:wanderer-joins {:label "A wanderer joins" :weight 0.4 :newcomer? true
+                  :answer-within 30000}
+ :resource-drop  {:label "Cargo pods" :weight 6.0
+                  :contents {:wood 1.2 :food 15}
+                  :budget [150 600] :stack [20 39] :max-stacks 7}
+ :cold-snap      {:label "Cold snap" :weight 3.0 :min-refire 900000
+                  :lasts [45000 105000] :end-letter :cold-snap-over}}

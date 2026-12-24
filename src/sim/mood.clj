@@ -13,7 +13,7 @@
 
    Only mental breaks consume mood (next sub-increment); the inspect panel shows it
    so the player can SEE why a colonist is unhappy (the apophenia hook). Depends on
-   sim.defs (content) and sim.roof (the Chilled detector's shelter signal)."
+   sim.defs (content) and sim.roof (the cold's shelter signal)."
   (:require [sim.defs   :as defs]
             [sim.health :as health]
             [sim.roof   :as roof]))
@@ -31,27 +31,42 @@
   ^double [pawn k]
   (double (get-in pawn [:needs k] 1.0)))
 
-(defn- cold-snap-active?
-  "Unexpired :cold-snap entry in the world's :active-incidents (written by the
-   storyteller; read directly so mood stays decoupled from sim.storyteller)."
-  [world]
-  (let [clock (long (:clock world 0))]
-    (boolean (some (fn [{:keys [def until]}]
-                     (and (= :cold-snap def) (< clock (long until))))
-                   (:active-incidents world)))))
+(def ^:const ^:private cold-sets-in
+  "Ticks a cold snap takes to reach its worst, and to ease off again at its end."
+  6000)
+
+(defn- chill
+  "How cold `pawn` is, :chilly, :cold or :freezing: under the open sky in a cold snap,
+   by how far it has set in. nil otherwise. (The snap is read straight from the world's
+   :active-incidents, so mood stays decoupled from sim.storyteller.)
+
+   RimWorld goes by degrees below comfort: a snap takes 20 off, and the stages lie 10
+   apart. Without temperatures this takes the middle of the season a snap can come in."
+  [world pawn]
+  (let [clock (long (:clock world 0))
+        snap  (some (fn [{:keys [def until] :as active}]
+                      (when (and (= :cold-snap def) (< clock (long until))) active))
+                    (:active-incidents world))
+        [x y] (:pos pawn)]
+    (when (and snap x (roof/outdoors? world x y))
+      (let [set-in (min (- clock (long (:since snap 0))) (- (long (:until snap)) clock))
+            depth  (/ (double set-in) (double cold-sets-in))]
+        (cond (< depth 0.08) :chilly
+              (< depth 0.58) :cold
+              :else          :freezing)))))
 
 (def situational
   "Situational thought registry (mirrors sim.stats' code-side bases): each is
    {:id :label :offset :when (fn [world pawn] -> bool)}. The detector reads the
    world (forward-compat: most future thoughts need it) and the magnitude is the
    mood nudge. Bands are exclusive where they stack (Starving vs Hungry) so only one
-   fires. Memory thoughts (thoughts.edn) extend this next. Chilled is the shelter
+   fires. Memory thoughts (thoughts.edn) extend this next. The cold is the shelter
    payoff: a cold snap only bites pawns with open sky overhead."
   [{:id :starving :label "Starving" :offset -0.30 :when (fn [_w p] (< (need p :food) 0.10))}
    {:id :hungry   :label "Hungry"   :offset -0.12 :when (fn [_w p] (<= 0.10 (need p :food) 0.30))}
-   {:id :chilled  :label "Chilled"  :offset -0.10
-    :when (fn [w p] (and (cold-snap-active? w)
-                         (when-let [[x y] (:pos p)] (roof/outdoors? w x y))))}
+   {:id :chilly   :label "Chilly"   :offset -0.04 :when (fn [w p] (= :chilly (chill w p)))}
+   {:id :cold     :label "Cold"     :offset -0.08 :when (fn [w p] (= :cold (chill w p)))}
+   {:id :freezing :label "Freezing" :offset -0.12 :when (fn [w p] (= :freezing (chill w p)))}
    {:id :exhausted :label "Exhausted" :offset -0.08 :when (fn [_w p] (< (need p :rest) 0.10))}
    {:id :tired     :label "Tired"     :offset -0.03 :when (fn [_w p] (<= 0.10 (need p :rest) 0.30))}
    ;; Pain bands (exclusive, like Starving vs Hungry): sim.health/pain is 0 for

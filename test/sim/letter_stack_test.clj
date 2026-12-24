@@ -49,13 +49,15 @@
 
 (deftest button-row-is-right-aligned-and-conditional
   (let [rect (dialog/dialog-rect 800 600)
-        with (dialog/button-rects rect true)
-        sans (dialog/button-rects rect false)]
+        with (dialog/button-rects rect (dialog/verbs {} true))
+        sans (dialog/button-rects rect (dialog/verbs {} false))]
     (is (= #{:close :dismiss :jump} (set (keys with))))
     (is (= #{:close :dismiss} (set (keys sans)))
         "no Jump button when the letter has no placed target")
     (let [cx (first (:close with)) dx (first (:dismiss with)) jx (first (:jump with))]
       (is (> (long cx) (long dx) (long jx)) "close rightmost, jump leftmost"))
+    (is (= [:close :reject :accept] (dialog/verbs {:joiner {:name "Mira"}} false))
+        "a question is answered, not dismissed")
     (testing "buttons stay inside the dialog"
       (let [[x _ w _] rect]
         (doseq [[_ [bx _ bw _]] with]
@@ -64,7 +66,7 @@
 
 (deftest hit-button-finds-the-right-verb
   (let [rect (dialog/dialog-rect 800 600)
-        btns (dialog/button-rects rect true)
+        btns (dialog/button-rects rect [:close :dismiss :jump])
         [bx by bw bh] (:dismiss btns)]
     (is (= :dismiss (dialog/hit-button btns
                                        (+ (double bx) (/ (double bw) 2.0))

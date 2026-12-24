@@ -94,12 +94,3 @@
 (deftest cold-snap-incident-posts-a-letter
   (let [w (events/handle (base-world) {:type :incident :incident :cold-snap})]
     (is (= [:cold-snap] (map :def (letters/letters w))))))
-
-(deftest wanderer-incident-posts-a-targeted-letter
-  (let [w  (events/handle (base-world) {:type :incident :incident :wanderer-joins})
-        [l] (letters/letters w)]
-    (is (= :wanderer-joins (:def l)))
-    (is (string? (:subject l)) "subject is the generated colonist's name")
-    (let [[pid] (:targets l)]
-      (is (= (:subject l) (:name (entity/entity w pid)))
-          "the target id resolves to the pawn that walked in"))))

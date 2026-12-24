@@ -8,6 +8,8 @@
    [sim.tile     :as tile]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
+   [sim.events   :as events]
+   [sim.letters  :as letters]
    [sim.research :as research]
    [sim.command  :as command]))
 
@@ -309,3 +311,14 @@
       (is (= 0 (get-in (entity/entity @world/world pid) [:work-priorities :build])))
       (command/cycle-work-priority! pid :build)        ; off -> 1
       (is (= 1 (get-in (entity/entity @world/world pid) [:work-priorities :build]))))))
+
+(deftest answering-a-wanderer-closes-the-letter
+  (doseq [[answer! people] [[command/accept-joiner! 1] [command/reject-joiner! 0]]]
+    (reset! world/world (events/handle (world/initial-world {})
+                                       {:type :incident :incident :wanderer-joins}))
+    (let [id (:id (first (letters/letters @world/world)))]
+      (ui/set-open-letter! id)
+      (answer! id)
+      (is (nil? (ui/open-letter)))
+      (is (nil? (letters/by-id @world/world id)))
+      (is (= people (count (entity/pawns @world/world)))))))
