@@ -153,6 +153,18 @@
     (is (= 7500 (:calm-left p)))
     (is (seq (log/of-type w' :mental/break-end)))))
 
+;; Between two strolls there is nothing for them to do, and that is not a chance to eat.
+(deftest a-wanderer-standing-about-does-not-eat-or-go-to-bed
+  (let [[w id] (with-pawn {:mental-state {:id :sad-wander :age 0} :needs {:food 0.05 :rest 0.05}})
+        w      (-> w
+                   (entity/add-entity (entity/make-built :bed [6 6]))
+                   (entity/add-entity (entity/make-item :food [4 4] 5)))
+        jobs   (->> (iterate simulation/tick w)
+                    (take 3000)
+                    (keep #(:job (entity/entity % id))))]
+    (is (< 1 (count (set (map :target jobs)))) "several strolls, with pauses")
+    (is (= #{:go-to} (set (map :type jobs))))))
+
 (deftest a-wanderer-who-drops-asleep-is-over-it
   (let [[w id]  (with-pawn {:mood 0.1 :mental-state {:id :sad-wander :age 0}
                             :needs {:food 1.0 :rest 0.0} :spent-since -22500})

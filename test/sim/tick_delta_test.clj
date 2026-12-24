@@ -96,18 +96,18 @@
             the clear cannot be dropped)"
     (let [base (world/initial-world {:width 5 :height 3})
           door (entity/make-door [3 1])                  ; CLOSED door on the route
-          ;; pawn mid-glide INTO [2 1], one tick from finishing (elapsed 14/15),
+          ;; pawn mid-glide INTO [2 1], one tick from finishing,
           ;; with the NEXT path cell [3 1] being the closed door.
           pawn (assoc (entity/make-pawn "p" [2 1])
                       :job {:type :go-to :state :in-progress :target [4 1]
-                            :path [[1 1] [2 1] [3 1] [4 1]] :path-index 1
-                            :move {:from [1 1] :to [2 1] :elapsed 14 :cost 15}})
+                            :path [[1 1] [2 1] [3 1] [4 1]] :path-index 1}
+                      :move {:from [1 1] :to [2 1] :elapsed 14 :cost 15})
           w0   (-> base (entity/add-entity door) (entity/add-entity pawn))
           pid  (:id (first (entity/pawns w0)))
           ;; one execution tick: the segment finishes, the roll hits the closed door
           w1   (td/apply-delta w0 (job/advance-delta w0 (entity/entity w0 pid)))
           p1   (entity/entity w1 pid)]
-      (is (nil? (get-in p1 [:job :move]))
+      (is (nil? (:move p1))
           "the completed segment's :move is cleared even though the door stalls")
       (is (= [2 1] (:pos p1)) "pawn settled on the cell before the door, not past it")
       (is (not (job/complete? (:job p1))) "still walking, waiting for the door to open"))))
@@ -158,7 +158,7 @@
                           :job (assoc (job/construct (:id bp) [3 0]) :phase :build :state :in-progress))
             walk   (assoc (entity/make-pawn "w" [2 1])
                           :job {:type :go-to :state :in-progress :target [4 1]
-                                :path [[2 1] [3 1] [4 1]] :path-index 0 :move nil})
+                                :path [[2 1] [3 1] [4 1]] :path-index 0})
             w      (reduce entity/add-entity w (if builder-first? [build walk] [walk build]))
             step   #(reconcile % ai/advance-job-delta)
             built  (fn [w] (remove entity/blueprint? (entity/buildings w)))

@@ -139,7 +139,7 @@
 (defn draw-standing!
   "Blit `pawn` at its interpolated anchor, facing the way it is walking."
   [^SpriteBatch batch pawn tile-size height]
-  (when-let [r (region (look-of pawn) (graphic/facing-for (get-in pawn [:job :move])))]
+  (when-let [r (region (look-of pawn) (graphic/facing-for (:move pawn)))]
     (let [ts      (double tile-size)
           [px py] (interp/draw-pos pawn tile-size height)
           [w h]   person/draw-size]

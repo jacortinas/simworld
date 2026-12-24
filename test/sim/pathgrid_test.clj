@@ -1,20 +1,22 @@
 (ns sim.pathgrid-test
-  "PathGrid: a per-cell traversal-cost double-array (INFINITY = blocked), built
-   from terrain costs with blocking buildings stamped INFINITY. Memoized by
-   [grid identity, building-set identity] in for-world."
+  "PathGrid: per-cell path costs (INFINITY = blocked), built from terrain costs with
+   blocking buildings stamped INFINITY, and with trees and furniture on top for whoever
+   walks. Memoized by the identity of what each layer is made of."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
    [sim.tile     :as tile]
-   [sim.pathgrid :as pathgrid]))
+   [sim.pathgrid :as pathgrid]
+   [sim.regions  :as regions]
+   [sim.world    :as world]))
 
 ;; make-blueprint reads thing-defs; reload the bundled defs so a sibling ns
 ;; swapping in alternate sources can't leave the registry partial.
 (use-fixtures :each (fn [t] (defs/load!) (t)))
 
 (deftest build-costs-mirror-terrain
-  (let [pg (pathgrid/build (tile/make-grid 3 3) [])]   ; all grass, cost 1.0
+  (let [pg (pathgrid/build (tile/make-grid 3 3) [])]   ; all grass
     (is (= 1.0 (pathgrid/cost pg 0 0)))
     (is (pathgrid/passable? pg 1 1))))
 
@@ -80,3 +82,25 @@
             :kinds {:building (sorted-set 7)}}]
     (is (pathgrid/passable? (pathgrid/for-world w0) 1 1) "no building -> passable")
     (is (not (pathgrid/passable? (pathgrid/for-world w1) 1 1)) "building -> blocked")))
+
+(deftest trees-and-furniture-are-climbed-over-not-stood-on
+  (let [w (reduce entity/add-entity (world/initial-world {:width 6 :height 6})
+                  [(entity/make-tree [1 1]) (entity/make-flora :sunflower [2 1])
+                   (entity/make-built :campfire [3 1]) (entity/make-built :bed [4 1])
+                   (entity/make-built :research-bench [1 4])])]
+    (doseq [cell [[1 1] [3 1] [4 1] [4 2] [1 4] [2 4]]]
+      (is (pathgrid/passable? (pathgrid/for-world w) (first cell) (second cell)) (str cell))
+      (is (not (pathgrid/standable? w cell)) (str cell)))
+    (is (pathgrid/standable? w [2 1]) "a sunflower is nothing to climb")
+    (is (pathgrid/standable? w [0 0]))
+    (is (not (pathgrid/standable? w [-1 0])))))
+
+(deftest a-tree-coming-or-going-leaves-the-regions-alone
+  (testing "who can walk where has not changed, so nothing keyed on it may be built again"
+    (let [w0       (world/initial-world {:width 30 :height 30})
+          [w tree] (entity/spawn w0 (entity/make-tree [5 5]))
+          index    #(regions/of-pathgrid (pathgrid/for-world %))
+          before   (index w0)]
+      (is (< (pathgrid/plan-cost w0 [5 5]) (pathgrid/plan-cost w [5 5])))
+      (is (identical? before (index w)))
+      (is (identical? before (index (entity/remove-entity w (:id tree))))))))

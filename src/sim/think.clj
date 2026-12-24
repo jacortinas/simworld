@@ -13,6 +13,7 @@
    [sim.entity      :as entity]
    [sim.health      :as health]
    [sim.job         :as job]
+   [sim.pathgrid    :as pathgrid]
    [sim.regions     :as regions]
    [sim.research    :as research]
    [sim.reservation :as reservation]
@@ -110,10 +111,14 @@
      :storage    delay of the usable stockpile cells
      :loose      delay of the items to be brought to a stockpile, ascending by id
      :obstacles  delay of blueprint-id -> the trees and items on its site
-   They cost O(pawns) or O(items) to build, so a pass over many idle pawns builds ONE
-   context and calls `note-assigned` after each assignment. Assignment writes only a
-   pawn's :job (and the log), so :claims and :deliveries are all it can change; the rest
-   holds for the whole pass."
+     :marked     delay of the trees to fell, ascending by id
+     :taken      delay of cell -> how many pawns stand there or are on their way to it
+     :new-goals  where the pawns assigned during the pass are going
+     :people, :gather-spots, :walls  delays of what an idle pawn keeps close to
+   Each costs O(pawns), O(items), O(trees) or O(buildings) to build, so a pass over many
+   idle pawns builds ONE context and calls `note-assigned` after each assignment.
+   Assignment writes only a pawn's :job (and the log), so :claims, :deliveries and
+   :new-goals are all it can change; the rest holds for the whole pass."
   [world]
   (let [pawns  (entity/pawns world)
         ground (delay (entity/ground world))]
@@ -130,30 +135,43 @@
      :loose      (delay (let [stored (zone/stockpile-cells world)]
                           (filterv #(and (:pos %) (not (stored (:pos %))) (not= :corpse (:def %)))
                                    (entity/items world))))
-     :obstacles  (delay (obstacles world))}))
+     :obstacles  (delay (obstacles world))
+     :marked       (delay (filterv :chop? (entity/trees world)))
+     :taken        (delay (frequencies (map #(or (peek (:path (:job %))) (:pos %)) pawns)))
+     :new-goals    #{}
+     :people       (delay (vec pawns))
+     :gather-spots (delay (filterv #(and (entity/built? %) (:gather-spot? (defs/thing (:def %))))
+                                   (entity/buildings world)))
+     :walls        (delay (filterv :blocks-path? (entity/buildings world)))}))
 
 (defn note-assigned
   "Fold `pawn`'s just-assigned job into `ctx`, so the next pawn in the pass sees
-   the new claim. Pass the pawn as it is AFTER the assignment."
+   the new claim and the new goal. Pass the pawn as it is AFTER the assignment."
   [ctx pawn]
-  (-> ctx
-      (update :claims reservation/claim pawn)
-      (update :deliveries note-delivery pawn)))
+  (let [goal (peek (:path (:job pawn)))]
+    (cond-> (-> ctx
+                (update :claims reservation/claim pawn)
+                (update :deliveries note-delivery pawn))
+      goal (update :new-goals conj goal))))
 
 (defn- manhattan ^long [[ax ay] [bx by]]
   (+ (Math/abs (- (long ax) (long bx)))
      (Math/abs (- (long ay) (long by)))))
 
 (defn- nearest-stand
-  "Of `cells`, the nearest one this pawn can reach, or nil. Off any building site if it can
-   be helped: two builders on each other's sites would both wait for the other to leave."
-  [world pawn ctx cells]
-  (let [pos     (:pos pawn)
-        on-site (:sites @(:ground ctx))]
-    (->> cells
-         (filter #(regions/reachable? world pos %))
-         (sort-by (juxt #(if (on-site %) 1 0) #(manhattan pos %) identity))
-         first)))
+  "Of `cells`, all beside some job, the one for this pawn to do it from, or nil: a cell they
+   can reach, then by `rank` (lower is better), then the nearest. Ground with a tree or
+   furniture on it comes last, and so does a building site: two builders on each other's
+   sites would both wait for the other to leave."
+  ([world pawn ctx cells] (nearest-stand world pawn ctx cells (constantly 0)))
+  ([world pawn ctx cells rank]
+   (let [pos     (:pos pawn)
+         on-site (:sites @(:ground ctx))
+         clear?  #(and (not (on-site %)) (pathgrid/standable? world %))]
+     (->> cells
+          (filter #(regions/reachable? world pos %))
+          (sort-by (juxt #(if (clear? %) 0 1) rank #(manhattan pos %) identity))
+          first))))
 
 (defn- nearest-food
   "Among ground food items this pawn can reserve AND reach, the nearest by Manhattan
@@ -314,9 +332,8 @@
   [world pawn ctx]
   (let [pos    (:pos pawn)
         claims (:claims ctx)
-        marked (->> (entity/trees world)
-                    (filter #(and (:chop? %)
-                                  (reservation/reservable? claims (:id %) (:id pawn)))))]
+        marked (->> @(:marked ctx)
+                    (filter #(reservation/reservable? claims (:id %) (:id pawn))))]
     (some #(chop-job world pawn ctx %)
           (sort-by (juxt #(manhattan pos (:pos %)) :id) marked))))
 
@@ -373,37 +390,101 @@
         (when (seq cells)
           (job/remove-roof (first (sort-by (fn [c] [(manhattan pos c) c]) cells))))))))
 
-(def ^:const ^:private wander-radius 5)
+;; ---------------------------------------------------------------------------
+;; Strolling. Somebody with nothing to do walks a little way, stands about, and walks
+;; again, always around the colony. Every choice is a seeded draw from (world seed, tick,
+;; pawn id), so it varies across pawns and ticks WITHOUT coupling to entity iteration
+;; order (see sim.rng).
+;; ---------------------------------------------------------------------------
 
-(defn- wander-target
-  "A passable cell within wander-radius of the pawn, or nil if boxed in. Seeded
-   deterministically from (world :rng-seed, tick, pawn id): the choice is a pure
-   function of (world, pawn) — same inputs pick the same cell, and it varies
-   across pawns and across ticks WITHOUT coupling to entity iteration order
-   (the determinism the parallel-job path needs; see sim.rng)."
+(def ^:const ^:private stroll-radius 7)
+
+(def ^:private stroll-offsets
+  "[dx dy] of every cell within stroll-radius."
+  (vec (for [dy (range (- stroll-radius) (inc stroll-radius))
+             dx (range (- stroll-radius) (inc stroll-radius))
+             :when (<= (+ (* dx dx) (* dy dy)) (* stroll-radius stroll-radius))]
+         [dx dy])))
+
+(def ^:const ^:private wall-near
+  "A wall within this many cells is as good as any other to stroll around."
+  35)
+
+(def ^:const ^:private too-rough
+  "Nobody ends a stroll on a cell that a route planner counts more than this for."
+  10.0)
+
+(def ^:private stroll-salt {:spot 7001 :wall 7002 :side 7003 :person 7004 :cell 7005 :pause 7006})
+
+(defn- draws
+  "`n` seeded picks from the vector `v`, lazily; nothing from an empty one."
+  [world pawn salt n v]
+  (when (seq v)
+    (let [seed (rng/derive-seed (:rng-seed world 0) (:clock world 0) (:id pawn) (stroll-salt salt))]
+      (->> (iterate (fn [[_ state]] (rng/pick state v)) (rng/pick seed v))
+           (map first)
+           (take n)))))
+
+(defn- shift [[x y] [dx dy]]
+  [(+ (long x) (long dx)) (+ (long y) (long dy))])
+
+(def ^:private around
+  (vec (for [dy [-1 0 1] dx [-1 0 1] :when (not= 0 dx dy)] [dx dy])))
+
+(defn- colony-spot
+  "Somewhere in the colony for `pawn` to stroll around: a gathering spot; with none, beside
+   a wall, one nearby if possible; with none of those either, a colonist, who may be
+   themselves."
+  [world pawn ctx]
+  (let [pos       (:pos pawn)
+        reach?    #(regions/reachable? world pos %)
+        near?     (fn [[x y]] (let [[px py] pos
+                                    dx (- (long x) (long px))
+                                    dy (- (long y) (long py))]
+                                (<= (+ (* dx dx) (* dy dy)) (* wall-near wall-near))))
+        by-walls  (->> (map (fn [wall side] (shift (:pos wall) side))
+                            (draws world pawn :wall 40 @(:walls ctx))
+                            (draws world pawn :side 40 around))
+                       (filter #(and (pathgrid/standable? world %) (reach? %))))
+        reachable #(->> % (map :pos) (filter reach?) first)]
+    (or (reachable (draws world pawn :spot 20 @(:gather-spots ctx)))
+        (first (filter near? by-walls))
+        (first by-walls)
+        (reachable (draws world pawn :person 20 @(:people ctx)))
+        pos)))
+
+(defn- stroll-goal
+  "A cell near a colony-spot to stroll to: easy ground to stop on, that nobody else has
+   taken. Failing that, any they can reach but a doorway, or nil."
+  [world pawn ctx]
+  (let [spot  (colony-spot world pawn ctx)
+        cells (->> (draws world pawn :cell 35 stroll-offsets)
+                   (map #(shift spot %))
+                   (filter #(and (regions/reachable? world (:pos pawn) %)
+                                 (not (pathgrid/portal? (pathgrid/for-world world) (first %) (second %))))))
+        free? #(not (or (contains? @(:taken ctx) %) (contains? (:new-goals ctx) %)))
+        easy? #(and (pathgrid/standable? world %) (<= (pathgrid/plan-cost world %) too-rough))]
+    (or (first (filter #(and (easy? %) (free? %)) cells))
+        (first (filter free? cells))
+        (first cells))))
+
+(defn stroll-pause
+  "The tick until which `pawn` stands about after a stroll."
   [world pawn]
-  (let [{:keys [width height] :as grid} (:grid world)
-        [x y]  (:pos pawn)
-        cells  (for [dx (range (- wander-radius) (inc wander-radius))
-                     dy (range (- wander-radius) (inc wander-radius))
-                     :let  [nx (+ (long x) dx) ny (+ (long y) dy)]
-                     :when (and (not (and (zero? dx) (zero? dy)))
-                                (tile/in-bounds? width height nx ny)
-                                (tile/passable? (tile/tile-at grid nx ny)))]
-                 [nx ny])
-        seed   (rng/derive-seed (:rng-seed world 0) (:clock world 0) (:id pawn))]
-    (first (rng/pick seed cells))))
+  (+ (long (:clock world 0))
+     (long (first (draws world pawn :pause 1 (vec (range 62 101)))))))
 
 (defn- give-wander
-  "Mint a go-to job to a random nearby passable cell (the aimless fallback)."
-  [world pawn _ctx]
-  (when-let [c (wander-target world pawn)]
-    (job/go-to c)))
+  "Nothing to do: a stroll. nil right after one, which makes them stand about for a while,
+   unless somebody else stands on the same cell."
+  [world pawn ctx]
+  (when (or (not (:strolled? pawn))
+            (< 1 (long (get @(:taken ctx) (:pos pawn) 0))))
+    (some-> (stroll-goal world pawn ctx) job/stroll)))
 
 (defn- give-mental-break
-  "Behavior while in a mental break: wander aimlessly (refusing work and eating).
-   Reuses the wander target picker; the reflex re-fires it each time the previous
-   wander completes, so a breaking pawn loiters until sim.mental ends the break."
+  "Behavior while in a mental break: stroll about, refusing work and eating, until
+   sim.mental ends the break."
   [world pawn ctx]
   (give-wander world pawn ctx))
 
@@ -620,12 +701,8 @@
           candidates (for [b     (entity/buildings world)
                            :when (and (research/bench? b)
                                       (reservation/reservable? claims (:id b) (:id pawn)))
-                           :let  [stand (->> (adjacent-stand-cells world b)
-                                             (filter #(regions/reachable? world pos %))
-                                             (sort-by (juxt #(if (behind? b %) 0 1)
-                                                            #(manhattan pos %)
-                                                            identity))
-                                             first)]
+                           :let  [stand (nearest-stand world pawn ctx (adjacent-stand-cells world b)
+                                                       #(if (behind? b %) 0 1))]
                            :when stand]
                        [b stand])]
       (when (seq candidates)
@@ -662,7 +739,7 @@
                                      (health/lying? pawn)
                                      (nil? (reservation/claimant w id))
                                      (doctor-to-wake w pawn))]
-                  (entity/update-entity w (:id doctor) assoc :job nil)
+                  (entity/update-entity w (:id doctor) assoc :job nil :idle-until nil)
                   w)))
             world
             (get-in world [:kinds :pawn]))))
@@ -701,18 +778,21 @@
 ;; (`:work-priorities` on the pawn), so the player sets who does what.
 ;; ---------------------------------------------------------------------------
 
+(def states
+  "What has a colonist wholly in its grip, in order: [pred-key giver-key]. The first that
+   holds decides ALONE, even when it finds them nothing to do: then they lie or stand
+   there, and nothing further down gets a turn. The downed do nothing at all, and somebody
+   breaking down loiters and refuses even to eat or go to bed until sim.mental ends it."
+  [[::downed?          ::be-downed]
+   [::in-mental-break? ::mental-break]])
+
 (def reflexes
   "Always-first behaviors, in order: [pred-key giver-key]. They preempt all work
-   (survival before chores). RimWorld's reflex/constant think nodes. Downed sits
-   ABOVE everything (an incapacitated pawn does nothing at all); a mental break
-   sits ABOVE hunger: a breaking pawn loiters and refuses even to eat until
-   sim.mental ends the break. A life at stake comes next, before food and sleep:
-   whoever is bleeding to death lies down for the doctor, and a doctor goes to them.
-   Eating comes before sleep, however tired they are, so that hunger does not get them up
-   again."
-  [[::downed?          ::be-downed]
-   [::in-mental-break? ::mental-break]
-   [::bleeding-out?    ::patient]
+   (survival before chores). RimWorld's reflex/constant think nodes. A life at stake
+   comes before food and sleep: whoever is bleeding to death lies down for the doctor,
+   and a doctor goes to them. Eating comes before sleep, however tired they are, so that
+   hunger does not get them up again."
+  [[::bleeding-out?    ::patient]
    [::on-call?         ::emergency-tend]
    [::hungry?          ::eat]
    [::tired?           ::sleep]])
@@ -789,16 +869,18 @@
         (enabled-work pawn)))
 
 (defn deliberate
-  "Pure (world, pawn) -> job-or-nil. RimWorld's selection order: REFLEXES first
-   (eat when hungry, always wins), then the highest-PRIORITY enabled WORK type that
+  "Pure (world, pawn) -> job-or-nil. RimWorld's selection order: a STATE they cannot
+   help (see states), else REFLEXES (eat when hungry, always wins), then the highest-PRIORITY enabled WORK type that
    yields a job (the per-pawn :work-priorities matrix, see pawn-priorities), then
    wander. The work order is per-pawn data now, not a hardcoded tree.
    A caller deliberating for many pawns passes a shared `ctx` (see `context`); the
    2-arity builds a fresh one."
   ([world pawn] (deliberate world pawn (context world)))
   ([world pawn ctx]
-   (or (some (fn [[pred-key giver-key]]
-               (when ((preds pred-key) world pawn) ((givers giver-key) world pawn ctx)))
-             reflexes)
-       (work-job world pawn ctx)
-       (give-wander world pawn ctx))))
+   (let [holds? (fn [[pred-key _]] ((preds pred-key) world pawn))
+         give   (fn [[_ giver-key]] ((givers giver-key) world pawn ctx))]
+     (if-let [state (first (filter holds? states))]
+       (give state)
+       (or (some #(when (holds? %) (give %)) reflexes)
+           (work-job world pawn ctx)
+           (give-wander world pawn ctx))))))

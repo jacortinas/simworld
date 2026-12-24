@@ -26,7 +26,6 @@
    [sim.log         :as log]
    [sim.mood        :as mood]
    [sim.movement    :as movement]
-   [sim.pathfinding :as pathfinding]
    [sim.regions     :as regions]
    [sim.research    :as research]
    [sim.reservation :as reservation]
@@ -54,6 +53,13 @@
    :target     target
    :path       nil
    :path-index 0})
+
+(defn stroll
+  "A go-to for somebody with nothing to do: unhurried, and a pause follows it."
+  [target]
+  (assoc (go-to target) :urgency :walk))
+
+(defn stroll? [job] (= :walk (:urgency job)))
 
 (defn haul
   "A job that brings as much of the stack `item-id` as `destination` has room for, and the
@@ -325,20 +331,18 @@
 
 (defn- prime-path
   "Compute a :go-to job's A* path at assignment time, so the route lives in
-   world state immediately — drawn by the path overlay the instant the order
+   world state immediately, drawn by the path overlay the instant the order
    is given, even while the sim is PAUSED (no tick has run yet), and followed
-   with no one-tick delay on resume. Computed from the pawn's current pos, which
-   is identical to where walk-toward would start on the next tick, so the route
-   is unchanged — only its timing moves earlier.
+   with no one-tick delay on resume. Computed from the pawn's :pos, which for somebody in
+   the middle of a step is the cell they are entering: they finish the step first.
 
    No-op for non-:go-to jobs (haul recomputes its path per phase via next-phase,
    so priming there would be wrong) or when a path is already set. walk-toward's
-   lazy `(nil? path)` branch stays the replanning fallback (future dynamic
-   obstacles nil the path to force a free recompute)."
+   lazy `(nil? path)` branch stays the replanning fallback."
   [world pawn-id]
-  (let [{:keys [job pos]} (entity/entity world pawn-id)]
+  (let [{:keys [job] :as pawn} (entity/entity world pawn-id)]
     (if (and (= :go-to (:type job)) (nil? (:path job)))
-      (if-let [path (pathfinding/find-path world pos (:target job))]
+      (if-let [path (movement/plan world pawn (:target job))]
         (entity/update-entity world pawn-id assoc-in [:job :path] path)
         world)
       world)))
@@ -399,14 +403,11 @@
       {:ops ops :log []})))
 
 (defn- next-phase-delta
-  "Delta moving a multi-phase job to `phase`, clearing the path (so it gets
-   recomputed) and any in-flight glide. The :move is already nil on arrival;
-   clearing it here is defensive against a force-changed phase."
+  "Delta moving a multi-phase job to `phase`, clearing the path so it gets recomputed."
   [pid phase]
   (td/delta [(td/assoc-in-op pid [:job :phase] phase)
              (td/assoc-in-op pid [:job :path] nil)
-             (td/assoc-in-op pid [:job :path-index] 0)
-             (td/assoc-in-op pid [:job :move] nil)]))
+             (td/assoc-in-op pid [:job :path-index] 0)]))
 
 (defn- mark-in-progress-delta
   "Delta flipping the pawn's job to :state :in-progress, but ONLY when it isn't

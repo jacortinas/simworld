@@ -28,6 +28,7 @@
       :entities  {id ent}   ; entities by id
       :schedule  {...}      ; derived tick-band bucket index (see sim.schedule)
       :kinds     {...}      ; derived per-kind id index (see sim.entity)
+      :item-cells {...}     ; derived cell -> ids of the items lying there (see sim.entity)
       :zones     []         ; stockpile zones (see sim.zone)
       :events    []         ; pending events (consumed by sim each tick)
       :rng-seed  12345}"
@@ -40,6 +41,7 @@
      :entities     {}
      :schedule     (schedule/empty-index)
      :kinds        (entity/empty-kinds)
+     :item-cells   {}
      :zones        []          ; stockpile zones (see sim.zone); plain saved state
      :next-zone-id 1           ; monotonic zone-id counter
      :next-entity-id 1         ; monotonic entity-id counter (mint-at-add; see sim.entity)

@@ -1,10 +1,10 @@
 (ns sim.render.interp
   "Pure render-time interpolation of an entity's DRAWN position.
 
-   The sim keeps movement in integer ticks (sim.job's :move {:from :to :elapsed
-   :cost}); this is the ONE place that turns elapsed/cost into a float, and it
-   does so only for drawing — the value never flows back into world state, so
-   determinism is untouched. A settled entity snaps to its cell; a gliding one
+   The sim moves from cell to cell and counts the ticks of a step (a pawn's :move
+   {:from :to :elapsed :cost}); this is the ONE place that turns elapsed/cost into a
+   place between cells, and it does so only for drawing: the value never flows back into
+   world state. A settled entity snaps to its cell; a gliding one
    lerps from the cell it left toward :pos (the cell it is entering), with the
    shared (height-1-y) Y-flip so it registers with the terrain underneath.
 
@@ -17,7 +17,7 @@
   "The entity's logical cell as a (possibly fractional) [x y]: lerp :from -> :to
    by elapsed/cost when a :move is in flight, else the plain integer :pos."
   [entity]
-  (if-let [{:keys [from to elapsed cost]} (get-in entity [:job :move])]
+  (if-let [{:keys [from to elapsed cost]} (:move entity)]
     (let [t        (/ (double elapsed) (double cost))
           [fx fy]  from
           [tx ty]  to]
@@ -30,7 +30,7 @@
    does, glide included. Anybody else is returned as they are."
   [world entity]
   (if-let [carrier (some->> (:carried-by entity) (get (:entities world)))]
-    (merge entity (select-keys carrier [:pos :job]))
+    (assoc entity :pos (:pos carrier) :move (:move carrier))
     entity))
 
 (defn draw-pos

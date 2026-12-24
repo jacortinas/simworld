@@ -115,7 +115,7 @@
         w     (-> w
                   (entity/update-entity it assoc :pos nil :carried-by id)
                   (entity/update-entity id assoc :carrying it
-                                        :mental-state {:id :sad-wander :rare-left 100000}))
+                                        :mental-state {:id :sad-wander :age 0}))
         spent (run-until w 200 (comp :spent-since mira))
         down  (run-until w 30000 #(rest/asleep? (mira %)))]
     (testing "a break keeps them from their bed, until they drop where they are"
@@ -174,7 +174,7 @@
         past (fn [w before]
                (run (entity/add-entity w (assoc (entity/make-pawn "Bo" [0 9])
                                                 :job (job/go-to [11 9]) :steps before))
-                    180))
+                    85))
         disturbed? (fn [w] (contains? (memories w) :disturbed-sleep))
         wall (reduce (fn [w x] (update w :grid tile/set-tile x 8 :stone)) w (range 12))]
     (is (not (disturbed? (past w 0))) "most steps are quiet")

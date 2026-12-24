@@ -356,7 +356,7 @@
       (is (entity/built? door)          "the door is built")
       (is (= :door (:def door)))
       (is (true? (:portal? door))       "portal flag restored from the def")
-      (is (= 20 (:open-ticks door))     "open-ticks restored from the def")
+      (is (= 19 (:open-ticks door))     "open-ticks restored from the def")
       (is (= 0 (:open door))            "starts closed")
       (is (= [3 1] (:size door))        "multi-cell footprint preserved")
       (is (false? (:blocks-path? door)) "a door does not block paths"))))
@@ -530,40 +530,70 @@
       (is (job/failed? (:job (entity/entity w2 pid)))))))
 
 ;; ---------------------------------------------------------------------------
-;; Sub-cell movement timing — a pawn GLIDES across a cell over `cost` ticks
-;; instead of teleporting one tile per advance. :pos flips to the destination at
-;; move-start (decision D2); the glide (:elapsed -> :cost) is what takes time.
-;; cost = move-ticks × traversal-cost, so terrain and diagonals slow the walk.
+;; Sub-cell movement timing: a pawn GLIDES across a cell instead of teleporting one tile
+;; per advance. :pos flips to the destination at move-start; the glide (:elapsed -> :cost)
+;; is what takes time. A step is the walker's own pace plus the path cost of the cell.
 ;; ---------------------------------------------------------------------------
 
-(deftest segment-cost-cardinal-is-move-ticks
-  (let [g (tile/make-grid 12 12)]
-    (is (= 15 (movement/segment-cost g 15 [0 0] [1 0])) "grass cardinal = move-ticks")))
+(defn- step-ticks
+  "Ticks `pawn` takes to step from [0 0] to `to` on a map of grass with `things` on it."
+  ([to things] (step-ticks to things (entity/make-pawn "p" [0 0])))
+  ([to things pawn]
+   (movement/step-cost (reduce entity/add-entity (world/initial-world {:width 12 :height 12}) things)
+                       pawn [0 0] to)))
 
-(deftest segment-cost-diagonal-scales-by-root2
-  (let [g (tile/make-grid 12 12)]
-    (is (= 21 (movement/segment-cost g 15 [0 0] [1 1])) "round(15 × √2) = 21")))
+(defn- about? [expected x] (< (Math/abs (- (double expected) (double x))) 0.01))
 
-(deftest segment-cost-honors-terrain
-  (let [g (tile/set-tile (tile/make-grid 12 12) 1 0 :water)] ; move-cost 2.5
-    (is (= 38 (movement/segment-cost g 15 [0 0] [1 0])) "round(15 × 2.5) = 38")))
+(deftest a-step-is-the-walkers-pace-plus-the-ground
+  (is (about? 7.52 (step-ticks [1 0] [])) "4 cells a second on grass")
+  (is (about? 10.22 (step-ticks [1 1] [])) "only the pace is longer slantwise, not the ground")
+  (testing "somebody half as fast loses no more time to the ground than anybody else"
+    (let [slow (update (entity/make-pawn "p" [0 0]) :move-ticks * 2)]
+      (is (about? 14.04 (step-ticks [1 0] [] slow)))))
+  (testing "a stroll takes twice as long, and never less than 25 ticks"
+    (let [stroller (assoc (entity/make-pawn "p" [0 0]) :job (job/stroll [1 0]))]
+      (is (about? 25 (step-ticks [1 0] [] stroller)))
+      (is (about? 55.04 (step-ticks [1 0] [(entity/make-tree [1 0])] stroller))))))
 
-(deftest segment-cost-never-zero
-  (let [g (tile/make-grid 12 12)]
-    (is (= 1 (movement/segment-cost g 0 [0 0] [1 0])) "clamps to a 1-tick minimum")))
+(deftest what-lies-in-a-cell-slows-the-step-by-the-dearest-of-it
+  (is (about? 27.52 (step-ticks [1 0] [(entity/make-tree [1 0])])))
+  (is (about? 13.52 (step-ticks [1 0] [(entity/make-item :wood [1 0])])))
+  (is (about? 27.52 (step-ticks [1 0] [(entity/make-item :wood [1 0]) (entity/make-tree [1 0])])) "not the sum")
+  (is (about? 7.52 (step-ticks [1 0] [(entity/make-flora :sunflower [1 0])])))
+  (testing "a stack slows nobody once it is picked up"
+    (let [w    (entity/add-entity (world/initial-world {:width 3 :height 3}) (entity/make-pawn "p" [0 0]))
+          pawn (first (entity/pawns w))
+          [w item] (entity/spawn w (entity/make-item :wood [1 0]))
+          w    (entity/pick-up w (:id pawn) (:id item) 1)]
+      (is (about? 7.52 (movement/step-cost w pawn [0 0] [1 0])))
+      (is (about? 13.52 (movement/step-cost (entity/drop-carried (entity/update-entity w (:id pawn) assoc :pos [1 0])
+                                                                 (:id pawn))
+                                            pawn [0 0] [1 0]))
+          "until it is put down again")))
+  (testing "a building site does once there is something on it"
+    (let [site (entity/make-blueprint :wall [1 0])]
+      (is (about? 7.52 (step-ticks [1 0] [site])))
+      (is (about? 13.52 (step-ticks [1 0] [(assoc site :delivered {:stone 1})]))))))
+
+(deftest climbing-onto-furniture-is-paid-for-once
+  (let [bed [(entity/make-built :bed [0 0])]]           ; [0 0] and [0 1]
+    (is (about? 7.52 (step-ticks [0 1] bed)) "from one end of the bed to the other")
+    (is (about? 27.52 (step-ticks [1 0] [(entity/make-built :campfire [1 0])])))
+    (is (about? 27.52 (step-ticks [1 0] [(entity/make-tree [0 0]) (entity/make-tree [1 0])]))
+        "every tree has to be got round")))
 
 (deftest walking-flips-pos-and-records-a-segment
   (testing "starting a move sets :pos to the destination cell and records the
-            from/to/cost it is gliding across — still in-progress, not arrived"
+            from/to/cost it is gliding across: still in-progress, not arrived"
     (let [[w0 pid _] (setup [0 0] [0 0])
           w1   (entity/update-entity w0 pid assoc :job (job/go-to [1 0]))
           w2   (drive-n w1 pid 2)            ; compute path, then start segment
           pawn (entity/entity w2 pid)
-          mv   (get-in pawn [:job :move])]
+          mv   (:move pawn)]
       (is (= [1 0] (:pos pawn))    "pos flips to the destination at move-start")
       (is (= [0 0] (:from mv))     "move remembers the cell being left")
       (is (= [1 0] (:to mv))       "...and the cell being entered")
-      (is (= 15 (:cost mv))        "cardinal grass costs move-ticks to cross")
+      (is (about? 7.52 (:cost mv)) "and how long it takes")
       (is (not (job/complete? (:job pawn))) "still gliding, not yet arrived"))))
 
 (deftest walking-marks-in-progress-once-and-keeps-it
@@ -583,15 +613,6 @@
       (is (not (job/complete? (:job (entity/entity a5 pid))))
           "a 3-cell walk is nowhere near done at tick 5"))))
 
-(deftest diagonal-move-costs-more-ticks
-  (testing "a diagonal segment records the √2-scaled cost"
-    (let [[w0 pid _] (setup [0 0] [0 0])
-          w1   (entity/update-entity w0 pid assoc :job (job/go-to [1 1]))
-          w2   (drive-n w1 pid 2)
-          mv   (get-in (entity/entity w2 pid) [:job :move])]
-      (is (= [1 1] (:to mv)))
-      (is (= 21 (:cost mv)) "diagonal grass = round(15 × √2)"))))
-
 (deftest crossing-a-cell-takes-many-ticks-not-one
   (testing "a one-cell go-to is NOT done after a couple ticks; it needs ~cost"
     (let [[w0 pid _] (setup [0 0] [0 0])
@@ -604,35 +625,38 @@
       (is (= [1 0] (:pos (entity/entity done pid))) "ends on the target cell"))))
 
 (deftest arrival-fires-on-the-exact-cost-tick
-  (testing "a one-cell go-to (cost 15) completes on the precise tick the glide
-            finishes — guards the (< elapsed cost) threshold against off-by-one.
-            Tick 1 computes the path, tick 2 starts the segment (elapsed 0),
-            then 15 glide ticks -> done at tick 17."
+  (testing "a one-cell go-to (7.52 ticks) completes on the precise tick the glide
+            finishes: tick 1 computes the path, tick 2 starts the step (elapsed 0),
+            then 8 glide ticks."
     (let [[w0 pid _] (setup [0 0] [0 0])
           w1   (entity/update-entity w0 pid assoc :job (job/go-to [1 0]))]
-      (is (not (job/done? (:job (entity/entity (drive-n w1 pid 16) pid))))
-          "still gliding at tick 16")
-      (is (job/complete? (:job (entity/entity (drive-n w1 pid 17) pid)))
-          "arrives exactly at tick 17"))))
+      (is (not (job/done? (:job (entity/entity (drive-n w1 pid 9) pid)))))
+      (is (job/complete? (:job (entity/entity (drive-n w1 pid 10) pid)))))))
 
-(deftest multi-cell-path-has-no-dead-tick-between-cells
-  (testing "rolling from one segment straight into the next costs no extra tick:
-            two cardinal cells (cost 15 each) finish at tick 32, not 33+.
-            1 path tick + 2×15 glide ticks = 32, with the boundary handled in the
-            same tick the first cell completes."
+(deftest the-rest-of-a-tick-goes-into-the-next-step
+  (testing "ten cells of 7.52 ticks take 76, not ten times 8; rolling from one step into
+            the next costs no extra tick either"
     (let [[w0 pid _] (setup [0 0] [0 0])
-          w1   (entity/update-entity w0 pid assoc :job (job/go-to [2 0]))]
-      (is (not (job/done? (:job (entity/entity (drive-n w1 pid 31) pid))))
-          "still on the second cell at tick 31")
-      (is (job/complete? (:job (entity/entity (drive-n w1 pid 32) pid)))
-          "both cells crossed by tick 32 — no per-cell settle tick")
-      (is (= [2 0] (:pos (entity/entity (drive-n w1 pid 32) pid)))))))
+          w1   (entity/update-entity w0 pid assoc :job (job/go-to [10 0]))]
+      (is (not (job/done? (:job (entity/entity (drive-n w1 pid 77) pid)))))
+      (is (job/complete? (:job (entity/entity (drive-n w1 pid 78) pid))))
+      (is (= [10 0] (:pos (entity/entity (drive-n w1 pid 78) pid)))))))
+
+(deftest a-new-order-lets-a-step-finish-first
+  (testing "clicking about cannot move somebody faster than they walk"
+    (let [[w0 pid _] (setup [0 0] [0 0])
+          order (fn [w target] (job/assign w pid (job/go-to target) job/forced-by-player))
+          w     (loop [w (order w0 [6 0]) n 0]           ; a new order on every tick
+                  (if (= n 40) w
+                      (recur (order (step w (entity/entity w pid)) [6 (mod n 2)]) (inc n))))]
+      (is (<= (first (:pos (entity/entity w pid))) 6))
+      (is (<= 5 (first (:pos (entity/entity w pid))))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Step-validation: a wall built on a walking pawn's NEXT path cell must nil
 ;; the path (free replan via walk-toward's (nil? path) branch) rather than
 ;; gliding the pawn onto the wall. The PathGrid reflects the wall the instant
-;; it is placed, so next-cell-passable? sees it.
+;; it is placed.
 ;; ---------------------------------------------------------------------------
 
 (deftest wall-on-next-cell-forces-replan
@@ -642,7 +666,7 @@
           base {:grid g :entities {} :kinds (entity/empty-kinds) :next-entity-id 1}
           [w0 pawn] (entity/spawn base (-> (entity/make-pawn "p" [1 0])
                                            (assoc :job {:type :go-to :state :in-progress :target [2 0]
-                                                        :path [[1 0] [2 0]] :path-index 0 :move nil})))
+                                                        :path [[1 0] [2 0]] :path-index 0})))
           pid  (:id pawn)
           w    (entity/add-entity w0 (entity/make-building [2 0]))
           w'   (step w (entity/entity w pid))
@@ -658,13 +682,22 @@
                              (world/initial-world {:width 4 :height 4}) walls)
             [w pawn] (entity/spawn w0 (assoc (entity/make-pawn "p" [0 0])
                                              :job {:type :go-to :state :in-progress :target [1 1]
-                                                   :path [[0 0] [1 1]] :path-index 0 :move nil}))
+                                                   :path [[0 0] [1 1]] :path-index 0}))
             p'       (entity/entity (step w pawn) (:id pawn))]
         (is (= [0 0] (:pos p')) (str "stayed put with walls at " walls))
         (is (nil? (get-in p' [:job :path])) "stale path dropped for a free replan")))))
 
+(deftest a-wall-further-along-is-seen-at-once
+  (let [[w0 pid _] (setup [0 0] [0 0])
+        w     (job/assign w0 pid (job/go-to [11 0]))
+        w     (entity/add-entity (drive-n w pid 1) (entity/make-building [9 0]))
+        {:keys [pos job]} (entity/entity (drive-n w pid 9) pid)]
+    (is (= [1 0] pos) "on the first cell of eleven")
+    (is (= [1 0] (first (:path job))) "and planning again")
+    (is (not-any? #{[9 0]} (:path job)))))
+
 ;; ---------------------------------------------------------------------------
-;; assign — the one path all assignment routes through
+;; assign: the one path all assignment routes through
 ;; ---------------------------------------------------------------------------
 
 (deftest assign-sets-job-and-logs

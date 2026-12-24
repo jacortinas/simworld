@@ -77,8 +77,8 @@
 
 (deftest right-click-orders-a-selected-pawn
   (testing "right-clicking a passable tile with a pawn selected assigns a go-to job"
-    (let [pawn {:id 2 :kind :pawn :name "Dave" :pos [3 3]
-                :job nil :carrying nil :path nil}]
+    (let [pawn {:id 2 :kind :pawn :name "Dave" :pos [3 3] :move-ticks 6.5
+                :job nil :carrying nil}]
       (setup! [pawn])
       (command/left-click! 3 3)                 ; select the pawn
       (is (= 2 (ui/selected)))

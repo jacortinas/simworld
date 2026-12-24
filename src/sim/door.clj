@@ -4,18 +4,20 @@
 
    The door's open amount lives ENTIRELY in mutable world state (`:open`, an
    integer 0 = closed .. `:open-ticks` = fully open), NEVER in the PathGrid. For
-   PLANNING a door is always a passable portal cell (sim.pathgrid/sim.regions), so
-   regions/rooms/reachability never thrash as a door opens and closes. The
+   PLANNING a door is always a passable portal cell that costs its opening time
+   (sim.pathgrid/sim.regions), so regions/rooms/reachability never thrash as a door
+   opens and closes. The
    open-state is purely an EXECUTION gate: sim.movement won't step a pawn into a
    door cell until it is fully open, and until then the pawn stalls one cell away.
 
    Two halves, one-way dependency:
      - WRITE (here): `tick-doors-system`, a normal-band system, is the sole writer
-       of `:open`. Each tick it opens every WANTED door by one and drifts every
-       unwanted door closed by one. A door is wanted when a pawn occupies its cell
-       (passing through) or is settled one step away with the door as its next
-       path cell (waiting to enter). Deterministic and tick-counted: same-seed
-       runs stay identical, and idle doors allocate nothing.
+       of `:open` and `:close-in`. Each tick it opens every WANTED door by one; one
+       nobody wants stands open until :close-in runs out, so a second person can
+       follow the first through, and then drifts closed. A door is wanted when a pawn
+       is in its cell or stepping out of it, or is settled one step away with the door
+       as its next path cell (waiting to enter). Deterministic and tick-counted:
+       same-seed runs stay identical, and idle doors allocate nothing.
      - READ (sim.movement): `blocking?` gates a step. Movement only reads doors;
        this ns never imports movement, so the graph stays acyclic.
 
@@ -78,42 +80,48 @@
 ;; WRITE half: the tick system that animates every door toward open/closed.
 ;; ---------------------------------------------------------------------------
 
-(defn- next-open
-  "The door's open amount next tick: +1 toward `mx` when wanted, else -1 toward 0.
-   A symmetric swing, so opening and closing both take `:open-ticks` ticks."
-  ^long [^long open ^long mx wanted?]
-  (if wanted?
-    (min mx (inc open))
-    (max 0 (dec open))))
+(def ^:const ^:private stays-open
+  "Ticks a door stands open after the last person who wanted it is through."
+  55)
+
+(defn- swing
+  "What becomes of `door` this tick: its next :open and :close-in. A wanted one swings open.
+   Afterwards it stands open for a while, as long as anything lies in it, and then swings
+   shut as fast as it opened."
+  [{:keys [open open-ticks close-in] :or {open 0 open-ticks 0 close-in 0}} wanted? blocked?]
+  (let [open     (long open)
+        wider    (min (long open-ticks) (inc open))
+        close-in (long close-in)]
+    (cond
+      (or wanted? (and blocked? (pos? close-in))) {:open wider :close-in stays-open}
+      (pos? close-in)                             {:open wider :close-in (dec close-in)}
+      :else                                       {:open (max 0 (dec open)) :close-in 0})))
 
 (defn- next-cell
   "The cell a SETTLED walking pawn is about to enter (its path cell after the
    current one), or nil. A pawn mid-glide (:move in flight) has no pending next
-   cell here, it is already committed to its current segment."
+   cell here, it is already committed to its current step."
   [pawn]
-  (let [{:keys [path path-index move]} (:job pawn)]
-    (when (and path (nil? move))
+  (let [{:keys [path path-index]} (:job pawn)]
+    (when (and path (nil? (:move pawn)))
       (let [ni (inc (long (or path-index 0)))]
         (when (< ni (count path)) (nth path ni))))))
 
 (defn- wanted-cells
-  "Set of door cells that a pawn currently wants open: any pawn standing ON a door
-   cell (passing through, so it must not close on them) plus any settled pawn whose
-   NEXT path cell is a door (waiting to enter). One O(pawns) pass; `door-cells` is
-   the precomputed set of door positions."
+  "Set of door cells that a pawn currently wants open: any it stands in or is still
+   stepping out of (so it must not close on them), plus any settled pawn's NEXT path cell
+   (waiting to enter). One O(pawns) pass; `door-cells` is the precomputed set of door
+   positions."
   [world door-cells]
-  (reduce (fn [acc pawn]
-            (let [acc (if (door-cells (:pos pawn)) (conj acc (:pos pawn)) acc)
-                  nc  (next-cell pawn)]
-              (if (and nc (door-cells nc)) (conj acc nc) acc)))
-          #{}
-          (entity/pawns world)))
+  (into #{}
+        (comp (mapcat (fn [pawn] [(:pos pawn) (:from (:move pawn)) (next-cell pawn)]))
+              (filter door-cells))
+        (entity/pawns world)))
 
 (defn tick-doors-system
-  "Normal-band system: advance every door toward open (if wanted this tick) or
-   closed (if not) by one tick. The SOLE writer of door :open. No-op when there
-   are no doors; a door whose :open is unchanged is left untouched (idle doors
-   allocate nothing)."
+  "Normal-band system: advance every door by one tick. The SOLE writer of door :open and
+   :close-in. No-op when there are no doors; an unchanged door is left untouched (idle
+   doors allocate nothing)."
   [world _due]
   (let [ds (doors world)]
     (if (empty? ds)
@@ -121,15 +129,14 @@
       (let [door-cells (into #{} (mapcat entity/footprint) ds)   ; every cell of every door
             wanted     (wanted-cells world door-cells)]
         (reduce (fn [w door]
-                  ;; a multi-cell door opens as a UNIT: wanted if ANY footprint
-                  ;; cell is wanted (a pawn on it or settled one step from it).
-                  (let [open  (long (:open door 0))
-                        open' (next-open open (long (:open-ticks door 0))
-                                         (boolean (some #(contains? wanted %)
-                                                        (entity/footprint door))))]
-                    (if (== open open')
+                  ;; a multi-cell door opens as a UNIT, for any of its cells
+                  (let [cells (entity/footprint door)
+                        door' (merge door (swing door
+                                                 (some wanted cells)
+                                                 (some #(seq (get-in w [:item-cells %])) cells)))]
+                    (if (= door door')
                       w
-                      (entity/update-entity w (:id door) assoc :open open'))))
+                      (entity/update-entity w (:id door) (constantly door')))))
                 world
                 ds)))))
 

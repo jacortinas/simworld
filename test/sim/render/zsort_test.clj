@@ -67,7 +67,7 @@
     (let [settled-from (assoc (entity/make-pawn "f" [3 5]) :id 1)
           settled-to   (assoc (entity/make-pawn "t" [3 6]) :id 1)
           mid          (assoc (entity/make-pawn "m" [3 6]) :id 1
-                              :job {:move {:from [3 5] :to [3 6] :elapsed 5 :cost 10}})
+                              :move {:from [3 5] :to [3 6] :elapsed 5 :cost 10})
           k            #(first (zsort/sort-key % ts gh))]
       (is (< (k settled-from) (k mid) (k settled-to))))))
 
@@ -145,6 +145,6 @@
     (let [at    (fn [pos] (first (zsort/shadow-rect (entity/make-pawn "P" pos) ts gh)))
           mid   (first (zsort/shadow-rect
                         (assoc (entity/make-pawn "P" [4 5])
-                               :job {:move {:from [3 5] :to [4 5] :elapsed 5 :cost 10}})
+                               :move {:from [3 5] :to [4 5] :elapsed 5 :cost 10})
                         ts gh))]
       (is (< (at [3 5]) mid (at [4 5]))))))
