@@ -57,7 +57,7 @@
    '<Type> (impassable)'. speed% = round(100 / move-cost)."
   [terrain-key]
   (let [{:keys [passable? move-cost]} (tile/terrain-info terrain-key)
-        nm (str/capitalize (name terrain-key))]
+        nm (str/capitalize (str/replace (name terrain-key) "-" " "))]
     (if passable?
       (str nm " " (Math/round (/ 100.0 (double move-cost))) "%")
       (str nm " (impassable)"))))

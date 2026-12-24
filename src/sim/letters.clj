@@ -15,7 +15,7 @@
    (letters.edn: label/body/envelope), resolved at use time like every def.
 
    A letter:
-     {:id n :def kw :tick n :subject str-or-nil :targets [entity-id ...]
+     {:id n :def kw :tick n :subject str-or-nil :targets [entity-id-or-cell ...]
       :params {kw str}                           ; only when it has any
       :expires n                                 ; tick at which it goes by itself
       :joiner pawn}                              ; the person asking to join in it

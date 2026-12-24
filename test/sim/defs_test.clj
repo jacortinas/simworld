@@ -58,7 +58,7 @@
 
 (deftest ids-returns-all-keys-in-a-category
   (testing "ids enumerates the def keys registered under a category"
-    (is (= #{:grass :dirt :gravel :stone :water :wall} (defs/ids :terrain)))
+    (is (= #{:grass :dirt :gravel :stone :collapsed-rocks :water :wall} (defs/ids :terrain)))
     (is (= #{:stone :wood :food :corpse} (defs/ids :material))))
   (testing "an unknown category is the empty set"
     (is (= #{} (defs/ids :no-such-category)))))

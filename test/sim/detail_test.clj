@@ -67,6 +67,12 @@
   (is (= [{:type :note :s "Unarmed, no apparel"}] (detail/gear-rows  nil {})))
   (is (= [{:type :note :s "No relationships"}]    (detail/social-rows nil {}))))
 
+(deftest the-health-tab-says-what-is-missing
+  (let [gone  {:def :missing :part :left-leg :severity 30.0 :age 0 :tended? false}
+        lines (fn [& health] (set (map :s (detail/health-rows nil {:health (vec health)}))))]
+    (is (contains? (lines gone) "Missing left leg (fresh)"))
+    (is (contains? (lines (assoc gone :tended? true)) "Missing left leg"))))
+
 (deftest rows-dispatches-by-tab-id
   (let [pawn {:kind :pawn :name "X" :needs {:food 0.9}}]
     (is (= (detail/bio-rows   nil pawn) (detail/rows nil pawn :bio)))

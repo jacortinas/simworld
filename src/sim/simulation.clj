@@ -243,9 +243,9 @@
 ;; ---------------------------------------------------------------------------
 ;; Registration. Idempotent across reloads (register-system! replaces by name).
 ;; Order within :normal: events -> decay -> age-thoughts -> mood -> mental-break -> collapse ->
-;; advance-jobs -> footsteps -> research -> tick-doors -> roof-collapse -> redeliberate, so needs
-;; decay, memory thoughts age and mood drifts before any decision. mental-break runs
-;; BEFORE advance-jobs/redeliberate so a break
+;; health -> wake-doctor -> advance-jobs -> footsteps -> research -> tick-doors ->
+;; roof-collapse -> redeliberate, so needs decay, memory thoughts age and mood drifts before
+;; any decision. mental-break runs BEFORE advance-jobs/redeliberate so a break
 ;; started this tick clears the pawn's job and the in-mental-break? reflex routes it
 ;; into wandering the SAME tick (no idle gap); collapse (rest is gone) does the same with
 ;; sleep. research runs AFTER advance-jobs, so the tick that puts in the last point is the
@@ -277,6 +277,8 @@
 ;; health runs BEFORE advance-jobs: a pawn that bleeds out or goes down this
 ;; tick is dead/interrupted before it can take another work tick.
 (schedule/register-system! :normal ::health         health/health-system)
+;; after health, so that it goes by the blood they have left now
+(schedule/register-system! :normal ::wake-doctor    think/wake-doctor-system)
 (schedule/register-system! :normal ::advance-jobs   advance-jobs-system)
 (schedule/register-system! :normal ::footsteps      footsteps-system)
 (schedule/register-system! :normal ::research       research/research-system)

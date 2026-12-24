@@ -14,7 +14,6 @@
  :slept-outside {:label "Slept outside"        :mood-offset -0.04 :duration 30000}  ; bed or no bed
  :disturbed-sleep {:label "Disturbed sleep"    :mood-offset -0.01 :duration 30000 :stack-limit 3}
  :catharsis     {:label "Catharsis"            :mood-offset 0.40 :duration 90000 :stack-limit 5}   ; 3 days of relief after a breakdown
- :roof-collapse {:label "Roof collapsed nearby" :mood-offset -0.10 :duration 2500}   ; ~83 s rattled after a cave-in
  :had-idea      {:label "Had a bright idea"     :mood-offset 0.08 :duration 15000}  ; half a day of feeling clever
  :turned-away   {:label "Turned somebody away"  :mood-offset -0.03 :duration 180000 :stack-limit 5}   ; 6 days
  :colonist-died {:label "A colonist died"       :mood-offset -0.03 :duration 180000 :stack-limit 5}   ; 6 days

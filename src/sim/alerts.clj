@@ -39,6 +39,7 @@
    [sim.mental :as mental]
    [sim.mood   :as mood]
    [sim.research :as research]
+   [sim.rest   :as rest]
    [sim.think  :as think]
    [sim.zone   :as zone]))
 
@@ -78,11 +79,12 @@
 ;; --- detectors -------------------------------------------------------------
 
 (defn downed-alert
-  "Colonists on the ground: alive but under the act thresholds. The most urgent
-   thing in a colony, because a downed pawn cannot feed or tend itself."
+  "Colonists on the ground: alive but unable to act. The most urgent thing in a colony,
+   because a downed pawn cannot feed or tend itself. One in a bed is where they should be,
+   for good if they have no legs left, and one being carried is on the way there."
   [_world pawns]
   (aggregate (living pawns)
-             health/downed?
+             #(and (health/downed? %) (nil? (rest/bed-of %)) (nil? (:carried-by %)))
              #(str "Downed: " (pawn-name %))
              #(str % " colonists downed")))
 
