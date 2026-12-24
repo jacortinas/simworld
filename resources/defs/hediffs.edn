@@ -1,5 +1,5 @@
 ;; Hediff (health-diff) defs: the KINDS of thing that can be wrong with a body
-;; part. An instance on the pawn is {:def :cut :part :left-leg :severity 7.0
+;; part, and with the body as a whole. An instance on the pawn is {:def :cut :part :left-leg :severity 7.0
 ;; :age 250 :tended? false}; injuries, diseases, and (later) prosthetics share the
 ;; shape (RimWorld's unification).
 ;;
@@ -14,8 +14,21 @@
 ;;
 ;; :missing stands for a part that is gone, in place of its wounds. Its :severity is all the
 ;; part had, and what it does is the stump, while that is fresh.
+;;
+;; :malnutrition is wrong with the whole body, so it is no entry of :health but a number of
+;; its own on the pawn, 0 to 1, where it kills. It grows by :per-day while there is no food
+;; left in them, and falls as fast while there is. Each of its :stages holds :from a number on:
+;;   :consciousness  what it adds to consciousness
+;;   :at-most        what consciousness cannot be over
+;;   :hunger         what it adds to how fast they get hungry, as a share of the usual pace
 ;; Pure content: edit + (reload-defs!).
 {:cut     {:label "Cut"     :pain-per-sev 0.0125 :bleed-per-day 0.06 :overkill [0.0 0.1]}
  :bruise  {:label "Bruise"  :pain-per-sev 0.0125 :bleed-per-day 0    :overkill [0.4 1.0]}
  :crush   {:label "Crush"   :pain-per-sev 0.0125 :bleed-per-day 0.01 :overkill [0.4 1.0] :on-skin :cut}
- :missing {:label "Missing" :pain-per-sev 0.0125 :bleed-per-day 0.12}}
+ :missing {:label "Missing" :pain-per-sev 0.0125 :bleed-per-day 0.12}
+ :malnutrition {:label "Malnutrition" :per-day 0.453
+                :stages [{:from 0.0 :label "trivial"  :consciousness -0.05 :hunger 0.5}
+                         {:from 0.2 :label "minor"    :consciousness -0.10 :hunger 0.6}
+                         {:from 0.4 :label "moderate" :consciousness -0.20 :hunger 0.6}
+                         {:from 0.6 :label "severe"   :consciousness -0.30 :hunger 0.6}
+                         {:from 0.8 :label "extreme"  :at-most 0.1         :hunger 0.6}]}}

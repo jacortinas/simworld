@@ -19,6 +19,8 @@
                   :body "The cold has passed. It is as warm as it was before."}
  :colonist-died  {:label "Colonist died" :envelope :threat
                   :body "A colonist has died. The survivors will carry the grief for a while; see to the body, and to them."}
+ :colonist-starved {:label "Colonist starved" :envelope :threat
+                  :body "A colonist has starved to death. That takes about three days without a meal, and for the last hours of it they are too weak to get up: then somebody has to bring them food.\n\nThe survivors will carry the grief for a while. See to it that they are fed."}
  :roof-collapse  {:label "Roof collapsed" :envelope :threat
                   :body "A roof with nothing left to hold it up has come down on {names}.\n\nA roof stands only near a wall or solid rock. Before taking away more of either, make sure that something else holds up what is overhead."}
  :mental-break   {:label "Mental break" :envelope :threat

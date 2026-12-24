@@ -186,8 +186,18 @@
 (s/def ::bleed-per-day (s/and number? #(not (neg? (double %)))))
 (s/def ::on-skin       keyword?)
 (s/def ::overkill      (s/tuple number? number?))
+(s/def ::per-day       (s/and number? pos?))
+(s/def ::from          ::share)
+(s/def ::consciousness (s/and number? #(<= -1.0 (double %) 0.0)))
+(s/def ::at-most       ::share)
+(s/def ::hunger        (s/and number? #(not (neg? (double %)))))
+(s/def ::stages        (s/and (s/coll-of (s/keys :req-un [::from ::label ::hunger]
+                                                 :opt-un [::consciousness ::at-most])
+                                         :kind vector? :min-count 1)
+                              #(apply < (map :from %))))
 (s/def ::hediff-entry  (s/keys :req-un [::label]
-                               :opt-un [::pain-per-sev ::bleed-per-day ::on-skin ::overkill]))
+                               :opt-un [::pain-per-sev ::bleed-per-day ::on-skin ::overkill
+                                        ::per-day ::stages]))
 
 ;; --- letters: stored event notifications (sim.letters) ---
 (s/def ::body     string?)

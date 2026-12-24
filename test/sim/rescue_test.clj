@@ -221,6 +221,20 @@
     (testing "where nobody does Doctor work they run out of food, and the starving do not heal"
       (is (nil? (up (ward [fallen {:work-priorities {:doctor 0}}] [10 8])))))))
 
+(deftest somebody-down-from-hunger-is-fed-in-time
+  (doseq [[hour helper] {8 {}, 22 {:needs {:food 0.8 :rest 0.3}}}]
+    (testing (str "found at " hour ":00")
+      (let [w      (-> (ward [{:malnutrition 0.8 :needs {:food 0.0 :rest 1.0}} helper] [10 8] [13 8])
+                       (assoc :clock (calendar/tick-of 1 hour)))
+            [w1 _] (until w #(pos? (food (person % 0))) 15000)
+            [w2 _] (until w1 #(not (health/downed? (person % 0))) 15000)]
+        (is (rest/bed-of (person w1 0)) "in a bed")
+        (is (= ["P0" "P1"] (map :name (entity/pawns w2))))))))
+
+(deftest hunger-alone-sends-nobody-to-bed
+  (let [w (ward [{:malnutrition 0.7} {}] [4 8])]
+    (is (not (#{:sleep :downed} (:type (decide w 0)))))))
+
 (deftest somebody-without-legs-lives-on-in-bed
   (testing "they never walk again, and the colony looks after them without fussing"
     (let [stumps (vec (for [leg [:left-leg :right-leg]]
