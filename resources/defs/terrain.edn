@@ -37,7 +37,7 @@
  ;; impassable but NOT opaque). These are read at job time (sim.job :mine), like a
  ;; thing-def's :cost/:work-to-build.
  :stone  {:char \# :move-cost 1.0  :passable? false :opaque? true :color [0.42 0.40 0.40]
-          :mine-work 100 :yield {:stone 10} :mine-floor :gravel}
+          :mine-work 350 :yield {:stone 10} :mine-floor :gravel}
  :water  {:char \~ :move-cost 2.5  :passable? true  :color [0.25 0.43 0.56] :graphic :water
           :blend-priority 0}
  :wall   {:char \# :move-cost 1.0  :passable? false :color [0.30 0.30 0.32] :graphic :wall}}

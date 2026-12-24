@@ -219,7 +219,7 @@
           w1 (entity/update-entity w0 pid assoc :job
                                    (assoc (job/construct bid [4 5]) :phase :build))]
       (is (pathgrid/passable? (pathgrid/for-world w1) 5 5) "ghost cell starts passable")
-      (let [wf (drive w1 pid 200)]
+      (let [wf (drive w1 pid 400)]
         (is (not (pathgrid/passable? (pathgrid/for-world wf) 5 5))
             "after build the wall cell is blocked (the memo rebuilt)")))))
 
@@ -255,7 +255,7 @@
           w1 (-> wa
                  (entity/update-entity pid assoc :job
                                        (assoc (job/construct bid [4 5]) :phase :build :state :in-progress))
-                 (entity/update-entity bid assoc :work-done 119))   ; one tick from done
+                 (entity/update-entity bid assoc :work-done 349))   ; one tick from done
           w2 (reduce (fn [w _] (step w (entity/entity w pid))) w1 (range 5))]
       (is (entity/blueprint? (entity/entity w2 bid)) "still a blueprint; not sealed over the pawn")
       (is (pathgrid/passable? (pathgrid/for-world w2) 5 5) "cell stays passable while occupied")

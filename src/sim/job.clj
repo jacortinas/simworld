@@ -1067,8 +1067,8 @@
   300)
 
 (def ^:const tend-xp-every
-  "Dressing a wound trains Medicine once per this many ticks of labor, so 25 times: what
-   RimWorld gives for a treatment without medicine."
+  "Dressing a wound trains Medicine once per this many ticks of labor: 25 steps of 10 xp,
+   what RimWorld gives for a treatment without medicine."
   12)
 
 (defn- tend-quality
@@ -1123,14 +1123,8 @@
                 :log [{:type :job/tended :pawn pid :patient (:patient-id job)}]}))))))))
 
 (def ^:const research-session-ticks
-  "How long one sitting at the bench lasts, about 50 minutes on the colony's clock."
-  1000)
-
-(def ^:const research-xp-every
-  "Research trains its skill on one tick in this many. Other jobs are short bursts with
-   walking between; at a full day of unbroken ticks, a novice would be an expert by
-   evening."
-  4)
+  "How long one sitting at the bench lasts, about an hour and a half on the colony's clock."
+  2000)
 
 (defmethod advance-delta :research
   [world pawn]
@@ -1159,9 +1153,7 @@
         :work
         (let [ticks (inc (long (:ticks job 0)))]
           (td/cat-delta
-           (if (zero? (rem ticks (long research-xp-every)))
-             (work-xp-delta pawn :research)
-             td/empty-delta)
+           (work-xp-delta pawn :research)
            (td/delta [(research/work-op node (skill/work-speed pawn :research))
                       (td/assoc-in-op pid [:job :ticks] ticks)])
            (if (< ticks (long research-session-ticks))

@@ -14,8 +14,8 @@
    CAPACITIES are pure derived numbers (the sim.stats/sim.mood discipline,
    never stored): part-health folds the hediffs over the body def, a tag's
    capacity averages its parts, and consciousness (brain x blood) gates moving
-   and manipulation. sim.stats multiplies capacities into :move-speed and
-   :work-speed-global, so a shot leg IS a slow pawn with no new movement wiring.
+   and manipulation. sim.stats multiplies moving into :move-speed, so a shot leg
+   IS a slow pawn with no new movement wiring; sim.skill does the same for work.
 
    THE RULES of bleeding, blood and healing are RimWorld's, and so are the numbers,
    kept per DAY because the two games count ticks differently.
@@ -193,9 +193,11 @@
   ^double [doctor level roll]
   (let [skill (if level (+ 0.2 (* 0.1 (double level))) 0.75)
         eyes  (+ 0.3 (* 0.7 (capacity doctor :sight)))
-        hands (+ 0.1 (* 0.9 (capacity doctor :manipulation)))
-        x     (* skill eyes hands)
-        x     (if (<= x 1.0) x (+ 1.0 (* 0.5 (- x 1.0))))]    ; past 100%, skill counts half
+        x     (* skill eyes (capacity doctor :manipulation))
+        x     (cond                             ; past 100% skill counts half, past 200% a quarter
+                (<= x 1.0) x
+                (<= x 2.0) (+ 1.0 (* 0.5 (- x 1.0)))
+                :else      (+ 1.5 (* 0.25 (- x 2.0))))]
     (-> (+ (* x (double no-medicine-potency))
            (* 0.5 (- (double roll) 0.5)))
         (max 0.0)

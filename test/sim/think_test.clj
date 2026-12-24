@@ -412,6 +412,15 @@
           j  (think/deliberate w (entity/entity w (:id p)))]
       (is (= :go-to (:type j)) "no enabled work -> wander"))))
 
+(deftest without-hands-there-is-no-work
+  (let [[w0 add] (build-and-haul-world)
+        lost     (fn [& parts] (mapv #(hash-map :def :cut :part % :severity 1000.0 :tended? true) parts))
+        job-type (fn [health]
+                   (let [[w p] (add w0 (assoc (entity/make-pawn "P" [0 0]) :health health))]
+                     (:type (think/deliberate w (entity/entity w (:id p))))))]
+    (is (= :construct (job-type (lost :left-arm))) "one arm is slow, but it works")
+    (is (= :go-to (job-type (lost :left-arm :right-arm))))))
+
 (deftest next-priority-cycles-through-1-4-then-off
   (is (= 4 (think/next-priority 3)) "default 3 -> 4")
   (is (= 0 (think/next-priority 4)) "4 (lowest) -> off")

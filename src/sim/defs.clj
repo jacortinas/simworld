@@ -138,7 +138,10 @@
 (s/def ::trait-entry  (s/keys :req-un [::label] :opt-un [::conflicts ::mood-offset ::stat-offsets]))
 
 (s/def ::governs     (s/coll-of keyword? :kind set?))
-(s/def ::skill-entry (s/keys :req-un [::label] :opt-un [::governs]))
+(s/def ::speed       (s/tuple (s/and number? pos?) (s/and number? pos?)))        ; at level 0, and per level
+(s/def ::capacities  (s/map-of keyword? (s/and number? #(<= 0.0 (double %) 1.0))))  ; body capacity -> weight
+(s/def ::xp          (s/and number? pos?))
+(s/def ::skill-entry (s/keys :req-un [::label] :opt-un [::governs ::speed ::capacities ::xp]))
 
 (s/def ::slot            #{:childhood :adulthood})
 (s/def ::title           string?)

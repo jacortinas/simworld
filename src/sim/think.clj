@@ -378,6 +378,8 @@
 
 (declare pawn-priorities)
 
+(defn- hands? [pawn] (pos? (double (health/capacity pawn :manipulation))))
+
 (defn- free-doctor?
   "Could `d` come and treat `patient`? Somebody asleep, or waiting for a bandage of their
    own, could not; somebody bandaged and resting gets up for it."
@@ -389,6 +391,7 @@
        (or (not= :sleep (:type (:job d)))
            (and (:patient? (:job d)) (not (health/needs-tending? d))))
        (pos? (long (:doctor (pawn-priorities d) 0)))
+       (hands? d)
        (regions/reachable? world (:pos d) (:pos patient))))
 
 (defn- nearest-bed
@@ -568,13 +571,14 @@
   "Ordered work types. The order is the COLUMN order, which is also the tiebreak
    WITHIN a priority level. Each work type is a group of givers tried top-to-bottom
    (RimWorld's WorkType -> WorkGivers). Add a work type here (then add its giver):
-   Grow/Cook slot in unchanged. The first three are RimWorld's, in its order: be treated,
+   Grow/Cook slot in unchanged. All of it takes hands but what is marked :handless?.
+   The first three are RimWorld's, in its order: be treated,
    treat others, then stay in bed until healed, all before building. Research sits above
    hauling, which never runs out: the bench seats one, so it costs the haulers one pair
    of hands and only while the player has chosen something to learn."
-  [{:id :patient  :label "Patient"  :givers [::patient]}
+  [{:id :patient  :label "Patient"  :givers [::patient] :handless? true}
    {:id :doctor   :label "Doctor"   :givers [::tend ::feed ::rescue]}
-   {:id :bed-rest :label "Bed rest" :givers [::recover]}
+   {:id :bed-rest :label "Bed rest" :givers [::recover] :handless? true}
    {:id :build  :label "Build"  :givers [::construct ::deliver ::roof ::unroof]}
    {:id :mine   :label "Mine"   :givers [::mine]}
    {:id :chop   :label "Chop"   :givers [::chop]}
@@ -613,13 +617,15 @@
   (merge default-priorities (:work-priorities pawn)))
 
 (defn- enabled-work
-  "The pawn's ENABLED work types (priority > 0), most-urgent first: sorted by
-   (priority asc, column index), so a lower priority NUMBER wins and equal
-   priorities fall back to the work-types order."
+  "The pawn's ENABLED work types (priority > 0) that it has the hands for, most-urgent
+   first: sorted by (priority asc, column index), so a lower priority NUMBER wins and
+   equal priorities fall back to the work-types order."
   [pawn]
-  (let [prios (pawn-priorities pawn)]
+  (let [prios (pawn-priorities pawn)
+        hands (hands? pawn)]
     (->> work-types
-         (filter #(pos? (long (get prios (:id %) 0))))
+         (filter #(and (pos? (long (get prios (:id %) 0)))
+                       (or hands (:handless? %))))
          (sort-by (juxt #(long (get prios (:id %))) #(work-column (:id %)))))))
 
 (defn- work-job

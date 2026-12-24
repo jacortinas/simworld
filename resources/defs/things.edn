@@ -54,13 +54,13 @@
  ;; (research.edn); a test fails when it is neither.
  :wall     {:kind :building :label "Stone wall" :ticker-type :long :material :stone
             :graphic :wall :blocks-path? true
-            :cost {:stone 5} :work-to-build 120}
+            :cost {:stone 5} :work-to-build 350}
  ;; A wooden wall: same blocker as the stone wall, but its bill is WOOD, so it is
  ;; the sink that closes the chop-wood loop. Faster to build (wood is light work)
  ;; and cheaper, the early-game structure before stone.
  :wood-wall {:kind :building :ticker-type :long :material :wood :from-start? true
              :graphic :wood-wall :blocks-path? true
-             :cost {:wood 5} :work-to-build 90}
+             :cost {:wood 5} :work-to-build 28}
  ;; A door: a PASSABLE building (no path block) that the region layer treats as
  ;; its own 1-cell portal region. Passable for A* (pawns walk through), but a
  ;; flood barrier for regions, so the rooms it bounds stay distinct. :portal? is
@@ -79,11 +79,11 @@
  ;; built the ordinary way: a blueprint a colonist hauls wood to and constructs.
  :campfire {:kind :building :ticker-type :long :material :wood :from-start? true
             :graphic :campfire :blocks-path? true
-            :cost {:wood 5} :work-to-build 60
+            :cost {:wood 5} :work-to-build 59
             :light {:radius 6 :color [1.0 0.58 0.26] :intensity 0.55}}
  :door     {:kind :building :ticker-type :long :material :wood :from-start? true
             :graphic :door :blocks-path? false :portal? true :open-ticks 20
-            :cost {:wood 3} :work-to-build 90}
+            :cost {:wood 3} :work-to-build 175}
  ;; Where research is done. :bench-for names the WORK TYPE done at it, so any
  ;; building with :bench-for :research is a research bench. It blocks paths: the
  ;; researcher works from a cell beside it.
@@ -91,7 +91,7 @@
                   :label "Research bench"
                   :graphic :research-bench :blocks-path? true :size [2 1]
                   :bench-for :research
-                  :cost {:wood 12} :work-to-build 240}
+                  :cost {:wood 12} :work-to-build 576}
  ;; A bed, headboard at the top cell. Any building with a :sleep-quality is a bed.
  ;; The number is both how fast a sleeper rests and how rested they can get; the
  ;; bare ground is :ground-sleep in rules.edn. It must not block paths: the sleeper
@@ -100,4 +100,4 @@
             :label "Bed"
             :graphic :bed :blocks-path? false :size [1 2]
             :sleep-quality 1.0 :heal-per-day 4
-            :cost {:wood 8} :work-to-build 150}}
+            :cost {:wood 8} :work-to-build 165}}

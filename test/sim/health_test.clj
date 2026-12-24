@@ -343,12 +343,6 @@
     (is (< (Math/abs (- 0.5 (stats/stat p :move-speed))) 1e-9)
         "both legs at half health -> move-speed halved")))
 
-(deftest stats-work-speed-scales-with-manipulation-capacity
-  (let [p {:health [{:def :cut :part :left-arm :severity 15.0 :tended? false}
-                    {:def :cut :part :right-arm :severity 15.0 :tended? false}]}]
-    (is (< (Math/abs (- 0.5 (stats/stat p :work-speed-global))) 1e-9)
-        "both arms at half health -> work-speed-global halved")))
-
 (deftest stats-pristine-pawn-is-1-for-both
   (is (== 1.0 (stats/stat {} :move-speed)))
   (is (== 1.0 (stats/stat {} :work-speed-global))))
@@ -474,12 +468,12 @@
         "the only patient is claimed by the first doctor, so the second doesn't tend")))
 
 (deftest a-treatment-teaches-the-doctor-something
-  (testing "RimWorld gives 25 on our scale for one without medicine, and three were done"
+  (testing "250 for each one without medicine, and three were done"
     (let [[w0 aid] (tend-scene)
           w1  (entity/update-entity w0 aid assoc-in [:skills :medicine] {:level 10 :passion :minor :xp 0.0})
           w1  (job/assign w1 aid (think/deliberate w1 (entity/entity w1 aid)))
           [wf] (drive-tend w1 aid 5000)]
-      (is (<= 70 (get-in (entity/entity wf aid) [:skills :medicine :xp]) 80)))))
+      (is (== 750.0 (get-in (entity/entity wf aid) [:skills :medicine :xp]))))))
 
 (defn- clinic
   "`n` colonists in a row with food to hand, the first `hurt` of them carrying two cuts,

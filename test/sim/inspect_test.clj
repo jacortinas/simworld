@@ -162,7 +162,7 @@
 (deftest blueprint-progress-line-reflects-delivery-and-work
   (testing "the sub-line tracks delivered material and construction percent"
     (let [bp {:id 9 :kind :building :def :wall :state :blueprint :pos [1 1]
-              :delivered {:stone 3} :work-done 60}                 ; 3/5 stone, 60/120 work
+              :delivered {:stone 3} :work-done 175}                ; 3/5 stone, 175/350 work
           w  (world-with [] [bp])]
       (is (= ["Grass 100%" "  Outdoors" "Stone wall (blueprint)" "  stone 3/5, built 50%"]
              (inspect/describe-tile w [1 1]))))))

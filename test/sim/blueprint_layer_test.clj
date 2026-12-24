@@ -19,10 +19,10 @@
       (is (bp/ready? (assoc base :delivered {:stone 9})) "over-delivered is still ready"))))
 
 (deftest work-fraction-is-work-done-over-target
-  (let [base (entity/make-blueprint :wall [0 0])]      ; :work-to-build 120
+  (let [base (entity/make-blueprint :wall [0 0])]      ; :work-to-build 350
     (is (= 0.0 (bp/work-fraction base)) "nothing built yet")
-    (is (= 0.5 (bp/work-fraction (assoc base :work-done 60))))
-    (is (= 1.0 (bp/work-fraction (assoc base :work-done 120))))
+    (is (= 0.5 (bp/work-fraction (assoc base :work-done 175))))
+    (is (= 1.0 (bp/work-fraction (assoc base :work-done 350))))
     (is (= 1.0 (bp/work-fraction (assoc base :work-done 999))) "clamped to 1.0")))
 
 (deftest progress-bar-rects-scales-fill-by-fraction

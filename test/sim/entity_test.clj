@@ -230,7 +230,7 @@
       (is (not (contains? bp :cost)) "cost is not stamped on the instance")
       (is (not (contains? bp :work-to-build)))
       (is (= {:stone 5} (:cost (defs/thing (:def bp)))) "read from the def at use time")
-      (is (= 120 (:work-to-build (defs/thing (:def bp))))))))
+      (is (= 350 (:work-to-build (defs/thing (:def bp))))))))
 
 (deftest blueprint?-and-built?-discriminate-state
   (is (entity/blueprint? (entity/make-blueprint :wall [0 0])))
