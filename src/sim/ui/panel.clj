@@ -49,6 +49,7 @@
 (def text   (Color. 0.90 0.93 0.98 1.00))       ; body text
 (def header (Color. 0.70 0.82 0.95 1.00))       ; section heading
 (def note   (Color. 0.62 0.66 0.74 1.00))       ; dim secondary line
+(def stranger (Color. 0.52 0.80 0.88 1.00))     ; somebody who is not of the colony
 
 (def bar-track (Color. 0.20 0.20 0.24 1.00))
 (def bar-ok    (Color. 0.30 0.62 0.38 1.00))

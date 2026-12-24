@@ -454,8 +454,8 @@
     [w (fn [w pawn] (entity/spawn w pawn))]))
 
 (deftest pawn-priorities-merges-over-defaults
-  (is (= think/default-priorities (think/pawn-priorities {})) "no overrides -> the defaults")
-  (is (= (assoc think/default-priorities :build 0)
+  (is (= (think/default-priorities) (think/pawn-priorities {})) "no overrides -> the defaults")
+  (is (= (assoc (think/default-priorities) :build 0)
          (think/pawn-priorities {:work-priorities {:build 0}}))
       "an override wins; unspecified work types keep the default"))
 
@@ -494,8 +494,8 @@
         job-type #(:type (think/deliberate % (entity/entity % (:id p))))]
     (is (= :haul (job-type needy)) "first what lies about")
     (is (= :deliver (job-type (assoc needy :zones []))) "then building sites")
-    (is (= [:patient :doctor :bed-rest :basic :build :grow :mine :chop :haul :research]
-           (map :id think/work-types)))))
+    (let [core [:patient :doctor :bed-rest :basic :build :grow :mine :chop :haul :research]]
+      (is (= core (filter (set core) (map :id (think/work-types))))))))
 
 (deftest without-hands-there-is-no-work
   (let [[w0 add] (build-and-haul-world)

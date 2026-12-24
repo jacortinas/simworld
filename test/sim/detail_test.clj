@@ -64,8 +64,7 @@
 
 (deftest stub-tabs-have-placeholders
   (is (= [{:type :note :s "No injuries"}]        (detail/health-rows nil {})))
-  (is (= [{:type :note :s "Unarmed, no apparel"}] (detail/gear-rows  nil {})))
-  (is (= [{:type :note :s "No relationships"}]    (detail/social-rows nil {}))))
+  (is (= [{:type :note :s "Unarmed, no apparel"}] (detail/gear-rows nil {}))))
 
 (deftest the-health-tab-says-what-is-missing
   (let [gone  {:def :missing :part :left-leg :severity 30.0 :age 0 :tended? false}
@@ -86,5 +85,5 @@
       (is (= (detail/bio-rows nil pawn) (detail/rows nil pawn :bogus))))))
 
 (deftest tabs-registry-is-complete
-  (is (= [:bio :needs :health :gear :social] (mapv :id detail/tabs))
-      "five ordered tabs; Health/Gear/Social are stubs until their phases"))
+  (is (= [:bio :needs :health :gear] (map :id (take 4 (detail/tabs))))
+      "and after them whatever the systems bring"))

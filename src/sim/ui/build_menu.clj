@@ -1,18 +1,19 @@
 (ns sim.ui.build-menu
   "Bottom-left build menu (RimWorld's Architect): a row of category buttons, and
-   an open category shows a column of buildables above it. Selecting a buildable
-   just ARMS its tool by setting ui-state/:mode, the same thing the old per-key
-   build modes did, so the menu is a SELECTOR over the sim.tools registry, not a
-   new placement mechanism. The armed item is DERIVED (the one whose :mode equals
-   the live mode), so the only menu state is which category is open (ui-state).
+   an open category shows a column of tools above it. Selecting one just ARMS it by setting
+   ui-state/:mode, so the menu is a SELECTOR over sim.tools and has no content of its own. The
+   armed one is DERIVED (its :id equals the live mode), so the only menu state is which
+   category is open (ui-state). A button shows the tool's icon, or its label as long as
+   there is no such graphic.
 
    Same pure-core / untested-draw split as sim.ui.time-controls: the *-rects and
    hit fns are pure geometry/hit-test (headless-tested); draw/click! read live Gdx
    dims + ui-state and dispatch to sim.ui-state."
   (:require
    [sim.defs      :as defs]
-   [sim.farming   :as farming]
+   [sim.plug      :as plug]
    [sim.research  :as research]
+   [sim.tools     :as tools]
    [sim.ui-state  :as ui]
    [sim.world     :as world]
    [sim.screens   :as screens]
@@ -25,38 +26,18 @@
 
 (set! *warn-on-reflection* true)
 
-;; Build-menu content: ordered categories, each an ordered list of items. An item
-;; ARMS a ui-state :mode (an existing sim.tools/by-mode key), so adding a buildable
-;; is one entry here, no new dispatch. A building's :id is its thing-def, which is how
-;; a locked one is recognized; anything else that waits for research has a :locked-by of
-;; its own, world -> node or nil. Orders/Deconstruct uses the :deconstruct mode.
-;;
-;; :icon names a sim.defs :graphic id under the :icon/* namespace. Icons load
-;; through the EXISTING graphics pipeline (a graphics.edn entry with an :image,
-;; picked up by sprites/graphic-image-paths -> load-images!), so shipping art is
-;; a data edit with no code change. Until an id resolves, the button falls back
-;; to its text label, which is why this list can name icons that do not exist yet.
-(def categories
-  [{:id :structure :label "Structure"
-    :items [{:id :wall :label "Stone Wall" :mode :build :icon :icon/wall}
-            {:id :wood-wall :label "Wood Wall" :mode :build-wood-wall :icon :icon/wood-wall}
-            {:id :door :label "Door" :mode :build-door :icon :icon/door}
-            {:id :campfire :label "Campfire" :mode :build-campfire :icon :icon/campfire}]}
-   {:id :furniture :label "Furniture"
-    :items [{:id :research-bench :label "Research Bench" :mode :build-research-bench :icon :icon/research-bench}
-            {:id :bed :label "Bed" :mode :build-bed :icon :icon/bed}]}
-   {:id :zone :label "Zone"
-    :items [{:id :stockpile :label "Stockpile" :mode :zone-stockpile :icon :icon/stockpile}
-            {:id :growing-zone :label "Growing" :mode :zone-growing :icon :icon/grow-zone
-             :locked-by farming/locked-by}
-            {:id :roof-area :label "Roof Area" :mode :roof-area :icon :icon/roof-area}
-            {:id :no-roof-area :label "No Roof" :mode :no-roof-area :icon :icon/no-roof}]}
-   {:id :orders :label "Orders"
-    :items [{:id :chop :label "Chop" :mode :chop :icon :icon/chop}
-            {:id :harvest :label "Harvest" :mode :harvest :icon :icon/harvest}
-            {:id :mine :label "Mine" :mode :mine :icon :icon/mine}
-            {:id :open :label "Open" :mode :open :icon :icon/open}
-            {:id :deconstruct :label "Deconstruct" :mode :deconstruct :icon :icon/deconstruct}]}])
+(plug/add-all! :architect
+  [{:id :structure :label "Structure"}
+   {:id :furniture :label "Furniture"}
+   {:id :zone      :label "Zone"}
+   {:id :orders    :label "Orders"}])
+
+(defn categories
+  "The categories, left to right, each {:id :label :items [tool ...]}: the tools that say
+   they are :in it (sim.tools)."
+  []
+  (let [by-category (group-by :in (tools/tools))]
+    (mapv #(assoc % :items (by-category (:id %) [])) (plug/entries :architect))))
 
 (def ^:const ^:private cw 92)    ; button width
 (def ^:const ^:private bh 22)    ; button height
@@ -73,7 +54,7 @@
   "Total pixel width of the bottom-left category row (from the screen's left edge
    through the last button). Pure."
   []
-  (+ layout/pad (* (count categories) (+ cw gap))))
+  (+ layout/pad (* (count (plug/entries :architect)) (+ cw gap))))
 
 (defn pane-corner
   "Pure: the bottom-left corner [x y] of the pane that shows the selection: over the menu
@@ -84,9 +65,9 @@
     [layout/pad (+ (long layout/pad) (layout/column-offset :bottom-left :detail))]))
 
 (defn- category-index
-  "Index of category `cat-id` in `categories`, or nil."
+  "Index of category `cat-id`, or nil."
   [cat-id]
-  (first (keep-indexed (fn [i c] (when (= cat-id (:id c)) i)) categories)))
+  (first (keep-indexed (fn [i c] (when (= cat-id (:id c)) i)) (plug/entries :architect))))
 
 (defn category-row-rects
   "Pure: the bottom-left row of category buttons, left to right, sitting just
@@ -96,19 +77,19 @@
   (map-indexed (fn [i c]
                  {:kind :category :id (:id c) :label (:label c) :tooltip (:label c)
                   :rect [(+ layout/pad (* i (+ cw gap))) row-y cw bh]})
-               categories))
+               (plug/entries :architect)))
 
 (defn item-column-rects
-  "Pure: buildable buttons for the OPEN category `cat-id`, stacked UPWARD above
+  "Pure: tool buttons for the OPEN category `cat-id`, stacked UPWARD above
    that category's button. [] when nothing is open."
   [cat-id]
   (if-let [i (category-index cat-id)]
     (let [x (+ layout/pad (* i (+ cw gap)))]
-      (map-indexed (fn [j item]
-                     {:kind :item :id (:id item) :label (:label item) :mode (:mode item)
-                      :icon (:icon item) :tooltip (:label item) :locked-by (:locked-by item)
+      (map-indexed (fn [j {:keys [id label icon locked-by builds]}]
+                     {:kind :item :id id :label label :icon icon :tooltip label
+                      :locked-by locked-by :builds builds
                       :rect [x (+ row-y bh gap (* j (+ bh igap))) cw bh]})
-                   (:items (nth categories i))))
+                   (filter #(= cat-id (:in %)) (tools/tools))))
     []))
 
 (defn all-rects
@@ -132,8 +113,9 @@
 
 (defn- locking-node
   "The research node that menu item `spec` waits for, or nil."
-  [world {:keys [id locked-by]}]
-  (if locked-by (locked-by world) (research/locked-by world id)))
+  [world {:keys [builds locked-by]}]
+  (cond locked-by (locked-by world)
+        builds    (research/locked-by world builds)))
 
 (defn with-locks
   "Pure: `specs` with :locked on every item the colony does not know how to use yet, and a
@@ -149,14 +131,14 @@
 
 (defn button-state
   "Highlight rule as a sim.ui.panel button state: the OPEN category reads
-   :open (expanded), a locked item reads :disabled, the ARMED item (its :mode ==
+   :open (expanded), a locked item reads :disabled, the ARMED item (its :id ==
    the live mode) reads :active (live), everything else is neutral. Pure, so the highlight logic is
    testable without GL."
   [spec open mode]
   (cond
     (and (= :category (:kind spec)) (= (:id spec) open))   :open
     (:locked spec)                                         :disabled
-    (and (= :item (:kind spec)) (= (:mode spec) mode))     :active
+    (and (= :item (:kind spec)) (= (:id spec) mode))       :active
     :else                                                  :idle))
 
 (defn draw
@@ -198,6 +180,6 @@
         (do (case (:kind spec)
               :category (ui/toggle-build-menu-category! (:id spec))
               :item     (when-not (locking-node @world/world spec)
-                          (ui/set-mode! (:mode spec))))
+                          (ui/set-mode! (:id spec))))
             true)
         false))))

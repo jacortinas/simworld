@@ -1,19 +1,19 @@
 (ns sim.storyteller
   "The event director (RimWorld's AI Storyteller): decides WHEN a story beat
-   fires and WHAT it is, then ENQUEUES it; execution is events/handle, so the
+   fires and WHAT it is, then ENQUEUES it; it happens when the events are heard, so the
    decision and the effect stay separately testable and every incident logs
    through the existing pipeline.
 
    Pacing is CONTENT (storytellers.edn), so a Randy/Phoebe analogue is an EDN
-   entry. The incident POOL is content too (incidents.edn); the executors here
-   are code matched by id, the think-tree's content-points-at-code seam.
+   entry. The incident POOL is content too (:incident defs); what happens is code, plugged
+   in at the point :incident under the same id.
 
    RimWorld's rules: one certain incident to open with, then a mean time between
    them. Each one first rolls whether it brings a newcomer, which gets rarer the more
    people there are and just after somebody joined; otherwise it is drawn from the rest
    by weight, and what came lately is unlikely to come again.
 
-   Three incidents ride systems that already exist:
+   Three are here, the rest with the systems they belong to:
      :wanderer-joins  somebody (sim.pawngen) asks to join, in a letter that waits a day.
                       They exist only in that letter until the player says yes; then they
                       walk in at the map edge.
@@ -46,6 +46,7 @@
    [sim.mood    :as mood]
    [sim.pathgrid :as pathgrid]
    [sim.pawngen :as pawngen]
+   [sim.plug    :as plug]
    [sim.regions :as regions]
    [sim.research :as research]
    [sim.rng     :as rng]
@@ -101,12 +102,12 @@
                  (into (mapcat (fn [x] [[x 0] [x (dec h)]])) (range w))
                  (into (mapcat (fn [y] [[0 y] [(dec w) y]])) (range 1 (dec h)))))))
 
-(defn- entry-cells
+(defn entry-cells
   "The edge cells from which somebody can walk to a colonist; all the walkable ones when
    there is no colonist left to walk to."
   [world]
   (let [edge   (open-edge world)
-        people (keep :pos (entity/pawns world))]
+        people (keep :pos (entity/colonists world))]
     (if (seq people)
       (filterv (fn [cell] (some #(regions/reachable? world cell %) people)) edge)
       edge)))
@@ -141,12 +142,10 @@
                   (< (- (long (:clock world 0)) (long fired)) (long wait))))))
 
 (defn- has-room?
-  "Is there a place on the map for incident `id` to happen?"
+  "Does anything stand behind incident `id`, and is there a place for it on the map?"
   [world id]
-  (boolean (case id
-             :wanderer-joins (seq (entry-cells world))
-             :resource-drop  (seq (drop-cells world))
-             true)))
+  (when-let [{:keys [room?]} (plug/entry :incident id)]
+    (or (nil? room?) (boolean (room? world)))))
 
 (defn- possible-incidents
   "Incident ids that can happen NOW, sorted for a deterministic pick."
@@ -178,7 +177,7 @@
   "How much the storyteller wants more people in the colony; below zero, fewer."
   ^double [world]
   (let [{:keys [wanted-by-colonists settle-ticks]} (st-def world)
-        want  (curve/at wanted-by-colonists (count (get-in world [:kinds :pawn])))
+        want  (curve/at wanted-by-colonists (count (entity/colonists world)))
         since (- (long (:clock world 0)) (long (get-in world [:storyteller :last-joined] 0)))]
     (if (pos? want)
       (* want (min 1.0 (/ (double since) (double settle-ticks))))
@@ -221,8 +220,8 @@
         (draw world ids))))
 
 ;; ---------------------------------------------------------------------------
-;; Incident executors (events/handle :incident). Each is (world) -> world; a
-;; world with no valid site logs :incident/fizzled rather than forcing one.
+;; What happens. Each is (world) -> world; a world with no valid site logs
+;; :incident/fizzled rather than forcing one.
 ;; ---------------------------------------------------------------------------
 
 (defn- best-skill
@@ -296,6 +295,7 @@
             (assoc-in [:storyteller :last-joined] (long (:clock world 0)))
             (cond-> (not at) (letters/post {:def :newcomer :subject name :targets [id] :params {:name name}}))
             (research/bring-ideas id)
+            (events/enqueue (events/event :joined {:pawn id}))
             (log/append {:type :incident/wanderer-joins :name name :at cell}))))))
 
 (defn turn-away
@@ -307,7 +307,7 @@
       (reduce (fn [w p]
                 (entity/update-entity w (:id p) update :thoughts mood/add-thought :turned-away))
               (leave-to-die (letters/dismiss world letter-id) letter)
-              (entity/pawns world))
+              (entity/colonists world))
       world)))
 
 (def ^:const ^:private scatter 5)       ; cells from the spot within which pods come down
@@ -366,13 +366,19 @@
         (letters/post {:def :cold-snap})
         (log/append {:type :incident/cold-snap :until until}))))
 
-(defmethod events/handle :incident
+(plug/add-all! :incident
+  [{:id :wanderer-joins :happen fire-wanderer      :room? #(seq (entry-cells %))}
+   {:id :resource-drop  :happen fire-resource-drop :room? #(seq (drop-cells %))}
+   {:id :cold-snap      :happen fire-cold-snap}])
+
+(defn- happen
+  "The incident of the event happens."
   [world {:keys [incident]}]
-  (case incident
-    :wanderer-joins (fire-wanderer world)
-    :resource-drop  (fire-resource-drop world)
-    :cold-snap      (fire-cold-snap world)
+  (if-let [{:keys [happen]} (plug/entry :incident incident)]
+    (happen world)
     (log/append world {:type :incident/unknown :incident incident})))
+
+(plug/add! :event {:id :incidents :on :incident :hear happen})
 
 ;; ---------------------------------------------------------------------------
 ;; The band system.
@@ -405,8 +411,8 @@
 (defn storyteller-system
   "Normal-band, self-throttled to every check-interval ticks (the roof-collapse
    pattern; ignores the due list, it is world-scope). Clears away what has run out, then,
-   when a beat is due, ENQUEUES the incident event (executed by events/handle on the next
-   process-events pass) and remembers it."
+   when a beat is due, ENQUEUES the incident event (heard on the next process-events pass)
+   and remembers it."
   [world _due]
   (if (zero? (mod (long (:clock world 0)) (long check-interval)))
     (let [w (end-incidents world)

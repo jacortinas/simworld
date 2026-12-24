@@ -210,6 +210,24 @@
   [world]
   (keep #(entity world %) (get-in world [:kinds :pawn])))
 
+(defn faction
+  "The side `pawn` is on: :colony, or the id of a :faction def. On the pawn it is :faction,
+   which our own people do not have."
+  [pawn]
+  (:faction pawn :colony))
+
+(defn ours?
+  "Is `pawn` one of the colony?"
+  [pawn]
+  (nil? (:faction pawn)))
+
+(defn colonists
+  "Sequence of the colony's own people, ascending by id. `pawns` is everybody on the map:
+   take that for what is true of any body (it stands in the way, it bleeds, it makes a
+   noise), and this one for what the colony does, knows or cares about."
+  [world]
+  (filter ours? (pawns world)))
+
 (defn items
   "Sequence of all item entities, ascending by id."
   [world]

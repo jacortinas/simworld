@@ -11,12 +11,14 @@
    cure a bad week at once. Breakdowns and the UI read the mood; a pawn that has none yet
    is taken to be at its target.
 
-   SITUATIONAL thoughts are code detectors over (world, pawn): hungry, tired, in pain.
+   SITUATIONAL thoughts are what holds right now: hungry, tired, in pain. Each system says
+   what it weighs on people at the point :mood; the body's own are here.
    MEMORIES come from PAST events (a death, the calm after a breakdown): stored on the pawn
    as {:def :age}, resolved against thoughts.edn, aged on the rare band and dropped after
    their :duration. A trait's :mood-offset is for life."
   (:require [sim.defs   :as defs]
             [sim.health :as health]
+            [sim.plug   :as plug]
             [sim.rooms  :as rooms]
             [sim.skill  :as skill]
             [sim.weather :as weather]))
@@ -44,34 +46,33 @@
               (< -4.0 degrees) :cold
               :else            :freezing)))))
 
-(def ^:private skilled-work
-  "Job type -> [the phase in which the hands are at work, the work type it is]. Walking to
-   the work is not doing it. A new kind of job that trains a skill belongs here."
-  {:construct   [:build :build]
-   :build-roof  [:roof :build]
-   :remove-roof [:unroof :build]
-   :chop        [:chop :chop]
-   :sow         [:sow :grow]
-   :mine        [:mine :mine]
-   :tend        [:tend :doctor]
-   :research    [:work :research]})
+;; Job type, the phase in which the hands are at work, and the work type it is. Walking to the
+;; work is not doing it.
+(plug/add-all! :work/skilled
+  [{:id :construct   :phase :build  :work :build}
+   {:id :build-roof  :phase :roof   :work :build}
+   {:id :remove-roof :phase :unroof :work :build}
+   {:id :chop        :phase :chop   :work :chop}
+   {:id :sow         :phase :sow    :work :grow}
+   {:id :mine        :phase :mine   :work :mine}
+   {:id :tend        :phase :tend   :work :doctor}
+   {:id :research    :phase :work   :work :research}])
 
 (defn- passion-at-work
   "The passion `pawn` has for what their hands are doing right now; nil when idle."
   [pawn]
-  (let [{:keys [type phase]}   (:job pawn)
-        [work-phase work-type] (skilled-work type)]
-    (when (and work-phase (= phase work-phase))
-      (get-in pawn [:skills (skill/governing work-type) :passion]))))
+  (let [{:keys [type phase]} (:job pawn)
+        skilled              (when type (plug/entry :work/skilled type))]
+    (when (and skilled (= phase (:phase skilled)))
+      (get-in pawn [:skills (skill/governing (:work skilled)) :passion]))))
 
 (defn- starving?
   "Has `pawn` no food left in them, with malnutrition at stage `n`?"
   [pawn n]
   (and (health/starving? pawn) (= (long n) (health/malnutrition-stage pawn))))
 
-(def situational
-  "Situational thought registry (mirrors sim.stats' code-side bases): each is
-   {:id :label :offset :when (fn [world pawn] -> bool)}. Bands of one need are exclusive,
+(def ^:private of-the-body
+  "Situational thoughts, each {:id :label :offset :when (fn [world pawn] -> bool)}. Bands of one need are exclusive,
    so only one of them fires. People go to eat at 30% food and to bed before 28% rest, so a
    colony with enough of both never sees those. The cold is the shelter payoff: a cold
    snap only bites pawns with open sky overhead."
@@ -111,11 +112,16 @@
    {:id :expectations :label "Extremely low expectations" :offset 0.30
     :when (constantly true)}])
 
+(plug/add! :mood {:id       :body
+                  :order    10
+                  :thoughts (fn [world pawn]
+                              (filterv (fn [t] ((:when t) world pawn)) of-the-body))})
+
 (defn active-thoughts
-  "Situational thoughts currently affecting `pawn`, each {:id :label :offset}.
-   Pure; the order follows the `situational` registry (highest-severity first)."
+  "Situational thoughts currently affecting `pawn`, each {:id :label :offset}, from every
+   system that has some."
   [world pawn]
-  (filterv (fn [t] ((:when t) world pawn)) situational))
+  (into [] (mapcat (fn [{:keys [thoughts]}] (thoughts world pawn))) (plug/entries :mood)))
 
 (defn- trait-shift
   "Summed `:mood-offset` across the pawn's traits (0.0 if none). Traits are bare

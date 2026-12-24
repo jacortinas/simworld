@@ -1,0 +1,229 @@
+(ns sim.plug-test
+  "Can a system be added without touching any file of the core? This file adds one, raiders
+   who prowl about and gloat over the dead, through every kind of point there is, and looks
+   whether the core notices. It is taken out again after each test.
+
+   Then the rules of sim.plug, and one check over all that is really plugged in: that what
+   refers to something refers to something that is there."
+  (:require
+   [clojure.set         :as set]
+   [clojure.test        :refer [deftest is testing use-fixtures]]
+   [sim.alerts          :as alerts]
+   [sim.command         :as command]
+   [sim.defs            :as defs]
+   [sim.detail          :as detail]
+   [sim.entity          :as entity]
+   [sim.events          :as events]
+   [sim.health          :as health]
+   [sim.inspect         :as inspect]
+   [sim.job             :as job]
+   [sim.letters         :as letters]
+   [sim.mood            :as mood]
+   [sim.plug            :as plug]
+   [sim.save            :as save]
+   [sim.simulation      :as simulation]
+   [sim.think           :as think]
+   [sim.tick-delta      :as td]
+   [sim.tools           :as tools]
+   [sim.ui-state        :as ui]
+   [sim.ui.build-menu   :as build-menu]
+   [sim.ui.colonist-bar :as colonist-bar]
+   [sim.ui.systems]
+   [sim.ui.work-tab     :as work-tab]
+   [sim.world           :as world]))
+
+;; --- a system that is not there --------------------------------------------
+
+(defn- gloat [world {:keys [name]}]
+  (reduce (fn [w {:keys [id]}]
+            (entity/update-entity w id update :thoughts mood/add-thought :pretend/gloating))
+          (update-in world [:pretend/raids :deaths] conj name)
+          (remove entity/ours? (entity/pawns world))))
+
+(defn- raider [name pos]
+  (assoc (entity/make-pawn name pos) :faction :pretend/raiders :mind :pretend/raider))
+
+(defn- raid [world]
+  (let [world' (entity/add-entity world (raider "Grub" [1 1]))]
+    (letters/post world' {:def :pretend/raid :targets [(:next-entity-id world)]})))
+
+(defmethod job/advance-delta :pretend/dance [_world pawn]
+  (td/delta [(td/update-op (:id pawn) {:danced (inc (long (:danced pawn 0)))})]))
+
+(def ^:private raiders
+  [[:state        {:id :pretend/raids :fresh (constantly {:ticks 0 :deaths []})}]
+   [:tick/normal  {:id :pretend/count :run (fn [w _] (update-in w [:pretend/raids :ticks] inc))}]
+   [:event        {:id :pretend/gloat :on :pawn-died :hear gloat}]
+   [:incident     {:id :pretend/raid :happen raid}]
+   [:think/reflex {:id :pretend/prowl :minds #{:pretend/raider}
+                   :when (constantly true) :give (fn [_ _ _] (job/go-to [6 6]))}]
+   [:think/view   {:id :pretend/raiders :view #(vec (remove entity/ours? (entity/pawns %)))}]
+   [:work/type    {:id :pretend/party :label "Party" :order 5}]
+   [:work/giver   {:id :pretend/dance :work {:pretend/party 10}
+                   :give (fn [_ _ ctx] (when (empty? @(:pretend/raiders ctx))
+                                         {:type :pretend/dance :state :pending :phase :dance}))}]
+   [:command      {:id :pretend/taunt
+                   :obey (fn [w {:keys [id]} cell]
+                           (when (some #(= cell (:pos %)) (remove entity/ours? (entity/pawns w)))
+                             (entity/update-entity w id assoc :taunts cell)))}]
+   [:mood         {:id :pretend/dread
+                   :thoughts (fn [w p] (when (and (entity/ours? p) (some (complement entity/ours?) (entity/pawns w)))
+                                         [{:id :pretend/dread :label "Raiders are here" :offset -0.1}]))}]
+   [:alert        {:id :pretend/raid :severity :critical
+                   :detect (fn [w _] (when (some (complement entity/ours?) (entity/pawns w))
+                                       {:count 1 :pawn-id nil :label "A raid"}))}]
+   [:detail-tab   {:id :pretend/loot :label "Loot" :rows (constantly [{:type :note :s "Nothing yet"}])}]
+   [:architect    {:id :magic :label "Magic"}]
+   [:tool         {:id :pretend/hex :in :magic :order 20 :label "Hex" :icon :icon/open
+                   :drag? false :on-click (constantly nil)}]])
+
+(def ^:private content "defs/pretend.edn")
+
+(defn- with-raiders [f]
+  (try
+    (defs/add-content! content)
+    (doseq [[point entry] raiders] (plug/add! point entry))
+    (f)
+    (finally
+      (doseq [[point {:keys [id]}] raiders] (plug/remove! point id))
+      (defs/remove-content! content))))
+
+(use-fixtures :each with-raiders)
+
+(defn- colony
+  "A small map with Ana and Bo on it."
+  []
+  (-> (world/initial-world {:width 12 :height 12})
+      (entity/add-entity (entity/make-pawn "Ana" [4 4]))
+      (entity/add-entity (entity/make-pawn "Bo" [8 8]))))
+
+(defn- named [world name] (first (filter #(= name (:name %)) (entity/pawns world))))
+(defn- ticks [world n] (nth (iterate simulation/tick world) n))
+
+(deftest it-remembers-and-runs
+  (let [w (ticks (colony) 3)]
+    (is (= 3 (get-in w [:pretend/raids :ticks])))
+    (testing "and a save from before it was there gets it"
+      (binding [save/*save-dir* (str (System/getProperty "java.io.tmpdir") "/sim-plug-test")]
+        (save/save! (dissoc w :pretend/raids) "old")
+        (is (= {:ticks 0 :deaths []} (:pretend/raids (save/load! "old"))))
+        (save/save! w "new")
+        (is (= 3 (get-in (save/load! "new") [:pretend/raids :ticks])) "but not in place of its own")))))
+
+(deftest its-people-have-a-mind-of-their-own-and-are-not-ours
+  (let [w    (ticks (events/enqueue (colony) (events/event :incident {:incident :pretend/raid})) 2)
+        grub (named w "Grub")]
+    (is (= [6 6] (get-in grub [:job :target])) "they prowl")
+    (is (not-any? #{:pretend/raider} (map :mind (entity/colonists w))))
+    (is (= ["Ana" "Bo"] (map :name (colonist-bar/colonists w))))
+    (is (= ["Ana" "Bo"] (map :label (:names (work-tab/panel-layout 600 (entity/colonists w))))))
+    (is (some #{"  Raider"} (inspect/describe-tile (entity/add-entity (colony) (raider "Grub" [1 1])) [1 1])))
+    (is (= :pretend/raid (:def (last (letters/letters w)))))
+    (testing "our alerts are not about them"
+      (let [hurt (entity/update-entity w (:id grub) assoc :health [{:def :cut :part :torso :severity 9.0 :age 0 :tended? false}])]
+        (is (= [:pretend/raid] (map :id (alerts/alerts hurt))))))
+    (testing "ours dread them, and they do not dread themselves"
+      (let [dreads? (fn [who] (some #(= :pretend/dread (:id %)) (mood/active-thoughts w (named w who))))]
+        (is (dreads? "Ana"))
+        (is (not (dreads? "Grub")))))
+    (testing "even a mind without a word about it lies where it fell"
+      (let [down (entity/update-entity w (:id grub) assoc :blood 0.2 :job nil)]
+        (is (= :downed (:type (think/deliberate down (named down "Grub")))))))))
+
+(deftest any-number-may-hear-of-a-death
+  (let [w      (entity/add-entity (colony) (raider "Grub" [1 1]))
+        after  (fn [who] (ticks (health/kill w (named w who)) 2))
+        recall (fn [w who] (set (map :def (:thoughts (named w who)))))]
+    (testing "one of ours: their friends grieve, there is a letter, and the raider gloats"
+      (let [w (after "Bo")]
+        (is (some #{:witnessed-death :colonist-died} (recall w "Ana")))
+        (is (= #{:pretend/gloating} (recall w "Grub")))
+        (is (= [:colonist-died] (map :def (letters/letters w))))
+        (is (= ["Bo"] (get-in w [:pretend/raids :deaths])))))
+    (testing "one of theirs: nobody here mourns"
+      (let [w (after "Grub")]
+        (is (= #{} (recall w "Ana")))
+        (is (empty? (letters/letters w)))
+        (is (= ["Grub"] (get-in w [:pretend/raids :deaths])))))))
+
+(deftest its-work-is-done-in-its-turn
+  (let [w     (ticks (colony) 4)
+        types (map :id (think/work-types))]
+    (is (= :pretend/party (first types)) "its order puts it first")
+    (is (pos? (long (:danced (named w "Ana") 0))) "a job nobody in the core has heard of")
+    (is (contains? (think/default-priorities) :pretend/party))
+    (testing "what every giver may ask is worked out once for all"
+      (let [w (entity/add-entity (colony) (raider "Grub" [1 1]))]
+        (is (not= :pretend/dance (:type (think/deliberate w (named w "Ana")))))))))
+
+(deftest its-order-comes-before-going-there
+  (let [w (entity/add-entity (colony) (raider "Grub" [1 1]))]
+    (reset! world/world w)
+    (ui/set-mode! :select)
+    (ui/select! (:id (named w "Ana")))
+    (command/right-click! 1 1)
+    (is (= [1 1] (:taunts (named @world/world "Ana"))))
+    (is (nil? (:job (named @world/world "Ana"))))
+    (command/right-click! 2 3)
+    (is (= [2 3] (get-in (named @world/world "Ana") [:job :target])) "elsewhere they just go")
+    (testing "and nobody orders a raider about"
+      (ui/select! (:id (named w "Grub")))
+      (command/right-click! 2 3)
+      (is (nil? (:job (named @world/world "Grub")))))))
+
+(deftest its-buttons-are-there
+  (let [magic (first (filter #(= :magic (:id %)) (build-menu/categories)))]
+    (is (= [:build/totem :pretend/hex] (map :id (:items magic))) "a building needs no more than its def")
+    (is (= :totem (:builds (tools/tool :build/totem))))
+    (is (= [{:type :note :s "Nothing yet"}] (detail/rows (colony) {} :pretend/loot)))
+    (is (= :pretend/loot (last (map :id (detail/tabs)))) "after the core's own")))
+
+;; --- the rules -------------------------------------------------------------
+
+(deftest the-order-of-loading-does-not-matter
+  (let [entries [{:id :b :order 20 :gives 1} {:id :c :order 10} {:id :a :order 20} {:id :d}]
+        added   (fn [entries]
+                  (doseq [e entries] (plug/add! :think/idle (assoc e :give (constantly nil))))
+                  (let [ids (filterv #{:a :b :c :d} (map :id (plug/entries :think/idle)))]
+                    (doseq [{:keys [id]} entries] (plug/remove! :think/idle id))
+                    ids))]
+    (is (= [:c :a :b :d] (added entries) (added (reverse entries))))))
+
+(deftest what-does-not-fit-is-refused
+  (is (thrown-with-msg? Exception #"no point :nowhere" (plug/add! :nowhere {:id :x})))
+  (is (thrown-with-msg? Exception #"lacks \[:hear\]" (plug/add! :event {:id :x :on :pawn-died})))
+  (testing "the id of somebody else"
+    (is (thrown-with-msg? Exception #"belongs to sim.simulation"
+                          (plug/add! :event {:id :grief :on :pawn-died :hear (fn [w _] w)}))))
+  (testing "content that somebody else has"
+    (let [before (defs/thing :wall)]
+      (with-redefs [sim.defs/read-resource (let [read @#'sim.defs/read-resource]
+                                             #(if (= "defs/thief.edn" %) {:thing {:wall {}}} (read %)))]
+        (is (thrown-with-msg? Exception #"there is one already" (defs/add-content! "defs/thief.edn"))))
+      (defs/load!)
+      (is (= before (defs/thing :wall)) "and nothing of it stays"))))
+
+(deftest a-view-is-made-anew-only-when-something-changes
+  (let [made (atom 0)
+        view (plug/view :think/idle (fn [es] (swap! made inc) (count es)))
+        n    (long (view))]
+    (view)
+    (is (= 1 @made))
+    (plug/add! :think/idle {:id ::more :give (constantly nil)})
+    (is (= (inc n) (view)))
+    (plug/remove! :think/idle ::more)
+    (is (= n (view)))))
+
+;; --- what is really there --------------------------------------------------
+
+(deftest everything-plugged-in-refers-to-something
+  (let [ids    (fn [point] (set (map :id (plug/entries point))))
+        absent (fn [wanted have] (set/difference (set wanted) (set have)))]
+    (is (= #{} (absent (mapcat (comp keys :work) (plug/entries :work/giver)) (ids :work/type))))
+    (is (= #{} (absent (map :work (plug/entries :work/skilled)) (ids :work/type))))
+    (is (= #{} (absent (ids :work/type) (mapcat (comp keys :work) (plug/entries :work/giver)))) "no work without any")
+    (is (= (ids :incident) (defs/ids :incident)) "an incident is content and code, under one id")
+    (is (= #{} (absent (map :in (tools/tools)) (ids :architect))))
+    (is (= #{} (absent (map :at (plug/entries :layer)) [:ground :air :marks :screen])))
+    (is (= #{} (absent (map :severity (plug/entries :alert)) [:critical :warn :note])))
+    (is (= #{} (absent (keep :tab (plug/entries :alert)) (ids :detail-tab))))))

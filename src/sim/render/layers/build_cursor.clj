@@ -38,18 +38,19 @@
    the whole span does (it is one). Just hovering shows the building's footprint. No-op
    when the active tool builds nothing. Resets the batch tint when done."
   [world ^SpriteBatch batch ts ^Texture pixel]
-  (when-let [def-id (:builds (tools/tool (ui/mode)))]
-    (let [height     (long (:height (:grid world)))
-          draw-cells (fn [cells ok?]
-                       (.setColor batch ^Color (if ok? can-place-color no-place-color))
-                       (doseq [[cx cy] cells]
-                         (let [[x y w h] (cell-rect cx cy height ts)]
-                           (.draw batch pixel (float x) (float y) (float w) (float h))))
-                       (.setColor batch Color/WHITE))]
+  (let [{def-id :builds by :by} (tools/tool (ui/mode))
+        height     (long (:height (:grid world)))
+        draw-cells (fn [cells ok?]
+                     (.setColor batch ^Color (if ok? can-place-color no-place-color))
+                     (doseq [[cx cy] cells]
+                       (let [[x y w h] (cell-rect cx cy height ts)]
+                         (.draw batch pixel (float x) (float y) (float w) (float h))))
+                     (.setColor batch Color/WHITE))]
+    (when def-id
       (if-let [{:keys [start current]} (ui/drag)]
-        (let [[origin size] (command/door-span start current)
+        (let [[origin size] (command/line-span start current)
               cells         (footprint-cells origin size)]
-          (if (= :build-door (ui/mode))
+          (if (= :span by)
             (draw-cells cells (command/can-place? world def-id origin size))
             (doseq [cell cells]
               (draw-cells [cell] (command/can-place? world def-id cell)))))

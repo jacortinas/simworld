@@ -1,0 +1,8 @@
+;; The content of a system that is not there: see sim.plug-test.
+{:thing    {:totem {:kind :building :label "Totem" :ticker-type :long :from-start? true
+                    :architect {:in :magic :order 10}
+                    :graphic :campfire :cost {:wood 5} :work-to-build 100}}
+ :faction  {:pretend/raiders {:label "Raider"}}
+ :thought  {:pretend/gloating {:label "Gloating" :mood-offset 0.05 :duration 1000}}
+ :letter   {:pretend/raid {:label "Raid" :body "They are here." :envelope :threat}}
+ :incident {:pretend/raid {:label "Raid" :weight 5.0}}}

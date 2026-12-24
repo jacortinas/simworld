@@ -17,6 +17,7 @@
    [sim.inspect  :as inspect]
    [sim.job      :as job]
    [sim.letters  :as letters]
+   [sim.plug     :as plug]
    [sim.research :as research]
    [sim.storyteller :as storyteller]
    [sim.think    :as think]
@@ -61,7 +62,7 @@
                     (nil? (building-at world x y))))
              (for [dy (range h) dx (range w)] [(+ ox (long dx)) (+ oy (long dy))])))))
 
-(defn door-span
+(defn line-span
   "Clamp a drag from `start` to `current` to a 1-wide LINE (a gate fills a wall
    gap, which is a line), returning [origin [w h]]: the dominant axis sets the
    length, the other stays 1; origin is the min corner. A zero-length drag (a
@@ -100,41 +101,51 @@
        (if (= :zone kind) (ui/select-zone! id) (ui/select! id))))
    nil))
 
+(defn- open-there
+  "The world after `pawn` was told to open the sealed container on `cell`, or nil if there is
+   none, or no way to it. It is marked as well, so that it gets opened even if they are called
+   away."
+  [w {:keys [id] :as pawn} cell]
+  (let [c (entity/building-at w cell)]
+    (when (entity/sealed? c)
+      (when-let [open (think/open-job w pawn (think/context w) c)]
+        (-> (entity/update-entity w (:id c) assoc :open? true)
+            (job/assign id open job/forced-by-player))))))
+
+(defn- go-there
+  "The world after `pawn` was told to go to the cell, or nil if nobody can stand there."
+  [w {:keys [id]} [x y :as cell]]
+  (let [grid (:grid w)]
+    (when (and (in-bounds? grid x y) (tile/passable? (tile/tile-at grid x y)))
+      (job/assign w id (job/go-to cell) job/forced-by-player))))
+
+(plug/add-all! :command
+  [{:id :open :obey open-there}
+   {:id :go   :obey go-there :order think/last-resort}])
+
 (defn- order-to
-  "World after pawn `id` was told to see to tile [tx ty]: to open the sealed container there,
-   which is marked as well, so that it gets opened even if they are called away; else to go
-   there."
-  [w id tx ty]
-  (let [grid (:grid w)
-        c    (building-at w tx ty)
-        open (when (entity/sealed? c)
-               (think/open-job w (entity/entity w id) (think/context w) c))]
-    (cond
-      open
-      (-> (entity/update-entity w (:id c) assoc :open? true)
-          (job/assign id open job/forced-by-player))
-
-      (and (in-bounds? grid tx ty) (tile/passable? (tile/tile-at grid tx ty)))
-      (job/assign w id (job/go-to [tx ty]) job/forced-by-player)
-
-      :else w)))
+  "World after pawn `id` was told to see to `cell`: the first order that it can mean."
+  [w id cell]
+  (let [pawn (entity/entity w id)]
+    (or (some (fn [{:keys [obey]}] (obey w pawn cell)) (plug/entries :command))
+        w)))
 
 (defn right-click!
   "RimWorld right-click. With a tool armed it only disarms the tool. With a PAWN
-   selected it is an order: on a sealed container, to open it; anywhere else to go there,
-   if the tile is in-bounds and passable (else nothing happens, and the
-   pawn stays selected). Somebody in a mental break takes no orders. With neither,
+   of ours selected it is an order: the first of those plugged in at the point :command that
+   the tile can be meant for, and in the end to go there. When none can, nothing happens and
+   the pawn stays selected. Somebody in a mental break takes no orders. With neither,
    there is nobody to order, so it steps back toward the default view (ui/back-out!):
-   deselect the tree, item or zone, then close the build menu. Context actions (haul item, harvest plant) arrive as we
-   add job types and a float-menu; today, move is the universal default."
+   deselect the stranger, tree, item or zone, then close the build menu."
   [tx ty]
   (let [w    @world/world
         sel  (ui/selected)
         ent  (entity/entity w sel)]
     (if (and (= :select (ui/mode))
-             (= :pawn (:kind ent)))
+             (= :pawn (:kind ent))
+             (entity/ours? ent))
       (when-not (:mental-state ent)
-        (swap! world/world order-to sel tx ty))
+        (swap! world/world order-to sel [tx ty]))
       (ui/back-out!)))
   nil)
 
@@ -239,15 +250,14 @@
 (defn build-door!     "Designate a 1x1 door. See build!."    [tx ty] (build! :door tx ty))
 (defn build-campfire! "Designate a campfire. See build!."    [tx ty] (build! :campfire tx ty))
 
-(defn- build-blueprint-line!
+(defn build-line!
   "Swap in a LINE of blueprints of buildable `def-id` along the dragged line
-   (start..current, clamped to a dominant-axis line by door-span). Each cell becomes
+   (start..current, clamped to a dominant-axis line by line-span). Each cell becomes
    its OWN 1x1 blueprint, placed only where can-place? holds, so dragging across an
    obstacle fills the buildable cells and silently skips the rest. A click (zero-
-   length drag) designates one. Shared by the stone-wall and wood-wall tools, which
-   differ ONLY in def-id (the material bill rides the def's :cost)."
+   length drag) designates one. For what is built :by :line, such as walls."
   [def-id start current]
-  (let [[[ox oy] [w h]] (door-span start current)
+  (let [[[ox oy] [w h]] (line-span start current)
         ox (long ox) oy (long oy)
         cells (for [dy (range h) dx (range w)] [(+ ox (long dx)) (+ oy (long dy))])]
     (swap! world/world
@@ -261,30 +271,17 @@
     (deselect-gone-zone!)
     nil))
 
-(defn build-wall-line!
-  "Designate a LINE of STONE wall blueprints along the dragged line. See
-   build-blueprint-line!."
-  [start current]
-  (build-blueprint-line! :wall start current))
-
-(defn build-wood-wall-line!
-  "Designate a LINE of WOOD wall blueprints (:cost {:wood 5}) along the dragged
-   line. The sink that closes the chop-wood loop: felled wood is delivered here and
-   built into a wall. Same placement rule as build-wall-line!, only the def differs."
-  [start current]
-  (build-blueprint-line! :wood-wall start current))
-
-(defn build-door-span!
-  "Designate ONE door spanning the dragged line (start..current, clamped to a line
-   by door-span) as a BLUEPRINT, if its whole footprint is buildable. The drag's
-   length becomes the door's :size, so this is how a multi-cell gate is designated;
-   a click (zero-length drag) designates a 1x1 door."
-  [start current]
-  (let [[origin size] (door-span start current)]
+(defn build-span!
+  "Designate ONE `def-id` along the dragged line (start..current, clamped to a line
+   by line-span) as a BLUEPRINT, if its whole footprint is buildable. The drag's
+   length becomes its :size, so this is how a multi-cell gate is designated;
+   a click (zero-length drag) designates a 1x1 one. For what is built :by :span."
+  [def-id start current]
+  (let [[origin size] (line-span start current)]
     (swap! world/world
            (fn [w]
-             (if (can-place? w :door origin size)
-               (entity/add-entity w (assoc (entity/make-blueprint :door origin) :size size))
+             (if (can-place? w def-id origin size)
+               (entity/add-entity w (assoc (entity/make-blueprint def-id origin) :size size))
                w))))
   nil)
 
@@ -303,10 +300,10 @@
 
 (defn deconstruct-span!
   "Order down every building intersecting the dragged line (start..current), see
-   take-down. The shift-drag erase twin of build-door-span!; building-at is
+   take-down. The shift-drag erase twin of build-span!; building-at is
    footprint-aware, so a multi-cell building is found from any cell the line touches."
   [start current]
-  (let [[[ox oy] [w h]] (door-span start current)
+  (let [[[ox oy] [w h]] (line-span start current)
         ox (long ox) oy (long oy)
         cells (for [dy (range h) dx (range w)] [(+ ox (long dx)) (+ oy (long dy))])]
     (swap! world/world

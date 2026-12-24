@@ -129,7 +129,7 @@
   "Living colonists, in id order. A corpse is an item, not a colonist, so the
    dead drop off the bar."
   [world]
-  (remove health/dead? (entity/pawns world)))
+  (remove health/dead? (entity/colonists world)))
 
 (defn pip-color
   "Corner-pip Color for a colonist's most urgent state, or nil when nothing

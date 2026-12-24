@@ -21,12 +21,25 @@
    so no widget hardcodes a neighbour's height. Chrome and color are
    sim.ui.panel's business, likewise.
 
+   A system plugs in what it draws at the point :layer, {:id :at :draw :click!}, and
+   (draw frame) gets a map of what there is to draw with:
+     :batch :pixel :world :now-ms        now-ms is the world's own time, which stops on pause
+     :tile-size :bounds                  the cells in view
+     :font :font-small :font-title
+   :at says when, and under which camera:
+     :ground  under the world cam, on the floor: over the terrain and zones, under everybody
+     :air     under the world cam, over the bodies, but it gets dark with the world at night
+     :marks   under the world cam, over all of that, the night as well: signs for the player
+     :screen  under the UI cam: a pane, over the other widgets and under a letter. Its click!
+              gets the click before they do
+
    make-processor wraps sim.input/make-processor with one extra injected
    callback: :on-open-pause-menu (Esc -> app/enter-pause-menu!)."
   (:require
    [sim.app                             :as app]
    [sim.clock                           :as clock]
    [sim.input                           :as input]
+   [sim.plug                            :as plug]
    [sim.screens                         :as screens]
    [sim.ui-state                        :as ui]
    [sim.ui.hud                          :as hud]
@@ -48,6 +61,7 @@
    [sim.ui.detail-pane                  :as detail-pane]
    [sim.ui.zone-pane                    :as zone-pane]
    [sim.ui.inspect-panel                :as inspect-panel]
+   [sim.ui.systems]
    [sim.render.cull                     :as cull]
    [sim.render.people                   :as people]
    [sim.render.terrain-cache            :as terrain-cache]
@@ -82,6 +96,12 @@
 ;; pull it in here via the ctx map rather than re-requiring gdx (would be a
 ;; circular dep).
 
+(defn- draw-plugged!
+  "Draw what the systems have for `place`, see the namespace docstring."
+  [place frame]
+  (doseq [{:keys [at draw]} (plug/entries :layer)]
+    (when (= place at) (draw frame))))
+
 (defn draw
   "Render :play. ctx provides GL resources + world/app snapshots + tile-size."
   [{:keys [^SpriteBatch        batch
@@ -108,7 +128,10 @@
         view-rect (cull/visible-world-rect cam vw vh)
         ;; The frame's depth-sorted bodies, computed ONCE and consumed by both the
         ;; shadow sub-pass and the body pass.
-        standing (zsort/standing-entities world bounds tile-size height)]
+        standing (zsort/standing-entities world bounds tile-size height)
+        frame    {:batch batch :pixel pixel :world world :now-ms now-ms
+                  :tile-size tile-size :bounds bounds
+                  :font font :font-small (or font-small font) :font-title (or font-title font)}]
     ;; Terrain + rock fog come from the FBO cache (sim.render.terrain-cache):
     ;; repainted only where the grid changed (mining), then blitted
     ;; as ONE quad per frame at full fidelity, which retired the per-frame
@@ -133,6 +156,7 @@
     ;; Roof-area (tan) / no-roof-area (red) designation tints, so painted roof zones
     ;; read before a pawn builds or strips them.
     (roof-designation-layer/draw world batch tile-size pixel)
+    (draw-plugged! :ground frame)
     ;; Ground items stay a FLAT layer below the bodies: an item lies on the floor
     ;; and has no silhouette to occlude with (see sim.render.zsort).
     (items-layer/draw world batch tile-size bounds)
@@ -148,6 +172,7 @@
     ;; because they are still objects in the world and must dim with it (and a
     ;; puff of smoke should be lit warm by its own fire, not smeared over it).
     (particles-layer/draw world batch tile-size bounds now-ms)
+    (draw-plugged! :air frame)
     ;; Chop and deconstruct tint: a translucent marker on every tree and building that
     ;; is to come down. ABOVE the bodies, for the blueprint reason: a designation must
     ;; stay readable, and trees and walls draw over their own cells.
@@ -164,6 +189,7 @@
     (roof-shade-layer/draw world batch tile-size)
     (daynight-layer/draw world batch pixel view-rect)
     (glow-layer/draw world batch tile-size bounds)
+    (draw-plugged! :marks frame)
     ;; Selection box: world-space marker around the selected entity's tile (any
     ;; kind), reusing the 1px texture. Before the debug overlay so a debug path
     ;; still draws on top of the box.
@@ -239,6 +265,7 @@
     (environment/draw batch font font-title pixel world)
     ;; Hover inspect panel: reads (ui/hover). No-op when nothing is hovered.
     (inspect-panel/draw batch font pixel world tile-size)
+    (draw-plugged! :screen frame)
     ;; The Research tab, centered: it covers the map, so it draws over every widget
     ;; except a letter.
     (research-tab/draw batch font (or font-small font) pixel world)
@@ -260,12 +287,13 @@
     :tile-size          tile-size
     :world-fn           world-fn
     ;; UI eats the click first, in roughly topmost-widget order, and the HUD bar
-    ;; is the bottom catch-all: the input-side mirror of the draw z-order. Adding
-    ;; a widget is one entry in this `or`.
+    ;; is the bottom catch-all: the input-side mirror of the draw z-order.
     :on-ui-click        (fn [x y] (or ;; the letter dialog is MODAL: while a
                                       ;; letter is open it consumes everything
                                       (letter-dialog/click! x y tile-size)
                                       (research-tab/click! x y)
+                                      (some (fn [{:keys [click!]}] (when click! (click! x y)))
+                                            (rseq (plug/entries :layer)))
                                       (time-controls/click! x y)
                                       ;; The top-right column: overlay toggles at
                                       ;; the corner, then the alert stack under

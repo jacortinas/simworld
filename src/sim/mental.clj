@@ -193,4 +193,4 @@
                             (start-break w pawn (pick-break pawn))
                             w)))))
             world
-            (entity/pawns world))))
+            (entity/colonists world))))

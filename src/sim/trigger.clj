@@ -106,7 +106,7 @@
                           (or (not under-roof?)
                               (and (roof/roofed? world (first pos) (second pos))
                                    (not (careful? world trigger pawn))))))
-                   (entity/pawns world)))))
+                   (entity/colonists world)))))
 
 ;; --- what ------------------------------------------------------------------
 

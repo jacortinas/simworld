@@ -17,41 +17,43 @@
 
 (set! *warn-on-reflection* true)
 
-(defn reserved-targets
-  "What a job claims (reserves): entity ids and cells. :haul, :eat and :deliver claim the
-   stack they go to (:item-id) until they have taken their share of it, and :haul the cell
-   it goes to as well, so that two loads never meet on one; :construct claims its
-   blueprint (:blueprint-id) so two pawns never build the same site, and :deconstruct its
-   building, :open its container; :chop claims its tree (:tree-id) so two pawns never fell the same tree; :research claims its bench and :sleep
-   its bed; :go-to claims nothing. A :deliver does NOT claim its sites: many pawns deliver
-   to one blueprint, so over-commitment is bounded by what is already on its way
-   (sim.think's :deliveries), not by a reservation. New reservable job types extend this.
-   Returns a seq or nil."
-  [job]
-  (case (:type job)
-    (:eat :deliver)       (when-let [item-id (:item-id job)] [item-id])
-    :haul                 (filterv some? [(:item-id job) (:destination job)])
-    :construct            (when-let [bp-id (:blueprint-id job)] [bp-id])
-    :deconstruct          [(:building-id job)]
-    :open                 [(:container-id job)]
-    :chop                 (when-let [tree-id (:tree-id job)] [tree-id])
-    ;; :tend claims its PATIENT (a pawn id): one doctor per patient, and the
-    ;; tend job's write to the patient's :health stays disjoint under the
-    ;; parallel reconcile (reserve what you'll write).
-    :tend                 (when-let [patient (:patient-id job)] [patient])
-    ;; Both ends of the errand: who, and what for them. The food is claimed only until it
-    ;; is in hand (the job forgets the stack then), so others can eat from the rest of it.
-    :feed                 (filterv some? [(:patient-id job) (:item-id job)])
-    :rescue               [(:patient-id job) (:bed-id job)]
-    :downed               (when-let [bed-id (:bed-id job)] [bed-id])   ; none where they fell
-    :research             (when-let [bench-id (:bench-id job)] [bench-id])
-    :sleep                (when-let [bed-id (:bed-id job)] [bed-id])   ; none on bare ground
-    ;; :sow / :mine / :build-roof / :remove-roof reserve their CELL ([x y], not an entity
-    ;; id). claimant/claims are value-based (=), so a cell works as a target with no
-    ;; special-casing -- one miner per rock cell, one roofer/unroofer per roof cell,
-    ;; one sower per cell of a field.
-    (:sow :mine :build-roof :remove-roof) (when-let [cell (:cell job)] [cell])
-    nil))
+(defmulti reserved-targets
+  "What a job claims (reserves), as a seq of entity ids and cells, or nil: whatever it will
+   write to. One method for each type of job; a type without one claims nothing, as :go-to does."
+  (fn [job] (:type job))
+  :default nil)
+
+(defmethod reserved-targets nil [_] nil)
+
+(defn- claims-of
+  "Have jobs of `types` claim what they have under `ks`."
+  [types & ks]
+  (doseq [type types]
+    (defmethod reserved-targets type [job]
+      (seq (keep #(get job %) ks)))))
+
+;; The stack somebody goes to, until they have taken their share of it. :deliver does NOT
+;; claim its sites: many deliver to one blueprint, so over-commitment is bounded by what is
+;; already on its way (sim.think's :deliveries).
+(claims-of [:eat :deliver] :item-id)
+;; and the cell it goes to as well, so that two loads never meet on one
+(claims-of [:haul] :item-id :destination)
+(claims-of [:construct] :blueprint-id)
+(claims-of [:deconstruct] :building-id)
+(claims-of [:open] :container-id)
+(claims-of [:chop] :tree-id)
+;; One doctor to a patient: the writes to their :health stay disjoint.
+(claims-of [:tend] :patient-id)
+;; Both ends of the errand: who, and what for them. The food is claimed only until it is in
+;; hand (the job forgets the stack then), so others can eat from the rest of it.
+(claims-of [:feed] :patient-id :item-id)
+(claims-of [:rescue] :patient-id :bed-id)
+;; No bed for somebody on the ground.
+(claims-of [:downed :sleep] :bed-id)
+(claims-of [:research] :bench-id)
+;; These claim their CELL, not an entity: one miner to a rock, one roofer to a roof, one
+;; sower to a furrow. Claims are compared as values, so a cell works like an id.
+(claims-of [:sow :mine :build-roof :remove-roof] :cell)
 
 (defn- active?
   "A job that still needs its target — not done. (sim.job/done? is the public

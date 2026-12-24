@@ -1,13 +1,19 @@
 (ns sim.think
-  "The pawn think-tree: a DATA priority tree walked depth-first, first valid
-   leaf wins (RimWorld's ThinkNode_Priority model). Nodes reference predicates
-   and job-givers by KEYWORD, resolved through the `preds`/`givers` registries —
-   so the tree's structure is inert data (EDN-ready, moddable later) while the
-   behavior lives in code, exactly as RimWorld's XML references class names.
+  "What a pawn does next, RimWorld's way: a list of questions asked in order, and the first
+   that finds something for them wins.
 
-   `deliberate` is pure: (world, pawn) -> job-or-nil. A leaf JobGiver mints a
-   job (pure data); `sim.ai/redeliberate` routes it through `sim.job/assign`.
-   Adding a behavior = add a node + register one giver; the walker never changes."
+     1. a STATE they cannot help (down, breaking down): it decides alone
+     2. a REFLEX (bleeding to death, hungry, tired)
+     3. WORK, by the priorities the player gave them; colonists only
+     4. something to pass the time
+
+   Each list is plugged in piece by piece (sim.plug, the points :think/* and :work/*), here
+   by the core and elsewhere by the systems. Which of 1, 2 and 4 somebody has depends on
+   their MIND: :mind on the pawn, :colonist when it is not there. So a guest, a raider or a
+   muffalo is a pawn with a mind of its own, and a file that says what it wants.
+
+   `deliberate` is pure: (world, pawn) -> job-or-nil. A giver mints a job (plain data);
+   `sim.ai/redeliberate` routes it through `sim.job/assign`."
   (:require
    [sim.calendar    :as calendar]
    [sim.defs        :as defs]
@@ -16,6 +22,7 @@
    [sim.health      :as health]
    [sim.job         :as job]
    [sim.pathgrid    :as pathgrid]
+   [sim.plug        :as plug]
    [sim.regions     :as regions]
    [sim.research    :as research]
    [sim.reservation :as reservation]
@@ -30,7 +37,7 @@
 (set! *warn-on-reflection* true)
 
 ;; ---------------------------------------------------------------------------
-;; Predicates — (world, pawn) -> boolean. Referenced by keyword from the tree.
+;; Conditions: (world, pawn) -> boolean.
 ;; ---------------------------------------------------------------------------
 
 (defn- hungry?
@@ -65,18 +72,17 @@
         p  (long (get (pawn-priorities pawn) id 0))]
     (and (pos? p) (<= p (long (apply min on))))))
 
-(def preds
-  {::hungry?          hungry?
-   ::bleeding-out?    (fn [_world pawn] (and (health/bleeding-out? pawn) (most-urgent? pawn :patient)))
-   ::on-call?         (fn [_world pawn] (and (most-urgent? pawn :doctor) (hands? pawn)))
-   ::in-mental-break? in-mental-break?
-   ::downed?          downed?
-   ::tired?           rest/tired?})
+(defn- bleeding-out? [_world pawn]
+  (and (health/bleeding-out? pawn) (most-urgent? pawn :patient)))
+
+(defn- on-call? [_world pawn]
+  (and (most-urgent? pawn :doctor) (hands? pawn)))
 
 ;; ---------------------------------------------------------------------------
-;; Job-givers: (world, pawn, ctx) -> job-or-nil. Referenced by keyword from the
-;; tree. `ctx` is the shared per-pass view (see `context`): a giver reads claims
-;; from it and never rebuilds them, since every giver runs for every idle pawn.
+;; Job-givers: (world, pawn, ctx) -> job-or-nil. `ctx` is the shared per-pass view (see
+;; `context`): a giver reads claims from it and never rebuilds them, since every giver runs
+;; for every idle pawn. The ones that are not private are for the systems too: a guest eats
+;; and sleeps like anybody.
 ;; ---------------------------------------------------------------------------
 
 (defn- note-delivery
@@ -124,42 +130,47 @@
      :new-goals  where the pawns assigned during the pass are going
      :people, :gather-spots, :walls  delays of what an idle pawn keeps close to; the walls
                  of a ruin are none of theirs
+   and what the systems add (point :think/view), delays all.
    Each costs O(pawns), O(items), O(trees) or O(buildings) to build, so a pass over many
    idle pawns builds ONE context and calls `note-assigned` after each assignment.
    Assignment writes only a pawn's :job (and the log), so :claims, :deliveries and
    :new-goals are all it can change; the rest holds for the whole pass."
   [world]
   (let [pawns  (entity/pawns world)
+        ours   (filterv entity/ours? pawns)
         ground (delay (entity/ground world))]
-    {:claims     (reservation/claims world)
-     :deliveries (reduce note-delivery {} pawns)
-     :patients   (delay (filterv #(and (:pos %) (health/impaired? %) (health/lying? %)) pawns))
-     ;; Kept on the pawn (the bed they last lay down in), so a bed is free again when its
-     ;; owner dies or moves to another.
-     :bed-owners (delay (into {} (keep (fn [p] (when (:own-bed p) [(:own-bed p) (:id p)]))) pawns))
-     :ground     ground
-     :storage    (delay (reduce disj (zone/stockpile-cells world)
-                                (concat (:sites @ground)
-                                        (map :pos (remove #(:standable? (defs/thing (:def %)))
-                                                          (entity/trees world))))))
-     ;; the dead are left where they fell until there is a grave to bring them to
-     :loose      (delay (let [stored (zone/stockpile-cells world)]
-                          (filterv #(and (:pos %) (not (stored (:pos %))) (not= :corpse (:def %)))
-                                   (entity/items world))))
-     :obstacles  (delay (obstacles world))
-     :lain-on    (delay (into #{} (comp (filter health/lying?) (map :pos)) pawns))
-     :marked       (delay (filterv :chop? (entity/trees world)))
-     :to-harvest   (delay (farming/to-harvest world))
-     :to-sow       (delay (farming/to-sow world (:sites @ground)))
-     :to-roof      (delay (roof-plan/ready-cells world))
-     :no-roof      (delay (roof-plan/blocked-by-trees world))
-     :taken        (delay (frequencies (map #(or (peek (:path (:job %))) (:pos %)) pawns)))
-     :new-goals    #{}
-     :people       (delay (vec pawns))
-     :gather-spots (delay (filterv #(and (entity/built? %) (:gather-spot? (defs/thing (:def %))))
-                                   (entity/buildings world)))
-     :walls        (delay (filterv #(and (:blocks-path? %) (not (:found-only? (defs/thing (:def %)))))
-                                   (entity/buildings world)))}))
+    (into
+     {:claims     (reservation/claims world)
+      :deliveries (reduce note-delivery {} pawns)
+      :patients   (delay (filterv #(and (:pos %) (health/impaired? %) (health/lying? %)) ours))
+      ;; Kept on the pawn (the bed they last lay down in), so a bed is free again when its
+      ;; owner dies or moves to another.
+      :bed-owners (delay (into {} (keep (fn [p] (when (:own-bed p) [(:own-bed p) (:id p)]))) pawns))
+      :ground     ground
+      :storage    (delay (reduce disj (zone/stockpile-cells world)
+                                 (concat (:sites @ground)
+                                         (map :pos (remove #(:standable? (defs/thing (:def %)))
+                                                           (entity/trees world))))))
+      ;; the dead are left where they fell until there is a grave to bring them to
+      :loose      (delay (let [stored (zone/stockpile-cells world)]
+                           (filterv #(and (:pos %) (not (stored (:pos %))) (not= :corpse (:def %)))
+                                    (entity/items world))))
+      :obstacles  (delay (obstacles world))
+      :lain-on    (delay (into #{} (comp (filter health/lying?) (map :pos)) pawns))
+      :marked       (delay (filterv :chop? (entity/trees world)))
+      :to-harvest   (delay (farming/to-harvest world))
+      :to-sow       (delay (farming/to-sow world (:sites @ground)))
+      :to-roof      (delay (roof-plan/ready-cells world))
+      :no-roof      (delay (roof-plan/blocked-by-trees world))
+      :taken        (delay (frequencies (map #(or (peek (:path (:job %))) (:pos %)) pawns)))
+      :new-goals    #{}
+      :people       (delay ours)
+      :gather-spots (delay (filterv #(and (entity/built? %) (:gather-spot? (defs/thing (:def %))))
+                                    (entity/buildings world)))
+      :walls        (delay (filterv #(and (:blocks-path? %) (not (:found-only? (defs/thing (:def %)))))
+                                    (entity/buildings world)))}
+     (map (fn [{:keys [id view]}] [id (delay (view world))]))
+     (plug/entries :think/view))))
 
 (defn note-assigned
   "Fold `pawn`'s just-assigned job into `ctx`, so the next pawn in the pass sees
@@ -175,7 +186,7 @@
   (+ (Math/abs (- (long ax) (long bx)))
      (Math/abs (- (long ay) (long by)))))
 
-(defn- nearest-stand
+(defn nearest-stand
   "Of `cells`, all beside some job, the one for this pawn to do it from, or nil: a cell they
    can reach, then by `rank` (lower is better), then the nearest. Ground with a tree or
    furniture on it comes last, and so does a building site: two builders on each other's
@@ -194,7 +205,7 @@
   "How many cells further somebody goes for food that will spoil within half a day."
   12)
 
-(defn- food-for
+(defn food-for
   "The food that `pawn` fetches for `eater`, who may be themself, or nil: of all they can
    reserve AND reach, the nearest by Manhattan distance, give or take the def's :appeal
    (ties broken by id for determinism). Nobody eats :raw? food before they are very hungry.
@@ -217,12 +228,12 @@
          (sort-by (juxt walk :id))
          first)))
 
-(defn- give-eat
+(defn give-eat
   "Go and eat."
   [world pawn ctx]
   (some-> (food-for world pawn pawn ctx) :id job/eat))
 
-(defn- adjacent-stand-cells
+(defn adjacent-stand-cells
   "Passable cells 8-adjacent to building b's footprint (but not on it) where a
    pawn can stand to work. A wall promotes to a path blocker, so the builder must
    work from OUTSIDE; this is the set of candidate standing spots."
@@ -325,7 +336,7 @@
       (let [[bp stand] (first (sort-by (fn [[b _]] [(manhattan pos (:pos b)) (:id b)]) candidates))]
         (job/construct (:id bp) stand)))))
 
-(defn- adjacent-passable
+(defn adjacent-passable
   "Passable, in-bounds cells 8-adjacent to `cell`, to work on it from (rock is
    impassable, and a tree falls)."
   [world [x y]]
@@ -572,7 +583,7 @@
   (+ (long (:clock world 0))
      (long (first (draws world pawn :pause 1 (vec (range 62 101)))))))
 
-(defn- give-wander
+(defn give-wander
   "Nothing to do: a stroll around the colony, or around `spot`. nil right after one, which
    makes them stand about for a while, unless somebody else stands on the same cell."
   ([world pawn ctx] (give-wander world pawn ctx nil))
@@ -680,7 +691,7 @@
        (hands? d)
        (regions/reachable? world (:pos d) (:pos patient))))
 
-(defn- bed-for
+(defn bed-for
   "The bed this pawn would lie down in, or nil: their own, else the best one that is
    nobody's, and of those the nearest. It must be free and within reach."
   [world pawn ctx]
@@ -698,13 +709,13 @@
                         :id))
          first)))
 
-(defn- give-patient
+(defn give-patient
   "With a wound to dress and somebody to dress it, lie down and wait: a doctor cannot work
    on a patient who walks about. In a bed, or with none free, right here."
   [world pawn ctx]
   (when (and (health/needs-tending? pawn)
              (or (health/bleeding-out? pawn)
-                 (some #(free-doctor? world pawn %) (entity/pawns world))))
+                 (some #(free-doctor? world pawn %) (entity/colonists world))))
     (job/lie-up (:id (bed-for world pawn ctx)))))
 
 (defn- give-recover
@@ -801,7 +812,7 @@
                                         candidates))]
           (job/research (:id b) stand))))))
 
-(defn- give-sleep
+(defn give-sleep
   "Go to bed, or with no bed to go to, lie down on the ground right here."
   [world pawn ctx]
   (job/sleep (:id (bed-for world pawn ctx))))
@@ -835,98 +846,102 @@
                          (health/needs-tending? pawn)
                          (not (health/bleeding-out? pawn))
                          (nil? (reservation/claimant w id))
-                         (not-any? #(free-doctor? w pawn %) (entity/pawns w)))
+                         (not-any? #(free-doctor? w pawn %) (entity/colonists w)))
                   (entity/update-entity w id assoc :job nil :idle-until nil)
                   w)))
             world
             (get-in world [:kinds :pawn]))))
 
-(def givers
-  {::eat           give-eat
-   ::sleep         give-sleep
-   ::research      give-research
-   ::construct     give-construct
-   ::deliver       give-deliver
-   ::roof          give-roof
-   ::unroof        give-unroof
-   ::harvest       give-harvest
-   ::sow           give-sow
-   ::mine          give-mine
-   ::chop          give-chop
-   ::haul          give-haul
-   ::merge         give-merge
-   ::clear         give-clear
-   ::deconstruct   give-deconstruct
-   ::open          give-open
-   ::open-first    give-open-first
-   ::wander        give-wander
-   ::mental-break  give-mental-break
-   ::be-downed     give-be-downed
-   ::patient       give-patient
-   ::tend          give-tend
-   ::emergency-tend give-emergency-tend
-   ::feed          give-feed
-   ::rescue        give-rescue
-   ::recover       give-recover})
-
 ;; ---------------------------------------------------------------------------
-;; Reflexes + the work-priority matrix (RimWorld's Work tab).
-;;
-;; Selection is three layers of DATA: (1) REFLEXES, always-first survival behaviors
-;; that preempt work; (2) WORK TYPES, ordered groups of givers the pawn does in its
-;; own PRIORITY order (the per-pawn matrix); (3) wander, the idle fallback. This
-;; replaces the old fixed think-tree order: the WORK middle is now per-pawn data
-;; (`:work-priorities` on the pawn), so the player sets who does what.
+;; What the core plugs in. The order is RimWorld's, between the types of work and within them.
 ;; ---------------------------------------------------------------------------
 
-(def states
-  "What has a colonist wholly in its grip, in order: [pred-key giver-key]. The first that
-   holds decides ALONE, even when it finds them nothing to do: then they lie or stand
-   there, and nothing further down gets a turn. The downed do nothing at all, and somebody
-   breaking down loiters, and eats or goes to bed only when close to dropping, until
-   sim.mental ends it."
-  [[::downed?          ::be-downed]
-   [::in-mental-break? ::mental-break]])
+(def ^:const last-resort
+  "The :order of what comes after everything else, whatever a system adds."
+  10000)
 
-(def reflexes
-  "Always-first behaviors, in order: [pred-key giver-key]. They preempt all work
-   (survival before chores). RimWorld's reflex/constant think nodes. A life at stake
-   comes before food and sleep: whoever is bleeding to death lies down for the doctor,
-   and a doctor goes to them. Eating comes before sleep, however tired they are, so that
-   hunger does not get them up again."
-  [[::bleeding-out?    ::patient]
-   [::on-call?         ::emergency-tend]
-   [::hungry?          ::eat]
-   [::tired?           ::sleep]])
+;; The downed do nothing at all. Somebody breaking down loiters, and eats or goes to bed only
+;; when close to dropping, until sim.mental ends it.
+(plug/add-all! :think/state
+  [{:id :downed       :when downed?          :give give-be-downed :minds :all}
+   {:id :mental-break :when in-mental-break? :give give-mental-break}])
 
-(def work-types
-  "Ordered work types. The order is the COLUMN order, which is also the tiebreak
-   WITHIN a priority level. Each work type is a group of givers tried top-to-bottom
-   (RimWorld's WorkType -> WorkGivers). Add a work type here (then add its giver):
-   Cook slots in unchanged. All of it takes hands but what is marked :handless?.
-   The order is RimWorld's, between the types and within them. First be treated,
-   treat others, then stay in bed until healed, then what takes a moment and no skill
-   (Basic: opening things), all before building. Haulers bring
-   material to building sites too, once nothing is left lying about. Research is what is
-   left to do when all else is done, so a colony that wants to learn faster gives somebody
-   a better priority for it."
-  [{:id :patient  :label "Patient"  :givers [::patient] :handless? true}
-   {:id :doctor   :label "Doctor"   :givers [::tend ::feed ::rescue]}
-   {:id :bed-rest :label "Bed rest" :givers [::recover] :handless? true}
-   {:id :basic  :label "Basic"  :givers [::open]}
-   {:id :build  :label "Build"  :givers [::roof ::unroof ::clear ::construct ::deliver ::open-first ::deconstruct]}
-   {:id :grow   :label "Grow"   :givers [::harvest ::sow]}
-   {:id :mine   :label "Mine"   :givers [::mine]}
-   {:id :chop   :label "Plant cut" :givers [::chop]}
-   {:id :haul   :label "Haul"   :givers [::haul ::clear ::deliver ::merge]}
-   {:id :research :label "Research" :givers [::research]}])
+;; A life at stake comes before food and sleep: whoever is bleeding to death lies down for the
+;; doctor, and a doctor goes to them. Eating comes before sleep, however tired they are, so
+;; that hunger does not get them up again.
+(plug/add-all! :think/reflex
+  [{:id :bleeding :when bleeding-out? :give give-patient}
+   {:id :on-call  :when on-call?      :give give-emergency-tend}
+   {:id :eat      :when hungry?       :give give-eat}
+   {:id :sleep    :when rest/tired?   :give give-sleep}])
+
+(plug/add! :think/idle {:id :stroll :order last-resort :give give-wander})
+
+;; First be treated, treat others, then stay in bed until healed, then what takes a moment and
+;; no skill (Basic: opening things), all before building. Research is what is left to do when
+;; all else is done, so a colony that wants to learn faster gives somebody a better priority
+;; for it.
+(plug/add-all! :work/type
+  [{:id :patient  :label "Patient"  :handless? true}
+   {:id :doctor   :label "Doctor"}
+   {:id :bed-rest :label "Bed rest" :handless? true}
+   {:id :basic    :label "Basic"}
+   {:id :build    :label "Build"}
+   {:id :grow     :label "Grow"}
+   {:id :mine     :label "Mine"}
+   {:id :chop     :label "Plant cut"}
+   {:id :haul     :label "Haul"}
+   {:id :research :label "Research"}])
+
+;; Haulers bring material to building sites too, once nothing is left lying about.
+(plug/add-all! :work/giver
+  [{:id :patient     :work {:patient 10}         :give give-patient}
+   {:id :tend        :work {:doctor 10}          :give give-tend}
+   {:id :feed        :work {:doctor 20}          :give give-feed}
+   {:id :rescue      :work {:doctor 30}          :give give-rescue}
+   {:id :recover     :work {:bed-rest 10}        :give give-recover}
+   {:id :open        :work {:basic 10}           :give give-open}
+   {:id :roof        :work {:build 10}           :give give-roof}
+   {:id :unroof      :work {:build 20}           :give give-unroof}
+   {:id :clear       :work {:build 30 :haul 20}  :give give-clear}
+   {:id :construct   :work {:build 40}           :give give-construct}
+   {:id :deliver     :work {:build 50 :haul 30}  :give give-deliver}
+   {:id :open-first  :work {:build 60}           :give give-open-first}
+   {:id :deconstruct :work {:build 70}           :give give-deconstruct}
+   {:id :harvest     :work {:grow 10}            :give give-harvest}
+   {:id :sow         :work {:grow 20}            :give give-sow}
+   {:id :mine        :work {:mine 10}            :give give-mine}
+   {:id :chop        :work {:chop 10}            :give give-chop}
+   {:id :haul        :work {:haul 10}            :give give-haul}
+   {:id :merge       :work {:haul 40}            :give give-merge}
+   {:id :research    :work {:research 10}        :give give-research}])
+
+;; ---------------------------------------------------------------------------
+;; The work-priority matrix (RimWorld's Work tab).
+;; ---------------------------------------------------------------------------
+
+(defn work-types
+  "The kinds of work, {:id :label :handless?}, in the order of the columns, which also
+   decides between two of the same priority."
+  []
+  (plug/entries :work/type))
+
+(def ^:private givers
+  "() -> {work-type [give ...]}, each in the order they are asked."
+  (plug/view :work/giver
+             (fn [entries]
+               (reduce (fn [m [_ _ work-type give]] (update m work-type (fnil conj []) give))
+                       {}
+                       (sort-by (juxt first second)
+                                (for [{:keys [id work give]} entries, [work-type order] work]
+                                  [order id work-type give]))))))
 
 (def ^:const default-priority 3)   ; 1 = highest .. 4 = lowest; 0 / absent = disabled
 
 (def default-priorities
-  "Default per-pawn priorities: every work type enabled at the middle level, so an
-   un-customized pawn works in the order of `work-types`."
-  (zipmap (map :id work-types) (repeat default-priority)))
+  "() -> the priorities of somebody nobody has given any: every work type at the middle
+   level, so they work in the order of `work-types`."
+  (plug/view :work/type #(zipmap (map :id %) (repeat default-priority))))
 
 (def priority-cycle
   "Click-cycle order for a Work-tab cell: 1 (highest urgency) .. 4 (lowest), then
@@ -941,16 +956,12 @@
         idx (.indexOf ^java.util.List priority-cycle (long p))]
     (nth priority-cycle (mod (inc (max 0 idx)) (count priority-cycle)))))
 
-(def ^:private work-column
-  "work-type id -> its column index (the within-priority tiebreak)."
-  (into {} (map-indexed (fn [i wt] [(:id wt) i]) work-types)))
-
 (defn pawn-priorities
   "A pawn's work-type -> priority map, merged over the defaults. A priority of 0
    (or a work type the pawn explicitly disables) is OFF. Plain world state on the
    pawn, so it saves for free."
   [pawn]
-  (merge default-priorities (:work-priorities pawn)))
+  (merge (default-priorities) (:work-priorities pawn)))
 
 (defn sower?
   "Is there anybody who can and will sow `crop`?"
@@ -958,42 +969,49 @@
   (boolean (some #(and (not (health/downed? %))
                        (pos? (long (:grow (pawn-priorities %) 0)))
                        (farming/skilled-enough? % crop))
-                 (entity/pawns world))))
+                 (entity/colonists world))))
 
 (defn- enabled-work
   "The pawn's ENABLED work types (priority > 0) that it has the hands for, most-urgent
-   first: sorted by (priority asc, column index), so a lower priority NUMBER wins and
-   equal priorities fall back to the work-types order."
+   first: a lower priority NUMBER wins, and equal ones keep the order of work-types."
   [pawn]
   (let [prios (pawn-priorities pawn)
         hands (hands? pawn)]
-    (->> work-types
+    (->> (work-types)
          (filter #(and (pos? (long (get prios (:id %) 0)))
                        (or hands (:handless? %))))
-         (sort-by (juxt #(long (get prios (:id %))) #(work-column (:id %)))))))
+         (sort-by #(long (get prios (:id %)))))))
 
 (defn- work-job
   "First job from the pawn's enabled work types, scanned in priority order; within
-   a work type the givers are tried in their listed order. Nil when no enabled work
+   a work type the givers are tried in their order. Nil when no enabled work
    type yields a job."
   [world pawn ctx]
-  (some (fn [wt]
-          (some (fn [g] ((givers g) world pawn ctx)) (:givers wt)))
-        (enabled-work pawn)))
+  (let [givers (givers)]
+    (some (fn [{:keys [id]}]
+            (some (fn [give] (give world pawn ctx)) (givers id)))
+          (enabled-work pawn))))
+
+(defn- for-mind?
+  "Is `entry` for somebody with `mind`?"
+  [mind {:keys [minds]}]
+  (cond (nil? minds)   (= :colonist mind)
+        (= :all minds) true
+        :else          (contains? minds mind)))
 
 (defn deliberate
-  "Pure (world, pawn) -> job-or-nil. RimWorld's selection order: a STATE they cannot
-   help (see states), else REFLEXES (eat when hungry, always wins), then the highest-PRIORITY enabled WORK type that
-   yields a job (the per-pawn :work-priorities matrix, see pawn-priorities), then
-   wander. The work order is per-pawn data now, not a hardcoded tree.
+  "Pure (world, pawn) -> job-or-nil: a STATE they cannot help, which decides alone, even
+   when it has nothing for them; else a REFLEX; else, for a colonist, the highest-PRIORITY
+   enabled WORK type that yields a job; else something to pass the time.
    A caller deliberating for many pawns passes a shared `ctx` (see `context`); the
    2-arity builds a fresh one."
   ([world pawn] (deliberate world pawn (context world)))
   ([world pawn ctx]
-   (let [holds? (fn [[pred-key _]] ((preds pred-key) world pawn))
-         give   (fn [[_ giver-key]] ((givers giver-key) world pawn ctx))]
-     (if-let [state (first (filter holds? states))]
+   (let [mind   (:mind pawn :colonist)
+         holds? (fn [entry] (and (for-mind? mind entry) ((:when entry) world pawn)))
+         give   (fn [entry] ((:give entry) world pawn ctx))]
+     (if-let [state (first (filter holds? (plug/entries :think/state)))]
        (give state)
-       (or (some #(when (holds? %) (give %)) reflexes)
-           (work-job world pawn ctx)
-           (give-wander world pawn ctx))))))
+       (or (some #(when (holds? %) (give %)) (plug/entries :think/reflex))
+           (when (= :colonist mind) (work-job world pawn ctx))
+           (some #(when (for-mind? mind %) (give %)) (plug/entries :think/idle)))))))

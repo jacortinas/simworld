@@ -78,6 +78,6 @@
                        (< -20.0 (double sy) (+ (double vh) 20.0)))
               (let [nm (str (:name p "colonist"))
                     tw (panel/text-width font nm)]
-                (panel/shadow-text! batch font panel/label nm
+                (panel/shadow-text! batch font (if (entity/ours? p) panel/label panel/stranger) nm
                                     (- (double sx) (/ (double tw) 2.0))
                                     (- (double sy) 3.0))))))))))

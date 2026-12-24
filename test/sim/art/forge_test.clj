@@ -20,7 +20,7 @@
 (deftest committed-images-are-what-the-code-draws
   (testing "edit the drawing code, then (forge/build!). A little slack: antialiasing
             may round differently on another JDK."
-    (doseq [[k spec] forge/images]
+    (doseq [[k spec] (forge/images)]
       (let [^BufferedImage want (forge/image spec)
             ^BufferedImage have (ImageIO/read (io/file (forge/path k)))]
         (is (= [(.getWidth want) (.getHeight want)] [(.getWidth have) (.getHeight have)]) (name k))

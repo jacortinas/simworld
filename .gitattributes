@@ -6,3 +6,8 @@
 *.png   binary
 *.hprof binary
 *.npy   binary
+
+# The lists of systems: when two branches each add a line, keep both.
+src/sim/systems.clj     merge=union
+src/sim/ui/systems.clj  merge=union
+src/sim/art/systems.clj merge=union

@@ -203,13 +203,13 @@
 
 ;; --- ordering --------------------------------------------------------------
 
-(deftest alerts-come-back-in-registry-severity-order
+(deftest the-most-severe-alert-comes-first
   (let [w (with-entities [(pawn "Ana" {:health [cut crippling] :needs {:food 0.05}})
                           (food 1)])
-        ids (mapv :id (alerts/alerts w))]
-    (is (= (filterv (set ids) (mapv :id alerts/detectors)) ids)
-        "display order is registry order, which is severity-descending")
-    (is (every? #{:critical :warn :note} (map :severity (alerts/alerts w))))))
+        severities (map :severity (alerts/alerts w))]
+    (is (< 1 (count (distinct severities))))
+    (is (every? #{:critical :warn :note} severities))
+    (is (apply <= (map {:critical 0 :warn 1 :note 2} severities)))))
 
 (deftest every-alert-carries-a-details-tab
   (let [w (with-entities [(pawn "Ana" {:health [cut]}) (food 1)])]

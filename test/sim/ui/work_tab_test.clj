@@ -12,10 +12,10 @@
 
 (deftest panel-has-a-header-per-work-type-and-a-cell-per-pawn-x-type
   (let [{:keys [headers names cells]} (wt/panel-layout 600 pawns)]
-    (is (= (map :label think/work-types) (map :label headers)) "one header per work type")
+    (is (= (map :label (think/work-types)) (map :label headers)) "one header per work type")
     (is (= 2 (count names)) "one name row per pawn")
     (is (= [1 2] (map :pawn-id names)) "rows in pawn order")
-    (is (= (* 2 (count think/work-types)) (count cells)) "pawns x work-types cells")
+    (is (= (* 2 (count (think/work-types))) (count cells)) "pawns x work-types cells")
     (testing "each cell carries its pawn, work type, and current priority"
       (let [c (first (filter #(and (= 1 (:pawn-id %)) (= :build (:wt-id %))) cells))]
         (is (= 3 (:priority c))))

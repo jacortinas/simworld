@@ -2,8 +2,8 @@
   "Pure alert content: (world) -> [alert ...], the colony problems the player
    must be told about without hunting for them.
 
-   The sim.detail pattern, one level up: a DATA registry of DETECTORS, each a
-   pure (world, pawns) -> alert-or-nil, and one dispatcher that runs them in
+   The sim.detail pattern, one level up: DETECTORS plugged in at the point :alert, each a
+   pure (world, colonists) -> alert-or-nil, and one dispatcher that runs them in
    order. sim.ui.alert-stack is the dumb GL interpreter. Nothing here reads GL or
    ui-state, so the whole thing is headless-tested.
 
@@ -26,8 +26,7 @@
      read. Alerting it in both places would double-report the only lingering
      incident that exists.
 
-   The registry order IS the display order and is already severity-descending by
-   construction, so there is no sort. Cost is O(pawns) x 9 per frame with the
+   They are shown by severity, and within one by :order. Cost is O(pawns) x 9 per frame with the
    health fns' pristine fast paths; low-food is the one detector that walks all
    items, and if item counts ever reach the thousands it memoizes on
    (:kinds :item) identity the way sim.pathgrid memoizes on grid identity. Not
@@ -38,6 +37,7 @@
    [sim.job    :as job]
    [sim.mental :as mental]
    [sim.mood   :as mood]
+   [sim.plug   :as plug]
    [sim.research :as research]
    [sim.rest   :as rest]
    [sim.think  :as think]
@@ -198,10 +198,8 @@
 
 ;; --- registry (DATA) -------------------------------------------------------
 
-(def detectors
-  "Ordered alert detectors, severity-descending by construction. Adding an alert
-   is one entry here plus one pure fn. :tab is the details-pane tab a click on
-   the alert opens for its :pawn-id."
+;; :tab is the details-pane tab a click on the alert opens for its :pawn-id.
+(plug/add-all! :alert
   [{:id :pawn-downed   :severity :critical :tab :health :detect downed-alert}
    {:id :needs-tending :severity :critical :tab :health :detect tending-alert}
    {:id :starving      :severity :critical :tab :needs  :detect starving-alert}
@@ -214,15 +212,19 @@
    ;; not about a colonist: a click opens the Research tab instead (:pane)
    {:id :no-research   :severity :note     :pane :research :detect no-research-alert}])
 
+(def ^:private by-severity
+  "() -> the detectors, the most severe first."
+  (plug/view :alert #(vec (sort-by (comp {:critical 0 :warn 1 :note 2} :severity) %))))
+
 (defn alerts
-  "Every firing alert for `world`, in registry (severity) order. [] for a healthy
-   colony: quiet by default is the whole point of an alert stack. The pawn list
-   is queried ONCE and passed to every detector (this runs per frame)."
+  "Every firing alert for `world`, the most severe first. [] for a healthy
+   colony: quiet by default is the whole point of an alert stack. The list of colonists
+   is made ONCE and passed to every detector (this runs per frame)."
   [world]
-  (let [pawns (vec (entity/pawns world))]
+  (let [colonists (vec (entity/colonists world))]
     (into []
           (keep (fn [{:keys [id severity tab pane detect]}]
-                  (when-let [a (detect world pawns)]
+                  (when-let [a (detect world colonists)]
                     (cond-> (assoc a :id id :severity severity :tab tab)
                       pane (assoc :pane pane)))))
-          detectors)))
+          (by-severity))))
