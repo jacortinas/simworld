@@ -151,6 +151,11 @@
   (is (every? #(<= (long (tab/width %)) 248)
               (mapcat tab/wrap (for [id (defs/ids :talk) line (:lines (defs/entry :talk id)) about (:about (defs/entry :talk id))]
                                  (-> line (str/replace "{about}" about) (str/replace #"\{.\}" "Gideon"))))))
+  (testing "nor is a line of the Needs tab, whoever it is about"
+    (is (empty? (for [{:keys [mood-label]} (vals (defs/all :feeling))
+                      who ["Hassan Greaves" "a few people"]
+                      :when (and mood-label (< 248 (long (tab/width (str (str/replace mood-label "{name}" who) "  -19%")))))]
+                  [mood-label who]))))
   (is (= ["Ana and Bo talked about the weather," "   at some length."]
          (tab/wrap "Ana and Bo talked about the weather, at some length."))))
 

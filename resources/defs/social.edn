@@ -132,7 +132,7 @@
   :insulted         {:label "insults"    :opinion -15 :days 20 :most 10
                      :mood -0.05 :mood-days 2 :mood-label "Insulted by {name}"}
   :kind-words       {:label "kind words" :opinion 15  :days 20 :most 10
-                     :mood 0.05 :mood-days 2 :mood-label "Kind words from {name}"}
+                     :mood 0.05 :mood-days 2 :mood-label "Praised by {name}"}
   :struck-me        {:label "hit me"         :opinion -15 :days 10 :most 1}
   :still-angry      {:label "that fight"     :opinion -22 :days 20 :most 5}
   :cleared-the-air  {:label "fought it out"  :opinion 38  :days 20 :most 5}

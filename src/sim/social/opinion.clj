@@ -239,17 +239,17 @@
 
 (defn thoughts
   "What others have done to `pawn`'s mood, for the point :mood. Several insults are one
-   thought, which names whoever was the last."
+   thought, and it names whoever it was if it was only one."
   [world pawn]
   (let [moving (moving (:clock world 0) pawn)]
     (when (seq moving)
       (for [[[kind _] all] (sort-by (comp str key)
                                     (group-by (fn [{:keys [def kind name]}] [kind (when (:by-itself def) name)])
                                               moving))
-            :let [all   (sort-by (juxt (comp - :tick) :name) all)
-                  def   (:def (first all))
-                  names (distinct (map :name all))]]
+            :let [all  (sort-by (juxt (comp - :tick) :name) all)
+                  def  (:def (first all))
+                  who  (set (map :name all))]]
         {:id     (keyword "social" (name kind))
-         :label  (str (.replace ^String (:mood-label def) "{name}" (str (first names)))
-                      (when (next names) " and others"))
+         :label  (.replace ^String (:mood-label def) "{name}"
+                           (if (next who) "a few people" (str (first who))))
          :offset (added-up (map #(* (double (:mood def)) (double (:worth %))) all))}))))

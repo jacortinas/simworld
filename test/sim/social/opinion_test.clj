@@ -124,5 +124,5 @@
                     (entity/update-entity (:id a) opinion/remember 950 c :insulted 1.0))
         [t & more] (opinion/thoughts w (entity/entity w (:id a)))]
     (is (nil? more))
-    (is (= "Insulted by Cy and others" (:label t)))
+    (is (= "Insulted by a few people" (:label t)))
     (is (< (Math/abs (- -0.095 (double (:offset t)))) 1e-9))))
