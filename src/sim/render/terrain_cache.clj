@@ -11,7 +11,8 @@
    when terrain changed and never otherwise. On a miss the two grids are diffed
    and only the cells around each change are repainted (`dirty-rects`), so mining
    costs a small patch, not the whole map. Rock fog is a pure function of the SAME
-   grid, so it bakes into the same texture under the same key.
+   grid, so it bakes into the same texture under the same key; breaking into a sealed
+   cave uncovers cells far from the one that was dug, so the diff covers it too.
 
    TWO-CALL API (the begin/end nesting gotcha): `ensure!` re-renders on a miss
    and must run BEFORE the world batch's begin (it binds the FBO and uses its
@@ -29,8 +30,9 @@
    soft behind the things that matter. Terrain is static here; if it ever animates,
    those cells must move OFF the cached path (or the cache re-keys on the frame)."
   (:require
+   [sim.fog                   :as fog]
    [sim.render.ground         :as ground]
-   [sim.render.layers.fog     :as fog]
+   [sim.render.layers.fog     :as fog-layer]
    [sim.render.layers.rock    :as rock]
    [sim.render.layers.terrain :as terrain])
   (:import
@@ -73,12 +75,12 @@
 
 (defn dirty-rects
   "Pure: the inclusive [x0 y0 x1 y1] cell rects to repaint so a texture baked from
-   grid `old` matches grid `new`, one per changed cell, or nil when only a full
-   bake will do (no comparable old grid, or more than max-patches changes).
+   grid `old` matches grid `new`, one per cell that changed or came into view, or nil when
+   only a full bake will do (no comparable old grid, or more than max-patches changes).
 
    Each rect is the changed cell and everything within `reach`, clamped to the map.
    That is exact, not a guess: rock looks one cell out for its shape and two for
-   its dark edge (is my neighbor fogged, which asks ITS neighbors), and so do fringes
+   its dark edge (is my neighbor fogged, which asks what ITS neighbors see), and so do fringes
    (what ground does the rock beside me stand on). Nothing painted
    for a cell spills past its own border, so repainting a rect never disturbs the
    cells around it."
@@ -88,11 +90,13 @@
       (let [^Iterable ta (:tiles old)
             ^Iterable tb (:tiles new)
             ia (.iterator ta)
-            ib (.iterator tb)]
+            ib (.iterator tb)
+            ^booleans sa (fog/seen old)
+            ^booleans sb (fog/seen new)]
         (loop [i 0 rects []]
           (cond
             (not (.hasNext ib)) rects
-            (identical? (.next ia) (.next ib)) (recur (inc i) rects)
+            (and (identical? (.next ia) (.next ib)) (= (aget sa i) (aget sb i))) (recur (inc i) rects)
             (= (count rects) (long max-patches)) nil
             :else
             (let [x (rem i w) y (quot i w)]
@@ -131,7 +135,7 @@
       ;; the open cells of an inner corner.
       (terrain/draw-clutter world batch tile-size bounds)
       (rock/draw world batch tile-size bounds)
-      (fog/draw world batch tile-size pixel bounds))
+      (fog-layer/draw world batch tile-size pixel bounds))
     (.end batch)
     (.end fbo)
     (let [tex (.getColorBufferTexture fbo)]

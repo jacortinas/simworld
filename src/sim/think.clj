@@ -111,6 +111,8 @@
      :loose      delay of the items to be brought to a stockpile, ascending by id
      :obstacles  delay of blueprint-id -> the trees and items on its site
      :marked     delay of the trees to fell, ascending by id
+     :to-roof    delay of the cells to roof (sim.roof-plan/ready-cells)
+     :no-roof    delay of cell -> the tree to fell before it can be roofed
      :taken      delay of cell -> how many pawns stand there or are on their way to it
      :new-goals  where the pawns assigned during the pass are going
      :people, :gather-spots, :walls  delays of what an idle pawn keeps close to
@@ -136,6 +138,8 @@
                                    (entity/items world))))
      :obstacles  (delay (obstacles world))
      :marked       (delay (filterv :chop? (entity/trees world)))
+     :to-roof      (delay (roof-plan/ready-cells world))
+     :no-roof      (delay (roof-plan/blocked-by-trees world))
      :taken        (delay (frequencies (map #(or (peek (:path (:job %))) (:pos %)) pawns)))
      :new-goals    #{}
      :people       (delay (vec pawns))
@@ -357,37 +361,38 @@
       (let [[cell stand] (first (sort-by (fn [[c _]] [(manhattan pos c) c]) candidates))]
         (job/mine cell stand)))))
 
+(defn- roof-stand
+  "Where to roof `cell` from, or take its roof down: below it or beside it."
+  [world pawn ctx cell]
+  (nearest-stand world pawn ctx (conj (adjacent-passable world cell) cell)))
+
 (defn- give-roof
-  "Among cells that WANT a roof (auto-roof over enclosed rooms + the manual roof
-   area, not yet roofed; sim.roof-plan/pending-cells) this pawn can RESERVE and
-   REACH, pick the nearest and mint a :build-roof job standing on that cell. Nil
-   when nothing needs roofing or none is reachable, so the tree falls through.
-   RimWorld's BuildRoof WorkGiver, a Construction job."
+  "The nearest cell that wants a roof (sim.roof-plan: closed rooms and the player's roof
+   area) and would hold one, or the tree that stands in its way. RimWorld's BuildRoof
+   WorkGiver, a Construction job."
   [world pawn ctx]
-  (let [pos     (:pos pawn)
-        pending (roof-plan/pending-cells world)]
-    (when (seq pending)
-      (let [claims (:claims ctx)
-            cells  (filter #(and (reservation/reservable? claims % (:id pawn))
-                                 (regions/reachable? world pos %))
-                           pending)]
-        (when (seq cells)
-          (job/build-roof (first (sort-by (fn [c] [(manhattan pos c) c]) cells))))))))
+  (let [pos   (:pos pawn)
+        free? #(reservation/reservable? (:claims ctx) % (:id pawn))]
+    (->> @(:to-roof ctx)
+         (filter free?)
+         (sort-by (juxt #(manhattan pos %) identity))
+         (some (fn [cell]
+                 (if-let [tree (@(:no-roof ctx) cell)]
+                   (when (free? (:id tree))
+                     (some-> (chop-job world pawn ctx tree) (assoc :clears? true)))
+                   (when-let [stand (roof-stand world pawn ctx cell)]
+                     (job/build-roof cell stand))))))))
 
 (defn- give-unroof
-  "Among thin-roofed cells the player marked No-Roof (sim.roof-plan/removal-cells)
-   this pawn can RESERVE and REACH, pick the nearest and mint a :remove-roof job.
-   The teardown twin of give-roof; also a Construction job."
+  "The next roof to come down in the player's No-Roof area (sim.roof-plan/removal-cells and
+   removal-order), the nearest of those. The teardown twin of give-roof."
   [world pawn ctx]
-  (let [pos     (:pos pawn)
-        removal (roof-plan/removal-cells world)]
-    (when (seq removal)
-      (let [claims (:claims ctx)
-            cells  (filter #(and (reservation/reservable? claims % (:id pawn))
-                                 (regions/reachable? world pos %))
-                           removal)]
-        (when (seq cells)
-          (job/remove-roof (first (sort-by (fn [c] [(manhattan pos c) c]) cells))))))))
+  (->> (roof-plan/removal-cells world)
+       (filter #(reservation/reservable? (:claims ctx) % (:id pawn)))
+       (sort-by (juxt #(roof-plan/removal-order world %) #(manhattan (:pos pawn) %) identity))
+       (some (fn [cell]
+               (when-let [stand (roof-stand world pawn ctx cell)]
+                 (job/remove-roof cell stand))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Strolling. Somebody with nothing to do walks a little way, stands about, and walks

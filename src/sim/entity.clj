@@ -82,13 +82,13 @@
    (assoc (make-thing def-id pos) :carried-by nil :count (long count))))
 
 ;; Trees are passable flora: one can push through, at a price (sim.pathgrid), but not
-;; stop there (RimWorld's model: walk through, chop later). They GROW and
-;; self-seed (sim.flora) and can be felled for wood (sim.job :chop).
+;; stop there (RimWorld's model: walk through, chop later). They GROW and come up by
+;; themselves (sim.flora) and can be felled for wood (sim.job :chop).
 (defn make-flora
   "Construct flora of thing-def `def-id` (any :kind :tree def: an oak, a
    sunflower) at [x y]. Stamps :growth (runtime state, like a pawn's :job)
-   defaulting to 1.0 = MATURE, so a worldgen forest is established and choppable;
-   sim.flora sprouts saplings at a low :growth. Pure: does NOT insert.
+   defaulting to 1.0 = MATURE; what comes up wild starts low (sim.flora). Pure: does NOT
+   insert.
 
    The def-id parameter is what lets a second species exist at all: the older
    make-tree hardcoded :tree, so a sunflower was unconstructible."

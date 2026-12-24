@@ -1,11 +1,14 @@
 (ns sim.fog-test
-  "The rock-fog core: fogged? must hide only BURIED opaque rock (no open neighbor),
-   leave exposed faces and open ground visible, and -- since it is a pure function
-   of the grid -- reveal the next layer the instant a face is mined to open floor."
+  "The rock-fog core: fogged? must hide BURIED opaque rock (no open neighbor) and caves
+   sealed in it, leave exposed faces and open ground visible, and -- since it is a pure
+   function of the grid -- reveal the next layer the instant a face is mined to open floor."
   (:require
    [clojure.test :refer [deftest is testing]]
+   [sim.command :as command]
+   [sim.entity :as entity]
    [sim.tile :as tile]
-   [sim.fog  :as fog]))
+   [sim.fog  :as fog]
+   [sim.zone :as zone]))
 
 (defn- block
   "A `w`x`h` grass grid with the rectangle [x0..x1]x[y0..y1] filled with `terrain`."
@@ -61,3 +64,58 @@
   (let [g (tile/make-grid 5 5 :stone)]
     (is (not (fog/fogged? g -1 0)) "nothing to draw off-map")
     (is (not (fog/fogged? g 5 5)) "past the far edge")))
+
+(defn- drawn
+  "A grid drawn as rows of characters: # rock, % fallen rock, ~ deep water, else grass."
+  [& rows]
+  {:width (count (first rows)) :height (count rows)
+   :tiles (mapv {\# :stone \% :collapsed-rocks \~ :deep-water \. :grass} (apply str rows))})
+
+(defn- picture
+  "What the player sees of `grid`: ? where it is hidden."
+  [{:keys [width height] :as grid}]
+  (for [y (range height)]
+    (apply str (for [x (range width)] (if (fog/fogged? grid x y) \? \.)))))
+
+(deftest a-sealed-cave-is-dark-until-somebody-breaks-in
+  (let [grid (drawn "..............."
+                    ".######........"
+                    ".#..#.#........"
+                    ".#.##.#........"
+                    ".######........"
+                    "..............."
+                    "...............")]
+    (is (= ["..............."
+            "..............."
+            "..????........."
+            "..????........."
+            "..............."
+            "..............."
+            "..............."]
+           (picture grid)))
+    (is (= ["..............."
+            "..............."
+            ".....?........."
+            ".....?........."
+            "..............."
+            "..............."
+            "..............."]
+           (picture (tile/set-tile grid 1 2 :rough-stone)))
+        "all of it at once and the rock around it, but not the next cave")))
+
+(deftest the-tools-do-not-give-a-cave-away
+  (let [w {:grid (drawn "#...."
+                        ".#..."
+                        "#....")
+           :kinds (entity/empty-kinds)}]
+    (is (fog/fogged? (:grid w) 0 1))
+    (is (not (command/can-build? w [0 1])))
+    (is (command/can-build? w [2 1]))
+    (is (= #{[2 1]} (:cells (first (:zones (zone/add-stockpile w [0 1] [2 1]))))))))
+
+(deftest what-hides-and-what-does-not
+  (is (= ["????" "??.." "?..." "?..."] (picture (drawn "..##" "..##" "##.." "##..")))
+      "a gap at a corner shows nothing")
+  (is (= ["...." "...." "...." "...."] (picture (drawn "...." "~~~~" "...." "...."))) "one sees across deep water")
+  (is (= ["...." "...." "...." "...."] (picture (drawn "...." "%%%%" "%%%%" "....")))
+      "and knows what was behind the rock that fell"))

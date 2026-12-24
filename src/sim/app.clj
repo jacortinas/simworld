@@ -13,7 +13,7 @@
    the *logic* lives in the pure fn."
   (:require
    [sim.clock    :as clock]
-   [sim.tile     :as tile]
+   [sim.pathgrid :as pathgrid]
    [sim.world    :as world]
    [sim.worldgen :as worldgen])
   (:import
@@ -166,10 +166,10 @@
               (.printStackTrace t))
             (swap! app next-app-state :worldgen-failed t)))))))
 
-(defn- walkable-tiles-near-center
-  "Walkable [x y] coords in row-major order starting from map center,
-   spiraling outward. Returns a (lazy) seq."
-  [grid]
+(defn- free-tiles-near-center
+  "[x y] of every cell one can stand on, no tree in it, in row-major order starting
+   from map center, spiraling outward. Returns a (lazy) seq."
+  [{:keys [grid] :as world}]
   (let [w  (long (:width grid))
         h  (long (:height grid))
         cx (quot w 2) cy (quot h 2)]
@@ -179,21 +179,21 @@
           :let [x (+ cx dx) y (+ cy dy)]
           :when (and (= (max (Math/abs (long dx)) (Math/abs (long dy))) r)
                      (<= 0 x (dec w)) (<= 0 y (dec h))
-                     (tile/passable? (tile/tile-at grid x y)))]
+                     (pathgrid/standable? world [x y]))]
       [x y])))
 
 (defn seed-colony!
-  "Place 3 GENERATED starter colonists on walkable tiles from map center,
-   spiraling outward. Throws if fewer than 3 walkable tiles exist. A thin atom
+  "Place 3 GENERATED starter colonists on free tiles from map center,
+   spiraling outward. Throws if fewer than 3 free tiles exist. A thin atom
    wrapper over the PURE world/seed-colony: it picks the tiles, then swaps in a
    colony generated from the world's :rng-seed (set by worldgen). Each colonist is
    fully generated (name/gender/age/backstory/traits/skills); the same seed makes
    the same colony, not a global shuffle."
   []
   (let [grid  (:grid @world/world)
-        tiles (vec (take 3 (distinct (walkable-tiles-near-center grid))))]
+        tiles (vec (take 3 (distinct (free-tiles-near-center @world/world))))]
     (when (< (count tiles) 3)
-      (throw (ex-info "seed-colony!: not enough walkable tiles"
+      (throw (ex-info "seed-colony!: not enough free tiles"
                       {:grid-size [(:width grid) (:height grid)]
                        :found     (count tiles)})))
     (swap! world/world world/seed-colony (:rng-seed @world/world 0) tiles)))

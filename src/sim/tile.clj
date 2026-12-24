@@ -37,6 +37,21 @@
   [terrain-key]
   (boolean (:opaque? (terrain-info terrain-key))))
 
+(defn known?
+  "Opaque, but no secret to the colony: what fell in where people had been."
+  [terrain-key]
+  (boolean (:known? (terrain-info terrain-key))))
+
+(defn holds-roof?
+  "Does this terrain hold up the roof around it?"
+  [terrain-key]
+  (boolean (:holds-roof? (terrain-info terrain-key))))
+
+(defn fertility
+  "How well plants grow in this terrain: 1.0 in ordinary soil, 0.0 where nothing does."
+  ^double [terrain-key]
+  (double (:fertility (terrain-info terrain-key) 0.0)))
+
 (defn mineable?
   "Can this terrain be dug out: natural rock, or what fell from the roof?"
   [terrain-key]

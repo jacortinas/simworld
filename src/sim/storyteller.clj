@@ -38,6 +38,7 @@
    [sim.defs    :as defs]
    [sim.entity  :as entity]
    [sim.events  :as events]
+   [sim.fog     :as fog]
    [sim.letters :as letters]
    [sim.log     :as log]
    [sim.mood    :as mood]
@@ -110,7 +111,7 @@
 
 (defn- drop-cells
   "Every cell cargo could lie on: walkable and dry, with no building or other item on it,
-   and no mountain overhead, which nothing falls through."
+   and no mountain overhead, which nothing falls through. Not in a cave nobody has found."
   [world]
   (let [{:keys [width height] :as grid} (:grid world)
         pg    (pathgrid/for-world world)
@@ -121,6 +122,7 @@
           :when (and (pathgrid/passable? pg x y)
                      (not= :water (tile/tile-at grid x y))
                      (not (taken [x y]))
+                     (not (fog/fogged? grid x y))
                      (not= :thick (some-> (:roof-grid world) (roof/roof-at x y))))]
       [x y])))
 

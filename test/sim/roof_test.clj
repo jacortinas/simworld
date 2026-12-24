@@ -1,5 +1,5 @@
 (ns sim.roof-test
-  "The roof grid: the per-cell overhead layer that decides indoors/outdoors. The
+  "The roof grid: what is overhead, cell by cell. The
    load-bearing test is `roof-survives-mining`: roof state must DIVERGE from
    terrain (a mined-out mountain stays roofed), which is exactly why roofs are
    stored, not derived. Pure/headless, like sim.fog / sim.rooms."
@@ -39,29 +39,17 @@
       (is (nil? (roof/roof-at rg -1 0)) "out of bounds reads nil")
       (is (= rg (roof/set-roof rg 9 9 :thick)) "out-of-bounds write is ignored"))))
 
-(deftest indoors-outdoors-over-a-world
-  (testing "roofed -> indoors; open in-bounds -> outdoors; out of bounds -> neither"
-    (let [world {:grid      (tile/make-grid 3 1 :grass)
-                 :roof-grid (-> (roof/make-roof-grid 3 1)
-                                (roof/set-roof 0 0 :thick))}]
-      (is (roof/indoors?  world 0 0))
-      (is (roof/roofed?   world 0 0))
-      (is (roof/outdoors? world 1 0))
-      (is (not (roof/indoors?  world 1 0)))
-      (is (not (roof/outdoors? world 5 0)) "out of bounds is not outdoors (no cell)"))))
-
 (deftest roofed-degrades-without-a-grid
   (testing "a world with no :roof-grid reads as all-open (pre-roof world/save)"
     (let [world {:grid (tile/make-grid 2 2 :grass)}]
-      (is (not (roof/roofed? world 0 0)))
-      (is (not (roof/indoors? world 0 0))))))
+      (is (not (roof/roofed? world 0 0))))))
 
 (deftest set-roof-in-threads-the-world
   (testing "set-roof-in mutates the world's roof grid in place"
     (let [w  {:grid (tile/make-grid 2 2 :grass) :roof-grid (roof/make-roof-grid 2 2)}
           w' (roof/set-roof-in w 1 0 :thin)]
       (is (= :thin (roof/roof-at (:roof-grid w') 1 0)))
-      (is (roof/indoors? w' 1 0)))))
+      (is (roof/roofed? w' 1 0)))))
 
 (deftest ensure-grid-defaults-from-terrain-and-is-idempotent
   (testing "ensure-grid seeds :thick from rock when absent, and leaves an existing grid"
@@ -75,14 +63,12 @@
 
 (deftest roof-survives-mining
   (testing "THE invariant: mining rock to floor leaves the thick roof overhead, so a
-            dug-out mountain interior stays INDOORS. Roof state diverges from terrain;
+            dug-out mountain interior stays covered. Roof state diverges from terrain;
             this is why roofs are stored, not derived from the grid."
     (let [grid0 (-> (tile/make-grid 1 1 :grass) (tile/set-tile 0 0 :stone))
           w0    {:grid grid0 :roof-grid (roof/from-grid grid0)}]
       (is (= :thick (roof/roof-at (:roof-grid w0) 0 0)) "rock starts thick-roofed")
-      (is (roof/indoors? w0 0 0))
       ;; mine it out: terrain becomes a passable floor, but the roof is untouched
-      (let [w1 (assoc w0 :grid (tile/set-tile grid0 0 0 :gravel))]
+      (let [w1 (assoc w0 :grid (tile/set-tile grid0 0 0 :rough-stone))]
         (is (tile/passable? (tile/tile-at (:grid w1) 0 0)) "now a walkable floor")
-        (is (= :thick (roof/roof-at (:roof-grid w1) 0 0)) "roof PERSISTS over the dug-out cell")
-        (is (roof/indoors? w1 0 0) "still indoors -- a roofed mountain interior")))))
+        (is (= :thick (roof/roof-at (:roof-grid w1) 0 0)) "roof PERSISTS over the dug-out cell")))))

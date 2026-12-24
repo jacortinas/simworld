@@ -44,7 +44,7 @@
   (let [w (fall (under-roof :thin (entity/make-pawn "Ana" [4 4]) (entity/make-pawn "Bo" [5 4])
                             (entity/make-item :food [4 4] 3)))
         [ana bo] (entity/pawns w)]
-    (is (roof/outdoors? w 4 4))
+    (is (not (roof/roofed? w 4 4)))
     (is (seq (:health ana)))
     (is (nil? (:health bo)) "next to it is safe")
     (is (= [:food] (map :def (entity/items w))) "it leaves nothing to pick up")
@@ -87,7 +87,7 @@
                (command/mark-mine [4 4] [4 4] true))
         w' (nth (iterate simulation/tick (assoc w :roof-grid (roof/make-roof-grid 9 9))) 2000)]
     (is (= #{[4 4]} (:mine-cells w)))
-    (is (= :gravel (tile/tile-at (:grid w') 4 4)))
+    (is (= :rough-stone (tile/tile-at (:grid w') 4 4)))
     (is (empty? (entity/items w')) "nothing in it is of use")))
 
 (deftest system-throttles-to-the-30-tick-cadence
@@ -114,8 +114,8 @@
 (deftest a-supported-roof-never-collapses
   (testing "the collapse system is a no-op when every roof tile is supported"
     (let [w (-> (assoc (world (tile/make-grid 5 5))
-                       :roof-grid (-> (roof/make-roof-grid 5 5) (roof/set-roof 1 1 :thin)))
-                (entity/add-entity (entity/make-building [0 0])))   ; wall adjacent to [1 1]
+                       :roof-grid (-> (roof/make-roof-grid 5 5) (roof/set-roof 1 0 :thin)))
+                (entity/add-entity (entity/make-building [0 0])))   ; wall beside [1 0]
           w' (roof-collapse/roof-collapse-system (assoc w :clock 30) nil)]
-      (is (= :thin (roof/roof-at (:roof-grid w') 1 1)) "supported roof stays put")
+      (is (= :thin (roof/roof-at (:roof-grid w') 1 0)) "supported roof stays put")
       (is (empty? (log/of-type w' :roof/collapse))))))

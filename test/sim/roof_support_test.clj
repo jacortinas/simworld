@@ -1,53 +1,55 @@
 (ns sim.roof-support-test
-  "Roof support: a roof tile stands only if a holder (wall or rock = a PathGrid
-   blocker) lies within support-distance (Chebyshev). Pure spatial query, memoized
-   on PathGrid identity. Headless."
+  "Roof support: a roof stands only within 6.9 cells of a wall, a door or rock, and only
+   joined to one through other roof. Headless."
   (:require
    [clojure.test     :refer [deftest is testing use-fixtures]]
    [sim.defs         :as defs]
    [sim.entity       :as entity]
-   [sim.pathgrid     :as pathgrid]
    [sim.roof         :as roof]
    [sim.roof-support :as roof-support]
    [sim.tile         :as tile]))
 
-(use-fixtures :each
-  (fn [t]
-    (defs/load!)
-    (reset! @#'pathgrid/cache nil)
-    (reset! @#'roof-support/cache nil)
-    (t)))
+(use-fixtures :each (fn [t] (defs/load!) (t)))
 
 (defn- bare [grid]
   {:grid grid :entities {} :kinds (entity/empty-kinds)
    :roof-grid (roof/make-roof-grid (:width grid) (:height grid))})
 
-(deftest a-wall-supports-roof-within-range
-  (testing "Chebyshev distance from a wall: supported through 6, stranded at 7"
-    (let [w (entity/add-entity (bare (tile/make-grid 20 1)) (entity/make-building [0 0]))]
-      (is (roof-support/supported? w 0 0) "the wall cell itself is a holder")
-      (is (roof-support/supported? w 6 0) "6 cells away: still supported")
-      (is (not (roof-support/supported? w 7 0)) "7 cells away: out of range"))))
+(defn- roofed [world cells]
+  (reduce (fn [w [x y]] (roof/set-roof-in w x y :thin)) world cells))
 
-(deftest natural-rock-is-a-holder-too
-  (testing "an impassable :stone cell supports roof just like a wall does"
-    (let [w (bare (tile/set-tile (tile/make-grid 20 1) 10 0 :stone))]
-      (is (roof-support/supported? w 10 0) "the rock cell itself")
-      (is (roof-support/supported? w 4 0)  "6 from the rock: supported")
-      (is (not (roof-support/supported? w 3 0)) "7 from the rock: stranded"))))
+(defn- all-cells [w h] (for [y (range h) x (range w)] [x y]))
 
-(deftest open-ground-has-no-support
-  (testing "with no holder anywhere, nothing is supported"
-    (let [w (bare (tile/make-grid 10 10))]
-      (is (not (roof-support/supported? w 5 5)))
-      (is (not (roof-support/supported? w 0 0))))))
+(deftest a-holder-carries-a-circle-of-roof
+  (doseq [[what w] {"a wall" (entity/add-entity (bare (tile/make-grid 21 21)) (entity/make-building [10 10]))
+                    "a door" (entity/add-entity (bare (tile/make-grid 21 21)) (entity/make-door [10 10]))
+                    "rock"   (bare (tile/set-tile (tile/make-grid 21 21) 10 10 :stone))
+                    "fallen rock" (bare (tile/set-tile (tile/make-grid 21 21) 10 10 :collapsed-rocks))}
+          :let [falls (roof-support/unsupported-roof-cells (roofed w (all-cells 21 21)))]]
+    (testing what
+      (is (= (set (for [[x y] (all-cells 21 21)
+                        :when (< (* 6.9 6.9) (+ (* (- x 10) (- x 10)) (* (- y 10) (- y 10))))]
+                    [x y]))
+             falls))
+      (is (not-any? falls [[10 10] [16 10] [15 14]]))
+      (is (every? falls [[17 10] [15 15]])))))
 
-(deftest unsupported-roof-cells-finds-stranded-roof
-  (testing "only roof tiles with no holder in range are returned"
-    (let [w (-> (assoc (bare (tile/make-grid 20 1))
-                       :roof-grid (-> (roof/make-roof-grid 20 1)
-                                      (roof/set-roof 3 0 :thin)      ; near the wall
-                                      (roof/set-roof 15 0 :thin)))   ; far from any holder
-                (entity/add-entity (entity/make-building [0 0])))]
-      (is (= #{[15 0]} (roof-support/unsupported-roof-cells w))
-          "the near tile stands; only the far one is stranded"))))
+(deftest what-is-merely-in-the-way-holds-nothing
+  (doseq [w [(entity/add-entity (bare (tile/make-grid 9 9)) (entity/make-built :campfire [4 4]))
+             (entity/add-entity (bare (tile/make-grid 9 9)) (entity/make-blueprint :wall [4 4]))
+             (bare (tile/set-tile (tile/make-grid 9 9) 4 4 :deep-water))
+             (bare (tile/make-grid 9 9))]]
+    (is (not (roof-support/supported? w 4 5)))
+    (is (= #{[4 5]} (roof-support/unsupported-roof-cells (roofed w [[4 5]]))))))
+
+(deftest a-roof-has-to-be-joined-on
+  (let [w (entity/add-entity (bare (tile/make-grid 12 3)) (entity/make-building [0 1]))]
+    (is (roof-support/supported? w 1 1))
+    (is (not (roof-support/supported? w 1 0)) "not by a corner")
+    (is (not (roof-support/supported? w 3 1)) "not across a gap")
+    (is (roof-support/supported? (roofed w [[1 1] [2 1]]) 3 1))
+    (is (= #{[4 1] [5 1]} (roof-support/unsupported-roof-cells (roofed w [[1 1] [2 1] [4 1] [5 1]])))
+        "a loose patch falls, near a wall or not")
+    (is (= #{[1 1]} (roof-support/unsupported-roof-cells
+                     (entity/remove-entity (roofed w [[1 1]]) (first (keys (:entities w))))))
+        "and all of it when the wall goes")))

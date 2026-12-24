@@ -8,22 +8,27 @@
    That is exactly what 'a door encloses a room' means: a sealed area with a
    walk-through door is its own room, not fused with the space outside it.
 
-   Enclosure: a room is OUTDOORS if any of its cells lies on the map edge, else
-   ENCLOSED ('a building is identified'). This is the hook future per-room systems
-   read; per docs/rimworld-engine-internals.md rooms are a PREREQUISITE for
+   Enclosure: a room is ENCLOSED unless one of its cells lies on the map edge, or on the
+   shore of water too deep to cross, which is no wall. This is the hook future per-room
+   systems read; per docs/rimworld-engine-internals.md rooms are a PREREQUISITE for
    per-room temperature, not an optimization of it (temperature is per-room, never
    per-tile), so the room object reserves room for that state later.
+
+   INDOORS, the shelter signal, is RimWorld's rule: in an enclosed room with less than a
+   quarter of it open to the sky. A hole in the roof lets no cold in, a roof on posts and
+   the mouth of a cave keep none out.
 
    PURE projection of a region index (itself a pure projection of the PathGrid),
    memoized by region-index IDENTITY in a size-1 defonce atom: any building change
    yields a new region index, so a new identity recomputes and rooms CANNOT go
-   stale. Depends only on sim.regions + sim.pathgrid; NOT in the world, NOT saved.
+   stale. NOT in the world, NOT saved.
 
    Layering: PathGrid (costs) -> Regions (reachability) -> Rooms (enclosure). Each
    layer reads the one below by identity and memoizes; none writes the world."
   (:require
    [sim.pathgrid :as pathgrid]
-   [sim.regions  :as regions]))
+   [sim.regions  :as regions]
+   [sim.tile     :as tile]))
 
 (set! *warn-on-reflection* true)
 
@@ -96,10 +101,23 @@
                 (aset edges room true)))))))
     [counts edges]))
 
+(defn- open-shores!
+  "Flag in `edges` the rooms on the shore of water too deep to cross."
+  [{:keys [width height tiles]} region-index region->room ^booleans edges]
+  (let [width (long width)
+        deep  (into #{} (remove #(or (tile/passable? %) (tile/holds-roof? %))) (distinct tiles))]
+    (when (seq deep)
+      (dotimes [i (* width (long height))]
+        (when (contains? deep (nth tiles i))
+          (let [x (rem i width) y (quot i width)]
+            (doseq [[nx ny] [[(dec x) y] [(inc x) y] [x (dec y)] [x (inc y)]]]
+              (when-let [room (get region->room (regions/region-at region-index nx ny))]
+                (aset edges (int room) true)))))))))
+
 (defn- build-rooms-map
   "Assemble {room-id -> room object} from the labeling and stats. A room object:
    {:id :regions :cell-count :touches-edge? :enclosed?}. :enclosed? is the
-   negation of :touches-edge? (a room sealed off from the map edge is indoors)."
+   negation of :touches-edge?."
   [region->room ^longs counts ^booleans edges ^long n-rooms]
   (let [room->regions (reduce-kv (fn [m rid room] (update m (int room) (fnil conj #{}) rid))
                                  {} region->room)]
@@ -120,18 +138,19 @@
 (defonce ^:private cache (atom nil))     ; {:region-index ri :rooms rooms-index}
 
 (defn of-index
-  "Rooms index for a region index, memoized by IDENTITY. Shape:
+  "Rooms index for the region index of `grid`, memoized by IDENTITY. Shape:
      {:region-index ri
       :region->room {rid -> room-id}     ; normal regions only
       :rooms        {room-id -> room}
       :count        n}"
-  [region-index]
+  [region-index grid]
   (let [c @cache]
     (if (and c (identical? region-index (:region-index c)))
       (:rooms c)
       (let [{:keys [region->room count]} (label-rooms (:regions region-index)
                                                        (:portal-regions region-index))
             [counts edges] (room-stats region-index region->room count)
+            _           (open-shores! grid region-index region->room edges)
             rooms-index {:region-index region-index
                          :region->room region->room
                          :rooms        (build-rooms-map region->room counts edges count)
@@ -142,7 +161,7 @@
 (defn for-world
   "Rooms index for `world`: composes PathGrid -> regions -> rooms, each memoized."
   [world]
-  (of-index (regions/of-pathgrid (pathgrid/for-world world))))
+  (of-index (regions/of-pathgrid (pathgrid/for-world world)) (:grid world)))
 
 ;; ---------------------------------------------------------------------------
 ;; Queries
@@ -174,3 +193,44 @@
   (let [rid (room-at rooms-index x y)]
     (and (>= rid 0)
          (boolean (:enclosed? (room rooms-index rid))))))
+
+;; ---------------------------------------------------------------------------
+;; Shelter
+;; ---------------------------------------------------------------------------
+
+(defonce ^:private shelter-cache (atom nil))   ; {:rooms <rooms index> :roofs <roof cells> :ids #{room ids}}
+
+(defn- sheltered
+  "Ids of the rooms that are indoors. Memoized on the rooms and the roof grid."
+  [world]
+  (let [ri    (for-world world)
+        roofs (:cells (:roof-grid world))
+        c     @shelter-cache]
+    (if (and c (identical? ri (:rooms c)) (identical? roofs (:roofs c)))
+      (:ids c)
+      (let [room-of (:region->room ri)
+            ^ints c->r (:cell->region (:region-index ri))
+            open    (long-array (:count ri))
+            _       (dotimes [i (alength c->r)]
+                      (when-not (nth roofs i nil)
+                        (when-let [id (get room-of (long (aget c->r i)))]
+                          (aset open (int id) (inc (aget open (int id)))))))
+            ids     (into #{}
+                          (keep (fn [{:keys [id enclosed? cell-count]}]
+                                  (when (and enclosed? (< (* 4 (aget open (int id))) (long cell-count))) id)))
+                          (vals (:rooms ri)))]
+        (reset! shelter-cache {:rooms ri :roofs roofs :ids ids})
+        ids))))
+
+(defn indoors?
+  "Is (x, y) sheltered from the weather? A doorway belongs to no room, and is indoors when
+   one beside it is."
+  [world x y]
+  (let [ids  (sheltered world)
+        ri   (for-world world)
+        x    (long x) y (long y)
+        in?  (fn [x y] (contains? ids (room-at ri x y)))]
+    (and (boolean (seq ids))
+         (if (neg? (room-at ri x y))
+           (or (in? (dec x) y) (in? (inc x) y) (in? x (dec y)) (in? x (inc y)))
+           (in? x y)))))

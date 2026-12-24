@@ -9,6 +9,7 @@
    [sim.tile     :as tile]
    [sim.entity   :as entity]
    [sim.regions  :as regions]
+   [sim.roof     :as roof]
    [sim.rooms    :as rooms]))
 
 (defn- reset-caches! []
@@ -42,7 +43,7 @@
 
 (deftest open-map-is-one-outdoor-room
   (reset-caches!)
-  (let [ri (rooms/of-index (regions/of-grid (tile/make-grid 10 10)))]
+  (let [ri (rooms/for-world {:grid (tile/make-grid 10 10) :kinds (entity/empty-kinds)})]
     (is (= 1 (rooms/count-rooms ri)) "open map -> exactly one room")
     (is (= 100 (:cell-count (rooms/room ri (rooms/room-at ri 5 5)))) "every cell counted")
     (is (:touches-edge? (rooms/room ri 0)) "the open room reaches the map edge")
@@ -50,7 +51,7 @@
 
 (deftest open-multichunk-map-is-still-one-room
   (reset-caches!)
-  (let [ri (rooms/of-index (regions/of-grid (tile/make-grid 24 24)))]
+  (let [ri (rooms/for-world {:grid (tile/make-grid 24 24) :kinds (entity/empty-kinds)})]
     (is (= 4 (regions/count-regions (:region-index ri))) "4 region nodes (2x2 chunks)")
     (is (= 1 (rooms/count-rooms ri)) "but a single room: chunk seams do not cut rooms")))
 
@@ -109,8 +110,9 @@
 
 (deftest rooms-index-is-memoized-by-region-index-identity
   (reset-caches!)
-  (let [ridx (regions/of-grid (tile/make-grid 8 8))]
-    (is (identical? (rooms/of-index ridx) (rooms/of-index ridx))
+  (let [grid (tile/make-grid 8 8)
+        ridx (regions/of-grid grid)]
+    (is (identical? (rooms/of-index ridx grid) (rooms/of-index ridx grid))
         "same region index -> cached rooms index (no recompute)")))
 
 (deftest enclosure-toggles-as-a-door-becomes-a-wall
@@ -122,3 +124,36 @@
       (is (rooms/enclosed? doored 3 3) "door: enclosed")
       (is (rooms/enclosed? walled 3 3) "wall: still enclosed")
       (is (not (rooms/enclosed? opened 3 3)) "open gap: not enclosed"))))
+
+;; ---------------------------------------------------------------------------
+;; Shelter
+;; ---------------------------------------------------------------------------
+
+(def ^:private interior (for [x (range 2 5) y (range 2 5)] [x y]))
+
+(defn- roofed [world cells]
+  (reduce (fn [w [x y]] (roof/set-roof-in w x y :thin))
+          (assoc world :roof-grid (roof/make-roof-grid 7 7))
+          cells))
+
+(deftest a-house-is-indoors-when-it-has-most-of-its-roof
+  (reset-caches!)
+  (let [house (boxed-world [3 1] entity/make-door)
+        in?   (fn [w cell] (apply rooms/indoors? w cell))]
+    (is (not (in? (roofed house []) [3 3])) "a walled yard")
+    (is (not (in? (roofed house (drop 3 interior)) [3 3])) "a third of it is open")
+    (is (every? #(in? (roofed house (drop 2 interior)) %) interior)
+        "two holes in nine cells: all of it is indoors, below the holes too")
+    (is (in? (roofed house interior) [3 1]) "the doorway goes with the room")
+    (is (not (in? (roofed house interior) [0 0])))
+    (is (not (in? (roofed house interior) [9 9])) "off the map")
+    (is (not (in? (roofed (boxed-world [3 1] nil) interior) [3 3]))
+        "a wall is missing: a roof alone is no shelter")))
+
+(deftest deep-water-closes-nothing-in
+  (reset-caches!)
+  (let [lake   (reduce (fn [g [x y]] (tile/set-tile g x y :deep-water)) (tile/make-grid 7 7) box-ring)
+        world  (roofed {:grid lake :entities {} :kinds (entity/empty-kinds)} interior)]
+    (is (not (regions/reachable? world [3 3] [0 0])))
+    (is (not (rooms/enclosed? (rooms/for-world world) 3 3)) "an island is no room")
+    (is (not (rooms/indoors? world 3 3)))))

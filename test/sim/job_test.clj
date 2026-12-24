@@ -479,7 +479,7 @@
         pawn (entity/entity wf pid)]
     (is (job/complete? (:job pawn))                      "mine reaches :complete")
     (is (tile/passable? (tile/tile-at (:grid wf) rx ry)) "the rock is broken to passable floor")
-    (is (= :gravel (tile/tile-at (:grid wf) rx ry))      "leaves the :mine-floor (gravel)")
+    (is (= :rough-stone (tile/tile-at (:grid wf) rx ry)) "leaves the :mine-floor")
     (is (not (contains? (:mine-cells wf) rock))          "the cell is cleared from :mine-cells")
     (is (empty? (:mine-progress wf))                     "and so is the work done on it")
     (is (seq (log/of-type wf :job/mined))                "the dig was logged")))
