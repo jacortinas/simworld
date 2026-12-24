@@ -7,6 +7,7 @@
      :drag? false  a CLICK gesture: left-click fires (:on-click tool) [tx ty shift?]
      :drag? true   a RECTANGLE gesture: left-DRAG paints a preview rect, and
                    (:on-commit tool) [start current erase?] fires on release.
+   A tool that places a building names its def under :builds, for the build cursor.
    Either way the tool's handlers call sim.command verbs (the world-mutating
    bridge). sim.input owns the raw libGDX events plus the key->mode bindings, and
    dispatches the left-press / drag / commit / cancel through this registry.
@@ -21,6 +22,14 @@
 
 (set! *warn-on-reflection* true)
 
+(defn- place-one
+  "A CLICK tool that designates one `def-id` per click. :builds lets the build cursor
+   preview its whole footprint."
+  [def-id]
+  {:drag?    false
+   :builds   def-id
+   :on-click (fn [tx ty _shift?] (command/build! def-id tx ty))})
+
 (def by-mode
   "ui-state :mode -> tool spec. Add a placement verb by adding ONE entry here
    plus a key->mode binding in sim.input/tool-keys."
@@ -28,6 +37,7 @@
    ;; its own 1x1 wall blueprint, placed where buildable. SHIFT+drag erases.
    :build
    {:drag?     true
+    :builds    :wall
     :on-commit (fn [start current erase?]
                  (if erase?
                    (command/deconstruct-span! start current)
@@ -37,6 +47,7 @@
    ;; bill (:cost {:wood 5}); each cell is its own 1x1 blueprint. SHIFT+drag erases.
    :build-wood-wall
    {:drag?     true
+    :builds    :wood-wall
     :on-commit (fn [start current erase?]
                  (if erase?
                    (command/deconstruct-span! start current)
@@ -46,17 +57,16 @@
    ;; length becomes the door's footprint (ONE sized entity). SHIFT+drag erases.
    :build-door
    {:drag?     true
+    :builds    :door
     :on-commit (fn [start current erase?]
                  (if erase?
                    (command/deconstruct-span! start current)
                    (command/build-door-span! start current)))}
 
-   ;; A campfire is a single-cell CLICK placement (it has no line or span to
-   ;; drag): one blueprint per click, wood hauled and built like any structure.
-   :build-campfire
-   {:drag?    false
-    :on-click (fn [tx ty _shift?]
-                (command/build-campfire! tx ty))}
+   ;; No line or span to drag: one blueprint per click.
+   :build-campfire       (place-one :campfire)
+   :build-research-bench (place-one :research-bench)
+   :build-bed            (place-one :bed)
 
    ;; Chop DRAGs a marquee over trees to designate them for felling. SHIFT+drag
    ;; cancels the designation. A pawn with Chop work then fells the marked trees.

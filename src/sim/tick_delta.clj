@@ -30,6 +30,9 @@
                   so the roof-plan memo rebuilds; does NOT touch the pathgrid)
      :disj-world  drop a value from a world-level set -> update-in disj (clears a
                   mined cell from :mine-cells)
+     :tally-world add to a world-level number         -> update-in (fnil + 0). Like
+                  :tally it is COMMUTATIVE, so pawns need no reservation to add to
+                  the same one (research points, counted deeds)
 
    Three rules: (1) the DELTA's ops VECTOR is the atomic unit (a pawn's whole
    delta applies before the next pawn's), so a two-entity write lands together
@@ -61,6 +64,7 @@
 ;; same vector order and reconcile sequentially, so disjoint cells stay order-free.
 (defn set-terrain-op [cell terrain] {:op :set-terrain :cell cell :terrain terrain})
 (defn disj-world-op  [path value]   {:op :disj-world  :path path  :value value})
+(defn tally-world-op [path by]      {:op :tally-world :path path  :by by})
 ;; Roof write (the :build-roof job): set a cell's overhead-layer value (nil/:thin/
 ;; :thick). A new roof grid (roof/set-roof), so the roof-plan memo rebuilds and the
 ;; cell drops out of the pending-roof set; does NOT touch the pathgrid (roofs do
@@ -92,7 +96,7 @@
 
 (defn apply-op
   "Apply one op to the world. Entity ops route through the sim.entity chokepoint (a
-   stale id is a no-op, never an NPE); world-level ops (:set-terrain/:disj-world)
+   stale id is a no-op, never an NPE); world-level ops (:set-terrain, :disj-world...)
    write the grid / a world collection directly. A terrain write makes a NEW grid
    (tile/set-tile), so the identity-keyed pathgrid/region memos rebuild and a mined-
    out cell becomes pathable for free."
@@ -105,7 +109,8 @@
     :add         (entity/add-entity world entity)
     :set-terrain (update world :grid tile/set-tile (first cell) (second cell) terrain)
     :set-roof    (update world :roof-grid roof/set-roof (first cell) (second cell) roof)
-    :disj-world  (update-in world path (fnil disj #{}) value)))
+    :disj-world  (update-in world path (fnil disj #{}) value)
+    :tally-world (update-in world path (fnil + 0) by)))
 
 (defn apply-delta
   "Apply ONE pawn's delta: its ops IN VECTOR ORDER, then its log entries in order."

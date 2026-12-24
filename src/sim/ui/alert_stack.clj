@@ -107,8 +107,8 @@
 (defn click!
   "Offer screen click (sx,sy) to the stack. A hit selects the alert's colonist
    (when it names one), opens the tab that explains it, and centers the camera
-   on the colonist (`tile-size` converts tile to world pixels), then consumes
-   the click so it cannot become a world command. Returns true if consumed."
+   on the colonist (`tile-size` converts tile to world pixels), or opens the pane
+   the alert is about, then consumes the click so it cannot become a world command. Returns true if consumed."
   [sx sy tile-size]
   (let [w  @world/world
         as (alerts/alerts w)]
@@ -117,7 +117,9 @@
             vh    (.getHeight Gdx/graphics)
             rects (stack-rects vw vh (count as))]
         (when-let [i (hit-index rects vh sx sy)]
-          (let [{:keys [pawn-id tab]} (nth as i)]
+          (let [{:keys [pawn-id tab pane]} (nth as i)]
+            (when (and (= :research pane) (not (ui/research-tab-open?)))
+              (ui/toggle-research-tab!))
             (when pawn-id (ui/select! pawn-id))
             (when tab (ui/set-detail-tab! tab))
             (when-let [[wx wy] (and pawn-id (jump-target w pawn-id tile-size))]

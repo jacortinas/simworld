@@ -4,7 +4,7 @@
 
        mood = clamp01(base + Sum(active situational offsets) + trait shift)
 
-   SITUATIONAL thoughts are code detectors over (world, pawn) (hungry today; tired/
+   SITUATIONAL thoughts are code detectors over (world, pawn) (hungry, tired;
    bored/in-darkness/cramped-room as their remedies arrive), each a labelled mood
    nudge. MEMORY thoughts (stored on the pawn as {:def :age}, decaying) come from
    PAST events (a meal, post-break catharsis), resolved against thoughts.edn, aged
@@ -52,6 +52,8 @@
    {:id :chilled  :label "Chilled"  :offset -0.10
     :when (fn [w p] (and (cold-snap-active? w)
                          (when-let [[x y] (:pos p)] (roof/outdoors? w x y))))}
+   {:id :exhausted :label "Exhausted" :offset -0.08 :when (fn [_w p] (< (need p :rest) 0.10))}
+   {:id :tired     :label "Tired"     :offset -0.03 :when (fn [_w p] (<= 0.10 (need p :rest) 0.30))}
    ;; Pain bands (exclusive, like Starving vs Hungry): sim.health/pain is 0 for
    ;; a pristine pawn, so these cost one keyword lookup on the healthy majority.
    {:id :severe-pain :label "In severe pain" :offset -0.20

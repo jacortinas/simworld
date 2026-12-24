@@ -35,6 +35,13 @@
     (doseq [x (range n) y (range (.getHeight e))] (.setRGB back (- n 1 (int x)) (int y) (.getRGB w (int x) (int y))))
     (is (< (forge/difference e back) 1.0 (forge/difference e w)))))
 
+(deftest sleepers-close-their-eyes-and-take-their-hat-off
+  (let [bare (person/image plain :asleep)]
+    (is (< 0.0 (forge/difference bare (person/image plain :south))))
+    (is (zero? (forge/difference bare (person/image (assoc plain :face :face/stern) :asleep))) "whoever they are")
+    (doseq [hat (remove #{:hat/none} (parts :hat))]
+      (is (zero? (forge/difference bare (person/image (assoc plain :hat hat) :asleep))) (str hat)))))
+
 (deftest a-dangling-part-is-skipped
   (is (some? (person/image (assoc plain :hair :hair/no-such :coat nil :shirt :shirt/gone) :south))))
 

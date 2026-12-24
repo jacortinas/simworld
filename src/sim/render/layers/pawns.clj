@@ -8,13 +8,35 @@
    is what lets a pawn walking north pass BEHIND a tall plant instead of always
    drawing on top of the world."
   (:require
-   [sim.render.people :as people])
+   [sim.defs           :as defs]
+   [sim.entity         :as entity]
+   [sim.render.layers.buildings :as buildings]
+   [sim.render.people  :as people]
+   [sim.render.sprites :as sprites]
+   [sim.rest           :as rest])
   (:import
+   (com.badlogic.gdx.graphics Color)
    (com.badlogic.gdx.graphics.g2d SpriteBatch)))
 
 (set! *warn-on-reflection* true)
 
+(defn- draw-in-bed!
+  "`pawn` asleep in `bed`: their head on its pillow, then the bed's :cover over the rest."
+  [^SpriteBatch batch pawn bed tile-size height]
+  (let [ts      (double tile-size)
+        [x y]   (:pos bed)
+        [_ h]   (:size bed [1 1])
+        foot    [(* (double x) ts) (* ts (- (double height) (double y) (double h)))]]
+    (people/draw-tucked-in! batch pawn foot tile-size)
+    (some->> (:cover (defs/graphic (:graphic bed)))
+             (#(sprites/draw-graphic! batch % foot tile-size {:seed (buildings/variant bed)})))))
+
 (defn draw-one
-  "Blit `pawn` at its interpolated anchor, facing along its in-flight move."
-  [^SpriteBatch batch pawn tile-size height]
-  (people/draw-standing! batch pawn tile-size height))
+  "Blit `pawn` at its interpolated anchor, facing along its in-flight move; or asleep,
+   in bed or on the ground."
+  [world ^SpriteBatch batch pawn tile-size height]
+  (if (rest/asleep? pawn)
+    (if-let [bed (entity/entity world (get-in pawn [:job :bed-id]))]
+      (draw-in-bed! batch pawn bed tile-size height)
+      (people/draw-lying! batch pawn :asleep Color/WHITE tile-size height))
+    (people/draw-standing! batch pawn tile-size height)))

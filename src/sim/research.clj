@@ -1,0 +1,216 @@
+(ns sim.research
+  "What the colony knows, and how it comes to know more.
+
+   A NODE (research.edn) is one thing to learn. Colonists work on the current node at
+   a bench (sim.job :research); finishing it makes its :unlocks buildable. An IDEA is
+   the other half: something the colony did or suffered teaches one colonist enough to
+   make a node cheaper, once. Ideas belong to people, so each one is announced by a
+   letter and leaves that colonist with a good memory.
+
+   State is plain data in the world, so it saves for free:
+     {:current node-or-nil
+      :points  {node work-done}        ; kept per node, so switching loses nothing
+      :done    #{node}
+      :ideas   {node {:by name :pawn id}}
+      :deeds   {deed {pawn-id times}}}
+
+   Points and deeds are written with a world-level ADD (sim.tick-delta :tally-world):
+   many colonists may add in the same tick, and adding is safe in any order.
+
+   Ideas never read sim.log. The log is a bounded record of what happened; it must not
+   drive the game. A deed worth waiting for is counted here instead."
+  (:require
+   [clojure.string :as str]
+   [sim.defs       :as defs]
+   [sim.entity     :as entity]
+   [sim.letters    :as letters]
+   [sim.log        :as log]
+   [sim.mood       :as mood]
+   [sim.schedule   :as schedule]
+   [sim.tick-delta :as td]))
+
+(set! *warn-on-reflection* true)
+
+(def empty-state
+  "A colony that has learned nothing yet."
+  {:current nil :points {} :done #{} :ideas {} :deeds {}})
+
+(def deeds
+  "Every deed an idea can wait for. Closed on purpose: a node can only name a deed
+   that some code counts, and a test plays each one out to prove that it is.
+     :needs  thing-defs the colony must already have for the deed to be possible"
+  {:rock-mined {:needs #{}}      ; sim.job :mine, one per cell dug out
+   :exhausted  {:needs #{}}})    ; sim.rest, a colonist whose rest ran out
+
+;; --- reading ---------------------------------------------------------------
+
+(defn state [world] (:research world empty-state))
+
+(defn done? [world node] (contains? (:done (state world)) node))
+
+(defn idea
+  "Who had the idea for `node`: {:by name :pawn id}, or nil."
+  [world node]
+  (get-in (state world) [:ideas node]))
+
+(defn cost
+  "Points `node` takes in all, less the share an idea saves."
+  ^double [world node]
+  (* (double (:points (defs/research node) 0))
+     (if (idea world node) (- 1.0 (defs/rule :idea-saves)) 1.0)))
+
+(defn points
+  "Points put into `node` so far."
+  ^double [world node]
+  (double (get-in (state world) [:points node] 0.0)))
+
+(defn missing
+  "The nodes that must be finished before `node` can be started."
+  [world node]
+  (remove #(done? world %) (:requires (defs/research node))))
+
+(defn available?
+  "Can `node` be researched now?"
+  [world node]
+  (boolean (and (defs/research node)
+                (not (done? world node))
+                (empty? (missing world node)))))
+
+(defn nodes
+  "Every node id, by tier and then by name."
+  []
+  (sort-by (juxt #(:tier (defs/research %)) #(:label (defs/research %)) identity)
+           (defs/ids :research)))
+
+(defn current
+  "The node being researched, or nil. A node that has left the content reads as nil."
+  [world]
+  (let [node (:current (state world))]
+    (when (and node (available? world node)) node)))
+
+(defn locked-by
+  "The unfinished node that has to be researched before `thing` can be built, or nil
+   when nothing stands in the way."
+  [world thing]
+  (let [openers (filter #(some #{thing} (:unlocks (defs/research %))) (nodes))]
+    (when-not (some #(done? world %) openers)
+      (first openers))))
+
+(defn bench?
+  "Is `e` a finished building that research is done at?"
+  [e]
+  (and (entity/built? e)
+       (= :research (:bench-for (defs/thing (:def e))))))
+
+(defn deed-count
+  "How many times the colony has done `deed`, the dead included."
+  ^long [world deed]
+  (reduce + 0 (vals (get-in (state world) [:deeds deed]))))
+
+;; --- writing ---------------------------------------------------------------
+
+(defn choose
+  "Make `node` the one being researched, or stop researching when it is nil. A node
+   that cannot be started is ignored."
+  [world node]
+  (if (or (nil? node) (available? world node))
+    (assoc world :research (assoc (state world) :current node))
+    world))
+
+(defn work-op
+  "The op that puts `by` points of work into `node`."
+  [node by]
+  (td/tally-world-op [:research :points node] by))
+
+(defn deed-op
+  "The op that counts `deed` once for `pawn-id`."
+  [deed pawn-id]
+  (assert (contains? deeds deed) (str "Not a registered deed: " deed))
+  (td/tally-world-op [:research :deeds deed pawn-id] 1))
+
+(defn count-deed
+  "`deed-op` for a system that threads the world."
+  [world deed pawn-id]
+  (td/apply-op world (deed-op deed pawn-id)))
+
+(defn- give-idea
+  "Colonist `pawn-id` has the idea for `node`, told by letter `letter` with `params`.
+   A node takes one idea, and only while it is unfinished."
+  [world node pawn-id letter params]
+  (if (or (done? world node) (idea world node))
+    world
+    (let [who   (:name (entity/entity world pawn-id))
+          label (:label (defs/research node))]
+      (-> world
+          (assoc :research (assoc-in (state world) [:ideas node] {:by who :pawn pawn-id}))
+          (entity/update-entity pawn-id update :thoughts mood/add-thought :had-idea)
+          (letters/post {:def     letter
+                         :subject (str who ", " label)
+                         :targets [pawn-id]
+                         :params  (assoc params :name who :node label)})
+          (log/append {:type :research/idea :node node :pawn pawn-id})))))
+
+(defn bring-ideas
+  "Somebody joined: any idea their past gives them (:ideas in backstories.edn) is now
+   the colony's."
+  [world pawn-id]
+  (reduce (fn [w story]
+            (let [{:keys [title ideas]} (defs/backstory story)]
+              (reduce (fn [w node]
+                        (if (defs/research node)
+                          (give-idea w node pawn-id :idea-brought {:title title})
+                          w))
+                      w ideas)))
+          world
+          (vals (:backstory (entity/entity world pawn-id)))))
+
+(defn- thinker
+  "Whose idea it is: the living colonist who did `deed` most, the lowest id on a tie."
+  [world deed]
+  (->> (get-in (state world) [:deeds deed])
+       (filter (fn [[id _]] (entity/entity world id)))     ; the dead are gone from it
+       (sort-by (fn [[id n]] [(- (long n)) id]))
+       ffirst))
+
+(defn- have-ideas
+  "Give every idea whose deed has now been done often enough."
+  [world]
+  (reduce (fn [w node]
+            (let [{:keys [deed story] n :count} (:idea (defs/research node))]
+              (if (and deed
+                       (not (idea w node))
+                       (not (done? w node))
+                       (>= (deed-count w deed) (long n)))
+                (if-let [id (thinker w deed)]
+                  (give-idea w node id :idea
+                             {:story (letters/fill story {:name (:name (entity/entity w id))})})
+                  w)
+                w)))
+          world
+          (nodes)))
+
+(defn finish
+  "`node` is learned: its unlocks are open, and nothing is being researched if it was."
+  [world node]
+  (let [{:keys [label unlocks]} (defs/research node)
+        r (state world)]
+    (-> world
+        (assoc :research (cond-> (update r :done conj node)
+                           (= node (:current r)) (assoc :current nil)))
+        (letters/post {:def     :research-done
+                       :subject label
+                       :params  {:node  label
+                                 :opens (str/join ", " (map defs/thing-label unlocks))}})
+        (log/append {:type :research/done :node node}))))
+
+(defn research-system
+  "Normal band, after the jobs: finish the current node once its work is in, and every
+   rare interval see whether anybody has earned an idea."
+  [world _due]
+  (let [node  (current world)
+        world (if (and node (>= (points world node) (cost world node)))
+                (finish world node)
+                world)]
+    (if (zero? (mod (long (:clock world 0)) (long (:rare schedule/bands))))
+      (have-ideas world)
+      world)))

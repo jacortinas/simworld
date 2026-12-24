@@ -1,0 +1,4 @@
+;; Single tuning numbers that belong to no one thing -- loaded by sim.defs into
+;; (:rule db), read with (defs/rule :id). Content, not code.
+{:idea-saves   {:value 0.3}    ; an idea takes this share off a research node, once
+ :ground-sleep {:value 0.6}}   ; :sleep-quality of the bare ground (a bed is 1.0)

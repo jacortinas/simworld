@@ -21,7 +21,7 @@
   "The entity ids a job claims (reserves). :haul, :eat and :deliver claim their
    carried item (:item-id); :construct claims its blueprint (:blueprint-id) so two
    pawns never build the same site; :chop claims its tree (:tree-id) so two pawns
-   never fell the same tree; :go-to claims nothing (cell/destination reservations
+   never fell the same tree; :research claims its bench and :sleep its bed; :go-to claims nothing (cell/destination reservations
    are out of scope). A :deliver claims only the item, NOT the blueprint: many
    pawns deliver to one blueprint, so over-commitment to the site is bounded by the
    give-deliver in-flight cap, not by a reservation. New reservable job types extend
@@ -35,6 +35,8 @@
     ;; tend job's write to the patient's :health stays disjoint under the
     ;; parallel reconcile (reserve what you'll write).
     :tend                 (when-let [patient (:patient-id job)] [patient])
+    :research             (when-let [bench-id (:bench-id job)] [bench-id])
+    :sleep                (when-let [bed-id (:bed-id job)] [bed-id])   ; none on bare ground
     ;; :mine / :build-roof / :remove-roof reserve their CELL ([x y], not an entity
     ;; id). claimant/claims are value-based (=), so a cell works as a target with no
     ;; special-casing -- one miner per rock cell, one roofer/unroofer per roof cell.

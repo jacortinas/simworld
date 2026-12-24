@@ -184,9 +184,21 @@
   (:work-tab-open? @ui-state))
 
 (defn toggle-work-tab!
-  "Flip the Work tab open/closed. Returns the new boolean."
+  "Flip the Work tab open/closed; opening it closes the Research tab. Returns the new
+   boolean."
   []
-  (:work-tab-open? (swap! ui-state update :work-tab-open? not)))
+  (:work-tab-open? (swap! ui-state #(-> % (update :work-tab-open? not) (assoc :research-tab-open? false)))))
+
+(defn research-tab-open?
+  "Is the Research tab showing? View state; defaults false."
+  []
+  (boolean (:research-tab-open? @ui-state)))
+
+(defn toggle-research-tab!
+  "Flip the Research tab open/closed; opening it closes the Work tab. Returns the new
+   boolean."
+  []
+  (:research-tab-open? (swap! ui-state #(-> % (update :research-tab-open? not) (assoc :work-tab-open? false)))))
 
 (defn open-letter
   "Id of the letter currently open in the letter dialog, or nil. View state:

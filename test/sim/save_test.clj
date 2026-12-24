@@ -10,6 +10,7 @@
   (:require
    [clojure.test :refer [deftest is testing]]
    [sim.entity   :as entity]
+   [sim.research :as research]
    [sim.save     :as save]
    [sim.world    :as world]
    [sim.zone     :as zone]))
@@ -66,3 +67,22 @@
         (let [loaded (save/load! "old")]
           (is (= (inc max-id) (:next-entity-id loaded))
               "absent key defaults to (inc max-entity-id) on load"))))))
+
+(deftest old-save-without-research-keeps-its-stone-walls
+  (testing "a colony from before research and sleep is not locked out of what it was
+            building, and its worn-out colonists do not all collapse on the first tick"
+    (let [w (-> (world/initial-world {:width 8 :height 8})
+                (entity/add-entity (assoc-in (entity/make-pawn "Ada" [1 1]) [:needs :rest] 0.0))
+                (dissoc :research))]
+      (binding [save/*save-dir* (temp-dir)]
+        (save/save! w "before-research")
+        (let [loaded (save/load! "before-research")]
+          (is (nil? (research/locked-by loaded :wall)))
+          (is (= :carpentry (research/locked-by loaded :bed)))
+          (is (= 1.0 (get-in (first (entity/pawns loaded)) [:needs :rest]))))
+        (testing "a newer save is left alone"
+          (save/save! (-> w (assoc :research (assoc research/empty-state :points {:carpentry 12.5}))) "new")
+          (let [loaded (save/load! "new")]
+            (is (= 12.5 (research/points loaded :carpentry)))
+            (is (= :stonework (research/locked-by loaded :wall)))
+            (is (= 0.0 (get-in (first (entity/pawns loaded)) [:needs :rest])))))))))

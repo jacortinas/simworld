@@ -28,7 +28,7 @@
         h  (long height)]
     (doseq [e standing]
       (case (:kind e)
-        :pawn     (pawns/draw-one batch e ts h)
+        :pawn     (pawns/draw-one world batch e ts h)
         :tree     (flora/draw-one batch e ts h)
         :building (buildings/draw-one world batch e ts h now-ms)
         (items/draw-one batch e ts h)))))

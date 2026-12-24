@@ -104,7 +104,13 @@
   (when-let [s (if (string? view) view (:shape view))]
     (< (.getMaxY (.getBounds2D (ink/area s))) 68.0)))
 
-(defn- draw-facing! [g look facing]
+(def ^:private asleep
+  "The face of anybody asleep, whatever their own is like."
+  {:marks [[:line "M50 45 Q55 49 60 45" 2.6 0.85] [:line "M68 45 Q73 49 78 45" 2.6 0.85]
+           [:line "M51 38 Q55 37 59 39" 2.2 0.5] [:line "M69 39 Q73 37 77 38" 2.2 0.5]
+           [:line "M66 49 Q68 53 64 54" 2.2 0.34] [:line "M60 60 Q64 62 68 60" 2.4 0.45]]})
+
+(defn- draw-facing! [g look facing face]
   (let [widths (:widths (part look :body) [24 20 20])
         body   (body-outline widths facing 0 0)
         skin   (rgb look :skin)
@@ -127,7 +133,7 @@
                  #(ink/fill! g (ink/oval 64 63 22 10) ink/shade 0.28))
     (drawn! g (get (part look :head) (if (= :north facing) :south facing)) skin nil)
     (when-not (= :north facing)
-      (drawn! g (view :face) skin nil)
+      (drawn! g (or face (view :face)) skin nil)
       (drawn! g (view :beard) hair nil))
     (drawn! g (view :hair) hair (if (and under (= :north facing) (short-hair? (view :hair)))
                                   (ink/both under nape)
@@ -135,7 +141,8 @@
     (drawn! g (get hat facing) (rgb look :hat-color) nil)))
 
 (defn image
-  "The composed `look` facing :south, :east, :north or :west (:east mirrored)."
+  "The composed `look` facing :south, :east, :north or :west (:east mirrored), or
+   :asleep: from the front, eyes closed and hat off."
   ^BufferedImage [look facing]
   (ink/render width height
               (fn [^Graphics2D g]
@@ -143,5 +150,8 @@
                   (.translate g (double width) 0.0)
                   (.scale g -1.0 1.0))
                 (.translate g 0.0 (double lift))
-                (draw-facing! g look (if (= :west facing) :east facing)))
+                (case facing
+                  :asleep (draw-facing! g (dissoc look :hat) :south asleep)
+                  :west   (draw-facing! g look :east nil)
+                  (draw-facing! g look facing nil)))
               px-per-unit))

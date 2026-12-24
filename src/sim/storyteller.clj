@@ -31,6 +31,7 @@
    [sim.letters :as letters]
    [sim.log     :as log]
    [sim.pawngen :as pawngen]
+   [sim.research :as research]
    [sim.rng     :as rng]
    [sim.roof    :as roof]
    [sim.tile    :as tile]))
@@ -136,6 +137,7 @@
             pid       (dec (long (:next-entity-id world')))]
         (-> world'
             (letters/post {:def :wanderer-joins :subject (:name p) :targets [pid]})
+            (research/bring-ideas pid)
             (log/append {:type :incident/wanderer-joins :name (:name p) :at cell}))))))
 
 (defn- fire-resource-drop

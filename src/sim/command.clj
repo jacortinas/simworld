@@ -9,10 +9,12 @@
   (:require
    [sim.world    :as world]
    [sim.ui-state :as ui]
+   [sim.defs     :as defs]
    [sim.entity   :as entity]
    [sim.inspect  :as inspect]
    [sim.job      :as job]
    [sim.letters  :as letters]
+   [sim.research :as research]
    [sim.think    :as think]
    [sim.tile     :as tile]
    [sim.zone     :as zone]))
@@ -41,8 +43,8 @@
   "True if a building of footprint `size` ([w h], default [1 1]) anchored at
    origin [ox oy] may be placed: EVERY footprint cell is in-bounds, on passable
    terrain, free of pawns, and free of existing buildings. The rule is
-   independent of WHAT is placed (walls and doors share it), so it is the single
-   predicate the build cursor and every build-* command read. Pure."
+   independent of WHAT is placed (walls and doors share it); can-place? adds whether
+   the colony knows how. Pure."
   ([world origin] (can-build? world origin [1 1]))
   ([world [ox oy] [w h]]
    (let [grid (:grid world)
@@ -119,43 +121,35 @@
   (swap! world/world zone/remove-cells start current)
   nil)
 
-(defn- place-building!
-  "Shared placement: add `(make-fn [tx ty])` at the cell if can-build?. The
-   world-side of every build tool; sim.input handles the click and cursor. The
-   constructor is the only thing that varies between walls and doors (and the
-   future build menu just supplies a different one)."
-  [tx ty make-fn]
+(defn can-place?
+  "May the player put `def-id` at `origin`: does the colony know how to build it (see
+   sim.research/locked-by), and is every cell of its footprint free? `size` defaults to
+   the def's own :size. What the build cursor shows and every build command obeys."
+  ([world def-id origin] (can-place? world def-id origin (:size (defs/thing def-id) [1 1])))
+  ([world def-id origin size]
+   (and (nil? (research/locked-by world def-id))
+        (can-build? world origin size))))
+
+(defn build!
+  "Designate one `def-id` at tile [tx ty], if can-place?: a BLUEPRINT that colonists
+   bring material to and then build. Until it is built it neither blocks paths nor acts
+   as a portal."
+  [def-id tx ty]
   (swap! world/world
          (fn [w]
-           (if (can-build? w [tx ty])
-             (entity/add-entity w (make-fn [tx ty]))
+           (if (can-place? w def-id [tx ty])
+             (entity/add-entity w (entity/make-blueprint def-id [tx ty]))
              w)))
   nil)
 
-(defn build-wall!
-  "Designate a wall at tile [tx ty]: place a wall BLUEPRINT (a pawn hauls the
-   material bill and constructs it), if can-build?. RimWorld's build-as-
-   designation, not the old instant god-mode wall."
-  [tx ty]
-  (place-building! tx ty #(entity/make-blueprint :wall %)))
-
-(defn build-door!
-  "Designate a 1x1 door at tile [tx ty]: place a door BLUEPRINT, if can-build?.
-   The ghost neither blocks paths nor acts as a portal until it is built."
-  [tx ty]
-  (place-building! tx ty #(entity/make-blueprint :door %)))
-
-(defn build-campfire!
-  "Designate a campfire at tile [tx ty]: place a campfire BLUEPRINT, if
-   can-build?. The first light-emitting structure (its :light def key drives the
-   render glow pass), built the ordinary way: wood hauled, then constructed."
-  [tx ty]
-  (place-building! tx ty #(entity/make-blueprint :campfire %)))
+(defn build-wall!     "Designate a stone wall. See build!."  [tx ty] (build! :wall tx ty))
+(defn build-door!     "Designate a 1x1 door. See build!."    [tx ty] (build! :door tx ty))
+(defn build-campfire! "Designate a campfire. See build!."    [tx ty] (build! :campfire tx ty))
 
 (defn- build-blueprint-line!
   "Swap in a LINE of blueprints of buildable `def-id` along the dragged line
    (start..current, clamped to a dominant-axis line by door-span). Each cell becomes
-   its OWN 1x1 blueprint, placed only where can-build? holds, so dragging across an
+   its OWN 1x1 blueprint, placed only where can-place? holds, so dragging across an
    obstacle fills the buildable cells and silently skips the rest. A click (zero-
    length drag) designates one. Shared by the stone-wall and wood-wall tools, which
    differ ONLY in def-id (the material bill rides the def's :cost)."
@@ -166,7 +160,7 @@
     (swap! world/world
            (fn [wd]
              (reduce (fn [wd' cell]
-                       (if (can-build? wd' cell)
+                       (if (can-place? wd' def-id cell)
                          (entity/add-entity wd' (entity/make-blueprint def-id cell))
                          wd'))
                      wd
@@ -195,7 +189,7 @@
   (let [[origin size] (door-span start current)]
     (swap! world/world
            (fn [w]
-             (if (can-build? w origin size)
+             (if (can-place? w :door origin size)
                (entity/add-entity w (assoc (entity/make-blueprint :door origin) :size size))
                w))))
   nil)
@@ -368,4 +362,10 @@
   (swap! world/world letters/dismiss id)
   (when (= id (ui/open-letter))
     (ui/set-open-letter! nil))
+  nil)
+
+(defn toggle-research!
+  "Research `node` from now on, or stop if it is already the one being researched."
+  [node]
+  (swap! world/world #(research/choose % (when-not (= node (research/current %)) node)))
   nil)

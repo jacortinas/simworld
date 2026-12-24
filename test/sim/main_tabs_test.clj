@@ -13,7 +13,7 @@
     (is (fn? (:open? t)) (str (:id t) " has an open? predicate"))
     (is (fn? (:on-click t)) (str (:id t) " has a click verb")))
   (is (= (count tabs/tabs) (count (set (map :id tabs/tabs)))) "ids unique")
-  (is (= [:architect :work :menu] (mapv :id tabs/tabs))
+  (is (= [:architect :work :research :menu] (mapv :id tabs/tabs))
       "order is the display order and Architect leads, RimWorld-style"))
 
 (deftest row-sits-centered-on-the-hud-bar

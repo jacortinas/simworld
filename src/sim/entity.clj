@@ -366,6 +366,17 @@
     (apply update-in world [:entities id] f args)
     world))
 
+(defn drop-carried
+  "Pawn `id` lets go of whatever it carries, onto the cell it stands on: the clean way
+   to interrupt a haul, so the item is left behind rather than orphaned."
+  [world id]
+  (let [{:keys [carrying pos]} (entity world id)]
+    (if carrying
+      (-> world
+          (update-entity carrying assoc :carried-by nil :pos pos)
+          (update-entity id assoc :carrying nil))
+      world)))
+
 (defn move-entity
   "Set the position of an entity to [x y]."
   [world id pos]

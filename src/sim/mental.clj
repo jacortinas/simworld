@@ -18,6 +18,7 @@
    [sim.letters  :as letters]
    [sim.log      :as log]
    [sim.mood     :as mood]
+   [sim.rest     :as rest]
    [sim.rng      :as rng]
    [sim.schedule :as schedule]))
 
@@ -93,13 +94,9 @@
    clears the job, sets :mental-state, and logs the start. The cleared job releases
    any reservation automatically (reservations are derived)."
   [world pawn break]
-  (let [pid   (:id pawn)
-        world (if-let [item-id (:carrying pawn)]
-                (-> world
-                    (entity/update-entity item-id assoc :carried-by nil :pos (:pos pawn))
-                    (entity/update-entity pid assoc :carrying nil))
-                world)]
+  (let [pid (:id pawn)]
     (-> world
+        (entity/drop-carried pid)
         (entity/update-entity pid assoc
                               :mental-state {:id (:id break) :rare-left (:duration-rare break)}
                               :job nil)
@@ -137,6 +134,7 @@
                     (cond
                       (nil? pawn)            w
                       (:mental-state pawn)   (tick-break w id)
+                      (rest/asleep? pawn)    w          ; nobody breaks down in their sleep
                       (should-break? w pawn) (start-break w pawn (pick-break pawn))
                       :else                  w))
                   w)))

@@ -1,6 +1,7 @@
 (ns sim.render.graphic-test
   (:require
    [clojure.test :refer [deftest is testing]]
+   [sim.defs :as defs]
    [sim.render.graphic :as graphic]))
 
 (deftest facing-for-derives-direction-from-move
@@ -56,3 +57,19 @@
            (graphic/draw-rect {:draw-size [2 2] :draw-offset [-0.5 0]} [64 96] 32))))
   (testing "scale shrinks about the middle of the foot: a sapling stays planted"
     (is (= [72.0 96.0 16.0 32.0] (graphic/draw-rect {:draw-size [1 2]} [64 96] 32 0.5)))))
+
+(deftest a-whole-picture-is-drawn-once-from-its-bottom-left
+  (is (= [[3 5] [4 5] [3 6] [4 6]] (graphic/cells-to-draw {} [3 5] [2 2])) "tiled over every cell")
+  (is (= [[3 6]] (graphic/cells-to-draw {:whole? true} [3 5] [2 2])) "y grows down the screen")
+  (is (= [[3 5]] (graphic/cells-to-draw nil [3 5] [1 1])) "missing art is a plain cell"))
+
+(deftest a-whole-picture-covers-exactly-its-building
+  (doseq [k (defs/ids :thing)
+          :let [{:keys [size graphic]} (defs/thing k) gr (defs/graphic graphic)]]
+    (when (> (apply * (or size [1 1])) 1)
+      (is (:whole? gr) (str k " is bigger than a cell, so its art should say how to cover it")))
+    (when (:whole? gr)
+      (is (= (or size [1 1]) (:draw-size gr)) (str k)))
+    (when-let [cover (:cover gr)]
+      (is (= (select-keys gr [:draw-size :grid :pick]) (select-keys (defs/graphic cover) [:draw-size :grid :pick]))
+          (str k "'s cover has the same variants in the same place")))))

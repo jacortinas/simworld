@@ -63,7 +63,9 @@ namespaces (the directory rename happened early, never use `colony.*`).
   (a) OBJECTS: `sim.art.things` draws, `sim.art.forge` builds `graphics/*.png`
   (committed; a test fails when they are stale). A graphic def's `:grid` + `:pick`
   chooses the cell: `:seed` by position, `:links` by joined neighbours
-  (`sim.render.walls`), `:stack` by count, `:time` for animation.
+  (`sim.render.walls`), `:stack` by count, `:time` for animation. `:whole?` is one
+  picture over a building's whole footprint (bench, bed); `:cover` names the graphic
+  drawn over a bed's sleeper.
   (c) MOUNTAINS: `sim.render.rock` computes rock pixels from the map itself (blur
   the rock cells, cut at a threshold), so staircases of cells become slopes and no
   stretch repeats. Baked with the ground; `ground/surface` paints open ground under it.
@@ -340,6 +342,26 @@ namespaces (the directory rename happened early, never use `colony.*`).
   (b) icons: `sim.art.things/icons`, one `graphics/icon-*.png` each.
   Search + a top-right settings gear were folded into the Menu tab /
   parked (search needs a text-input widget).
+
+- **Research and sleep (the first two nodes of the tree).** THE RULE: no filler.
+  Every node in `research.edn` unlocks something real, so a new system arrives as a
+  node; `sim.research-checks` proves the tree is sound (a building nobody can ever
+  unlock, a loop, an idea that waits for a deed nothing counts) and the suite runs it.
+  A building is buildable from the start (`:from-start?` in `things.edn`) or some
+  node's `:unlocks` names it. `command/can-place?` is the ONE enforcement point; the
+  build menu only shows it (dimmed, "research Stonework first"). State is plain saved
+  data in `(:research world)`. Work is done at a bench (`:bench-for :research`; the
+  bench is the reservation target, so one seat) by the `:research` work type.
+  IDEAS: a deed the colony did or suffered (`research/deeds`, counted by
+  `research/deed-op`, never read from `sim.log`) or a backstory's `:ideas` takes 30%
+  off one node, once. An idea belongs to a colonist: a letter and a `:had-idea` memory.
+  SLEEP (`sim.rest`): tired by day, or merely not fresh after dark, a colonist takes a
+  free bed; with none they work until rest hits 0 and drop where they stand, which is
+  Carpentry's deed. The place's `:sleep-quality` sets both how fast one rests and how
+  rested one can get (bare ground is `:ground-sleep` in `rules.edn`). Reflex order in
+  `sim.think`: downed, breaking, exhausted, hungry, tired.
+  Points and deeds are written with the `:tally-world` op: adding commutes, so many
+  pawns may add in one tick with no reservation.
 
 - **One world atom.** `defonce`'d in `sim.world`. Survives REPL reload,
   recompile code, world state persists. The whole REPL-driven workflow
@@ -939,8 +961,14 @@ old compiled loop body until `start!` respawns it.
   octave tint), `blend-edges` (grid-space compass; each renderer maps it to its
   own y-direction), `clutter-at` (seeded 0-2 decals/cell). Headless-tested.
 - `src/sim/ui/main_tabs.clj`: the bottom main-tab registry (Architect/Work/
-  Menu) on the HUD bar; `sim.ui.build-menu` is its Architect flyout,
+  Research/Menu) on the HUD bar; `sim.ui.build-menu` is its Architect flyout,
   `sim.ui.work-tab` its Work pane.
+- `src/sim/research.clj` + `research_checks.clj`: what the colony knows, ideas, deeds,
+  `locked-by`, and the whole-tree rules. Content: `research.edn` (nodes), `tiers.edn`
+  (the question each tier asks), `rules.edn` (single tuning numbers, `defs/rule`).
+  `src/sim/ui/research_tab.clj` is the tab: pure `tiers`/`layout`, GL `draw`/`click!`.
+- `src/sim/rest.clj`: who is tired, asleep or spent, what a bed gives, and
+  `run-out-system`. Choosing a bed is `think/give-sleep`; sleeping is the `:sleep` job.
 - `src/sim/calendar.clj`: PURE sim-time calendar (30000 ticks/day; `day-fraction`
   `hour`/`day`/`night?`); consumed by the day/night tint and (Phase C) the HUD.
 - `src/sim/render/zsort.clj`: PURE y-sort core (`standing?`/`sort-key`/

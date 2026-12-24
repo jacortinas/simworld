@@ -72,6 +72,8 @@ their stored look.
    `:fills? true` only for art meant to touch its cell's edges.
 3. A line in `graphics.edn` with the same `:grid` and a `:pick`: `:seed` (varies by
    place), `:links` (joins neighbours, always `[4 4]`), `:stack` (one, few, pile),
-   `:time` (animation).
+   `:time` (animation). Furniture bigger than one cell is one picture over its whole
+   footprint: `:whole? true`. A bed also names its blanket under `:cover`, which is
+   drawn over whoever sleeps in it.
 
 Prefer more variants of what is on screen most over more kinds of things.

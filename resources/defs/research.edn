@@ -1,0 +1,27 @@
+;; Research nodes -- loaded by sim.defs into (:research db). Content, not code.
+;;
+;; THE RULE: no filler. Every node unlocks something real; "+10% speed" is not a node.
+;; sim.research-checks holds the other rules, and a test runs them over this file.
+;;
+;;   :tier      which question the node helps answer (tiers.edn)
+;;   :points    work to learn it: one point per tick for a colonist of average skill,
+;;              so 12000 is about ten hours at the bench
+;;   :requires  nodes that must be finished first
+;;   :unlocks   the thing-defs that become buildable
+;;   :idea      something the colony does or suffers that makes the node cheaper, once
+;;              (by :idea-saves in rules.edn):
+;;     :deed    what is counted (sim.research/deeds)
+;;     :count   how many times it must happen
+;;     :hint    what the Research tab tells the player; {count} is filled in
+;;     :story   what the letter says when it lands; {name} is whoever did the most
+;; A backstory can carry an idea too: see :ideas in backstories.edn.
+{:stonework {:label "Stonework" :tier 1 :points 12000
+             :unlocks [:wall]
+             :idea {:deed  :rock-mined :count 20
+                    :hint  "Dig out {count} rock"
+                    :story "{name} has swung a pick at enough rock to see how it wants to split."}}
+ :carpentry {:label "Carpentry" :tier 1 :points 12000
+             :unlocks [:bed]
+             :idea {:deed  :exhausted :count 1
+                    :hint  "Somebody works until they drop"
+                    :story "{name} worked until there was nothing left, slept where they fell, and woke up thinking about a proper bed."}}}

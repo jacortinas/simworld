@@ -57,3 +57,12 @@
   (is (true? (ui/debug-regions?)))
   (is (true? (ui/toggle-debug-pathgrid?)) "independent flag toggles on from false")
   (is (false? (ui/toggle-debug-pathgrid?)) "toggles back off"))
+
+(deftest work-and-research-share-the-screen-one-at-a-time
+  (is (not (ui/research-tab-open?)))
+  (is (true? (ui/toggle-work-tab!)))
+  (is (true? (ui/toggle-research-tab!)))
+  (is (not (ui/work-tab-open?)) "opening one closes the other")
+  (is (true? (ui/toggle-work-tab!)))
+  (is (not (ui/research-tab-open?)))
+  (is (false? (ui/toggle-work-tab!))))

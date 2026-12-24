@@ -169,3 +169,10 @@
           (is (every? #(empty? (sealed %)) runs) "nobody is ever inside a wall")
           (is (= [[3 1]] (map :pos (built (last runs))))
               "and the wall still goes up once the site is clear"))))))
+
+(deftest tally-world-op-adds-up-whatever-the-order
+  (let [ops [(td/tally-world-op [:research :points :a] 1.5)
+             (td/tally-world-op [:research :points :a] 2.0)
+             (td/tally-world-op [:research :points :b] 1)]]
+    (is (= {:research {:points {:a 3.5 :b 1}}} (reduce td/apply-op {} ops)))
+    (is (= (reduce td/apply-op {} ops) (reduce td/apply-op {} (reverse ops))))))

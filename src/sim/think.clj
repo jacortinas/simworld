@@ -14,7 +14,9 @@
    [sim.health      :as health]
    [sim.job         :as job]
    [sim.regions     :as regions]
+   [sim.research    :as research]
    [sim.reservation :as reservation]
+   [sim.rest        :as rest]
    [sim.rng         :as rng]
    [sim.roof-plan   :as roof-plan]
    [sim.tile        :as tile]
@@ -49,7 +51,9 @@
 (def preds
   {::hungry?          hungry?
    ::in-mental-break? in-mental-break?
-   ::downed?          downed?})
+   ::downed?          downed?
+   ::exhausted?       (fn [_world pawn] (rest/exhausted? pawn))
+   ::tired?           rest/tired?})
 
 ;; ---------------------------------------------------------------------------
 ;; Job-givers: (world, pawn, ctx) -> job-or-nil. Referenced by keyword from the
@@ -392,8 +396,58 @@
                                       candidates))]
         (job/tend (:id q) stand)))))
 
+(defn- behind?
+  "Is `cell` directly behind (north of) building `b`? A colonist working there faces the
+   player over the bench instead of turning their back or hiding it."
+  [b [x y]]
+  (let [[ox oy] (:pos b)
+        [w _]   (:size b [1 1])]
+    (and (= (long y) (dec (long oy)))
+         (<= (long ox) (long x) (+ (long ox) (long w) -1)))))
+
+(defn- give-research
+  "While something is being researched, the nearest free bench this pawn can work at,
+   from behind it when there is room. The bench is reserved, so a bench is a seat: a
+   second researcher needs a second bench."
+  [world pawn ctx]
+  (when (research/current world)
+    (let [pos        (:pos pawn)
+          claims     (:claims ctx)
+          candidates (for [b     (entity/buildings world)
+                           :when (and (research/bench? b)
+                                      (reservation/reservable? claims (:id b) (:id pawn)))
+                           :let  [stand (->> (adjacent-stand-cells world b)
+                                             (filter #(regions/reachable? world pos %))
+                                             (sort-by (juxt #(if (behind? b %) 0 1)
+                                                            #(manhattan pos %)
+                                                            identity))
+                                             first)]
+                           :when stand]
+                       [b stand])]
+      (when (seq candidates)
+        (let [[b stand] (first (sort-by (fn [[b _]] [(manhattan pos (:pos b)) (:id b)])
+                                        candidates))]
+          (job/research (:id b) stand))))))
+
+(defn- give-sleep
+  "The nearest free bed this pawn can reach. With none, nil while there is any rest left
+   (they work on, tired), and the bare ground once it has run out."
+  [world pawn ctx]
+  (let [pos    (:pos pawn)
+        claims (:claims ctx)
+        beds   (filter #(and (rest/bed? %)
+                             (reservation/reservable? claims (:id %) (:id pawn))
+                             (regions/reachable? world pos (:pos %)))
+                       (entity/buildings world))]
+    (cond
+      (seq beds)              (job/sleep (:id (first (sort-by (juxt #(manhattan pos (:pos %)) :id)
+                                                              beds))))
+      (rest/exhausted? pawn)  (job/sleep nil))))
+
 (def givers
   {::eat           give-eat
+   ::sleep         give-sleep
+   ::research      give-research
    ::construct     give-construct
    ::deliver       give-deliver
    ::roof          give-roof
@@ -421,21 +475,28 @@
    (survival before chores). RimWorld's reflex/constant think nodes. Downed sits
    ABOVE everything (an incapacitated pawn does nothing at all); a mental break
    sits ABOVE hunger: a breaking pawn loiters and refuses even to eat until
-   sim.mental ends the break."
+   sim.mental ends the break. Somebody with NO rest left sleeps before they eat (they
+   could not reach the food); somebody merely tired eats first, so that hunger does not
+   get them up again."
   [[::downed?          ::be-downed]
    [::in-mental-break? ::mental-break]
-   [::hungry?          ::eat]])
+   [::exhausted?       ::sleep]
+   [::hungry?          ::eat]
+   [::tired?           ::sleep]])
 
 (def work-types
   "Ordered work types. The order is the COLUMN order, which is also the tiebreak
    WITHIN a priority level. Each work type is a group of givers tried top-to-bottom
    (RimWorld's WorkType -> WorkGivers). Add a work type here (then add its giver):
    Grow/Cook slot in unchanged. Doctor is FIRST (RimWorld's default column order):
-   at equal priority a colonist tends the wounded before building."
+   at equal priority a colonist tends the wounded before building. Research sits above
+   hauling, which never runs out: the bench seats one, so it costs the haulers one pair
+   of hands and only while the player has chosen something to learn."
   [{:id :doctor :label "Doctor" :givers [::tend]}
    {:id :build  :label "Build"  :givers [::construct ::deliver ::roof ::unroof]}
    {:id :mine   :label "Mine"   :givers [::mine]}
    {:id :chop   :label "Chop"   :givers [::chop]}
+   {:id :research :label "Research" :givers [::research]}
    {:id :haul   :label "Haul"   :givers [::haul]}])
 
 (def ^:const default-priority 3)   ; 1 = highest .. 4 = lowest; 0 / absent = disabled

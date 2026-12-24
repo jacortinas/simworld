@@ -30,10 +30,11 @@
     (is (true? (:drag? t))    "doors drag to span a gate (a click = a 1-cell drag)")
     (is (fn? (:on-commit t))  "a drag tool exposes :on-commit")))
 
-(deftest build-campfire-is-a-click-tool
-  (let [t (tools/tool :build-campfire)]
+(deftest single-buildings-are-click-tools
+  (doseq [mode [:build-campfire :build-research-bench :build-bed]
+          :let [t (tools/tool mode)]]
     (is (some? t))
-    (is (false? (:drag? t))   "a campfire is one cell: no line or span to drag")
+    (is (false? (:drag? t))   "no line or span to drag")
     (is (fn? (:on-click t))   "a click tool exposes :on-click")))
 
 (deftest zone-is-a-drag-tool

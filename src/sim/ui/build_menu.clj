@@ -10,7 +10,10 @@
    hit fns are pure geometry/hit-test (headless-tested); draw/click! read live Gdx
    dims + ui-state and dispatch to sim.ui-state."
   (:require
+   [sim.defs      :as defs]
+   [sim.research  :as research]
    [sim.ui-state  :as ui]
+   [sim.world     :as world]
    [sim.screens   :as screens]
    [sim.ui.layout :as layout]
    [sim.ui.panel  :as panel])
@@ -23,7 +26,8 @@
 
 ;; Build-menu content: ordered categories, each an ordered list of items. An item
 ;; ARMS a ui-state :mode (an existing sim.tools/by-mode key), so adding a buildable
-;; is one entry here, no new dispatch. Orders/Deconstruct uses the :deconstruct mode.
+;; is one entry here, no new dispatch. A building's :id is its thing-def, which is how
+;; a locked one is recognized. Orders/Deconstruct uses the :deconstruct mode.
 ;;
 ;; :icon names a sim.defs :graphic id under the :icon/* namespace. Icons load
 ;; through the EXISTING graphics pipeline (a graphics.edn entry with an :image,
@@ -32,10 +36,13 @@
 ;; to its text label, which is why this list can name icons that do not exist yet.
 (def categories
   [{:id :structure :label "Structure"
-    :items [{:id :wall :label "Wall" :mode :build :icon :icon/wall}
+    :items [{:id :wall :label "Stone Wall" :mode :build :icon :icon/wall}
             {:id :wood-wall :label "Wood Wall" :mode :build-wood-wall :icon :icon/wood-wall}
             {:id :door :label "Door" :mode :build-door :icon :icon/door}
             {:id :campfire :label "Campfire" :mode :build-campfire :icon :icon/campfire}]}
+   {:id :furniture :label "Furniture"
+    :items [{:id :research-bench :label "Research Bench" :mode :build-research-bench :icon :icon/research-bench}
+            {:id :bed :label "Bed" :mode :build-bed :icon :icon/bed}]}
    {:id :zone :label "Zone"
     :items [{:id :stockpile :label "Stockpile" :mode :zone-stockpile :icon :icon/stockpile}
             {:id :roof-area :label "Roof Area" :mode :roof-area :icon :icon/roof-area}
@@ -109,14 +116,27 @@
                 spec)))
           (all-rects cat-id))))
 
+(defn with-locks
+  "Pure: `specs` with :locked on every building the colony cannot build yet, and a
+   tooltip that says what to research."
+  [world specs]
+  (map (fn [{:keys [kind id label] :as spec}]
+         (if-let [node (and (= :item kind) (research/locked-by world id))]
+           (assoc spec
+                  :locked  node
+                  :tooltip (str label ": research " (:label (defs/research node)) " first"))
+           spec))
+       specs))
+
 (defn button-state
   "Highlight rule as a sim.ui.panel button state: the OPEN category reads
-   :open (expanded), the ARMED item (its :mode == the live mode) reads
-   :active (live), everything else is neutral. Pure, so the highlight logic is
+   :open (expanded), a locked item reads :disabled, the ARMED item (its :mode ==
+   the live mode) reads :active (live), everything else is neutral. Pure, so the highlight logic is
    testable without GL."
   [spec open mode]
   (cond
     (and (= :category (:kind spec)) (= (:id spec) open))   :open
+    (:locked spec)                                         :disabled
     (and (= :item (:kind spec)) (= (:mode spec) mode))     :active
     :else                                                  :idle))
 
@@ -128,36 +148,37 @@
 
    `now-ms` is the frame's wall-clock stamp (icons go through the same animated
    graphic path as world sprites); `small-font` renders the tooltip."
-  ([batch font pixel] (draw batch font font pixel (System/currentTimeMillis)))
-  ([^SpriteBatch batch ^BitmapFont font ^BitmapFont small-font ^Texture pixel now-ms]
-   (when (ui/architect-open?)
-     (let [open  (ui/build-menu-open)
-         mode  (ui/mode)
-         rects (all-rects open)]
-     (doseq [{:keys [rect label icon] :as spec} rects]
-       (panel/icon-button! batch font pixel rect label icon
-                           (button-state spec open mode) now-ms))
-     ;; Tooltip for the hovered button. Hover position comes straight from
-     ;; Gdx.input (like screens/hover-cursor!), so there is no input plumbing and
-     ;; no ui-state key for something this transient.
-     (let [vw (.getWidth Gdx/graphics)
-           vh (.getHeight Gdx/graphics)
-           mx (.getX Gdx/input)
-           my (- vh (.getY Gdx/input))]
-       (when-let [{:keys [tooltip]} (panel/tooltip-at rects mx my)]
-         (panel/tooltip! batch (or small-font font) pixel tooltip mx my vw vh)))
-     (screens/hover-cursor! (mapv :rect rects))))))
+  [^SpriteBatch batch ^BitmapFont font ^BitmapFont small-font ^Texture pixel world now-ms]
+  (when (ui/architect-open?)
+    (let [open  (ui/build-menu-open)
+          mode  (ui/mode)
+          rects (with-locks world (all-rects open))]
+      (doseq [{:keys [rect label icon] :as spec} rects]
+        (panel/icon-button! batch font pixel rect label icon
+                            (button-state spec open mode) now-ms))
+      ;; Tooltip for the hovered button. Hover position comes straight from
+      ;; Gdx.input (like screens/hover-cursor!), so there is no input plumbing and
+      ;; no ui-state key for something this transient.
+      (let [vw (.getWidth Gdx/graphics)
+            vh (.getHeight Gdx/graphics)
+            mx (.getX Gdx/input)
+            my (- vh (.getY Gdx/input))]
+        (when-let [{:keys [tooltip]} (panel/tooltip-at rects mx my)]
+          (panel/tooltip! batch (or small-font font) pixel tooltip mx my vw vh)))
+      (screens/hover-cursor! (mapv :rect (remove :locked rects))))))
 
 (defn click!
   "Offer screen click (sx,sy) to the menu. Returns true if it landed on a button
    (consuming it). A category toggles open/closed; an item ARMS its tool (sets
-   :mode) and leaves the category open, so you can place several or switch items."
+   :mode) and leaves the category open, so you can place several or switch items. A
+   locked item does nothing."
   [sx sy]
   (when (ui/architect-open?)
     (let [vh (.getHeight Gdx/graphics)]
       (if-let [spec (hit (ui/build-menu-open) vh sx sy)]
         (do (case (:kind spec)
               :category (ui/toggle-build-menu-category! (:id spec))
-              :item     (ui/set-mode! (:mode spec)))
+              :item     (when-not (research/locked-by @world/world (:id spec))
+                          (ui/set-mode! (:mode spec))))
             true)
         false))))
