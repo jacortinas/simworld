@@ -42,3 +42,14 @@
                 :job {:move {:from [0 0] :to [1 1] :elapsed 5 :cost 10}}}]
       (is (= [16.0 112.0] (interp/draw-pos pawn 32 5))
           "(lx,ly) lerp 0->1 at t=0.5 -> (0.5,0.5); px 16, py (5-0.5-1)*32=112"))))
+
+(deftest somebody-carried-is-drawn-with-their-carrier
+  (let [move    {:from [2 2] :to [3 2] :elapsed 5 :cost 10}
+        carrier {:id 1 :pos [3 2] :carrying 2 :job {:type :rescue :move move}}
+        patient {:id 2 :pos [2 2] :carried-by 1 :job {:type :downed} :name "P"}
+        world   {:entities {1 carrier 2 patient}}]
+    (is (= (interp/draw-pos carrier 32 10)
+           (interp/draw-pos (interp/as-carried world patient) 32 10)))
+    (is (= "P" (:name (interp/as-carried world patient))) "still themself")
+    (is (= carrier (interp/as-carried world carrier)))
+    (is (= patient (interp/as-carried {} patient)) "a carrier who is gone")))

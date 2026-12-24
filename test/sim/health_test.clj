@@ -409,7 +409,7 @@
 (deftest downed-job-completes-once-the-pawn-recovers
   (let [w0     (world/initial-world {:width 12 :height 12})
         [w1 p] (entity/spawn w0 (assoc (entity/make-pawn "R" [2 2])
-                                       :job (assoc (job/be-downed) :state :in-progress)))
+                                       :job (assoc (job/be-downed nil) :state :in-progress)))
         d      (job/advance-delta w1 (entity/entity w1 (:id p)))
         w2     (td/apply-delta w1 d)]
     (is (job/complete? (:job (entity/entity w2 (:id p))))

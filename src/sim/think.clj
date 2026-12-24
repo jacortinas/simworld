@@ -64,14 +64,14 @@
 (defn context
   "The view of `world` shared by every giver across one deliberation PASS:
      :claims    target -> claiming pawn-id (sim.reservation/claims)
-     :patients  delay of the pawns lying down with a wound to dress, ascending by id
+     :patients  delay of the hurt who are off their feet, ascending by id
    Both cost O(pawns) to build, so a pass over many idle pawns builds ONE context
    and calls `note-assigned` after each assignment. Assignment writes only a pawn's
    :job (and the log), so :claims is the only part it can change; :patients holds
    for the whole pass."
   [world]
   {:claims   (reservation/claims world)
-   :patients (delay (filterv #(and (:pos %) (health/needs-tending? %) (health/lying? %))
+   :patients (delay (filterv #(and (:pos %) (health/impaired? %) (health/lying? %))
                              (entity/pawns world)))})
 
 (defn note-assigned
@@ -84,23 +84,27 @@
   (+ (Math/abs (- (long ax) (long bx)))
      (Math/abs (- (long ay) (long by)))))
 
-(defn- give-eat
-  "Among ground food items this pawn can reserve AND reach, pick the nearest by
-   Manhattan distance (ties broken by id for determinism) and mint an :eat job.
+(defn- nearest-food
+  "Among ground food items this pawn can reserve AND reach, the nearest by Manhattan
+   distance (ties broken by id for determinism), or nil.
    Without the reach check, walled-off food nearer than the rest is picked, fails,
    and is picked again until the pawn starves. Pathing is deferred to job
    execution, so this stays cheap (reachable? is O(1), no per-candidate A*)."
   [world pawn ctx]
   (let [pos    (:pos pawn)
-        claims (:claims ctx)
-        foods  (->> (entity/items world)
-                    (filter #(and (= :food (:material %))
-                                  (:pos %)
-                                  (reservation/reservable? claims (:id %) (:id pawn))
-                                  (regions/reachable? world pos (:pos %)))))]
-    (when (seq foods)
-      (let [target (first (sort-by (juxt #(manhattan pos (:pos %)) :id) foods))]
-        (job/eat (:id target))))))
+        claims (:claims ctx)]
+    (->> (entity/items world)
+         (filter #(and (= :food (:material %))
+                       (:pos %)
+                       (reservation/reservable? claims (:id %) (:id pawn))
+                       (regions/reachable? world pos (:pos %))))
+         (sort-by (juxt #(manhattan pos (:pos %)) :id))
+         first)))
+
+(defn- give-eat
+  "Go and eat the nearest food."
+  [world pawn ctx]
+  (some-> (nearest-food world pawn ctx) :id job/eat))
 
 (defn- material-needs
   "Blueprint b's outstanding material bill: material -> units still needed
@@ -370,7 +374,7 @@
   "Behavior while downed: the :downed job, which lies where it fell doing
    nothing until sim.health's capacities recover (the job self-completes)."
   [_world _pawn _ctx]
-  (job/be-downed))
+  (job/be-downed nil))
 
 (declare pawn-priorities)
 
@@ -408,35 +412,72 @@
 
 (defn- give-recover
   "The wounded stay in bed until they have healed, where it goes twice as fast. Only in a
-   real bed, and only while nobody else is waiting for a doctor."
+   real bed, and only while nobody else needs care."
   [world pawn ctx]
-  (when (and (seq (:health pawn)) (not (rest/others-hurt? world pawn)))
+  (when (and (seq (:health pawn)) (not (rest/others-need-care? world pawn)))
     (when-let [bed (nearest-bed world pawn ctx)]
       (job/lie-up (:id bed)))))
 
+(defn- bed-to-carry-to
+  "The bed that the downed `patient` should be carried to: the nearest free one, or nil
+   when they are in one, somebody has them already, or there is none."
+  [world patient ctx]
+  (when (and (health/downed? patient)
+             (nil? (rest/bed-of patient))
+             (nil? (:carried-by patient))
+             (nil? (:mental-state patient)))
+    (nearest-bed world patient ctx)))
+
+(defn- patients-for
+  "The patients, this pawn aside, that satisfy `wants?` and that nobody else is seeing to,
+   nearest first."
+  [pawn ctx wants?]
+  (->> @(:patients ctx)
+       (filter #(and (not= (:id %) (:id pawn))
+                     (wants? %)
+                     (reservation/reservable? (:claims ctx) (:id %) (:id pawn))))
+       (sort-by (juxt #(manhattan (:pos pawn) (:pos %)) :id))))
+
+(defn- bedside
+  "The cell beside `patient` nearest to this pawn, of those they can reach, or nil."
+  [world pawn patient]
+  (let [pos (:pos pawn)]
+    (->> (adjacent-passable world (:pos patient))
+         (filter #(regions/reachable? world pos %))
+         (sort-by (juxt #(manhattan pos %) identity))
+         first)))
+
 (defn- give-tend
-  "Among OTHER pawns lying down with an undressed wound that this
-   pawn can reserve and REACH via a passable adjacent stand cell, pick the
-   nearest and mint a :tend job. RimWorld's Doctor WorkType: tending stops the
-   bleeding and speeds healing; the tend work ticks train Medicine."
+  "The nearest patient with a wound to dress. RimWorld's Doctor WorkType: tending stops the
+   bleeding and speeds healing; the tend work ticks train Medicine. Somebody downed is
+   carried to a bed first, if there is one."
   [world pawn ctx]
-  (let [pos      (:pos pawn)
-        claims   (:claims ctx)
-        patients (filter (fn [q]
-                           (and (not= (:id q) (:id pawn))
-                                (reservation/reservable? claims (:id q) (:id pawn))))
-                         @(:patients ctx))
-        candidates (keep (fn [q]
-                           (when-let [stand (->> (adjacent-passable world (:pos q))
-                                                 (filter #(regions/reachable? world pos %))
-                                                 (sort-by (juxt #(manhattan pos %) identity))
-                                                 first)]
-                             [q stand]))
-                         patients)]
-    (when (seq candidates)
-      (let [[q stand] (first (sort-by (fn [[q _]] [(manhattan pos (:pos q)) (:id q)])
-                                      candidates))]
-        (job/tend (:id q) stand)))))
+  (some (fn [q]
+          (when-let [stand (bedside world pawn q)]
+            (job/tend (:id q) stand)))
+        (patients-for pawn ctx #(and (health/needs-tending? %)
+                                     (nil? (bed-to-carry-to world % ctx))))))
+
+(defn- give-feed
+  "The nearest hungry patient who cannot or should not get up to eat, and the food nearest
+   to this pawn. Like treatment, it comes after a bed."
+  [world pawn ctx]
+  (when-let [patients (seq (patients-for pawn ctx #(and (rest/to-feed? %)
+                                                        (nil? (bed-to-carry-to world % ctx)))))]
+    (when-let [food (nearest-food world pawn ctx)]
+      (some (fn [q]
+              (when-let [stand (bedside world pawn q)]
+                (job/feed (:id q) (:id food) stand)))
+            patients))))
+
+(defn- give-rescue
+  "The nearest colonist lying where they fell, to carry to the free bed nearest them."
+  [world pawn ctx]
+  (some (fn [q]
+          (when (regions/reachable? world (:pos pawn) (:pos q))
+            (when-let [bed (bed-to-carry-to world q ctx)]
+              (job/rescue (:id q) (:id bed)))))
+        (patients-for pawn ctx health/downed?)))
 
 (defn- behind?
   "Is `cell` directly behind (north of) building `b`? A colonist working there faces the
@@ -495,6 +536,8 @@
    ::be-downed     give-be-downed
    ::patient       give-patient
    ::tend          give-tend
+   ::feed          give-feed
+   ::rescue        give-rescue
    ::recover       give-recover})
 
 ;; ---------------------------------------------------------------------------
@@ -530,7 +573,7 @@
    hauling, which never runs out: the bench seats one, so it costs the haulers one pair
    of hands and only while the player has chosen something to learn."
   [{:id :patient  :label "Patient"  :givers [::patient]}
-   {:id :doctor   :label "Doctor"   :givers [::tend]}
+   {:id :doctor   :label "Doctor"   :givers [::tend ::feed ::rescue]}
    {:id :bed-rest :label "Bed rest" :givers [::recover]}
    {:id :build  :label "Build"  :givers [::construct ::deliver ::roof ::unroof]}
    {:id :mine   :label "Mine"   :givers [::mine]}

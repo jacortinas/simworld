@@ -38,7 +38,9 @@
  ;; A use-time read like :cost/:light, never copied onto the instance; an item
  ;; def without one files under :misc, so the readout degrades, not crashes.
  :wood     {:kind :item :ticker-type :long :material :wood  :graphic :wood  :category :resources}
- :food     {:kind :item :ticker-type :long :material :food  :graphic :apple :category :food}
+ ;; One unit is a meal: :nutrition is the share of a full stomach it fills.
+ :food     {:kind :item :ticker-type :long :material :food  :graphic :apple :category :food
+            :nutrition 0.9}
  :stone    {:kind :item :ticker-type :long :material :stone :graphic :rock  :category :resources}
  ;; A corpse is an ITEM (haulable to a stockpile, RimWorld-style) minted by
  ;; sim.health on death. It keeps the dead colonist's :look and is drawn from it; :material :corpse never matches a blueprint bill.

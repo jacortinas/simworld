@@ -51,10 +51,10 @@
   [world ^SpriteBatch batch tile-size ^Texture pixel]
   (when-let [sel (ui/selected)]
     (when-let [ent (entity/entity world sel)]
-      (when (:pos ent)
+      (when (:pos ent)      ; a carried item has none; somebody carried does
         (let [height  (:height (:grid world))
               ts      (double tile-size)
-              [px py] (interp/draw-pos ent tile-size height)
+              [px py] (interp/draw-pos (interp/as-carried world ent) tile-size height)
               ;; only buildings carry a footprint; everything else is a 1x1 tile.
               [w h]   (if (= :building (:kind ent)) (:size ent [1 1]) [1 1])
               ;; grid +y is DOWN in world px (the height-1-y flip), so a footprint

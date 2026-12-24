@@ -5,9 +5,10 @@
 ;; Rest is paced to the day. Awake it loses about 0.035 an hour, so a full bar lasts
 ;; about 28 hours. After dark (sim.calendar/night?) :seek-below-night applies instead,
 ;; which is what sends everybody to bed in the evening rather than at any odd hour.
+;; :feed-below is when somebody else brings food to those who cannot get up for it.
 ;; :refill is what a rare tick asleep in a :sleep-quality 1.0 bed gives back, so a
 ;; night takes about eight hours. No bed, no bedtime: they work until they drop.
 ;; Nothing refills recreation yet.
-{:food       {:decay 0.0125 :seek-below 0.3}
+{:food       {:decay 0.0125 :seek-below 0.3 :feed-below 0.26}
  :rest       {:decay 0.0035 :seek-below 0.3 :seek-below-night 0.75 :refill 0.007}
  :recreation {:decay 0.0125}}

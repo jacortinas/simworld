@@ -11,6 +11,7 @@
   (:require
    [sim.health     :as health]
    [sim.job        :as job]
+   [sim.rest       :as rest]
    [sim.think      :as think]
    [sim.tick-delta :as td]))
 
@@ -28,9 +29,10 @@
     ;; A downed pawn cannot act: interrupt whatever it was doing (drop any
     ;; carried item where it falls, clear the job; the released reservation is
     ;; a non-event). The think-tree's downed reflex parks it in the :downed job
-    ;; at the next redeliberation. Guarded so an already-parked pawn does not
-    ;; re-emit the interrupt every tick; health/downed? is one keyword lookup
-    ;; on the healthy majority.
+    ;; at the next redeliberation; somebody already in bed keeps it, so that nobody
+    ;; else claims the bed from under them meanwhile. Guarded so an already-parked
+    ;; pawn does not re-emit the interrupt every tick; health/downed? is one keyword
+    ;; lookup on the healthy majority.
     (and (health/downed? pawn)
          (or (:carrying pawn)
              (and (:job pawn) (not= :downed (:type (:job pawn))))))
@@ -38,7 +40,8 @@
                 (:carrying pawn)
                 (conj (td/update-op (:carrying pawn) {:carried-by nil :pos (:pos pawn)}))
                 true
-                (conj (td/update-op (:id pawn) {:job nil :carrying nil}))))
+                (conj (td/update-op (:id pawn) {:job      (some-> (rest/bed-of pawn) job/be-downed)
+                                                :carrying nil}))))
 
     ;; Clean up a finished job: pawn is idle starting this tick.
     (and (:job pawn) (job/done? (:job pawn)))

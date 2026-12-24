@@ -686,7 +686,7 @@
 (deftest eat-happy-path
   (let [[w0 pid fid] (setup-food [0 0] [3 0])
         w1   (entity/update-entity w0 pid assoc :job (job/eat fid))
-        wf   (drive w1 pid 200)
+        wf   (drive w1 pid 400)
         pawn (entity/entity wf pid)]
     (is (job/complete? (:job pawn))          "eat job completes")
     (is (= 1.0 (get-in pawn [:needs :food])) "food need refilled to full")
@@ -694,11 +694,14 @@
     (is (seq (log/of-type wf :job/eat))      "eating was logged")))
 
 (deftest eat-consume-phase
-  (testing "standing on the food, :consume removes it and refills the need"
+  (testing "food in hand, :consume uses it up over the length of a meal"
     (let [[w0 pid fid] (setup-food [3 0] [3 0])
-          w1   (entity/update-entity w0 pid assoc :job
-                                     (assoc (job/eat fid) :phase :consume))
-          w2   (step w1 (entity/entity w1 pid))
+          w1   (-> (entity/pick-up w0 pid fid 1)
+                   (entity/update-entity pid assoc :job (assoc (job/eat fid) :phase :consume)))
+          bite #(step % (entity/entity % pid))
+          w2   (nth (iterate bite w1) 249)
+          _    (is (= 0.1 (get-in (entity/entity w2 pid) [:needs :food])) "not until it is finished")
+          w2   (bite w2)
           pawn (entity/entity w2 pid)]
       (is (job/complete? (:job pawn))          "job completes on consume")
       (is (= 1.0 (get-in pawn [:needs :food])) "need refilled")

@@ -56,8 +56,9 @@
                                          ::mottle? ::blend-priority ::clutter]))
 (s/def ::material-entry (s/keys :opt-un [::weight ::char]))
 (s/def ::seek-below-night ::seek-below)          ; rest: the threshold after dark
+(s/def ::feed-below     ::seek-below)            ; food: others bring it to the bedridden from here
 (s/def ::refill         (s/and number? pos?))    ; rest: gained per rare tick asleep in a full-quality bed
-(s/def ::need-entry     (s/keys :req-un [::decay] :opt-un [::seek-below ::seek-below-night ::refill]))
+(s/def ::need-entry     (s/keys :req-un [::decay] :opt-un [::seek-below ::seek-below-night ::feed-below ::refill]))
 
 (s/def ::kind        keyword?)                 ; open: adding :building is a data edit
 (s/def ::ticker-type #{:never :rare :long})    ; closed: the scheduler's bands
@@ -81,6 +82,7 @@
 (s/def ::yield        (s/map-of keyword? (s/and int? pos?)))           ; harvest: material-keyword -> unit count dropped
 (s/def ::work-to-chop (s/and int? pos?))                              ; harvest: ticks of chop labor to fell a tree
 (s/def ::standing?    boolean?)   ; render: join the y-sorted body pass (sim.render.zsort)
+(s/def ::nutrition    (s/and number? pos?))   ; food: share of a full stomach in one unit
 (s/def ::category     keyword?)   ; item: resource-readout grouping (sim.readout); open, like ::kind
 (s/def ::label        string?)
 ;; --- buildings that DO something. Any building with the key plays the part, so a new
@@ -98,7 +100,7 @@
 (s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity]))
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
-                             :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day
+                             :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition
                                       ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::category
                                       ::growth-rate ::reproduce-chance ::reproduce-radius ::crowd-limit ::sprout-growth ::yield ::work-to-chop]))
 

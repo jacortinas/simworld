@@ -123,7 +123,9 @@ where we differ and why.
   loose item to a stockpile, else wander.
   Needs decay on the rare band; the hunger threshold and decay rates are content
   (`resources/defs/*.edn`, loaded by `sim.defs`). Reservations
-  (`sim.reservation`) keep two pawns off the same target. Verified end-to-end:
+  (`sim.reservation`) keep two pawns off the same target. A meal is ONE helping: the
+  `:take` op (`entity/pick-up`) splits it off the stack, and the rest is free again at
+  once. Verified end-to-end:
   a hungry pawn seeks, eats, and goes back to wandering. Job types: `:go-to`,
   `:haul`, `:eat`. Auto-haul DONE: the `give-haul` think-tree leaf gathers loose
   items (grounded, not already stockpiled, reservable) into the nearest stockpile
@@ -227,7 +229,11 @@ where we differ and why.
   real bed until healed, unless somebody else is waiting for a doctor). Lying up is
   the `:sleep` job with `:patient? true` (`rest/keeps-to-bed?`). `:tend` reserves the
   PATIENT (write-disjointness under the parallel reconcile) and trains Medicine.
-  NOT built: carrying the downed to bed, feeding them, medicine, infection, scars. Roof collapse now deals seeded `:crush`
+  Doctors also FEED the bedridden (`rest/to-feed?`; a patient in bed gets up to eat only
+  once starving) and RESCUE: the downed are carried to the nearest free bed, at 60% speed,
+  before they are treated or fed. Somebody carried keeps a `:pos` (their carrier's, one tick
+  behind) beside `:carried-by`, unlike an item. The `:downed` job holds and reserves their
+  bed. NOT built: medicine, infection, scars. Roof collapse now deals seeded `:crush`
   damage (the reserved hook). Pain feeds mood (In pain / In severe pain bands);
   the details pane's Health tab is live (capacities/blood/pain/injury list).
 - **Storyteller spine (the event director).** `sim.storyteller` decides WHEN a

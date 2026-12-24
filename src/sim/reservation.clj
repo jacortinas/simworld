@@ -35,6 +35,11 @@
     ;; tend job's write to the patient's :health stays disjoint under the
     ;; parallel reconcile (reserve what you'll write).
     :tend                 (when-let [patient (:patient-id job)] [patient])
+    ;; Both ends of the errand: who, and what for them. The food is claimed only until it
+    ;; is in hand (the job forgets the stack then), so others can eat from the rest of it.
+    :feed                 (filterv some? [(:patient-id job) (:item-id job)])
+    :rescue               [(:patient-id job) (:bed-id job)]
+    :downed               (when-let [bed-id (:bed-id job)] [bed-id])   ; none where they fell
     :research             (when-let [bench-id (:bench-id job)] [bench-id])
     :sleep                (when-let [bed-id (:bed-id job)] [bed-id])   ; none on bare ground
     ;; :mine / :build-roof / :remove-roof reserve their CELL ([x y], not an entity

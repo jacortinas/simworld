@@ -22,6 +22,7 @@
    plus a :move record {:from :to :elapsed :cost} for the segment in flight."
   (:require
    [sim.door        :as door]
+   [sim.entity      :as entity]
    [sim.pathfinding :as pathfinding]
    [sim.pathgrid    :as pathgrid]
    [sim.stats       :as stats]
@@ -38,6 +39,15 @@
   (max 1 (Math/round (* (double move-ticks)
                         (pathfinding/traversal-cost grid from to)))))
 
+(def ^:const ^:private carrying-somebody 0.6)
+
+(defn- speed
+  "How fast `pawn` walks, as a share of the base: their own :move-speed, and barely more
+   than half of it with somebody in their arms."
+  ^double [world pawn]
+  (cond-> (double (stats/stat pawn :move-speed))
+    (= :pawn (:kind (entity/entity world (:carrying pawn)))) (* (double carrying-somebody))))
+
 (defn- start-segment-ops
   "Ops to begin gliding from the pawn's current cell into path cell `next-i`:
    flip :pos to that cell (the pawn now occupies the cell it is ENTERING,
@@ -50,7 +60,7 @@
         ;; Effective move-ticks: base / move-speed, so a faster pawn crosses a cell
         ;; in fewer ticks. A trait-less pawn has move-speed 1.0, leaving base
         ;; unchanged (so existing movement timing is bit-identical).
-        eff-ticks (/ (double (:move-ticks pawn)) (stats/stat pawn :move-speed))
+        eff-ticks (/ (double (:move-ticks pawn)) (speed world pawn))
         cost      (segment-cost (:grid world) eff-ticks from to)]
     [(td/assoc-in-op pid [:pos] to)
      (td/assoc-in-op pid [:job :path-index] next-i)

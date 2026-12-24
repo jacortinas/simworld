@@ -46,6 +46,20 @@
   [pawn]
   (and (sleep-job? pawn) (= :asleep (:phase (:job pawn)))))
 
+(defn bed-of
+  "The id of the bed `pawn` is lying in, asleep or downed; nil anywhere else."
+  [pawn]
+  (let [{:keys [type phase bed-id]} (:job pawn)]
+    (when (or (= :downed type) (and (= :sleep type) (= :asleep phase)))
+      bed-id)))
+
+(defn bedridden?
+  "Should others bring `pawn` their food? The downed cannot fetch it, and the wounded in a
+   bed should not."
+  [pawn]
+  (or (health/downed? pawn)
+      (boolean (and (bed-of pawn) (seq (:health pawn))))))
+
 (defn bed?
   "Is `e` a finished building one can sleep in?"
   [e]
@@ -71,19 +85,27 @@
   [rest-level q]
   (>= (double rest-level) (min 1.0 (double q))))
 
-(defn others-hurt?
-  "Does anybody but `pawn` have a wound to dress?"
+(defn to-feed?
+  "Is `pawn` hungry, with nobody but others to feed them?"
+  [pawn]
+  (and (bedridden? pawn)
+       (<= (double (get-in pawn [:needs :food] 1.0))
+           (double (or (:feed-below (defs/need :food)) 0.0)))))
+
+(defn others-need-care?
+  "Does anybody but `pawn` have a wound to dress, or wait to be fed?"
   [world pawn]
-  (boolean (some #(and (not= (:id %) (:id pawn)) (health/needs-tending? %))
+  (boolean (some #(and (not= (:id %) (:id pawn))
+                       (or (health/needs-tending? %) (to-feed? %)))
                  (entity/pawns world))))
 
 (defn keeps-to-bed?
   "Should the wounded `pawn`, lying in `bed` (nil: on the ground), stay down? Yes until
    every wound is dressed. Then, if this is a real bed, until they have healed, unless
-   somebody else still needs a doctor: that may have to be them."
+   somebody else needs care: that may have to be them."
   [world pawn bed]
   (or (health/needs-tending? pawn)
-      (boolean (and bed (seq (:health pawn)) (not (others-hurt? world pawn))))))
+      (boolean (and bed (seq (:health pawn)) (not (others-need-care? world pawn))))))
 
 (defn- run-out
   "`pawn` drops what they were doing. The think-tree's exhausted reflex puts them to

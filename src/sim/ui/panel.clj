@@ -364,7 +364,8 @@
 
 (defn draw-row!
   "Interpret ONE sim.detail row ({:type :text|:header|:note|:bar}) into `rect`. A
-   :progress row is a :bar for work done, where low is not bad: always one color.
+   :progress row is a :bar for work done, where low is not bad: always one color. In a
+   :bad-bar (pain) it is a full one that is bad.
    An unknown row type is skipped rather than throwing, so a new row type added
    to sim.detail degrades to a blank line instead of a crashed frame."
   [^SpriteBatch batch ^BitmapFont font ^Texture pixel {:keys [type s label frac]} rect]
@@ -373,6 +374,7 @@
     :text   (draw-text-row! batch font text   rect s)
     :note   (draw-text-row! batch font note   rect s)
     :bar      (draw-bar-row! batch font pixel rect label frac (bar-color frac))
+    :bad-bar  (draw-bar-row! batch font pixel rect label frac (bar-color (- 1.0 (double frac))))
     :progress (draw-bar-row! batch font pixel rect label frac bar-ok)
     nil))
 

@@ -15,7 +15,7 @@
    fans `advance-fn` out over a frozen snapshot), so the same apply-op/apply-delta
    serve both.
 
-   Five closed verbs cover every write in the six job defmethods:
+   Six closed verbs cover every entity write in the job defmethods:
      :update   merge fields onto an entity          -> update-entity merge
      :assoc-in set one nested path                  -> update-entity assoc-in
      :tally    add to a nested numeric path (COMMUTATIVE: the one un-reserved
@@ -23,6 +23,8 @@
      :remove   delete an entity                     -> remove-entity
      :add      insert an entity                     -> add-entity (honors an
                existing :id, so construct-promotion's id reuse works)
+     :take     pick up part of a stack              -> pick-up (may mint the part's id,
+               which is why no pawn can propose the write itself)
    Plus WORLD-LEVEL verbs for grid-mutating jobs (:mine, :build-roof):
      :set-terrain set a grid cell's terrain          -> tile/set-tile (new grid id,
                   so the pathgrid/region memos rebuild and a mined cell turns pathable)
@@ -59,6 +61,7 @@
 (defn tally-op    [id path by]    {:op :tally    :id id :path path :by by})
 (defn remove-op   [id]            {:op :remove   :id id})
 (defn add-op      [entity]        {:op :add      :entity entity})
+(defn take-op     [id item-id n]  {:op :take     :id id :item item-id :by n})
 ;; World-level ops (not entity-keyed), for terrain-mutating jobs like :mine. They
 ;; write the grid / a world-level collection rather than an entity, but apply in the
 ;; same vector order and reconcile sequentially, so disjoint cells stay order-free.
@@ -100,13 +103,14 @@
    write the grid / a world collection directly. A terrain write makes a NEW grid
    (tile/set-tile), so the identity-keyed pathgrid/region memos rebuild and a mined-
    out cell becomes pathable for free."
-  [world {:keys [op id fields path value by entity cell terrain roof]}]
+  [world {:keys [op id fields path value by entity item cell terrain roof]}]
   (case op
     :update      (entity/update-entity world id merge fields)
     :assoc-in    (entity/update-entity world id assoc-in path value)
     :tally       (entity/update-entity world id update-in path (fnil + 0) by)
     :remove      (entity/remove-entity world id)
     :add         (entity/add-entity world entity)
+    :take        (entity/pick-up world id item by)
     :set-terrain (update world :grid tile/set-tile (first cell) (second cell) terrain)
     :set-roof    (update world :roof-grid roof/set-roof (first cell) (second cell) roof)
     :disj-world  (update-in world path (fnil disj #{}) value)
