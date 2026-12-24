@@ -70,7 +70,7 @@
            :mine 2]
    :roof  [(-> base
                (update :grid tile/set-tile 7 7 :stone) ; the holder that supports the roof
-               (assoc :roof-cells #{[8 7] [9 7]})
+               (assoc :roof-cells #{[8 7] [6 7]})
                (add-pawns 5 {}))
            :build-roof 2]
    :tend  [(-> base

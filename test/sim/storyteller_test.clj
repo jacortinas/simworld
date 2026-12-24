@@ -192,7 +192,7 @@
     (let [w (happen (roofed (colony 1 3) all) :resource-drop)]
       (is (seq (entity/items w)) "still comes when there is no open ground")
       (doseq [[x y] (map :pos (entity/items w))]
-        (is (roof/outdoors? w x y) "and leaves a hole")))))
+        (is (not (roof/roofed? w x y)) "and leaves a hole")))))
 
 ;; --- the cold --------------------------------------------------------------
 
@@ -211,18 +211,23 @@
     (is (empty? (:active-incidents (at done))))
     (is (some #{:cold-snap-over} (map :def (letters/letters (at done)))))))
 
-(deftest the-cold-sets-in-and-eases-off-and-a-roof-keeps-it-out
+(deftest the-cold-sets-in-and-eases-off-and-a-house-keeps-it-out
   (let [until 60000
         w     (assoc (colony 6 1) :active-incidents [{:def :cold-snap :since 0 :until until}])
         cold  (fn [w tick]
                 (let [w (assoc w :clock tick)]
                   (map :id (filter #(#{:chilly :cold :freezing} (:id %))
                                    (mood/active-thoughts w (first (entity/pawns w)))))))
-        [x y] (:pos (first (entity/pawns w)))]
+        [x y] (:pos (first (entity/pawns w)))
+        roofed (roof/set-roof-in w x y :thin)]
     (is (= [[:chilly] [:cold] [:freezing] [:freezing] [:cold] [:chilly] []]
            (map #(cold w %) [100 2000 5000 30000 58000 59900 60000])))
     (is (= [] (cold (assoc w :active-incidents []) 30000)))
-    (is (= [] (cold (roof/set-roof-in w x y :thin) 30000)))))
+    (is (= [:freezing] (cold roofed 30000)) "a roof on its own does not")
+    (is (= [] (cold (reduce entity/add-entity roofed
+                            (for [dx [-1 0 1] dy [-1 0 1] :when (not= 0 dx dy)]
+                              (entity/make-building [(+ x dx) (+ y dy)])))
+                    30000)))))
 
 ;; --- a dangling reference --------------------------------------------------
 

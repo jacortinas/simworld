@@ -4,7 +4,7 @@
 
    Every describe-tile vector carries a shelter sub-line ('  Indoors' /
    '  Outdoors') right after the terrain line: these bare test worlds have no
-   :roof-grid, so they all read Outdoors; the roofed cases build one."
+   :roof-grid, so they all read Outdoors; the roofed case builds one."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
    [sim.defs    :as defs]
@@ -55,15 +55,24 @@
       (is (= ["Gravel 87%" "  Outdoors"] (inspect/describe-tile w [1 0])))
       (is (= ["Water 30%"  "  Outdoors"] (inspect/describe-tile w [2 0]))))))
 
-(deftest roofed-tile-reads-indoors
-  (testing "a cell under any roof reads Indoors: the shelter signal is the roof
-            layer's, never re-derived here"
-    (let [w (-> (world-with [] [])
-                (assoc :roof-grid (roof/make-roof-grid 5 5))
-                (roof/set-roof-in 2 2 :thin))]
-      (is (= ["Grass 87%" "  Indoors"]  (inspect/describe-tile w [2 2])))
-      (is (= ["Grass 87%" "  Outdoors"] (inspect/describe-tile w [1 2]))
-          "the unroofed neighbor still reads Outdoors"))))
+(defn- ring
+  "`terrain` all round [2 2]."
+  [terrain]
+  (for [x (range 1 4) y (range 1 4) :when (not= [2 2] [x y])] [x y terrain]))
+
+(deftest a-roofed-room-reads-indoors
+  (let [w (-> (world-with (ring :wall) [])
+              (assoc :roof-grid (roof/make-roof-grid 5 5))
+              (roof/set-roof-in 2 2 :thin)
+              (roof/set-roof-in 0 0 :thin))]
+    (is (= ["Grass 87%" "  Indoors"]  (inspect/describe-tile w [2 2])))
+    (is (= ["Grass 87%" "  Outdoors"] (inspect/describe-tile w [0 0])) "a roof with no room to it")))
+
+(deftest land-nobody-has-seen-gives-nothing-away
+  (let [w (assoc (world-with (ring :stone) []) :mine-cells #{[4 4]})]
+    (is (= ["Undiscovered"] (inspect/describe-tile w [0 0])))
+    (is (= ["Undiscovered" "  Marked: mine"] (inspect/describe-tile w [4 4])))
+    (is (= ["Stone (impassable)" "  Outdoors"] (inspect/describe-tile w [1 1])))))
 
 (deftest stockpile-cell-shows-zone-line
   (testing "a zoned cell adds a Stockpile sub-line after the shelter line"

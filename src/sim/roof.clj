@@ -1,5 +1,6 @@
 (ns sim.roof
-  "Roofs: the per-cell overhead layer that decides INDOORS vs OUTDOORS.
+  "Roofs: what is overhead, cell by cell. Whether a cell is INDOORS takes a whole room and
+   is sim.rooms' question; what falls from the sky, and what grows, asks about the one cell.
 
    Unlike fog/regions/pathgrid (PURE projections of the grid), the roof grid is
    AUTHORITATIVE, STORED world state. Mining a :stone cell turns the terrain
@@ -9,15 +10,13 @@
    lives in the world under :roof-grid and saves with it.
 
    Per-cell values:
-     nil    open to sky          -> OUTDOORS
-     :thin  constructed roof      (pawn-built; needs support; collapses)
-     :thick overhead mountain     (seeded from natural rock; heavy)
+     nil    open to the sky
+     :thin  built by colonists, or thin rock near the edge of a mountain
+     :thick overhead mountain, deep inside one
 
    The grid mirrors sim.tile's {:width :height :cells} shape and linear index, so
    it nippy-saves as plain data and a future array migration keeps the indexing.
-   `indoors?` is the public shelter signal: it SUPERSEDES sim.rooms/enclosed? for
-   weather/temperature (rooms stays the room-grouping concept, this is per-cell
-   shelter). Depends only on sim.tile."
+   Depends only on sim.tile."
   (:require
    [sim.tile :as tile]))
 
@@ -35,9 +34,8 @@
    :cells  (vec (repeat (* width height) nil))})
 
 (defn from-grid
-  "Seed a roof grid from a TERRAIN grid: :thick over every opaque cell (natural
-   rock = overhead mountain), nil elsewhere. The worldgen hook that makes
-   mountains read indoors. Same dimensions and linear index as the terrain grid."
+  "A roof grid for a TERRAIN grid of which nothing more is known: :thick over every opaque
+   cell, nil elsewhere. (World generation goes by how deep in the mountain a cell is.)"
   [{:keys [width height tiles] :as _terrain-grid}]
   {:width  width
    :height height
@@ -78,20 +76,6 @@
    world has no roof grid (pre-roof world) or the cell is out of bounds."
   [world x y]
   (boolean (some-> (:roof-grid world) (roof-at x y))))
-
-(defn indoors?
-  "True iff (x, y) is sheltered (roofed). The public indoor/outdoor signal that
-   supersedes the wall-based sim.rooms/enclosed? for weather/temperature."
-  [world x y]
-  (roofed? world x y))
-
-(defn outdoors?
-  "True iff (x, y) is in-bounds (per the terrain grid) and NOT roofed (open to
-   sky). False out of bounds, there is no cell there to be outdoors at."
-  [world x y]
-  (let [{:keys [width height]} (:grid world)]
-    (and (tile/in-bounds? width height x y)
-         (not (roofed? world x y)))))
 
 (defn set-roof-in
   "World with the roof grid's (x, y) cell set to `v`. The world-threading mutator

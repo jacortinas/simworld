@@ -1,76 +1,116 @@
 (ns sim.roof-plan
-  "Auto-roof planning: WHICH cells should be roofed but are not yet. The to-roof
-   set a roofing pawn consumes is
+  "Which cells should have a roof and have none yet. RimWorld's rules:
 
-     (enclosed-room cells  UNION  :roof-cells)  MINUS  :no-roof-cells  MINUS  roofed
+     (closed rooms  UNION  :roof-cells)  MINUS  :no-roof-cells  MINUS  roofed
 
-   Auto-roofs enclosed rooms (RimWorld's default): when walls seal a room, its
-   cells want a roof, so a finished house becomes indoors on its own. The manual
-   :roof-cells area forces a roof beyond the enclosed set (open or pillar builds);
-   the :no-roof-cells area (RimWorld's Remove-Roof) SUPPRESSES auto-roof and marks
-   existing thin roof for teardown (see `removal-cells`).
+   A finished house gets its roof by itself: a room that is closed all round, of at most 320
+   cells, with at least one wall or door of ours, is covered whole, its walls and doors
+   included. So a valley ringed by rock stays open, and so does a walled field. The manual
+   :roof-cells area has no such limits; the :no-roof-cells area keeps cells open and has the
+   thin roof that is there taken down (`removal-cells`).
 
-   PURE. The expensive half -- enumerating enclosed-room cells -- is memoized by
-   ROOMS-INDEX identity (it changes only when a building changes), mirroring how
-   sim.rooms memoizes one layer down. Subtracting already-roofed cells is cheap
-   (O(want)), so `pending-cells` itself recomputes freely each call. Depends on
-   sim.rooms + sim.roof; NOT in the world, NOT saved.
-
-   Deferred: subtract a :no-roof area (increment 3); intersect with roof-support
-   distance so a too-large room is not fully roofed (increment 4)."
+   PURE. The expensive half, finding the closed rooms, is memoized by ROOMS-INDEX identity
+   (a new one for any change of terrain or buildings)."
   (:require
+   [sim.defs         :as defs]
+   [sim.entity       :as entity]
    [sim.roof         :as roof]
    [sim.roof-support :as roof-support]
-   [sim.rooms        :as rooms]))
+   [sim.rooms        :as rooms]
+   [sim.tile         :as tile]))
 
 (set! *warn-on-reflection* true)
 
-;; Size-1 memo: the enclosed-room cell set keyed by rooms-index identity. A new
-;; rooms index (any building change) recomputes; a roof being built does NOT (the
-;; enclosed set is independent of the roof grid), so active roofing stays cheap.
+(def ^:const ^:private largest-room
+  "The most cells a room may have to get a roof by itself."
+  320)
+
+(def ^:private sides   [[-1 0] [1 0] [0 -1] [0 1]])
+(def ^:private corners [[-1 -1] [1 -1] [-1 1] [1 1]])
+
+(defn- beside [[x y] offsets]
+  (map (fn [[dx dy]] [(+ (long x) (long dx)) (+ (long y) (long dy))]) offsets))
+
 (defonce ^:private enclosed-cache (atom nil))   ; {:rooms ri :cells set}
 
+(defn- find-enclosed [world rooms-index]
+  (let [{:keys [width height] :as grid} (:grid world)
+        small (into #{} (comp (filter #(and (:enclosed? %) (<= (long (:cell-count %)) largest-room)))
+                              (map :id))
+                    (vals (:rooms rooms-index)))
+        cells (when (seq small)
+                (group-by (fn [[x y]] (rooms/room-at rooms-index x y))
+                          (for [y (range height) x (range width)
+                                :when (small (rooms/room-at rooms-index x y))]
+                            [x y])))]
+    (reduce (fn [found cells]
+              (let [border (into #{}
+                                 (comp (mapcat #(beside % (concat sides corners)))
+                                       (filter (fn [[x y]] (roof-support/holds? world x y))))
+                                 cells)]
+                (if (some (fn [[x y]] (not (tile/holds-roof? (tile/tile-at grid x y)))) border)
+                  (-> found (into cells) (into border))
+                  found)))
+            #{}
+            (vals cells))))
+
 (defn enclosed-cells
-  "Set of every cell that lies in an ENCLOSED room (sealed off from the map edge).
-   Memoized by rooms-index identity. Empty when nothing is enclosed."
+  "Every cell that gets a roof by itself: the closed rooms of the colony and what they are
+   closed with."
   [world]
   (let [ri (rooms/for-world world)
         c  @enclosed-cache]
     (if (and c (identical? ri (:rooms c)))
       (:cells c)
-      (let [{:keys [width height]} (:grid world)
-            width  (long width)
-            height (long height)
-            cells  (into #{}
-                         (for [y (range height) x (range width)
-                               :let  [rid (rooms/room-at ri x y)]
-                               :when (and (>= rid 0)
-                                          (:enclosed? (rooms/room ri rid)))]
-                           [x y]))]
+      (let [cells (find-enclosed world ri)]
         (reset! enclosed-cache {:rooms ri :cells cells})
         cells))))
 
+(defn wants-roof?
+  "Should there be a roof at `cell`, and is there none yet? Only where a holder is near
+   enough: the middle of a hall too wide for its walls stays open."
+  [world [x y :as cell]]
+  (and (not (roof/roofed? world x y))
+       (or (contains? (enclosed-cells world) cell) (contains? (:roof-cells world) cell))
+       (not (contains? (:no-roof-cells world) cell))
+       (roof-support/in-reach? world x y)))
+
 (defn pending-cells
-  "Cells that WANT a roof but do not have one: the enclosed-room cells (memoized)
-   plus the manual :roof-cells area, minus the :no-roof-cells area, minus any cell
-   already roofed, minus any cell with no support within range (a pawn never builds
-   roof that would immediately cave in, so a too-large room's center stays an open
-   courtyard). The set the `give-roof` WorkGiver picks the nearest reachable,
-   reservable cell from."
+  "Every cell that wants a roof (`wants-roof?`)."
   [world]
-  (let [no-roof (:no-roof-cells world)
-        want    (into (enclosed-cells world) (:roof-cells world))]
-    (into #{}
-          (remove (fn [[x y :as c]]
-                    (or (contains? no-roof c)
-                        (roof/roofed? world x y)
-                        (not (roof-support/supported? world x y)))))
-          want)))
+  (into (into #{} (filter #(wants-roof? world %)) (enclosed-cells world))
+        (filter #(wants-roof? world %))
+        (:roof-cells world)))
+
+(defn ready-cells
+  "The pending cells whose roof would hold up now. Work goes outward from the walls."
+  [world]
+  (filterv (fn [[x y]] (roof-support/supported? world x y)) (pending-cells world)))
+
+(defn blocked-by-trees
+  "Cell -> the tree on it that has to go before the cell can be roofed."
+  [world]
+  (into {}
+        (comp (filter #(:blocks-roof? (defs/thing (:def %)))) (map (juxt :pos identity)))
+        (entity/trees world)))
+
+(defn patch
+  "What gets its roof along with `cell`: of the 3x3 around it, all that wants one and will
+   be joined on. Not the cells in `blocked` (blocked-by-trees)."
+  [world cell blocked]
+  (let [wants?  #(and (not (contains? blocked %)) (wants-roof? world %))
+        crossed (into #{cell} (filter wants?) (beside cell sides))]
+    (into crossed
+          (filter (fn [[x y :as corner]]
+                    (and (wants? corner)
+                         (or (roof-support/supported? world x y)
+                             (some crossed (beside corner sides))))))
+          (beside cell corners))))
 
 (defn removal-cells
   "Cells whose existing :thin roof the player marked for teardown: a thin-roofed
-   cell inside the :no-roof-cells area. Pawns strip these back to open sky. THICK
-   (mountain) roof is never removed this way (only by mining out its support), so
+   cell inside the :no-roof-cells area. Pawns strip these back to open sky. An overhead
+   mountain is never removed this way (only by mining out its support), so
    it is excluded by the :thin check. The set `give-unroof` works from."
   [world]
   (let [rg (:roof-grid world)]
@@ -78,8 +118,11 @@
           (filter (fn [[x y]] (= :thin (roof/roof-at rg x y))))
           (:no-roof-cells world))))
 
-(defn wants-roof?
-  "True iff cell [x y] should be roofed and is not yet (single-cell query, e.g. a
-   job re-checking its target is still pending)."
-  [world x y]
-  (contains? (pending-cells world) [x y]))
+(defn removal-order
+  "Which of `removal-cells` to take down first, lowest first: from the open edge inward, and
+   what lies against a wall last, so that no loose piece comes down on anybody."
+  ^long [world cell]
+  (let [around (beside cell (concat sides corners))]
+    (if (some (fn [[x y]] (roof-support/holds? world x y)) around)
+      60
+      (min 3 (count (filter (fn [[x y]] (roof/roofed? world x y)) around))))))

@@ -17,7 +17,7 @@
    their :duration. A trait's :mood-offset is for life."
   (:require [sim.defs   :as defs]
             [sim.health :as health]
-            [sim.roof   :as roof]
+            [sim.rooms  :as rooms]
             [sim.skill  :as skill]))
 
 (set! *warn-on-reflection* true)
@@ -49,7 +49,7 @@
                       (when (and (= :cold-snap def) (< clock (long until))) active))
                     (:active-incidents world))
         [x y] (:pos pawn)]
-    (when (and snap x (roof/outdoors? world x y))
+    (when (and snap x (not (rooms/indoors? world x y)))
       (let [set-in (min (- clock (long (:since snap 0))) (- (long (:until snap)) clock))
             depth  (/ (double set-in) (double cold-sets-in))]
         (cond (< depth 0.08) :chilly

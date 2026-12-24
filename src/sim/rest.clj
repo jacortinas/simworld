@@ -119,14 +119,14 @@
         id    (rooms/room-at index x y)
         {:keys [cell-count touches-edge?]} (rooms/room index id)]
     (cond
-      (nil? cell-count)                                (roof/outdoors? world x y)   ; a doorway
+      (nil? cell-count)                                (not (roof/roofed? world x y))   ; a doorway
       (and (not touches-edge?) (< cell-count open-air)) false
       :else
       (let [{:keys [width height]} (:grid world)
             open (count (take open-air
                               (for [cy (range height), cx (range width)
                                     :when (and (= id (rooms/room-at index cx cy))
-                                               (roof/outdoors? world cx cy))]
+                                               (not (roof/roofed? world cx cy)))]
                                 cx)))]
         (or (= open open-air)
             (and touches-edge? (>= (* 2 open) (long cell-count))))))))
