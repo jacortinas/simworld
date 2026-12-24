@@ -72,7 +72,7 @@
   (panel/hit-index rects vh sx sy))
 
 (defn- draw-entry!
-  [^SpriteBatch batch ^BitmapFont font ^Texture pixel {:keys [severity label count]} [x y w h] now-ms]
+  [^SpriteBatch batch ^BitmapFont font ^Texture pixel {:keys [severity label]} [x y w h] now-ms]
   (panel/draw! batch pixel [x y w h] {:fill (panel/severity-wash severity)})
   ;; full-alpha severity bar down the left edge: the categorical read, legible
   ;; even at a glance across a stack of pills. Critical bars breathe (float
@@ -84,9 +84,8 @@
   (.draw batch pixel (float x) (float y) (float accent-w) (float h))
   (.setColor batch Color/WHITE)
   (.setColor font panel/label)
-  (let [cap (.getCapHeight font)
-        txt (str label (when (> (long (or count 1)) 1) (str "  (" count ")")))]
-    (.draw font batch ^String txt
+  (let [cap (.getCapHeight font)]
+    (.draw font batch ^String label
            (float (+ (double x) accent-w 5.0))
            (float (+ (double y) (/ (+ (double h) cap) 2.0))))))
 
