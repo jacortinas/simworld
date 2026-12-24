@@ -256,10 +256,13 @@
 (s/def ::max-stacks    pos-int?)
 (s/def ::lasts         (s/tuple pos-int? pos-int?))
 (s/def ::end-letter    keyword?)
+(s/def :sim.defs.own-rate/from nat-int?)
+(s/def ::own-rate      (s/keys :req-un [:sim.defs.own-rate/from ::mtb-ticks]))
 (s/def ::incident-entry
-  (s/keys :req-un [::label ::weight]
-          :opt-un [::newcomer? ::min-refire ::answer-within ::contents ::budget ::stack
-                   ::max-stacks ::lasts ::end-letter]))
+  (s/and (s/keys :req-un [::label]
+                 :opt-un [::weight ::own-rate ::newcomer? ::min-refire ::answer-within ::contents ::budget ::stack
+                          ::max-stacks ::lasts ::end-letter])
+         #(not= (contains? % :weight) (contains? % :own-rate))))   ; in the common draw, or by a clock of its own
 
 ;; --- scripts: what an area on the map sets off (sim.trigger). Which actions there are is
 ;; for sim.trigger/act to say.

@@ -13,6 +13,9 @@
    people there are and just after somebody joined; otherwise it is drawn from the rest
    by weight, and what came lately is unlikely to come again.
 
+   An incident whose def has an :own-rate is not in that draw. It comes by a clock of its
+   own, so that a new kind of event does not make the others rarer.
+
    Three are here, the rest with the systems they belong to:
      :wanderer-joins  somebody (sim.pawngen) asks to join, in a letter that waits a day.
                       They exist only in that letter until the player says yes; then they
@@ -28,7 +31,7 @@
      :storyteller      {:def         storyteller-id
                         :last-joined tick          ; when somebody last joined
                         :fired       {incident tick}
-                        :recent      [incident ...]}  ; the last five, newest first
+                        :recent      [incident ...]}  ; the last five drawn, newest first
      :active-incidents [{:def :since :until} ...]
    The system is normal-band + self-throttled (the roof-collapse pattern), one cheap
    mod check per tick."
@@ -67,6 +70,7 @@
 (def ^:private ^:const fire-salt     3)
 (def ^:private ^:const newcomer-salt 4)
 (def ^:private ^:const entry-salt    5)
+(def ^:private ^:const own-salt      6)
 
 (defn- seed-for
   "The seed of this tick's roll for `salt`."
@@ -147,25 +151,44 @@
   (when-let [{:keys [room?]} (plug/entry :incident id)]
     (or (nil? room?) (boolean (room? world)))))
 
+(defn- possible?
+  "Can incident `id` happen NOW?"
+  [world id]
+  (and (not (active? world id))
+       (not (fired-lately? world id))
+       (has-room? world id)))
+
 (defn- possible-incidents
-  "Incident ids that can happen NOW, sorted for a deterministic pick."
+  "The incidents of the common draw that can happen NOW, sorted for a deterministic pick."
   [world]
-  (filterv (fn [id] (and (not (active? world id))
-                         (not (fired-lately? world id))
-                         (has-room? world id)))
+  (filterv (fn [id] (and (not (:own-rate (defs/incident id))) (possible? world id)))
            (sort (defs/ids :incident))))
+
+(defn- chance-per-check
+  "The chance that something which comes once in `mtb-ticks` on average comes at this check,
+   so the pace does not depend on how often we look."
+  ^double [mtb-ticks]
+  (/ (double check-interval) (double mtb-ticks)))
+
+(defn- own-due?
+  "Does incident `id`, if it has a rate of its own, come at this check? A roll of its own for
+   each of them."
+  [world id]
+  (when-let [{:keys [from mtb-ticks]} (:own-rate (defs/incident id))]
+    (and (>= (long (:clock world 0)) (long from))
+         (< (double (first (rng/next-double (rng/derive-seed (seed-for world own-salt) (hash id)))))
+            (chance-per-check mtb-ticks)))))
 
 (defn due?
   "Should a beat fire at this check? Never before the end of the grace period, then a
-   seeded mean-time-between roll: P(fire per check) = check-interval / mtb-ticks, so
-   expected spacing is mtb-ticks regardless of the check cadence."
+   seeded mean-time-between roll."
   [world]
   (let [{:keys [grace-ticks mtb-ticks] :or {grace-ticks 0} :as st} (st-def world)]
     (boolean
      (and st
           (>= (long (:clock world 0)) (long grace-ticks))
           (< (double (first (rng/next-double (seed-for world due-salt))))
-             (/ (double check-interval) (double mtb-ticks)))))))
+             (chance-per-check mtb-ticks))))))
 
 (defn- opening?
   "Is this the check at which the storyteller's one certain incident comes?"
@@ -400,28 +423,38 @@
               (filter over? active))
       world)))
 
-(defn- note-fired
-  "Remember that incident `id` came now."
+(defn- begin
+  "Incident `id` comes now: it is heard on the next process-events pass, and remembered."
   [world id]
   (-> world
-      (assoc-in [:storyteller :fired id] (long (:clock world 0)))
-      (update-in [:storyteller :recent]
-                 #(vec (take (count repeat-factors) (cons id %))))))
+      (events/enqueue (events/event :incident {:incident id}))
+      (assoc-in [:storyteller :fired id] (long (:clock world 0)))))
+
+(defn- note-recent
+  "Remember incident `id` as the last one that was drawn, which makes it unlikely to be drawn
+   again."
+  [world id]
+  (update-in world [:storyteller :recent] #(vec (take (count repeat-factors) (cons id %)))))
+
+(defn- own-beats
+  "The incidents with a rate of their own that come at this check."
+  [world]
+  (when (st-def world)
+    (filterv #(and (own-due? world %) (possible? world %)) (sort (defs/ids :incident)))))
 
 (defn storyteller-system
   "Normal-band, self-throttled to every check-interval ticks (the roof-collapse
    pattern; ignores the due list, it is world-scope). Clears away what has run out, then,
-   when a beat is due, ENQUEUES the incident event (heard on the next process-events pass)
-   and remembers it."
+   when a beat is due, lets an incident from the common draw begin, and with it whatever comes
+   by a rate of its own."
   [world _due]
   (if (zero? (mod (long (:clock world 0)) (long check-interval)))
     (let [w (end-incidents world)
-          w (reduce leave-to-die (letters/lapse w) (letters/overdue w))]
-      (if-let [id (cond
-                    (opening? w) (draw w (possible-incidents w))
-                    (due? w)     (pick-incident w))]
-        (-> w
-            (events/enqueue (events/event :incident {:incident id}))
-            (note-fired id))
-        w))
+          w (reduce leave-to-die (letters/lapse w) (letters/overdue w))
+          drawn (cond
+                  (opening? w) (draw w (possible-incidents w))
+                  (due? w)     (pick-incident w))]
+      (reduce begin
+              (cond-> w drawn (-> (begin drawn) (note-recent drawn)))
+              (own-beats w)))
     world))

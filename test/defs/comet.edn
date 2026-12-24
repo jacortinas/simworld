@@ -1,0 +1,2 @@
+;; For sim.storyteller-test: an incident that comes at a rate of its own.
+{:incident {:pretend/comet {:label "Comet" :own-rate {:from 60000 :mtb-ticks 90000} :min-refire 30000}}}
