@@ -178,21 +178,24 @@
    enough to hear it. It does not wake them. Runs right after the jobs, so a walker whose
    step has not gone on for a whole tick is one who entered a new cell this tick."
   [world _due]
-  (store/reduce-column
-   world :pawn :move
-   (fn [w id {:keys [elapsed]}]
-     (if (and elapsed (< (double elapsed) 1.0))      ; what the last step left over, at most
-       (let [walker (entity/entity w id)
-             steps  (mod (inc (long (:steps walker 0))) noisy-step)]
-         (reduce (fn [w sleeper]
-                   (entity/update-entity w (:id sleeper) assoc
-                                         :disturbed-at (:clock w)
-                                         :thoughts (mood/add-thought (:thoughts sleeper)
-                                                                     :disturbed-sleep)))
-                 (entity/update-entity w id assoc :steps steps)
-                 (when (zero? steps) (rest/disturbed-by w walker))))
-       w))
-   world))
+  (let [sleepers (delay (mapv :id (filter rest/asleep? (entity/pawns world))))]
+    (store/reduce-column
+     world :pawn :steps
+     (fn [w id steps]
+       (if-let [walker (when (zero? (rem (long steps) (long noisy-step)))
+                         (entity/entity w id))]
+         (let [elapsed (:elapsed (:move walker))]
+           (if (and elapsed (< (double elapsed) 1.0))  ; what the last step left over, at most
+             (reduce (fn [w sleeper]
+                       (entity/update-entity w (:id sleeper) assoc
+                                             :disturbed-at (:clock w)
+                                             :thoughts (mood/add-thought (:thoughts sleeper)
+                                                                         :disturbed-sleep)))
+                     w
+                     (rest/disturbed-by w walker @sleepers))
+             w))
+         w))
+     world)))
 
 (defn redeliberate-idle-system
   "Normal band: every pawn with no job, unless it is standing about for a while

@@ -76,16 +76,17 @@
 
 (defn- start-step-ops
   "Ops to begin gliding from the pawn's current cell into path cell `next-i`: flip :pos to
-   that cell (the pawn now occupies the cell it is ENTERING) and record the step it must
-   glide through."
+   that cell (the pawn now occupies the cell it is ENTERING), record the step it must
+   glide through, and count it (:steps, whose noise sim.simulation spreads)."
   [world pawn next-i]
   (let [pid  (:id pawn)
         from (:pos pawn)
         to   ((get-in pawn [:job :path]) next-i)]
-    [(td/assoc-in-op pid [:pos] to)
-     (td/assoc-in-op pid [:job :path-index] next-i)
-     (td/assoc-in-op pid [:move] {:from from :to to :elapsed (:spare pawn 0.0)
-                                  :cost (step-cost world pawn from to)})]))
+    [(td/assoc-in-op pid [:job :path-index] next-i)
+     (td/update-op pid {:pos   to
+                        :steps (inc (long (:steps pawn 0)))
+                        :move  {:from from :to to :elapsed (:spare pawn 0.0)
+                                :cost (step-cost world pawn from to)}})]))
 
 (def ^:const ^:private look-ahead
   "How many cells of the route ahead a walker checks before each step."
