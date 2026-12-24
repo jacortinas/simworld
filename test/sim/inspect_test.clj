@@ -68,8 +68,10 @@
               (assoc :roof-grid (roof/make-roof-grid 5 5))
               (roof/set-roof-in 2 2 :thin)
               (roof/set-roof-in 0 0 :thin))]
-    (is (= ["Grass 87%" "  Indoors"]  (inspect/describe-tile w [2 2])))
-    (is (= ["Grass 87%" "  Outdoors"] (inspect/describe-tile w [0 0])) "a roof with no room to it")))
+    (is (= ["Grass 87%" "  Indoors" "  Roofed"]  (inspect/describe-tile w [2 2])))
+    (is (= ["Grass 87%" "  Outdoors" "  Roofed"] (inspect/describe-tile w [0 0])) "a roof with no room to it")
+    (is (= ["Grass 87%" "  Outdoors" "  Overhead mountain"] (inspect/describe-tile (roof/set-roof-in w 0 0 :thick) [0 0])))
+    (is (= ["Grass 87%" "  Outdoors"] (inspect/describe-tile w [4 0])))))
 
 (deftest land-nobody-has-seen-gives-nothing-away
   (let [w (assoc (world-with (ring :stone) []) :mine-cells #{[4 4]})]

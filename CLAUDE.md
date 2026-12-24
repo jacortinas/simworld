@@ -262,8 +262,11 @@ where we differ and why.
   `roof/roofed?` answers for one cell (what falls, what grows).
   COLLAPSE: a roof that loses its hold falls. Thin roof wounds those below, 15 to 30 points on
   whatever is uppermost. Overhead mountain kills whoever is there, buries the cell in
-  `:collapsed-rocks` and stays overhead. An `F4` overlay plus a top-right toggle-button row
-  (`sim.ui.overlay-toggles`) surface it.
+  `:collapsed-rocks` and stays overhead.
+  SEEING IT: a light shade lies under every roof but not on what holds it
+  (`sim.render.roof-shade`), and hovering a cell names its roof. The overlay (`F4`, the Roof
+  button, and by itself with a roof tool in hand) is RimWorld's green, darker under an overhead
+  mountain, and orange where a roof is still to come down.
 
 - **Health: body parts, wounds, capacities, bleeding, downed, dead, tend.** Plain pawn
   fields: `:health [{:def :cut :part :left-leg :severity 7.0 :age 250 :tended? false}
@@ -1027,7 +1030,10 @@ old compiled loop body until `start!` respawns it.
   whom it hits, and the one letter that names them and what is buried. Whoever bleeds to
   death from the blow thinks again ONCE, there (`think-again`), never per tick: a job
   cleared on every tick freezes anybody the bleeding reflex has no place for.
-- `src/sim/render/layers/roof.clj`: `F4` roof overlay (thick = slate, thin = tan);
+- `src/sim/render/roof_shade.clj`: PURE: `shaded?`, `levels` (the shade, sampled every half
+  cell, rebuilt when `made-from` is another object), `overlay`. `layers/roof_shade.clj` is its
+  GL edge: one small texture stretched over the map, so the card does the softening.
+- `src/sim/render/layers/roof.clj`: the roof overlay (`shown?`);
   `src/sim/render/layers/roof_designation.clj`: roof-area (tan) / no-roof (red) tints.
 - `src/sim/ui/overlay_toggles.clj`: top-right overlay toggle-button row
   (paths/regions/grid/rooms/roof/hitboxes); the backtick/F1-F5 keys stay as shortcuts. Pure
@@ -1053,7 +1059,8 @@ old compiled loop body until `start!` respawns it.
   `standing-entities`/`shadow-rect`); `layers/standing.clj` is its GL edge.
 - `src/sim/render/{daynight,light}.clj` + `layers/{daynight,glow,shadows}.clj`:
   tint curve, light-emitter enumeration (`:light` on thing defs), and the
-  overlay/additive/shadow passes (glow draws AFTER the tint, scaled by darkness).
+  overlay/additive/shadow passes (glow draws AFTER the tint, scaled by darkness). Light stops
+  at whatever holds a roof up (`light/runs`), and under a roof it shows by day as well.
 - `src/sim/ui/panel.clj` + `src/sim/ui/layout.clj`: the UI vocabulary (theme,
   pure geometry, chrome, buttons, tooltips) and the column/corner-band layout
   registry; every widget draws through them, no bespoke colors elsewhere.
