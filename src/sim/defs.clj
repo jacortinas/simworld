@@ -43,6 +43,7 @@
 ;; stone it yields, and the floor it leaves. ::yield is shared with thing-defs.
 (s/def ::mine-work  (s/and int? pos?))
 (s/def ::mine-floor keyword?)
+(s/def ::drop-chance (s/and number? #(< 0.0 (double %) 1.0)))   ; of a mined cell giving its :yield
 (s/def ::opaque?    boolean?)                   ; rock fog: vision-blocking interior (sim.fog)
 ;; ground decoration (sim.render.ground), all render-only content baked into the
 ;; terrain cache: green-pulled patch noise, edge-blend rank, and a decal table.
@@ -52,7 +53,7 @@
 (s/def ::graphics       (s/coll-of keyword? :kind vector? :min-count 1))
 (s/def ::clutter        (s/keys :req-un [::density ::graphics]))
 (s/def ::terrain-entry  (s/keys :req-un [::move-cost ::passable?]
-                                :opt-un [::char ::color ::graphic ::mine-work ::yield ::mine-floor ::opaque?
+                                :opt-un [::char ::color ::graphic ::mine-work ::yield ::drop-chance ::mine-floor ::opaque?
                                          ::mottle? ::blend-priority ::clutter]))
 (s/def ::material-entry (s/keys :opt-un [::weight ::char]))
 (s/def ::seek-below-night ::seek-below)          ; rest: the threshold after dark
@@ -87,9 +88,13 @@
 (s/def ::crowd-limit      (s/and int? pos?))                           ; max trees within radius before a tree stops sprouting
 (s/def ::sprout-growth    (s/and number? #(<= 0.0 (double %) 1.0)))    ; a new sapling's starting :growth
 (s/def ::yield        (s/map-of keyword? (s/and int? pos?)))           ; harvest: material-keyword -> unit count dropped
+(s/def ::harvest-from (s/and number? #(<= 0.0 (double %) 1.0)))        ; harvest: :growth up to which it yields nothing
 (s/def ::work-to-chop (s/and int? pos?))                              ; harvest: ticks of chop labor to fell a tree
 (s/def ::standing?    boolean?)   ; render: join the y-sorted body pass (sim.render.zsort)
 (s/def ::nutrition    (s/and number? pos?))   ; food: share of a full stomach in one unit
+(s/def ::work-to-deconstruct (s/and int? pos?))   ; building: to take it down; absent = :work-to-build
+(s/def ::refund       (s/and number? #(<= 0.0 (double %) 1.0)))   ; building: share of its :cost given back then
+(s/def ::stack-limit  (s/and int? pos?))      ; item: most units on one cell
 (s/def ::category     keyword?)   ; item: resource-readout grouping (sim.readout); open, like ::kind
 (s/def ::label        string?)
 ;; --- buildings that DO something. Any building with the key plays the part, so a new
@@ -107,9 +112,9 @@
 (s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity]))
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
-                             :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition
-                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::category
-                                      ::growth-rate ::reproduce-chance ::reproduce-radius ::crowd-limit ::sprout-growth ::yield ::work-to-chop]))
+                             :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::stack-limit
+                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
+                                      ::growth-rate ::reproduce-chance ::reproduce-radius ::crowd-limit ::sprout-growth ::yield ::harvest-from ::work-to-chop]))
 
 ;; --- graphic defs: sprite selection as content (the render-side axis) ---
 (s/def ::image       string?)
@@ -147,7 +152,12 @@
                               :opt-un [::scale ::mood-offset ::stat-offsets ::damage-factor]))
 
 (s/def ::governs     (s/coll-of keyword? :kind set?))
-(s/def ::skill-entry (s/keys :req-un [::label] :opt-un [::governs]))
+(s/def ::speed       (s/tuple (s/and number? pos?) (s/and number? pos?)))        ; at level 0, and per level
+(s/def ::capacities  (s/map-of keyword? (s/and number? #(<= 0.0 (double %) 1.0))))  ; body capacity -> weight
+(s/def ::xp          (s/and number? pos?))
+(s/def ::by-level    (s/coll-of (s/and number? #(<= 0.0 (double %) 1.0)) :kind vector? :min-count 1))
+(s/def ::success     (s/keys :req-un [::by-level ::capacities]))
+(s/def ::skill-entry (s/keys :req-un [::label] :opt-un [::governs ::speed ::capacities ::xp ::success]))
 
 (s/def ::slot            #{:childhood :adulthood})
 (s/def ::title           string?)

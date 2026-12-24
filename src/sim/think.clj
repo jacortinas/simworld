@@ -51,6 +51,8 @@
 
 (declare pawn-priorities)
 
+(defn- hands? [pawn] (pos? (double (health/capacity pawn :manipulation))))
+
 (defn- most-urgent?
   "Is work type `id` among those the pawn puts first? Only then does a life at stake in it
    come before their own food and sleep."
@@ -62,7 +64,7 @@
 (def preds
   {::hungry?          hungry?
    ::bleeding-out?    (fn [_world pawn] (and (health/bleeding-out? pawn) (most-urgent? pawn :patient)))
-   ::on-call?         (fn [_world pawn] (most-urgent? pawn :doctor))
+   ::on-call?         (fn [_world pawn] (and (most-urgent? pawn :doctor) (hands? pawn)))
    ::in-mental-break? in-mental-break?
    ::downed?          downed?
    ::tired?           rest/tired?})
@@ -73,33 +75,85 @@
 ;; from it and never rebuilds them, since every giver runs for every idle pawn.
 ;; ---------------------------------------------------------------------------
 
+(defn- note-delivery
+  "Add what `pawn` is on their way to deliver, if anything, to a :deliveries map. This is
+   the OVER-DELIVERY guard reservations can't give: a claim is on a stack, so without it
+   two pawns would both fetch wood for a blueprint that needs only one more unit."
+  [deliveries {:keys [job]}]
+  (if (and (= :deliver (:type job)) (not (job/done? job)))
+    (reduce (fn [m {:keys [id count]}] (update m [id (:material job)] (fnil + 0) (long count)))
+            deliveries (:sites job))
+    deliveries))
+
+(defn- obstacles
+  "Blueprint id -> what has to go before it can be built: any tree on its site, and any
+   item too, except where a door will stand."
+  [world]
+  (let [site (into {} (for [b (entity/blueprints world) c (entity/footprint b)] [c b]))]
+    (if (empty? site)
+      {}
+      (reduce (fn [m thing]
+                (let [b (site (:pos thing))]
+                  (if (and b (or (= :tree (:kind thing)) (not (:portal? (defs/thing (:def b))))))
+                    (update m (:id b) (fnil conj []) thing)
+                    m)))
+              {}
+              (concat (entity/trees world) (entity/items world))))))
+
 (defn context
   "The view of `world` shared by every giver across one deliberation PASS:
-     :claims      target -> claiming pawn-id (sim.reservation/claims)
-     :patients    delay of the hurt who are off their feet, ascending by id
-     :bed-owners  delay of bed id -> the colonist whose bed it is
-   Each costs O(pawns) to build, so a pass over many idle pawns builds ONE context
-   and calls `note-assigned` after each assignment. Assignment writes only a pawn's
-   :job (and the log), so :claims is the only part it can change; the rest holds
-   for the whole pass."
+     :claims     target -> claiming pawn-id (sim.reservation/claims)
+     :deliveries [blueprint-id material] -> units on their way there
+     :patients   delay of the hurt who are off their feet, ascending by id
+     :bed-owners delay of bed id -> the colonist whose bed it is
+     :ground     delay of what is in the way of putting things down (entity/ground)
+     :storage    delay of the usable stockpile cells
+     :loose      delay of the items to be brought to a stockpile, ascending by id
+     :obstacles  delay of blueprint-id -> the trees and items on its site
+   They cost O(pawns) or O(items) to build, so a pass over many idle pawns builds ONE
+   context and calls `note-assigned` after each assignment. Assignment writes only a
+   pawn's :job (and the log), so :claims and :deliveries are all it can change; the rest
+   holds for the whole pass."
   [world]
-  {:claims   (reservation/claims world)
-   ;; Kept on the pawn (the bed they last lay down in), so a bed is free again when its
-   ;; owner dies or moves to another.
-   :bed-owners (delay (into {} (keep (fn [p] (when (:own-bed p) [(:own-bed p) (:id p)])))
-                            (entity/pawns world)))
-   :patients (delay (filterv #(and (:pos %) (health/impaired? %) (health/lying? %))
-                             (entity/pawns world)))})
+  (let [pawns  (entity/pawns world)
+        ground (delay (entity/ground world))]
+    {:claims     (reservation/claims world)
+     :deliveries (reduce note-delivery {} pawns)
+     :patients   (delay (filterv #(and (:pos %) (health/impaired? %) (health/lying? %)) pawns))
+     ;; Kept on the pawn (the bed they last lay down in), so a bed is free again when its
+     ;; owner dies or moves to another.
+     :bed-owners (delay (into {} (keep (fn [p] (when (:own-bed p) [(:own-bed p) (:id p)]))) pawns))
+     :ground     ground
+     :storage    (delay (reduce disj (zone/stockpile-cells world)
+                                (concat (:sites @ground) (map :pos (entity/trees world)))))
+     ;; the dead are left where they fell until there is a grave to bring them to
+     :loose      (delay (let [stored (zone/stockpile-cells world)]
+                          (filterv #(and (:pos %) (not (stored (:pos %))) (not= :corpse (:def %)))
+                                   (entity/items world))))
+     :obstacles  (delay (obstacles world))}))
 
 (defn note-assigned
   "Fold `pawn`'s just-assigned job into `ctx`, so the next pawn in the pass sees
    the new claim. Pass the pawn as it is AFTER the assignment."
   [ctx pawn]
-  (update ctx :claims reservation/claim pawn))
+  (-> ctx
+      (update :claims reservation/claim pawn)
+      (update :deliveries note-delivery pawn)))
 
 (defn- manhattan ^long [[ax ay] [bx by]]
   (+ (Math/abs (- (long ax) (long bx)))
      (Math/abs (- (long ay) (long by)))))
+
+(defn- nearest-stand
+  "Of `cells`, the nearest one this pawn can reach, or nil. Off any building site if it can
+   be helped: two builders on each other's sites would both wait for the other to leave."
+  [world pawn ctx cells]
+  (let [pos     (:pos pawn)
+        on-site (:sites @(:ground ctx))]
+    (->> cells
+         (filter #(regions/reachable? world pos %))
+         (sort-by (juxt #(if (on-site %) 1 0) #(manhattan pos %) identity))
+         first)))
 
 (defn- nearest-food
   "Among ground food items this pawn can reserve AND reach, the nearest by Manhattan
@@ -120,79 +174,6 @@
   [world pawn ctx]
   (some-> (nearest-food world pawn ctx) :id job/eat))
 
-(defn- material-needs
-  "Blueprint b's outstanding material bill: material -> units still needed
-   (cost - delivered), positive entries only. Reads :cost from the def."
-  [b]
-  (let [cost      (:cost (defs/thing (:def b)) {})
-        delivered (:delivered b {})]
-    (into {} (keep (fn [[m n]]
-                     (let [r (- (long n) (long (get delivered m 0)))]
-                       (when (pos? r) [m r])))
-                   cost))))
-
-(defn- in-flight-deliveries
-  "Map of [blueprint-id material] -> total UNITS of that material in active :deliver
-   jobs heading to that blueprint (summing each carried stack's :count). This is the
-   OVER-DELIVERY guard reservations can't give: a claim is per-item, so without this
-   two pawns would both fetch wood for a blueprint that needs only one more unit. It
-   sums :count, not job-count, so a single in-flight STACK of 6 satisfies a 5-unit
-   bill and no second pawn is dispatched."
-  [world]
-  (reduce (fn [m p]
-            (let [j (:job p)]
-              (if (and j (= :deliver (:type j))
-                       (not (#{:complete :failed} (:state j))))
-                (if-let [item (entity/entity world (:item-id j))]
-                  (update m [(:blueprint-id j) (:material item)] (fnil + 0) (long (:count item 1)))
-                  m)
-                m)))
-          {}
-          (entity/pawns world)))
-
-(defn- give-deliver
-  "Among loose material items this pawn can reserve whose material some blueprint
-   still wants (its bill minus what is already delivered AND already in flight),
-   pick the nearest to the pawn (Manhattan, ties by :id) and deliver it to the
-   nearest still-wanting blueprint to that item. Nil when nothing is wanted or no
-   matching reservable item exists, so the tree falls through. The in-flight cap
-   stops the colony over-fetching for a site that's nearly satisfied. In RimWorld
-   terms this is the Construction WorkType's haul-to-blueprint WorkGiver."
-  [world pawn ctx]
-  (let [bps (entity/blueprints world)]
-    (when (seq bps)
-      (let [in-flight (in-flight-deliveries world)
-            ;; per blueprint, the UNCOMMITTED need: outstanding bill minus in-flight
-            wants     (->> bps
-                           (map (fn [b]
-                                  [b (into {} (keep (fn [[m r]]
-                                                      (let [u (- (long r) (long (get in-flight [(:id b) m] 0)))]
-                                                        (when (pos? u) [m u])))
-                                                    (material-needs b)))]))
-                           (remove (fn [[_ w]] (empty? w))))]
-        (when (seq wants)
-          (let [wanted-mats (into #{} (mapcat (comp keys second)) wants)
-                claims      (:claims ctx)
-                pos         (:pos pawn)
-                items       (->> (entity/items world)
-                                 (filter #(and (:pos %)
-                                               (contains? wanted-mats (:material %))
-                                               (reservation/reservable? claims (:id %) (:id pawn))
-                                               (regions/reachable? world pos (:pos %)))))]
-            (when (seq items)
-              (let [item    (first (sort-by (juxt #(manhattan pos (:pos %)) :id) items))
-                    mat     (:material item)
-                    ;; only sites this item can actually reach, so a picked-up
-                    ;; delivery never dead-ends (which, pre-fix, would drop-and-retry
-                    ;; the same item forever).
-                    targets (->> wants
-                                 (filter (fn [[b w]] (and (contains? w mat)
-                                                          (regions/reachable? world (:pos item) (:pos b)))))
-                                 (map first))
-                    bp      (first (sort-by (juxt #(manhattan (:pos item) (:pos %)) :id) targets))]
-                (when bp
-                  (job/deliver (:id item) (:id bp)))))))))))
-
 (defn- adjacent-stand-cells
   "Passable cells 8-adjacent to building b's footprint (but not on it) where a
    pawn can stand to work. A wall promotes to a path blocker, so the builder must
@@ -211,6 +192,64 @@
                      c)))
          distinct)))
 
+(def ^:const ^:private round-radius
+  "How far from the first site a delivery looks for others to serve."
+  8)
+
+(defn- delivery-round
+  "The stops of one delivery of `item`: the wanting site nearest to it that this pawn can
+   reach, then the others around that one, each with its share, until the load is used up.
+   `sites` are [blueprint units-wanted]. Nil when none can be reached: a load for such a
+   site would be put down and picked up again forever."
+  [world pawn ctx item sites]
+  (let [there  (assoc pawn :pos (:pos item))              ; they come from the stack
+        stand  (fn [[b _]] (nearest-stand world there ctx (adjacent-stand-cells world b)))
+        by     (fn [pos] (fn [[b _]] [(manhattan pos (:pos b)) (:id b)]))
+        [b _]  (first (filter stand (sort-by (by (:pos item)) sites)))]
+    (when b
+      (loop [left  (min (long (:count item 1)) (job/carry-limit pawn item))
+             stops []
+             [[b' units :as site] & more]
+             (->> sites
+                  (filter (fn [[b' _]] (<= (manhattan (:pos b) (:pos b')) (long round-radius))))
+                  (sort-by (by (:pos b))))]
+        (if (or (nil? site) (zero? left))
+          stops
+          (if-let [cell (stand site)]
+            (let [n (min left (long units))]
+              (recur (- left n) (conj stops {:id (:id b') :count n :stand cell}) more))
+            (recur left stops more)))))))
+
+(defn- give-deliver
+  "The nearest stack of a material that some blueprint still wants, beyond what is already
+   on its way, brought to the sites that want it (see delivery-round). In RimWorld terms
+   this is the Construction and the Hauling WorkType's haul-to-blueprint WorkGiver."
+  [world pawn ctx]
+  (let [{:keys [claims deliveries]} ctx
+        pos   (:pos pawn)
+        ;; material -> [[blueprint units-still-to-fetch] ...]
+        wants (reduce (fn [m [b material units]] (update m material (fnil conj []) [b units]))
+                      {}
+                      (for [b            (remove (comp @(:obstacles ctx) :id) (entity/blueprints world))
+                            [material n] (job/material-needs b)
+                            :let         [left (- (long n) (long (get deliveries [(:id b) material] 0)))]
+                            :when        (pos? left)]
+                        [b material left]))
+        near  #(vector (manhattan pos (:pos %)) (:id %))]
+    (when (seq wants)
+      (->> (entity/items world)
+           (filter #(and (:pos %)
+                         (wants (:material %))
+                         (reservation/reservable? claims (:id %) (:id pawn))
+                         (regions/reachable? world pos (:pos %))))
+           (group-by :material)
+           vals
+           (map #(first (sort-by near %)))            ; the nearest stack of each material
+           (sort-by near)
+           (some (fn [item]
+                   (some->> (delivery-round world pawn ctx item (wants (:material item)))
+                            (job/deliver item))))))))
+
 (defn- give-construct
   "Among READY blueprints (material bill fully delivered) this pawn can reserve,
    pick the nearest and mint a :construct job that stands at the nearest passable
@@ -222,43 +261,24 @@
   (let [claims (:claims ctx)
         pos    (:pos pawn)
         ready  (->> (entity/blueprints world)
-                    (filter #(and (empty? (material-needs %))
+                    (filter #(and (empty? (job/material-needs %))
+                                  (not (@(:obstacles ctx) (:id %)))
                                   (reservation/reservable? claims (:id %) (:id pawn)))))
         ;; Pair each ready site with its nearest REACHABLE adjacent stand cell, and
         ;; drop sites with none (boxed in / unreachable). Without this a single
         ;; un-standable ready ghost would mask every buildable site nearer to it,
         ;; and a doomed construct would walk-fail then re-pick the same site forever.
         candidates (keep (fn [b]
-                           (when-let [stand (->> (adjacent-stand-cells world b)
-                                                 (filter #(regions/reachable? world pos %))
-                                                 (sort-by (juxt #(manhattan pos %) identity))
-                                                 first)]
+                           (when-let [stand (nearest-stand world pawn ctx (adjacent-stand-cells world b))]
                              [b stand]))
                          ready)]
     (when (seq candidates)
       (let [[bp stand] (first (sort-by (fn [[b _]] [(manhattan pos (:pos b)) (:id b)]) candidates))]
         (job/construct (:id bp) stand)))))
 
-(defn- give-chop
-  "Among chop-DESIGNATED trees (:chop? set by the player's chop designator) this
-   pawn can reserve and reach, pick the nearest (Manhattan, ties by :id) and mint
-   a :chop job. Nil when nothing is marked or reachable, so the tree falls through.
-   The :chop reservation then keeps two pawns off one tree. RimWorld's PlantCut/
-   Fell WorkGiver, the SUPPLY side of the wood loop."
-  [world pawn ctx]
-  (let [pos    (:pos pawn)
-        claims (:claims ctx)
-        marked (->> (entity/trees world)
-                    (filter #(and (:chop? %)
-                                  (reservation/reservable? claims (:id %) (:id pawn))
-                                  (regions/reachable? world pos (:pos %)))))]
-    (when (seq marked)
-      (let [target (first (sort-by (juxt #(manhattan pos (:pos %)) :id) marked))]
-        (job/chop (:id target))))))
-
 (defn- adjacent-passable
-  "Passable, in-bounds cells 8-adjacent to rock `cell` where a miner can stand
-   (rock is impassable, so mining is done from outside)."
+  "Passable, in-bounds cells 8-adjacent to `cell`, to work on it from (rock is
+   impassable, and a tree falls)."
   [world [x y]]
   (let [{:keys [width height] :as grid} (:grid world)
         x (long x) y (long y)]
@@ -268,6 +288,37 @@
                      (tile/in-bounds? width height nx ny)
                      (tile/passable? (tile/tile-at grid nx ny)))]
       [nx ny])))
+
+(defn- give-deconstruct
+  "The nearest building the player wants gone, to take down from beside it. One in use (a
+   bed slept in, a bench worked at) waits until it is free."
+  [world pawn ctx]
+  (->> (entity/buildings world)
+       (filter #(and (:deconstruct? %)
+                     (reservation/reservable? (:claims ctx) (:id %) (:id pawn))))
+       (sort-by (juxt #(manhattan (:pos pawn) (:pos %)) :id))
+       (some (fn [b]
+               (when-let [stand (nearest-stand world pawn ctx (adjacent-stand-cells world b))]
+                 (job/deconstruct (:id b) stand))))))
+
+(defn- chop-job [world pawn ctx tree]
+  (when-let [stand (nearest-stand world pawn ctx (adjacent-passable world (:pos tree)))]
+    (job/chop (:id tree) stand)))
+
+(defn- give-chop
+  "Among chop-DESIGNATED trees (:chop? set by the player's chop designator) this
+   pawn can reserve and get beside, pick the nearest (Manhattan, ties by :id) and mint
+   a :chop job. Nil when nothing is marked or reachable, so the tree falls through.
+   The :chop reservation then keeps two pawns off one tree. RimWorld's PlantCut/
+   Fell WorkGiver, the SUPPLY side of the wood loop."
+  [world pawn ctx]
+  (let [pos    (:pos pawn)
+        claims (:claims ctx)
+        marked (->> (entity/trees world)
+                    (filter #(and (:chop? %)
+                                  (reservation/reservable? claims (:id %) (:id pawn)))))]
+    (some #(chop-job world pawn ctx %)
+          (sort-by (juxt #(manhattan pos (:pos %)) :id) marked))))
 
 (defn- give-mine
   "Among designated rock cells (:mine-cells, still rock) this pawn can reserve and
@@ -283,10 +334,7 @@
                     (filter #(and (tile/mineable? (tile/tile-at grid (first %) (second %)))
                                   (reservation/reservable? claims % (:id pawn)))))
         candidates (keep (fn [cell]
-                           (when-let [stand (->> (adjacent-passable world cell)
-                                                 (filter #(regions/reachable? world pos %))
-                                                 (sort-by (juxt #(manhattan pos %) identity))
-                                                 first)]
+                           (when-let [stand (nearest-stand world pawn ctx (adjacent-passable world cell))]
                              [cell stand]))
                          cells)]
     (when (seq candidates)
@@ -359,30 +407,84 @@
   [world pawn ctx]
   (give-wander world pawn ctx))
 
+(defn- places-for
+  "The storage cells that take some of `item`, best first: where the whole load fits, then
+   the nearest to it. `open` are the cells to choose from."
+  [ctx pawn item open]
+  (let [ground @(:ground ctx)
+        load   (min (long (:count item 1)) (job/carry-limit pawn item))]
+    (->> open
+         (filter #(pos? (entity/room ground item %)))
+         (sort-by (juxt #(if (>= (entity/room ground item %) load) 0 1)
+                        #(manhattan (:pos item) %)
+                        identity)))))
+
 (defn- give-haul
-  "Among grounded items NOT already in a stockpile that this pawn can reserve and
-   reach, pick the nearest to the pawn (Manhattan, ties by :id) and haul it to the
-   nearest REACHABLE stockpile cell to that item (ties by [x y]). Nil when there is
-   nothing to haul or no stockpile can be reached, so the tree falls through to wander. An item
-   already on a stockpile cell is excluded, so a hauled item is never re-picked
-   (self-terminating). In RimWorld terms this is the :hauling WorkType's first
-   WorkGiver."
+  "The nearest item lying about for which a stockpile has room, to the best cell for it.
+   With no room it stays where it is. In RimWorld terms this is the Hauling WorkType's
+   main WorkGiver."
   [world pawn ctx]
-  (let [pos   (:pos pawn)
-        cells (zone/stockpile-cells world)
-        ;; what the pawn can reach is what an item it can reach could be carried to
-        dests (filter #(regions/reachable? world pos %) cells)]
-    (when (seq dests)
-      (let [claims (:claims ctx)
-            loose  (->> (entity/items world)
-                        (filter #(and (:pos %)
-                                      (not (contains? cells (:pos %)))
-                                      (reservation/reservable? claims (:id %) (:id pawn))
-                                      (regions/reachable? world pos (:pos %)))))]
-        (when (seq loose)
-          (let [item (first (sort-by (juxt #(manhattan pos (:pos %)) :id) loose))
-                dest (first (sort-by (juxt #(manhattan (:pos item) %) identity) dests))]
-            (job/haul (:id item) dest)))))))
+  (let [pos     (:pos pawn)
+        claims  (:claims ctx)
+        stacks  (:stacks @(:ground ctx))
+        usable? (fn [target cell] (and (reservation/reservable? claims target (:id pawn))
+                                       (regions/reachable? world pos cell)))]
+    (when (seq @(:loose ctx))
+      (when-let [open (seq (filter #(and (usable? % %)
+                                         (let [there (stacks %)]
+                                           (or (nil? there)
+                                               (< (long (:count there 1)) (entity/stack-limit there)))))
+                                   @(:storage ctx)))]
+        (->> @(:loose ctx)
+             (filter #(usable? (:id %) (:pos %)))
+             (sort-by (juxt #(manhattan pos (:pos %)) :id))
+             (some (fn [item]
+                     (when-let [dest (first (places-for ctx pawn item open))]
+                       (job/haul (:id item) dest)))))))))
+
+(defn- give-merge
+  "Two part stacks of one kind in the same stockpile become one: the smaller is brought to
+   the larger, which frees its cell. RimWorld's Merge WorkGiver, the last of Hauling."
+  [world pawn ctx]
+  (let [pos    (:pos pawn)
+        free?  #(and (reservation/reservable? (:claims ctx) (:id %) (:id pawn))
+                     (reservation/reservable? (:claims ctx) (:pos %) (:id pawn))
+                     (regions/reachable? world pos (:pos %)))
+        stacks (:stacks @(:ground ctx))
+        size   #(long (:count % 1))]
+    (some (fn [zone]
+            (let [part (->> (:cells zone)
+                            (filter @(:storage ctx))
+                            (keep stacks)
+                            (filter #(and (< (size %) (entity/stack-limit %)) (free? %)))
+                            (sort-by (juxt #(manhattan pos (:pos %)) :id)))]
+              (some (fn [item]
+                      (some #(when (and (not= (:id %) (:id item))
+                                        (= (:def %) (:def item))
+                                        (>= (size %) (size item)))
+                               (job/haul (:id item) (:pos %)))
+                            part))
+                    part)))
+          (zone/zones world))))
+
+(defn- give-clear
+  "Make room for the buildings to come: fell the nearest tree that stands on a site, or
+   carry the nearest item off it, to the first cell around that has room."
+  [world pawn ctx]
+  (let [pos    (:pos pawn)
+        claims (:claims ctx)
+        free?  #(reservation/reservable? claims % (:id pawn))]
+    (->> (vals @(:obstacles ctx))
+         (into [] (comp cat (filter #(and (free? (:id %)) (regions/reachable? world pos (:pos %))))))
+         (sort-by (juxt #(manhattan pos (:pos %)) :id))
+         (some (fn [thing]
+                 (if (= :tree (:kind thing))
+                   (some-> (chop-job world pawn ctx thing) (assoc :clears? true))
+                   (when-let [aside (->> (entity/outward world (:pos thing))
+                                         (filter #(and (free? %)
+                                                       (pos? (entity/room @(:ground ctx) thing %))))
+                                         first)]
+                     (job/haul (:id thing) aside))))))))
 
 (defn- give-be-downed
   "Behavior while downed: the :downed job, which lies where it fell doing
@@ -403,6 +505,7 @@
              (not (health/needs-tending? d))
              (health/bleeding-out? patient)))
        (pos? (long (:doctor (pawn-priorities d) 0)))
+       (hands? d)
        (regions/reachable? world (:pos d) (:pos patient))))
 
 (defn- bed-for
@@ -459,22 +562,13 @@
                      (reservation/reservable? (:claims ctx) (:id %) (:id pawn))))
        (sort-by (juxt #(manhattan (:pos pawn) (:pos %)) :id))))
 
-(defn- bedside
-  "The cell beside `patient` nearest to this pawn, of those they can reach, or nil."
-  [world pawn patient]
-  (let [pos (:pos pawn)]
-    (->> (adjacent-passable world (:pos patient))
-         (filter #(regions/reachable? world pos %))
-         (sort-by (juxt #(manhattan pos %) identity))
-         first)))
-
 (defn- give-tend
   "The nearest patient with a wound to dress. RimWorld's Doctor WorkType: tending stops the
    bleeding and speeds healing; the tend work ticks train Medicine. Somebody downed is
    carried to a bed first, if there is one and they have the time."
   [world pawn ctx]
   (some (fn [q]
-          (when-let [stand (bedside world pawn q)]
+          (when-let [stand (nearest-stand world pawn ctx (adjacent-passable world (:pos q)))]
             (job/tend (:id q) stand)))
         (patients-for pawn ctx #(and (health/needs-tending? %)
                                      (or (health/bleeding-out? %)
@@ -493,7 +587,7 @@
                                                         (nil? (bed-to-carry-to world % ctx)))))]
     (when-let [food (nearest-food world pawn ctx)]
       (some (fn [q]
-              (when-let [stand (bedside world pawn q)]
+              (when-let [stand (nearest-stand world pawn ctx (adjacent-passable world (:pos q)))]
                 (job/feed (:id q) (:id food) stand)))
             patients))))
 
@@ -584,6 +678,9 @@
    ::mine          give-mine
    ::chop          give-chop
    ::haul          give-haul
+   ::merge         give-merge
+   ::clear         give-clear
+   ::deconstruct   give-deconstruct
    ::wander        give-wander
    ::mental-break  give-mental-break
    ::be-downed     give-be-downed
@@ -624,24 +721,26 @@
   "Ordered work types. The order is the COLUMN order, which is also the tiebreak
    WITHIN a priority level. Each work type is a group of givers tried top-to-bottom
    (RimWorld's WorkType -> WorkGivers). Add a work type here (then add its giver):
-   Grow/Cook slot in unchanged. The first three are RimWorld's, in its order: be treated,
-   treat others, then stay in bed until healed, all before building. Research sits above
-   hauling, which never runs out: the bench seats one, so it costs the haulers one pair
-   of hands and only while the player has chosen something to learn."
-  [{:id :patient  :label "Patient"  :givers [::patient]}
+   Grow/Cook slot in unchanged. All of it takes hands but what is marked :handless?.
+   The order is RimWorld's, between the types and within them. First be treated,
+   treat others, then stay in bed until healed, all before building. Haulers bring
+   material to building sites too, once nothing is left lying about. Research is what is
+   left to do when all else is done, so a colony that wants to learn faster gives somebody
+   a better priority for it."
+  [{:id :patient  :label "Patient"  :givers [::patient] :handless? true}
    {:id :doctor   :label "Doctor"   :givers [::tend ::feed ::rescue]}
-   {:id :bed-rest :label "Bed rest" :givers [::recover]}
-   {:id :build  :label "Build"  :givers [::construct ::deliver ::roof ::unroof]}
+   {:id :bed-rest :label "Bed rest" :givers [::recover] :handless? true}
+   {:id :build  :label "Build"  :givers [::roof ::unroof ::clear ::construct ::deliver ::deconstruct]}
    {:id :mine   :label "Mine"   :givers [::mine]}
    {:id :chop   :label "Chop"   :givers [::chop]}
-   {:id :research :label "Research" :givers [::research]}
-   {:id :haul   :label "Haul"   :givers [::haul]}])
+   {:id :haul   :label "Haul"   :givers [::haul ::clear ::deliver ::merge]}
+   {:id :research :label "Research" :givers [::research]}])
 
 (def ^:const default-priority 3)   ; 1 = highest .. 4 = lowest; 0 / absent = disabled
 
 (def default-priorities
   "Default per-pawn priorities: every work type enabled at the middle level, so an
-   un-customized pawn reproduces the previous fixed Build-then-Haul order."
+   un-customized pawn works in the order of `work-types`."
   (zipmap (map :id work-types) (repeat default-priority)))
 
 (def priority-cycle
@@ -669,13 +768,15 @@
   (merge default-priorities (:work-priorities pawn)))
 
 (defn- enabled-work
-  "The pawn's ENABLED work types (priority > 0), most-urgent first: sorted by
-   (priority asc, column index), so a lower priority NUMBER wins and equal
-   priorities fall back to the work-types order."
+  "The pawn's ENABLED work types (priority > 0) that it has the hands for, most-urgent
+   first: sorted by (priority asc, column index), so a lower priority NUMBER wins and
+   equal priorities fall back to the work-types order."
   [pawn]
-  (let [prios (pawn-priorities pawn)]
+  (let [prios (pawn-priorities pawn)
+        hands (hands? pawn)]
     (->> work-types
-         (filter #(pos? (long (get prios (:id %) 0))))
+         (filter #(and (pos? (long (get prios (:id %) 0)))
+                       (or hands (:handless? %))))
          (sort-by (juxt #(long (get prios (:id %))) #(work-column (:id %)))))))
 
 (defn- work-job

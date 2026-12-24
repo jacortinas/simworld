@@ -38,10 +38,9 @@
              (and (:job pawn) (not= :downed (:type (:job pawn))))))
     (td/delta (cond-> []
                 (:carrying pawn)
-                (conj (td/update-op (:carrying pawn) {:carried-by nil :pos (:pos pawn)}))
+                (conj (td/drop-op (:id pawn)))
                 true
-                (conj (td/update-op (:id pawn) {:job      (some-> (rest/bed-of pawn) job/be-downed)
-                                                :carrying nil}))))
+                (conj (td/update-op (:id pawn) {:job (some-> (rest/bed-of pawn) job/be-downed)}))))
 
     ;; Clean up a finished job: pawn is idle starting this tick.
     (and (:job pawn) (job/done? (:job pawn)))

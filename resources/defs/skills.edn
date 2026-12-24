@@ -4,13 +4,29 @@
 ;; to scale work speed by level and grant xp per work tick, and the Work tab
 ;; shares it. An ungoverned work type (:haul) trains nothing. Pure content:
 ;; edit + (reload-defs!).
+;;   :speed       work speed at level 0, and what each level adds. Work amounts
+;;                (:work-to-build, :mine-work ...) are ticks at speed 1.0, which is
+;;                level 8, or level 10 for medicine
+;;   :capacities  how much of the speed hangs on each part of the body, 0..1: a miner
+;;                with no eyes left digs at half speed
+;;   :xp          learned per tick of work, before passion (medicine: per step of a
+;;                treatment, 25 steps to a wound)
+;;   :success     building only: the chance to finish one without botching it, :by-level
+;;                (from 0, the last one for every level above), and what it hangs on
 {:shooting     {:label "Shooting"     :governs #{:hunt}}
  :melee        {:label "Melee"        :governs #{}}
- :construction {:label "Construction" :governs #{:build}}
- :mining       {:label "Mining"       :governs #{:mine}}
+ :construction {:label "Construction" :governs #{:build}
+                :speed [0.3 0.0875] :capacities {:manipulation 1.0 :sight 0.2} :xp 0.5
+                :success {:by-level   [0.75 0.80 0.85 0.875 0.90 0.925 0.95 0.975 1.0]
+                          :capacities {:manipulation 0.3 :sight 0.2}}}
+ :mining       {:label "Mining"       :governs #{:mine}
+                :speed [0.04 0.12]  :capacities {:manipulation 1.0 :sight 0.5} :xp 0.14}
  :cooking      {:label "Cooking"      :governs #{:cook}}
- :plants       {:label "Plants"       :governs #{:grow :chop}}
+ :plants       {:label "Plants"       :governs #{:grow :chop}
+                :speed [0.08 0.115] :capacities {:manipulation 1.0 :sight 0.3} :xp 0.17}
  :crafting     {:label "Crafting"     :governs #{:craft}}
- :medicine     {:label "Medicine"     :governs #{:doctor}}
+ :medicine     {:label "Medicine"     :governs #{:doctor}
+                :speed [0.4 0.06]   :capacities {:manipulation 1.0 :sight 0.8} :xp 10.0}
  :social       {:label "Social"       :governs #{:warden}}
- :intellectual {:label "Intellectual" :governs #{:research}}}
+ :intellectual {:label "Intellectual" :governs #{:research}
+                :speed [0.08 0.115] :capacities {:manipulation 0.5 :sight 0.5} :xp 0.2}}

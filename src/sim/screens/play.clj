@@ -146,9 +146,9 @@
     ;; because they are still objects in the world and must dim with it (and a
     ;; puff of smoke should be lit warm by its own fire, not smeared over it).
     (particles-layer/draw world batch tile-size bounds now-ms)
-    ;; Chop-designation tint: a translucent marker on every :chop? tree. It moved
-    ;; ABOVE the bodies when flora joined the depth sort, for the blueprint reason:
-    ;; a designation must stay readable, and a tree now draws over its own cell.
+    ;; Chop and deconstruct tint: a translucent marker on every tree and building that
+    ;; is to come down. ABOVE the bodies, for the blueprint reason: a designation must
+    ;; stay readable, and trees and walls draw over their own cells.
     (chop-overlay-layer/draw world batch tile-size pixel)
     ;; Blueprints (unbuilt designations) ghosted ABOVE the bodies: a planned
     ;; wall/door is a UI affordance over the world, not an object in it, so it

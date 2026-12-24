@@ -16,9 +16,9 @@
    CAPACITIES are pure derived numbers (the sim.stats/sim.mood discipline,
    never stored): part-health folds the hediffs over the body def, a tag's
    capacity averages its parts, and consciousness (brain, pain, heart, lungs and
-   blood) gates moving and manipulation. sim.stats multiplies capacities into
-   :move-speed and :work-speed-global, so a shot leg IS a slow pawn with no new
-   movement wiring.
+   blood) gates moving and manipulation. sim.stats multiplies moving into
+   :move-speed, so a shot leg IS a slow pawn with no new movement wiring; sim.skill
+   does the same for work.
 
    THE RULES of bleeding, blood and healing are RimWorld's, and so are the numbers,
    kept per DAY because the two games count ticks differently.
@@ -287,9 +287,11 @@
   ^double [doctor level roll]
   (let [skill (if level (+ 0.2 (* 0.1 (double level))) 0.75)
         eyes  (+ 0.3 (* 0.7 (capacity doctor :sight)))
-        hands (+ 0.1 (* 0.9 (capacity doctor :manipulation)))
-        x     (* skill eyes hands)
-        x     (if (<= x 1.0) x (+ 1.0 (* 0.5 (- x 1.0))))]    ; past 100%, skill counts half
+        x     (* skill eyes (capacity doctor :manipulation))
+        x     (cond                             ; past 100% skill counts half, past 200% a quarter
+                (<= x 1.0) x
+                (<= x 2.0) (+ 1.0 (* 0.5 (- x 1.0)))
+                :else      (+ 1.5 (* 0.25 (- x 2.0))))]
     (-> (+ (* x (double no-medicine-potency))
            (* 0.5 (- (double roll) 0.5)))
         (max 0.0)
@@ -361,21 +363,19 @@
                                 (entry :missing hp))))))
 
 (defn kill
-  "Death: drop anything carried, replace the pawn with a :corpse ITEM at its
-   cell, log, and ENQUEUE :pawn-died (mood/social fallout are event consumers,
-   see sim.simulation's handler)."
+  "Death: replace the pawn with a :corpse ITEM at its cell, drop anything carried, log,
+   and ENQUEUE :pawn-died (mood/social fallout are event consumers, see
+   sim.simulation's handler)."
   [world pawn]
   (let [pid    (:id pawn)
         pos    (:pos pawn)
-        world  (if-let [item-id (:carrying pawn)]
-                 (entity/update-entity world item-id assoc :carried-by nil :pos pos)
-                 world)
         corpse (assoc (entity/make-item :corpse pos 1)
                       :name (str "Corpse of " (:name pawn "colonist"))
                       :look (look/of pawn))]          ; still recognizably them
     (-> world
-        (entity/remove-entity pid)
         (entity/add-entity corpse)
+        (entity/drop-carried pid)                 ; beside the corpse: one stack to a cell
+        (entity/remove-entity pid)
         (events/enqueue (events/event :pawn-died {:pawn-id pid :name (:name pawn) :at pos}))
         (log/append {:type :health/died :pawn pid :name (:name pawn) :at pos}))))
 

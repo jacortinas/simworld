@@ -111,12 +111,14 @@
                    (command/cancel-no-roof! start current)
                    (command/designate-no-roof! start current)))}
 
-   ;; Orders/Deconstruct: a click designator that removes the building (or cancels
-   ;; the blueprint, refunding material) at the clicked cell. No drag, no shift.
+   ;; Orders/Deconstruct: a click marks the building there for a builder to take down (or
+   ;; cancels the blueprint, refunding material). SHIFT+click takes the mark off.
    :deconstruct
    {:drag?    false
-    :on-click (fn [tx ty _shift?]
-                (command/deconstruct-building! tx ty))}})
+    :on-click (fn [tx ty shift?]
+                (if shift?
+                  (command/cancel-deconstruct! tx ty)
+                  (command/deconstruct-building! tx ty)))}})
 
 (defn tool
   "The active tool spec for `mode`, or nil when `mode` is the default :select

@@ -7,6 +7,7 @@
    systems do; :rare/:long work runs over the staggered bucket due this tick."
   (:require
    [sim.ai         :as ai]
+   [sim.calendar   :as calendar]
    [sim.defs       :as defs]
    [sim.door       :as door]
    [sim.entity     :as entity]
@@ -22,6 +23,7 @@
    [sim.rest       :as rest]
    [sim.roof-collapse :as roof-collapse]
    [sim.schedule   :as schedule]
+   [sim.skill      :as skill]
    [sim.storyteller :as storyteller]
    [sim.store      :as store]
    [sim.think      :as think]
@@ -142,6 +144,24 @@
             world
             (get-in world [:kinds :pawn]))))
 
+(defn fade-skills-system
+  "Normal + sub-throttled (rare): high skills fade a little (sim.skill/fade). A pawn's
+   first due after midnight starts its new day of learning."
+  [world _due]
+  (let [clock    (long (:clock world))
+        interval (long (:rare schedule/bands))
+        days     (/ (double interval) (double calendar/ticks-per-day))
+        new-day? (< (mod clock (long calendar/ticks-per-day)) interval)
+        faded    (store/reduce-column
+                  world :pawn :skills
+                  (fn [m id skills]
+                    (if (schedule/due? clock interval id)
+                      (let [skills' (skill/fade skills days new-day?)]
+                        (if (identical? skills skills') m (assoc m id skills')))
+                      m))
+                  {})]
+    (store/assoc-column world :skills faded)))
+
 (defn advance-jobs-system
   "Normal: every pawn advances its job for one tick. Each pawn's advance PROPOSES
    a delta (sim.tick-delta); reconcile applies them ascending-by-id into the
@@ -242,10 +262,10 @@
 
 ;; ---------------------------------------------------------------------------
 ;; Registration. Idempotent across reloads (register-system! replaces by name).
-;; Order within :normal: events -> decay -> age-thoughts -> mood -> mental-break -> collapse ->
-;; health -> wake-doctor -> advance-jobs -> footsteps -> research -> tick-doors ->
-;; roof-collapse -> redeliberate, so needs decay, memory thoughts age and mood drifts before
-;; any decision. mental-break runs BEFORE advance-jobs/redeliberate so a break
+;; Order within :normal: events -> decay -> age-thoughts -> fade-skills -> mood ->
+;; mental-break -> collapse -> health -> wake-doctor -> advance-jobs -> footsteps -> research -> tick-doors ->
+;; roof-collapse -> redeliberate, so needs decay, memory thoughts age and mood
+;; drifts before any decision. mental-break runs BEFORE advance-jobs/redeliberate so a break
 ;; started this tick clears the pawn's job and the in-mental-break? reflex routes it
 ;; into wandering the SAME tick (no idle gap); collapse (rest is gone) does the same with
 ;; sleep. research runs AFTER advance-jobs, so the tick that puts in the last point is the
@@ -271,6 +291,7 @@
 (schedule/register-system! :normal ::process-events process-events-system)
 (schedule/register-system! :normal ::decay-needs    decay-needs-system)
 (schedule/register-system! :normal ::age-thoughts   age-thoughts-system)
+(schedule/register-system! :normal ::fade-skills    fade-skills-system)
 (schedule/register-system! :normal ::mood           mood-system)
 (schedule/register-system! :normal ::mental-break   mental/mental-break-system)
 (schedule/register-system! :normal ::collapse       collapse-system)

@@ -5,6 +5,7 @@
    (eat picks nearest reservable food; wander yields a go-to) through behavior."
   (:require
    [clojure.test :refer [deftest is testing]]
+   [sim.defs   :as defs]
    [sim.world    :as world]
    [sim.entity   :as entity]
    [sim.job      :as job]
@@ -111,6 +112,36 @@
           j        (think/deliberate w (entity/entity w pid))]
       (is (= [2 2] (:destination j)) "the [2 2] corner is nearest [5 5] in the rect"))))
 
+(deftest haul-giver-looks-for-room
+  (let [wood   (fn [pos n] (entity/make-item :wood pos n))
+        choice (fn [zone & items]
+                 (let [[w0 pid] (world+pawn {:food 1.0} [0 0])
+                       w (reduce entity/add-entity (apply zone/add-stockpile w0 zone) items)
+                       j (think/deliberate w (entity/entity w pid))]
+                   (when (= :haul (:type j))
+                     [(:pos (entity/entity w (:item-id j))) (:destination j)])))]
+    (is (= [[2 2] [6 5]] (choice [[5 5] [6 5]] (wood [5 5] 70) (wood [2 2] 20)))
+        "a cell for the whole load before a nearer one for part of it")
+    (is (= [[2 2] [5 5]] (choice [[5 5] [5 5]] (wood [5 5] 70) (wood [2 2] 20)))
+        "but part of it, when there is no other")
+    (is (= [[2 2] [6 5]] (choice [[5 5] [6 5]] (entity/make-item :stone [5 5] 1) (wood [2 2] 1)))
+        "never two kinds on one cell")
+    (is (nil? (choice [[5 5] [5 5]] (wood [5 5] 75) (wood [2 2] 1))) "no room: it stays")
+    (is (nil? (choice [[5 5] [5 5]] (entity/make-blueprint :bed [5 5]) (wood [2 2] 1)))
+        "a planned bed is no place for it")
+    (is (nil? (choice [[5 5] [5 5]] (entity/make-item :corpse [2 2] 1)))
+        "the dead do not lie among the stores")))
+
+(deftest part-stacks-in-a-stockpile-are-merged
+  (let [[w0 pid] (world+pawn {:food 1.0} [0 0])
+        w (reduce entity/add-entity (zone/add-stockpile w0 [5 5] [7 5])
+                  [(entity/make-item :wood [5 5] 10) (entity/make-item :wood [6 5] 60)
+                   (entity/make-item :stone [7 5] 10)])
+        j (think/deliberate w (entity/entity w pid))]
+    (is (= [:haul [5 5] [6 5]]
+           [(:type j) (:pos (entity/entity w (:item-id j))) (:destination j)])
+        "the smaller to the larger")))
+
 (deftest haul-giver-needs-a-stockpile
   (testing "loose item but no stockpile -> nil giver -> wander"
     (let [[w0 pid] (world+pawn {:food 1.0} [0 0])
@@ -172,7 +203,24 @@
           j        (think/deliberate w (entity/entity w pid))]
       (is (= :deliver (:type j)))
       (is (= (:id stone) (:item-id j))      "carries the matching material")
-      (is (= (:id bp)    (:blueprint-id j)) "targets the blueprint"))))
+      (is (= [(:id bp)]  (map :id (:sites j))) "targets the blueprint"))))
+
+(deftest one-delivery-serves-the-sites-around-the-first
+  (let [round (fn [units & bps]
+                (let [[w0 pid] (world+pawn {:food 1.0} [0 5])
+                      w (reduce entity/add-entity w0 (cons (entity/make-item :wood [1 5] units) bps))
+                      j (think/deliberate w (entity/entity w pid))]
+                  (for [{:keys [id count stand]} (:sites j)]
+                    [(:pos (entity/entity w id)) count stand])))
+        wall  #(entity/make-blueprint :wood-wall %)]
+    (is (= [[[4 5] 5 [3 5]] [[5 5] 5 [4 4]] [[6 5] 2 [5 4]]]
+           (round 12 (wall [6 5]) (wall [5 5]) (wall [4 5]) (wall [7 5])))
+        "as far as the load goes, nearest first, from beside each and off the others")
+    (is (= [[[4 5] 5 [3 5]]] (round 75 (wall [4 5]) (wall [11 7])))
+        "but not to a site far from the first")
+    (is (= [[[4 5] 3 [3 5]] [[5 5] 5 [4 4]]]
+           (round 75 (assoc (wall [4 5]) :delivered {:wood 2}) (wall [5 5])))
+        "each gets what it still wants")))
 
 (deftest deliver-giver-needs-a-matching-material
   (testing "a wall wants stone; a lone wood item never becomes a delivery"
@@ -204,7 +252,7 @@
                   [w4 b]      (entity/spawn w3 (entity/make-pawn "B" [3 0]))
                   w      (-> w4
                             (entity/update-entity (:id b) assoc :carrying (:id bstone)
-                                                  :job (assoc (job/deliver (:id bstone) (:id bp))
+                                                  :job (assoc (job/deliver bstone [{:id (:id bp) :count 1 :stand [5 0]}])
                                                               :state :in-progress :phase :go-to-dest))
                             (entity/update-entity (:id bstone) assoc :carried-by (:id b) :pos nil))]
               [w a]))]
@@ -412,6 +460,25 @@
           j  (think/deliberate w (entity/entity w (:id p)))]
       (is (= :go-to (:type j)) "no enabled work -> wander"))))
 
+(deftest haulers-supply-sites-and-research-comes-last
+  (let [[w0 add] (build-and-haul-world)
+        [w1 p]   (add w0 (assoc (entity/make-pawn "P" [0 0]) :work-priorities {:build 0}))
+        needy    (entity/add-entity w1 (entity/make-blueprint :wood-wall [8 2]))
+        job-type #(:type (think/deliberate % (entity/entity % (:id p))))]
+    (is (= :haul (job-type needy)) "first what lies about")
+    (is (= :deliver (job-type (assoc needy :zones []))) "then building sites")
+    (is (= [:patient :doctor :bed-rest :build :mine :chop :haul :research]
+           (map :id think/work-types)))))
+
+(deftest without-hands-there-is-no-work
+  (let [[w0 add] (build-and-haul-world)
+        lost     (fn [& parts] (mapv #(hash-map :def :missing :part % :severity 30.0 :age 90000 :tended? true) parts))
+        job-type (fn [health]
+                   (let [[w p] (add w0 (assoc (entity/make-pawn "P" [0 0]) :health health))]
+                     (:type (think/deliberate w (entity/entity w (:id p))))))]
+    (is (= :construct (job-type (lost :left-arm))) "one arm is slow, but it works")
+    (is (= :go-to (job-type (lost :left-arm :right-arm))))))
+
 (deftest next-priority-cycles-through-1-4-then-off
   (is (= 4 (think/next-priority 3)) "default 3 -> 4")
   (is (= 0 (think/next-priority 4)) "4 (lowest) -> off")
@@ -430,6 +497,28 @@
           j         (think/deliberate w (entity/entity w pid))]
       (is (= :chop (:type j)))
       (is (= (:id tree) (:tree-id j))))))
+
+(deftest what-stands-on-a-building-site-goes-first
+  (let [site (fn [def-id thing]
+               (let [[w0 pid] (world+pawn {:food 1.0} [0 0])
+                     bp (assoc (entity/make-blueprint def-id [5 5]) :delivered (:cost (defs/thing def-id)))
+                     w  (reduce entity/add-entity w0 [bp thing])
+                     j  (think/deliberate w (entity/entity w pid))]
+                 [(:type j) (:pos (entity/entity w (or (:tree-id j) (:item-id j)))) (:destination j)]))]
+    (is (= [:chop [5 5] nil] (site :bed (entity/make-tree [5 5] 0.2))) "a tree, marked or not")
+    (is (= [:haul [5 5] [5 4]] (site :wood-wall (entity/make-item :stone [5 5] 9))) "an item is set aside")
+    (is (= [:construct nil nil] (site :door (entity/make-item :stone [5 5] 9))) "but may lie in a doorway")
+    (is (= [:construct nil nil] (site :wood-wall (entity/make-tree [6 6]))))))
+
+(deftest a-marked-building-is-taken-down
+  (let [[w0 pid]  (world+pawn {:food 1.0} [0 0])
+        [w1 wall] (entity/spawn w0 (entity/make-building [5 5]))
+        job       (fn [w] (think/deliberate w (entity/entity w pid)))
+        marked    (entity/update-entity w1 (:id wall) assoc :deconstruct? true)]
+    (is (= :go-to (:type (job w1))))
+    (is (= [:deconstruct (:id wall) [4 4]] ((juxt :type :building-id :stand) (job marked))))
+    (is (= :construct (:type (job (entity/add-entity marked (assoc (entity/make-blueprint :wall [9 9]) :delivered {:stone 5})))))
+        "after what there is to build")))
 
 (deftest chop-giver-ignores-undesignated-tree
   (testing "an unmarked tree is NOT work, so the fed pawn wanders past it"
@@ -450,7 +539,7 @@
     (let [[w0 pid]   (world+pawn {:food 1.0} [0 0])
           [w1 tree]  (entity/spawn w0 (assoc (entity/make-tree [3 0]) :chop? true))
           [w2 other] (entity/spawn w1 (entity/make-pawn "other" [3 0]))
-          w          (entity/update-entity w2 (:id other) assoc :job (job/chop (:id tree)))
+          w          (entity/update-entity w2 (:id other) assoc :job (job/chop (:id tree) [4 0]))
           j          (think/deliberate w (entity/entity w pid))]
       (is (not= :chop (:type j)) "the reserved tree is skipped (this pawn wanders)"))))
 
