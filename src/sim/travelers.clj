@@ -9,9 +9,9 @@
    they open like anybody, as RimWorld's visitors do.
 
    OURS, not RimWorld's: where there is a fire (any building with :gather-spot?) visitors sit
-   down with the colony there. If somebody of ours is awake and near, one of them may tell of
-   something seen elsewhere, which is an idea for research. So it pays to have a fire, and
-   somebody with an evening to spare.
+   down with the colony there, and one of them tells a tale. It does everybody of ours good who
+   is awake and near, and now and then there is an idea for research in it. So it pays to
+   have a fire, and somebody with an evening to spare.
 
    What we remember, under :travelers: {:next-id n :parties {id party}}, and in a party
      :errand  :pass or :visit
@@ -21,7 +21,7 @@
      :fire    the building they sit at, if any
      :letter  the letter that says they are here. It goes when they do
      :shut-in the letter that says they cannot get out, while that is so
-     :told?   they have told what they had to tell, or have nothing to tell
+     :told?   they have told their tale
    and on a pawn, under :travel, {:party id :meals n}: whose plan they follow, and how often
    they can still eat. One system looks after each party in turn, some ten times an hour;
    what each of them does meanwhile they choose as everybody does (sim.think).
@@ -37,6 +37,7 @@
    [sim.job         :as job]
    [sim.letters     :as letters]
    [sim.log         :as log]
+   [sim.mood        :as mood]
    [sim.party       :as party]
    [sim.pathgrid    :as pathgrid]
    [sim.plug        :as plug]
@@ -275,33 +276,36 @@
                (not-any? #(= fire (:id %)) (plans/fires world from))
                (boolean (seq (plans/fires world from))))))))
 
-(defn- listener
-  "The one of ours who is awake and nearest to the fire, if anybody is near."
+(defn- listeners
+  "Those of ours who are awake and near the fire, the nearest first."
   [world spot]
   (->> (entity/colonists world)
        (filter #(and (:pos %) (not (health/lying? %)) (not (:mental-state %))
                      (<= (party/distance spot (:pos %)) (double earshot))))
-       (sort-by (juxt #(party/distance spot (:pos %)) :id))
-       first))
+       (sort-by (juxt #(party/distance spot (:pos %)) :id))))
 
 (defn- tell-a-tale
-  "Party `id` has sat at our fire for an hour: if one of ours is there to hear it, one of them
-   tells of something they have seen. Whether they have anything to tell is rolled once."
+  "Party `id` has sat at our fire for an hour: if some of ours are there to hear it, one of them
+   tells a tale, once. All who hear it like to think of it, and there may be an idea in it for
+   the one who sits nearest."
   [world id]
   (let [{:keys [fire spot since told? faction] :as party} (party-of world id)]
     (if (or told? (not fire) (< (- (clock world) (long since)) (long calendar/ticks-per-hour)))
       world
       (let [teller (first (filter #(and (not (health/lying? %)) (<= (party/distance spot (:pos %)) (double earshot)))
                                   (party/able world party)))
-            hears  (when teller (listener world spot))]
-        (if-not hears
+            hear   (when teller (listeners world spot))]
+        (if (empty? hear)
           world
           (let [s         (seed world :tale id)
                 [node s'] (rng/pick (rng/derive-seed s 1) (research/open-questions world))
                 [tale _]  (rng/pick s' (:tales (defs/incident :visitors)))
-                world     (change world id :told? true)]
+                world     (reduce (fn [w {pid :id}]
+                                    (entity/update-entity w pid update :thoughts mood/add-thought :tale-at-the-fire))
+                                  (change world id :told? true)
+                                  hear)]
             (if (and node (chance? s (defs/rule :tale-chance)))
-              (research/told world (:id hears) node
+              (research/told world (:id (first hear)) node
                              (letters/fill tale {:teller (:name teller)
                                                  :people (:plural (defs/entry :faction faction))}))
               world)))))))

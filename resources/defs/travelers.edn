@@ -34,8 +34,11 @@
                            "\"Where we {people} come from,\" said {teller}, and {name} got ready to be bored. It was about {node}, and {name} asked questions until the fire was down to embers."
                            "{teller} of the {people} drew it in the ashes with a stick: how they do {node} at home. {name} has been looking at the ashes ever since."]}}
 
+ ;; What stays with those who sat with them: as good as a quiet moment, for a day.
+ :thought {:tale-at-the-fire {:label "Heard a tale from far away" :mood-offset 0.04 :duration 30000}}
+
  ;; The chance that visitors leave a present, RimWorld's for people who feel nothing about us
- ;; yet, and that one of them has a tale to tell, if they sat at a fire and were listened to.
+ ;; yet, and that there is an idea in the tale one of them tells at the fire.
  :rule {:present-chance {:value 0.25}
         :tale-chance    {:value 0.35}}
 
@@ -43,9 +46,9 @@
  {:travelers-pass {:label "Travelers" :envelope :neutral
                    :body "{count} {people} are crossing the land with packs on their backs. They want nothing from you, and in a few hours they will be gone.\n\n{about}"}
   :visitors       {:label "Visitors" :envelope :good
-                   :body "{names}, of the {people}, have come by to see who lives here.\n\n{about}\n\nYou have no fire they could sit at, so they will stay outside for some hours and go home again. With a campfire they would come in and sit down with you, and people who sit together talk."}
+                   :body "{names}, of the {people}, have come by to see who lives here.\n\n{about}\n\nYou have no fire they could sit at, so they will stay outside for some hours and go home again. With a campfire they would come in, sit down with you, and have a tale to tell."}
   :visitors-to-the-fire {:label "Visitors" :envelope :good
-                   :body "{names}, of the {people}, have seen your fire and are coming to sit at it for some hours. They bring their own food and blankets.\n\n{about}\n\nLet somebody keep them company. They have seen how others live, and may tell of something that you have not thought of yet."}
+                   :body "{names}, of the {people}, have seen your fire and are coming to sit at it for some hours. They bring their own food and blankets.\n\n{about}\n\nLet somebody keep them company. A tale from far away does anybody good, and now and then there is something in it that you had not thought of yet."}
   :present        {:label "Present" :envelope :good
                    :body "The {people} are on their way home. {name} has left something for you on the ground where they were: {what}."}
   :visitors-shut-in {:label "Shut in" :envelope :threat

@@ -316,6 +316,19 @@
          (let [w (at-the-fire [22 30] false)]
            (is (zero? (ideas (listen (set-party w :since (:clock w))))))))))))
 
+(deftest a-tale-does-all-who-hear-it-good
+  ((with-chance :tale-chance 0.0)
+   (fn []
+     (let [heard  (fn [w] (into {} (map (juxt :name #(count (filter (comp #{:tale-at-the-fire} :def) (:thoughts %)))))
+                                (entity/pawns w)))
+           listen (fn [w] (nth (iterate simulation/tick w) 400))
+           w      (listen (at-the-fire [22 30] false))]
+       (is (= 1 (get (heard w) "Ana")) "with an idea in it or without, and once")
+       (is (= 0 (get (heard w) "Bo")) "who is far away")
+       (is (every? zero? (vals (heard (listen (at-the-fire [22 30] true)))))
+           "and nobody tells one to somebody who is asleep")
+       (is (empty? (get-in w [:research :ideas])))))))
+
 (deftest most-have-nothing-new-to-tell
   (let [told? (fn [seed]
                 (let [w (assoc (at-the-fire [22 30] false) :rng-seed seed)]
