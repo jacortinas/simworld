@@ -8,6 +8,7 @@
    [sim.plug :as plug]
    ;; one to a line, with nothing else on it: git then merges two new ones by itself
    [sim.finds]                           ; crates and caskets, and what is in them
+   [sim.social]                          ; talk, friends, rivals and brawls
    ))
 
 (set! *warn-on-reflection* true)

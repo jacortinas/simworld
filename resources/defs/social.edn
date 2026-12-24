@@ -1,0 +1,180 @@
+;; What colonists say to each other, and what they remember of it (sim.social).
+;; Pure content: edit + (reload-defs!). Moods are shares of the whole, opinions points of 100.
+{;; The kinds of talk. How often one is picked is its :weight against the others', times
+ ;;   :by-fit   the line through these points, at how well the two fit (opinion/fit)
+ ;;   :tone     :unkind is likelier the less somebody thinks of the other, and never comes from
+ ;;             the kind; :kind comes from nobody else
+ ;; and it leaves the feeling :leaves with the one spoken to, or with :both. :xp is what the
+ ;; speaker learns, :fight how likely it is to end in blows. :lines is what is told of it: {a}
+ ;; speaks to {b}, and {about} is one of :about, or of those in :when that fit the moment.
+ ;;
+ ;; OURS, not RimWorld's: there deep talk weighs 0.075, a slight 0.02 and an insult 0.007.
+ ;; Played that way for twelve days, colonies of six had one rival in 130 and not one brawl.
+ ;; That suits a game of years; ours is over sooner, and where everybody is a friend nobody is.
+ :talk
+ {:small-talk
+  {:label "Small talk" :weight 1.0 :leaves :small-talk :both true :xp 4 :picture :talk-small
+   :lines ["{a} and {b} talked about {about}."
+           "{a} and {b} talked about {about}."
+           "{a} told {b} all about {about}."
+           "{a} and {b} could not agree about {about}."
+           "{a} asked {b} about {about}."]
+   :about ["the first frost" "soup" "socks" "mud" "splinters" "knots" "beards" "the price of nails"
+           "who snores the loudest" "what day it is" "the right way to stack firewood"
+           "whose turn it was to fetch the water" "a noise in the night that was probably nothing"
+           "the best tree to sit under" "a very large beetle" "the smell in the storeroom"
+           "how long a packaged meal really keeps" "whether that cloud looks like a boat"
+           "a hat that went missing" "the proper length of a handle" "what they would give for an onion"
+           "a song that neither of them can finish" "how to sharpen an axe" "what to name the big oak"
+           "what gets into a boot overnight" "a recipe that needs eleven things they do not have"
+           "how to hold a shovel" "whether it ever rains here" "a dream with a great many stairs in it"
+           "the last cup of real coffee" "what there is past the edge of the map"
+           "the worst meal they ever finished" "how to tell two potatoes apart"
+           "the neighbors they do not have" "whether doors should open inwards"
+           "a bruise in the shape of a duck" "sunflowers, for and against" "getting up early"
+           "not getting up early" "a cousin who could whistle through one ear"
+           "how they got here, and whose idea it was" "the butterflies" "a perfectly good stick"
+           "whether stones grow" "the correct number of blankets" "a rash that has nearly gone"
+           "berries, and which ones not to eat" "an uncle who was a judge, or was judged"
+           "how to look busy" "the names of the stars, most of them made up on the spot"
+           "a chair somebody ought to build" "whether a wall can lean on purpose"
+           "the great turnip harvest of some other place" "a cure for hiccups that did not work"
+           "what the sunset is trying to look like" "the weather, at some length"]
+   :when {:cold   ["the cold" "how many socks are too many" "their toes, and whether they still have them all"
+                   "a plan to sleep in the campfire" "whether the field will live through this"
+                   "a summer that gets hotter every time it is told"]
+          :night  ["what is out there in the dark" "why nobody is in bed yet" "a star with no name yet"
+                   "a light on the horizon that turned out to be a star"]
+          :hungry ["dinner, as an idea" "the best way to cook a boot"
+                   "what to eat first, once there is something to eat" "a pie, in some detail"]
+          :hurt   ["{b}'s bandages" "whether the wound or the bandaging hurts more"
+                   "how to get a better story out of a scar"]
+          :floor  ["the stone {a} slept on" "the difference between a floor and a bed"
+                   "a crick in the neck, and where beds come from"]
+          :death  ["{dead}" "what {dead} would have said about all this" "who does {dead}'s chores now"
+                   "a joke {dead} used to tell, badly"]}}
+
+  :deep-talk
+  {:label "Deep talk" :weight 0.05 :by-fit [[-1.5 0.0] [-0.5 0.1] [0.5 1.0] [1.0 1.8] [2.0 3.0]]
+   :leaves :deep-talk :both true :xp 10 :picture :talk-deep
+   :lines ["{a} and {b} had a long talk about {about}."
+           "{a} opened up to {b} about {about}."
+           "{a} and {b} forgot the time, talking about {about}."]
+   :about ["whether anybody back home still waits for news" "what they would say to the people they left"
+           "what a place needs before it is a home" "their mothers" "the thing they are most ashamed of"
+           "being afraid, and who is not" "what they wanted to be when they were ten"
+           "a promise one of them did not keep" "a house by a river that is not there any more"
+           "forgiving somebody who is not sorry" "a goodbye that nobody got around to saying"
+           "getting old out here" "how quiet it is between the stars" "whether they would do it all again"
+           "the best day of their life, which was a Tuesday" "a letter that was never sent"
+           "whether anybody will remember the colony" "what money used to be for"
+           "whether it is courage if there was no other way" "why it is easier to talk with something in your hands"
+           "whether people can change, or only move" "what they believed before all this"
+           "the one that got away, and the one that did not" "how to tell luck from hard work"
+           "who they would be if the ship had landed somewhere else"]
+   :when {:cold  ["whether they will see the spring"]
+          :night ["what they think about when they cannot sleep"]
+          :hurt  ["how close that one was"]
+          :death ["whether {dead} knew how much they were needed" "what they should have said to {dead}"
+                  "how one goes on without {dead}" "{dead}, until neither of them could say any more"]}}
+
+  :slight
+  {:label "Slight" :weight 0.05 :tone :unkind :leaves :slighted :fight 0.005 :picture :talk-slight
+   :lines ["{a} made a remark about {b}'s {about}."
+           "{a} laughed at {b}'s {about}."
+           "{a} asked whether anybody had ever complained about {b}'s {about}."
+           "{a} had a few words to say about {b}'s {about}."
+           "{a} yawned while {b} was speaking."
+           "{a} explained to {b}, slowly, how it is done."]
+   :about ["cooking" "singing" "aim with a hammer" "walk" "idea of a straight wall" "way of chewing"
+           "fear of the dark" "haircut" "sense of direction" "stories, all four of them"
+           "talent for being elsewhere when there is work" "boots" "knots" "nose" "jokes" "opinions"
+           "firewood" "table manners" "snoring" "plan" "sense of time" "voice in the morning"]}
+
+  :insult
+  {:label "Insult" :weight 0.018 :tone :unkind :leaves :insulted :fight 0.04 :picture :talk-insult
+   :lines ["{a} called {b} {about}."
+           "{a} told {b} to their face that they are {about}."
+           "{a} looked {b} up and down and called them {about}."]
+   :about ["a waste of good porridge" "a sack of wet gravel" "the reason doors were invented"
+           "as useful as a campfire under water" "a mistake with boots on" "the weakest wall in the colony"
+           "a half-finished fence" "a draught with a face" "a cold potato" "ballast"
+           "two left hands and no head" "a turnip in trousers" "less use than the hole in a bucket"
+           "the worst thing that ever fell out of the sky" "a coward and a bad cook"
+           "somebody even a corpse would move away from" "proof that anybody can get on a ship"
+           "a very long way to say nothing" "a burden on the soup" "the smell in the storeroom"]}
+
+  ;; Only the kind do this.
+  :kind-words
+  {:label "Kind words" :weight 0.01 :tone :kind :leaves :kind-words :picture :talk-kind
+   :lines ["{a} told {b} that {about}."
+           "{a} took {b} aside and said that {about}."]
+   :about ["the colony would be lost without them" "nobody stacks firewood as neatly"
+           "they look well rested, which was a kind lie" "their laugh can be heard from the field, and that it helps"
+           "it is good to have them here" "their wall is the straightest on the planet"
+           "they were right about the soup" "anybody would be glad to share a roof with them"
+           "they are braver than they think" "their hands know what they are doing"
+           "yesterday went as well as it did because of them" "they should let somebody else carry it for once"]
+   :when {:hurt ["the bandage suits them" "they will be up and about in no time"]}}}
+
+ ;; What one keeps of somebody else.
+ ;;   :opinion  points it is worth, whole until seven tenths of its :days are over and then
+ ;;             less and less. Of the :most one keeps about the same person each older one
+ ;;             counts for nine tenths of the one before
+ ;;   :adds-up  instead: it is one number, more by :each every time but never over :up-to, and
+ ;;             less by :loses a day
+ ;;   :mood     what it does to one's mood, for :mood-days; :mood-label says so, about {name}.
+ ;;             Many of them count like opinions do, but each death :by-itself
+ :feeling
+ {:small-talk       {:label "small talk" :adds-up {:each 0.66 :up-to 10.0 :loses 1.0}}
+  :deep-talk        {:label "deep talks" :opinion 15 :days 20 :most 10}
+  :slighted         {:label "slights"    :opinion -5  :days 20 :most 10}
+  :insulted         {:label "insults"    :opinion -15 :days 20 :most 10
+                     :mood -0.05 :mood-days 2 :mood-label "Insulted by {name}"}
+  :kind-words       {:label "kind words" :opinion 15  :days 20 :most 10
+                     :mood 0.05 :mood-days 2 :mood-label "Kind words from {name}"}
+  :struck-me        {:label "hit me"         :opinion -15 :days 10 :most 1}
+  :still-angry      {:label "that fight"     :opinion -22 :days 20 :most 5}
+  :cleared-the-air  {:label "fought it out"  :opinion 38  :days 20 :most 5}
+  :rescued-me       {:label "carried me to bed" :opinion 15 :days 30 :most 3}
+  ;; OURS: it costs a doctor half an hour of the night, so it ought to count for something.
+  ;; Every wound that is dressed is news, but only the last one is remembered.
+  :tended-me        {:label "nursed me"      :opinion 8   :days 12 :most 1}
+  ;; Between all who were there on the first day; it is worked out, and nobody carries it.
+  ;; OURS: 15, not 25, which would make friends of all of them before anybody has said a word.
+  :came-together    {:label "the first days" :opinion 15 :days 20 :most 1}
+  :mourned          {:label "mourned" :mood -0.10 :mood-days 20 :most 1 :by-itself true
+                     :mood-label "Misses {name}"}
+  :good-riddance    {:label "not missed" :mood 0.10 :mood-days 10 :most 1 :by-itself true
+                     :mood-label "Rid of {name}, at last"}}
+
+ ;; What one thinks of somebody for being the way they are: of whoever has a trait in :of, and
+ ;; only by those with one in :by, if it says so.
+ :regard
+ {:that-voice     {:label "that voice"     :of #{:grating-voice}   :opinion -25}
+  :that-breathing {:label "that breathing" :of #{:loud-breather}   :opinion -25}
+  :not-pulling    {:label "lazy"           :of #{:lazy}     :by #{:hard-worker :industrious} :opinion -20}
+  :never-pulling  {:label "bone idle"      :of #{:slothful} :by #{:hard-worker :industrious} :opinion -30}}
+
+ ;; :manner is how somebody is with others: how much likelier than most they are to be :unkind,
+ ;; to have a :kind word, and to answer with their fists (:fights).
+ :trait
+ {:kind          {:label "Kind"          :scale :manner :weight 1.2 :manner {:unkind 0.0 :kind 1.0}}
+  :abrasive      {:label "Abrasive"      :scale :manner :weight 0.8 :manner {:unkind 2.3}}
+  :hot-headed    {:label "Hot-headed"    :weight 0.5 :manner {:fights 4.0}}
+  :grating-voice {:label "Grating voice" :weight 0.5}
+  :loud-breather {:label "Loud breather" :weight 0.5}}
+
+ :letter
+ {:brawl {:label "Brawl" :envelope :threat
+          :body "{why}\n\nThat was one too many. {b} has gone for {a} with bare fists, and neither will listen to anybody until it is over: when one of them is beaten, or when both have had enough.\n\nBruises heal in a few days. What they think of each other afterwards can go either way: some come out of it as friends. If it does not, give them work and beds in different places."}}
+
+ :graphic
+ {:talk-bubble {:image "graphics/talk-bubble.png"}
+  :talk-small  {:image "graphics/talk-small.png"}
+  :talk-deep   {:image "graphics/talk-deep.png"}
+  :talk-slight {:image "graphics/talk-slight.png"}
+  :talk-insult {:image "graphics/talk-insult.png"}
+  :talk-kind   {:image "graphics/talk-kind.png"}
+  :brawl-dust  {:image "graphics/brawl-dust.png" :grid [4 1] :pick :time :fps 7}
+  :brawl-hit   {:image "graphics/brawl-hit.png"}}}
