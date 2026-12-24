@@ -176,7 +176,7 @@
                           (parts))))))
 
 (defn lying?
-  "Is `pawn` off their feet: downed, or asleep?"
+  "Is `pawn` off their feet: downed, or lying down (asleep or not)?"
   [pawn]
   (or (downed? pawn) (= :asleep (:phase (:job pawn)))))
 

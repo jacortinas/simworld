@@ -32,27 +32,28 @@
            (detail/bio-rows nil {:kind :pawn :name "Dave"})))))
 
 (deftest needs-rows-bars-mood-and-thoughts
-  (testing "a need bar each, then a Mood bar, then a note per active thought"
+  (testing "a bar per need the player can do something about, then a Mood bar, then a note
+            per active thought"
     (let [pawn {:kind :pawn :needs {:food 0.2 :rest 0.8 :recreation 0.5}}
           rows (detail/needs-rows nil pawn)]
-      (is (= [:header :bar :bar :bar :header :bar :note :note] (mapv :type rows)))
-      (is (= ["Food" "Rest" "Recreation"]
+      (is (= [:header :bar :bar :header :bar :note :note] (mapv :type rows)))
+      (is (= ["Food" "Rest"]
              (->> rows (filter #(= :bar (:type %))) (map :label) butlast)))
       (is (== 0.2 (:frac (nth rows 1))) "Food bar reads the need value")
-      (is (= "Mood 56%" (:label (nth rows 5))))
-      (is (= ["Hungry  -6%" "Extremely low expectations  +30%"] (map :s (drop 6 rows)))))))
+      (is (= "Mood 56%" (:label (nth rows 4))))
+      (is (= ["Hungry  -6%" "Extremely low expectations  +30%"] (map :s (drop 5 rows)))))))
 
 (deftest the-mood-meter-says-where-mood-is-heading
-  (let [meter (fn [mood] (nth (detail/needs-rows nil {:kind :pawn :mood mood}) 5))]
+  (let [meter (fn [mood] (nth (detail/needs-rows nil {:kind :pawn :mood mood}) 4))]
     (is (= ["Mood 40%, rising to 62%" 0.4] ((juxt :label :frac) (meter 0.4))))
     (is (= "Mood 70%, falling to 62%" (:label (meter 0.7))))
     (is (= "Mood 62%" (:label (meter 0.62))))))
 
 (deftest needs-rows-show-memory-thoughts
   (testing "a stored memory thought appears as a note alongside situational ones"
-    (let [pawn {:kind :pawn :needs {:food 0.9} :thoughts [{:def :had-idea :age 0}]}
+    (let [pawn {:kind :pawn :needs {:food 0.9} :thoughts [{:def :slept-outside :age 0}]}
           rows (detail/needs-rows nil pawn)]
-      (is (some #(= {:type :note :s "Had a bright idea  +8%"} %) rows)))))
+      (is (some #(= {:type :note :s "Slept outside  -4%"} %) rows)))))
 
 (deftest needs-rows-headlines-a-mental-break
   (testing "a breaking pawn's Needs tab leads with the break (the most urgent thing)"

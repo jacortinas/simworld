@@ -496,7 +496,7 @@
    and a bed per position in `beds`."
   [n hurt & beds]
   (as-> (world/initial-world {:width 20 :height 14 :seed 7}) w
-    (assoc w :clock (* 8 calendar/ticks-per-hour))
+    (assoc w :clock (calendar/tick-of 0 8) :storyteller {:def :nobody})   ; no visitors
     (reduce (fn [w i]
               (entity/add-entity w (cond-> (entity/make-pawn (str "P" i) [(* 3 (inc i)) 4])
                                      (< i hurt) (assoc :health [(wound :cut :torso 8) (wound :cut :left-leg 5)]))))

@@ -167,15 +167,28 @@
         [skills s6] (roll-skills s5 bs age)]
     [{:name nm :gender gender :age age :backstory bs :traits traits :skills skills} s6]))
 
+(defn- starting-needs
+  "How fed, rested and amused the colonist `fields` arrives: each need with a :start range
+   (needs.edn) rolled from who they are, so that a new colony does not tire in step."
+  [fields]
+  (let [seed (look/identity-seed fields)]
+    (into {}
+          (for [k     (defs/ids :need)
+                :let  [[lo hi] (:start (defs/need k))]
+                :when lo]
+            [k (+ (double lo)
+                  (* (- (double hi) (double lo))
+                     (double (first (rng/next-double (rng/derive-seed seed (hash k)))))))]))))
+
 (defn pawn
   "Generate a fully-realized colonist entity (id-less, mint-at-add) at `pos` from
    rng `state`. Returns [pawn-entity state']. The generated identity overwrites the
    colonist def's empty :traits/:skills templates. A newcomer's mood starts in the middle.
-   The look comes from the identity, not from `state`, so art content never changes who is
-   generated."
+   The look and the starting needs come from the identity, not from `state`, so tuning them
+   never changes who is generated."
   [state pos]
   (let [[fields s'] (generate state)]
-    [(assoc (merge (entity/make-pawn (:name fields) pos) fields)
-            :mood 0.5
-            :look (look/roll fields))
+    [(-> (merge (entity/make-pawn (:name fields) pos) fields)
+         (assoc :mood 0.5 :look (look/roll fields))
+         (update :needs merge (starting-needs fields)))
      s']))

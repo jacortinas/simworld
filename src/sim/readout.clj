@@ -10,9 +10,8 @@
    readout without any code change here.
 
    Carried items count too: a stack in a pawn's arms is still colony property,
-   it just happens to be moving. (Contrast sim.alerts/food-stock, which
-   deliberately skips carried food because a meal being carried is about to
-   stop existing.)
+   it just happens to be moving. (Contrast sim.alerts/stored-food, which
+   counts only what lies in a stockpile.)
 
    Cost is one O(items) pass per call. The readout is drawn per frame; if item
    counts ever reach the thousands this memoizes on (:kinds :item) identity the

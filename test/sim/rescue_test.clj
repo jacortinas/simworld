@@ -28,7 +28,7 @@
    one stack, and a bed per position in `beds`."
   [people & beds]
   (as-> (world/initial-world {:width 20 :height 14 :seed 7}) w
-    (assoc w :clock (* 8 calendar/ticks-per-hour))
+    (assoc w :clock (calendar/tick-of 0 8) :storyteller {:def :nobody})   ; no visitors
     (reduce (fn [w [i fields]]
               (entity/add-entity w (merge (entity/make-pawn (str "P" i) [(* 3 (inc i)) 4]) fields)))
             w (map-indexed vector people))
@@ -160,7 +160,13 @@
                      (-> (apply ward [{:health no-legs :needs {:food 1.0 :rest 0.3}} {}] beds)
                          (hours 4) (person 0) (get-in [:needs :rest])))]
     (is (> (rest-after [10 8]) 0.4))
-    (is (< (rest-after) 0.3))))
+    (is (< (rest-after) 0.3)))
+  (testing "until they have no rest left at all"
+    (let [w     (ward [{:health no-legs :needs {:food 1.0 :rest 0.0}}])
+          [w _] (until w #(rest/asleep? (person % 0)) 30000)]
+      (is w)
+      (is (= :downed (:type (:job (person w 0)))))
+      (is (< 0.1 (get-in (person (hours w 3) 0) [:needs :rest]))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Feeding.
@@ -187,6 +193,7 @@
         (is (< 375 n) "which took a while to eat")
         (is (= [10 8] (:pos (person w 0))) "they never got up")
         (is (= 19 (:count (first (entity/items w)))) "one meal out of the stack")
+        (is (not-any? #{:ate-without-table} (map :def (:thoughts (person w 0)))) "nor missed a table")
         (is (= (:id (person w 1)) (:fed-by (last (log/of-type w :job/eat)))))))))
 
 (deftest nobody-is-fed-who-can-see-to-it-themselves

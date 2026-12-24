@@ -22,6 +22,6 @@
                     :story "{name} has swung a pick at enough rock to see how it wants to split."}}
  :carpentry {:label "Carpentry" :tier 1 :points 12000
              :unlocks [:bed]
-             :idea {:deed  :exhausted :count 1
-                    :hint  "Somebody works until they drop"
-                    :story "{name} worked until there was nothing left, slept where they fell, and woke up thinking about a proper bed."}}}
+             :idea {:deed  :slept-on-ground :count 1
+                    :hint  "Somebody sleeps on the bare ground"
+                    :story "{name} slept on the bare ground and woke up stiff, thinking about a proper bed."}}}

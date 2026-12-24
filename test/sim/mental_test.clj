@@ -9,6 +9,7 @@
    [sim.log      :as log]
    [sim.mental   :as mental]
    [sim.schedule :as schedule]
+   [sim.rest     :as rest]
    [sim.simulation :as simulation]
    [sim.think    :as think]
    [sim.world    :as world]))
@@ -153,11 +154,15 @@
     (is (seq (log/of-type w' :mental/break-end)))))
 
 (deftest a-wanderer-who-drops-asleep-is-over-it
-  (let [[w id] (with-pawn {:mood 0.1 :mental-state {:id :sad-wander :age 5000}
-                           :needs {:food 1.0 :rest 0.0}})
-        p      (entity/entity (nth (iterate simulation/tick w) 300) id)]
+  (let [[w id]  (with-pawn {:mood 0.1 :mental-state {:id :sad-wander :age 0}
+                            :needs {:food 1.0 :rest 0.0} :spent-since -22500})
+        pawn    #(entity/entity % id)
+        ;; less than the 20000 ticks after which a break may end by itself
+        asleep  (some #(when (rest/asleep? (pawn %)) %) (take 15000 (iterate simulation/tick w)))
+        p       (some-> asleep (->> (iterate simulation/tick)) (nth 130) pawn)]
+    (is (some? asleep) "they wander until they collapse")
     (is (nil? (:mental-state p)))
-    (is (= :asleep (:phase (:job p))) "and sleeps on")
+    (is (rest/asleep? p) "and sleep on")
     (is (some #{:catharsis} (map :def (:thoughts p))))))
 
 (deftest hunger-breaks-somebody-in-time-and-care-never-does

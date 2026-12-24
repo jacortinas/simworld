@@ -52,7 +52,6 @@
   {::hungry?          hungry?
    ::in-mental-break? in-mental-break?
    ::downed?          downed?
-   ::exhausted?       (fn [_world pawn] (rest/exhausted? pawn))
    ::tired?           rest/tired?})
 
 ;; ---------------------------------------------------------------------------
@@ -63,14 +62,19 @@
 
 (defn context
   "The view of `world` shared by every giver across one deliberation PASS:
-     :claims    target -> claiming pawn-id (sim.reservation/claims)
-     :patients  delay of the hurt who are off their feet, ascending by id
-   Both cost O(pawns) to build, so a pass over many idle pawns builds ONE context
+     :claims      target -> claiming pawn-id (sim.reservation/claims)
+     :patients    delay of the hurt who are off their feet, ascending by id
+     :bed-owners  delay of bed id -> the colonist whose bed it is
+   Each costs O(pawns) to build, so a pass over many idle pawns builds ONE context
    and calls `note-assigned` after each assignment. Assignment writes only a pawn's
-   :job (and the log), so :claims is the only part it can change; :patients holds
+   :job (and the log), so :claims is the only part it can change; the rest holds
    for the whole pass."
   [world]
   {:claims   (reservation/claims world)
+   ;; Kept on the pawn (the bed they last lay down in), so a bed is free again when its
+   ;; owner dies or moves to another.
+   :bed-owners (delay (into {} (keep (fn [p] (when (:own-bed p) [(:own-bed p) (:id p)])))
+                            (entity/pawns world)))
    :patients (delay (filterv #(and (:pos %) (health/impaired? %) (health/lying? %))
                              (entity/pawns world)))})
 
@@ -94,10 +98,7 @@
   (let [pos    (:pos pawn)
         claims (:claims ctx)]
     (->> (entity/items world)
-         (filter #(and (= :food (:material %))
-                       (:pos %)
-                       (reservation/reservable? claims (:id %) (:id pawn))
-                       (regions/reachable? world pos (:pos %))))
+         (filter #(job/edible? world claims pawn %))
          (sort-by (juxt #(manhattan pos (:pos %)) :id))
          first)))
 
@@ -391,42 +392,49 @@
        (pos? (long (:doctor (pawn-priorities d) 0)))
        (regions/reachable? world (:pos d) (:pos patient))))
 
-(defn- nearest-bed
-  "The nearest free bed this pawn can reach, or nil."
+(defn- bed-for
+  "The bed this pawn would lie down in, or nil: their own, else the best one that is
+   nobody's, and of those the nearest. It must be free and within reach."
   [world pawn ctx]
-  (let [pos (:pos pawn)]
+  (let [pos    (:pos pawn)
+        owner  #(get @(:bed-owners ctx) (:id %))
+        taken? #(some-> (owner %) (not= (:id pawn)))]
     (->> (entity/buildings world)
          (filter #(and (rest/bed? %)
+                       (not (taken? %))
                        (reservation/reservable? (:claims ctx) (:id %) (:id pawn))
                        (regions/reachable? world pos (:pos %))))
-         (sort-by (juxt #(manhattan pos (:pos %)) :id))
+         (sort-by (juxt #(if (owner %) 0 1)
+                        #(- (rest/quality %))
+                        #(manhattan pos (:pos %))
+                        :id))
          first)))
 
 (defn- give-patient
   "With a wound to dress and somebody to dress it, lie down and wait: a doctor cannot work
-   on a patient who walks about. In the nearest free bed, or with none, right here."
+   on a patient who walks about. In a bed, or with none free, right here."
   [world pawn ctx]
   (when (and (health/needs-tending? pawn)
              (some #(free-doctor? world pawn %) (entity/pawns world)))
-    (job/lie-up (:id (nearest-bed world pawn ctx)))))
+    (job/lie-up (:id (bed-for world pawn ctx)))))
 
 (defn- give-recover
   "The wounded stay in bed until they have healed, where it goes twice as fast. Only in a
    real bed, and only while nobody else needs care."
   [world pawn ctx]
   (when (and (seq (:health pawn)) (not (rest/others-need-care? world pawn)))
-    (when-let [bed (nearest-bed world pawn ctx)]
+    (when-let [bed (bed-for world pawn ctx)]
       (job/lie-up (:id bed)))))
 
 (defn- bed-to-carry-to
-  "The bed that the downed `patient` should be carried to: the nearest free one, or nil
-   when they are in one, somebody has them already, or there is none."
+  "The bed that the downed `patient` should be carried to, or nil when they are in one,
+   somebody has them already, or there is none for them."
   [world patient ctx]
   (when (and (health/downed? patient)
              (nil? (rest/bed-of patient))
              (nil? (:carried-by patient))
              (nil? (:mental-state patient)))
-    (nearest-bed world patient ctx)))
+    (bed-for world patient ctx)))
 
 (defn- patients-for
   "The patients, this pawn aside, that satisfy `wants?` and that nobody else is seeing to,
@@ -471,7 +479,7 @@
             patients))))
 
 (defn- give-rescue
-  "The nearest colonist lying where they fell, to carry to the free bed nearest them."
+  "The nearest colonist lying where they fell, to carry to a bed."
   [world pawn ctx]
   (some (fn [q]
           (when (regions/reachable? world (:pos pawn) (:pos q))
@@ -513,12 +521,9 @@
           (job/research (:id b) stand))))))
 
 (defn- give-sleep
-  "The nearest free bed this pawn can reach. With none, nil while there is any rest left
-   (they work on, tired), and the bare ground once it has run out."
+  "Go to bed, or with no bed to go to, lie down on the ground right here."
   [world pawn ctx]
-  (let [bed (nearest-bed world pawn ctx)]
-    (when (or bed (rest/exhausted? pawn))
-      (job/sleep (:id bed)))))
+  (job/sleep (:id (bed-for world pawn ctx))))
 
 (def givers
   {::eat           give-eat
@@ -553,13 +558,11 @@
 (def reflexes
   "Always-first behaviors, in order: [pred-key giver-key]. They preempt all work
    (survival before chores). RimWorld's reflex/constant think nodes. Downed sits
-   ABOVE everything (an incapacitated pawn does nothing at all). Somebody with NO rest
-   left sleeps, even in the middle of a breakdown (which sleep ends), and before they eat
-   (they could not reach the food); somebody merely tired eats first, so that hunger does
-   not get them up again. A mental break sits ABOVE hunger: a breaking pawn loiters and
-   refuses even to eat until sim.mental ends the break."
+   ABOVE everything (an incapacitated pawn does nothing at all); a mental break
+   sits ABOVE hunger: a breaking pawn loiters and refuses even to eat until
+   sim.mental ends the break. Eating comes before sleep, however tired they are, so that
+   hunger does not get them up again."
   [[::downed?          ::be-downed]
-   [::exhausted?       ::sleep]
    [::in-mental-break? ::mental-break]
    [::hungry?          ::eat]
    [::tired?           ::sleep]])

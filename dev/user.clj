@@ -246,9 +246,8 @@
    midday) by moving the clock, keeping the day number. Without this, tuning the
    tint curve would mean waiting out a 16-minute in-game day."
   [f]
-  (let [d (calendar/day @world/world)
-        t (+ (* d calendar/ticks-per-day)
-             (long (* (double (mod (double f) 1.0)) calendar/ticks-per-day)))]
+  (let [t (calendar/tick-of (calendar/day @world/world) (* 24.0 (mod (double f) 1.0)))
+        t (if (neg? t) (+ t calendar/ticks-per-day) t)]   ; the first day only begins at 06:00
     (set-clock! t)
     (println (format "clock %d  day %d  hour %d  fraction %.3f"
                      t (calendar/day @world/world) (calendar/hour @world/world)

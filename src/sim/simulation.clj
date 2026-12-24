@@ -13,7 +13,9 @@
    [sim.events     :as events]
    [sim.flora      :as flora]
    [sim.health     :as health]
+   [sim.job        :as job]
    [sim.letters    :as letters]
+   [sim.log        :as log]
    [sim.mental     :as mental]
    [sim.mood       :as mood]
    [sim.research   :as research]
@@ -40,13 +42,21 @@
   (let [[evs world'] (events/drain world)]
     (events/apply-events world' evs)))
 
+(defn- need-loss
+  "What `pawn` loses of need `k`, now at `level`, in one rare tick. The rate is content
+   (resources/defs/needs.edn). Nobody tires asleep, and boredom also waits out a mental
+   break."
+  ^double [pawn k level]
+  (if (or (and (= :rest k) (rest/asleep? pawn))
+          (and (= :recreation k) (or (rest/asleep? pawn) (:mental-state pawn))))
+    0.0
+    (defs/need-decay k level)))
+
 (defn- decay-needs-map
-  "Decrement each need toward 0 by one rare-tick's worth. Pure needs-map ->
-   needs-map. The per-need rate is content (sim.defs/need-decay, from
-   resources/defs/needs.edn)."
-  [needs]
+  "`pawn`'s `needs` after one more rare tick. Pure needs-map -> needs-map."
+  [pawn needs]
   (reduce-kv
-   (fn [m k v] (assoc m k (max 0.0 (- (double v) (defs/need-decay k)))))
+   (fn [m k v] (assoc m k (max 0.0 (- (double v) (need-loss pawn k v)))))
    {} needs))
 
 (defn decay-needs-system
@@ -64,7 +74,7 @@
                   world :pawn :needs
                   (fn [m id needs]
                     (if (schedule/due? clock interval id)
-                      (assoc m id (decay-needs-map needs))
+                      (assoc m id (decay-needs-map (entity/entity world id) needs))
                       m))
                   {})]
     (store/assoc-column world :needs decayed)))
@@ -101,6 +111,37 @@
             world
             (get-in world [:kinds :pawn]))))
 
+(defn collapse-system
+  "Normal + sub-throttled (rare): watch whoever has no rest left. When their luck runs out
+   (sim.rest/collapses?) they drop what they hold and fall asleep right there, even with a
+   bed next to them; it ends a mental break too (sim.mental). Somebody downed simply falls
+   asleep where they lie."
+  [world _due]
+  (let [clock    (long (:clock world))
+        interval (long (:rare schedule/bands))]
+    ;; over the ids, not the pawns: only 1 in 125 is due, so only those are looked up
+    (reduce (fn [w id]
+              (if-let [pawn (when (schedule/due? clock interval id) (entity/entity w id))]
+                (cond
+                  (pos? (rest/level pawn))
+                  (cond-> w (:spent-since pawn) (entity/update-entity id dissoc :spent-since))
+
+                  (nil? (:spent-since pawn))
+                  (entity/update-entity w id assoc :spent-since clock)
+
+                  (not (rest/collapses? w pawn)) w
+
+                  (= :downed (:type (:job pawn)))
+                  (entity/update-entity w id assoc-in [:job :awake?] false)
+
+                  :else
+                  (-> (entity/drop-carried w id)
+                      (job/assign id (job/sleep nil))
+                      (log/append {:type :rest/collapsed :pawn id})))
+                w))
+            world
+            (get-in world [:kinds :pawn]))))
+
 (defn advance-jobs-system
   "Normal: every pawn advances its job for one tick. Each pawn's advance PROPOSES
    a delta (sim.tick-delta); reconcile applies them ascending-by-id into the
@@ -109,6 +150,29 @@
    the future parallel tick needs: fan out advance-job-delta, reconcile the deltas)."
   [world _due]
   (tick-delta/reconcile world ai/advance-job-delta))
+
+(def ^:const ^:private noisy-step 12)
+
+(defn footsteps-system
+  "Normal: every 12th cell somebody walks makes a noise, and spoils the sleep of those near
+   enough to hear it. It does not wake them. Runs right after the jobs, so a walker whose
+   step has not begun to elapse is one who entered a new cell this tick."
+  [world _due]
+  (store/reduce-column
+   world :pawn :job
+   (fn [w id job]
+     (if (= 0 (:elapsed (:move job)))
+       (let [walker (entity/entity w id)
+             steps  (mod (inc (long (:steps walker 0))) noisy-step)]
+         (reduce (fn [w sleeper]
+                   (entity/update-entity w (:id sleeper) assoc
+                                         :disturbed-at (:clock w)
+                                         :thoughts (mood/add-thought (:thoughts sleeper)
+                                                                     :disturbed-sleep)))
+                 (entity/update-entity w id assoc :steps steps)
+                 (when (zero? steps) (rest/disturbed-by w walker))))
+       w))
+   world))
 
 (defn redeliberate-idle-system
   "Normal + sub-throttled: idle pawns pick behavior on their staggered rare tick.
@@ -178,12 +242,12 @@
 
 ;; ---------------------------------------------------------------------------
 ;; Registration. Idempotent across reloads (register-system! replaces by name).
-;; Order within :normal: events -> decay -> age-thoughts -> mood -> mental-break -> run-out ->
-;; advance-jobs -> research -> tick-doors -> roof-collapse -> redeliberate, so needs decay, memory
-;; thoughts age and mood drifts before any decision. mental-break runs
+;; Order within :normal: events -> decay -> age-thoughts -> mood -> mental-break -> collapse ->
+;; advance-jobs -> footsteps -> research -> tick-doors -> roof-collapse -> redeliberate, so needs
+;; decay, memory thoughts age and mood drifts before any decision. mental-break runs
 ;; BEFORE advance-jobs/redeliberate so a break
 ;; started this tick clears the pawn's job and the in-mental-break? reflex routes it
-;; into wandering the SAME tick (no idle gap); run-out (rest is gone) does the same with
+;; into wandering the SAME tick (no idle gap); collapse (rest is gone) does the same with
 ;; sleep. research runs AFTER advance-jobs, so the tick that puts in the last point is the
 ;; tick that finishes the node. tick-doors runs AFTER advance-jobs so a
 ;; pawn that stalls at a closed door THIS tick is seen as waiting THIS tick and the
@@ -209,11 +273,12 @@
 (schedule/register-system! :normal ::age-thoughts   age-thoughts-system)
 (schedule/register-system! :normal ::mood           mood-system)
 (schedule/register-system! :normal ::mental-break   mental/mental-break-system)
-(schedule/register-system! :normal ::run-out        rest/run-out-system)
+(schedule/register-system! :normal ::collapse       collapse-system)
 ;; health runs BEFORE advance-jobs: a pawn that bleeds out or goes down this
 ;; tick is dead/interrupted before it can take another work tick.
 (schedule/register-system! :normal ::health         health/health-system)
 (schedule/register-system! :normal ::advance-jobs   advance-jobs-system)
+(schedule/register-system! :normal ::footsteps      footsteps-system)
 (schedule/register-system! :normal ::research       research/research-system)
 (schedule/register-system! :normal ::tick-doors     door/tick-doors-system)
 (schedule/register-system! :normal ::roof-collapse  roof-collapse/roof-collapse-system)

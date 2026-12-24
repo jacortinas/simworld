@@ -19,6 +19,7 @@
   ;; plain-verb constructors (go-to, haul, eat).
   (:refer-clojure :exclude [deliver])
   (:require
+   [sim.calendar    :as calendar]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
    [sim.health      :as health]
@@ -26,6 +27,7 @@
    [sim.mood        :as mood]
    [sim.movement    :as movement]
    [sim.pathfinding :as pathfinding]
+   [sim.regions     :as regions]
    [sim.research    :as research]
    [sim.reservation :as reservation]
    [sim.rest        :as rest]
@@ -117,12 +119,14 @@
 (defn be-downed
   "The job an incapacitated pawn holds: lie in bed `bed-id`, or with nil where it fell,
    until sim.health's capacities recover (advance self-completes then). Minted by the
-   think-tree's downed reflex, or by whoever carries them to bed. Reserves the bed."
+   think-tree's downed reflex, or by whoever carries them to bed. Reserves the bed.
+   Going down does not put anybody to sleep, hence :awake?."
   [bed-id]
   {:type     :downed
    :state    :pending
    :priority :normal
    :source   :auto-assigned
+   :awake?   true
    :bed-id   bed-id})
 
 (defn rescue
@@ -191,7 +195,7 @@
 
 (defn sleep
   "A job to SLEEP: walk to bed `bed-id` and lie down on it, or with no bed, lie down
-   right here. Reserves the bed."
+   right here, until rested. Reserves the bed."
   [bed-id]
   {:type       :sleep
    :state      :pending
@@ -204,9 +208,9 @@
 
 (defn lie-up
   "A job for the wounded: lie down as a sleeper does, but stay down for as long as
-   `rest/keeps-to-bed?` says, rested or not."
+   `rest/keeps-to-bed?` says, asleep or :awake?."
   [bed-id]
-  (assoc (sleep bed-id) :patient? true))
+  (assoc (sleep bed-id) :patient? true :awake? true))
 
 (defn chop
   "A job to FELL tree `tree-id`: walk onto its cell (a tree is passable, so the
@@ -555,13 +559,22 @@
 (def ^:const ^:private feeding-ticks 375)    ; feeding somebody takes half as long again
 (def ^:const ^:private most-at-once 20)      ; units of food in one meal, however small
 
-(defn- nutrition
+(defn nutrition
   "How much of a full stomach one unit of `food` fills, 0..1."
   ^double [food]
   (double (:nutrition (defs/thing (:def food)) 1.0)))
 
 (defn- food-level ^double [pawn]
   (double (get-in pawn [:needs :food] 1.0)))
+
+(defn edible?
+  "Is `item` food on the ground that `pawn` can reach, and that nobody else is after?
+   `claims` is `reservation/claims`."
+  [world claims pawn item]
+  (and (= :food (:material item))
+       (:pos item)
+       (reservation/reservable? claims (:id item) (:id pawn))
+       (regions/reachable? world (:pos pawn) (:pos item))))
 
 (defn- helping
   "How many units of `food` make a meal for `eater`: what fills them up, at least one."
@@ -610,12 +623,15 @@
       (< done (long ticks))  (td/delta [(td/assoc-in-op pid [:job :ticks] done)])
       :else
       (td/cat-delta
-       {:ops [(td/assoc-in-op (:id eater) [:needs :food]
-                              (min 1.0 (+ (food-level eater)
-                                          (* (nutrition food) (long (:count food 1))))))
-              (td/assoc-in-op (:id eater) [:thoughts] (mood/add-thought (:thoughts eater) :ate-food))
-              (td/update-op pid {:carrying nil})
-              (td/remove-op (:id food))]
+       ;; There are no tables yet. Somebody fed lying down does not miss one.
+       {:ops (cond-> [(td/assoc-in-op (:id eater) [:needs :food]
+                                      (min 1.0 (+ (food-level eater)
+                                                  (* (nutrition food) (long (:count food 1))))))
+                      (td/update-op pid {:carrying nil})
+                      (td/remove-op (:id food))]
+               (= pid (:id eater))
+               (conj (td/assoc-in-op pid [:thoughts]
+                                     (mood/add-thought (:thoughts pawn) :ate-without-table))))
         :log [(cond-> {:type     :job/eat
                        :pawn     (:id eater)
                        :item     (:id food)
@@ -987,12 +1003,38 @@
                :log [{:type :job/unroofed :pawn pid :cell cell}]}
               (mark-state-delta pawn :complete)))))))))
 
-(defn- rest-delta
-  "`pawn`'s rest after one more rare tick asleep at quality `q`, up to what it can give."
-  [pawn q]
-  (let [level (rest/level pawn)]
-    (td/delta [(td/assoc-in-op (:id pawn) [:needs :rest]
-                               (if (rest/rested? level q) level (rest/after-rare-tick pawn q)))])))
+(def ^:private sleep-thoughts #{:slept-on-ground :slept-outside})
+
+(defn- remember-night-ops
+  "Once `pawn` has lain in `bed` (nil: on the ground) long enough to call it a night, the
+   memory of it, in place of the last one. Renewed every hour, so that however they come to
+   get up it is fresh."
+  [world pawn bed]
+  (let [pid   (:id pawn)
+        clock (long (:clock world))
+        due   (:remember-at (:job pawn))]
+    (cond
+      (nil? due)
+      [(td/assoc-in-op pid [:job :remember-at] (rest/night-from world pawn))]
+
+      (>= clock (long due))
+      [(td/assoc-in-op pid [:job :remember-at] (+ clock (long calendar/ticks-per-hour)))
+       (td/assoc-in-op pid [:thoughts]
+                       (cond-> (into [] (remove (comp sleep-thoughts :def)) (:thoughts pawn))
+                         (nil? bed)                        (mood/add-thought :slept-on-ground)
+                         (rest/outside? world (:pos pawn)) (mood/add-thought :slept-outside)))])))
+
+(defn- lie-delta
+  "One rare tick of lying in `bed` (nil: on the ground), with `lain` from
+   `rest/after-rare-tick`. Waiting awake on the bare ground is no night, so it leaves no
+   memory of one."
+  [world pawn bed lain]
+  (td/cat-delta
+   (td/delta (into [(td/assoc-in-op (:id pawn) [:needs :rest] (:rest lain))
+                    (td/assoc-in-op (:id pawn) [:job :awake?] (:awake? lain))]
+                   (when (or bed (rest/asleep? pawn))
+                     (remember-night-ops world pawn bed))))
+   (mark-in-progress-delta pawn)))
 
 (defn- rare-due? [world pawn]
   (schedule/due? (long (:clock world)) (long (:rare schedule/bands)) (:id pawn)))
@@ -1000,15 +1042,15 @@
 (defmethod advance-delta :downed
   [world pawn]
   ;; Lie where you fell, or where they put you. Self-completes the moment capacities
-  ;; recover, so the pawn redeliberates back into normal life. In a bed they sleep; on
-  ;; the bare ground nobody downed gets any rest.
+  ;; recover, so the pawn redeliberates back into normal life. In a bed they sleep as
+  ;; anybody does; on the bare ground only once they have no rest left at all
+  ;; (sim.simulation/collapse-system).
   (let [bed (some->> (:bed-id (:job pawn)) (entity/entity world))]
     (cond
       (done? (:job pawn))            td/empty-delta
       (not (health/downed? pawn))    (mark-state-delta pawn :complete)
-      (and (rest/bed? bed)
-           (rare-due? world pawn))   (td/cat-delta (rest-delta pawn (rest/quality bed))
-                                                   (mark-in-progress-delta pawn))
+      (and (or (rest/bed? bed) (rest/asleep? pawn))
+           (rare-due? world pawn))   (lie-delta world pawn bed (rest/after-rare-tick pawn bed))
       :else                          (mark-in-progress-delta pawn))))
 
 (defmethod advance-delta :rescue
@@ -1048,6 +1090,7 @@
                       {:ops [(td/update-op pid {:carrying nil})
                              (td/update-op (:id patient) {:carried-by nil
                                                           :pos        (:pos bed)
+                                                          :own-bed    (:id bed)
                                                           :job        (be-downed (:id bed))})]
                        :log [{:type :job/rescued :pawn pid :patient (:id patient) :bed (:id bed)}]}
                       (mark-state-delta pawn :complete))
@@ -1165,23 +1208,23 @@
              (mark-state-delta pawn :complete))))))))
 
 (def ^:const wake-to-eat-below
-  "A sleeper whose :food falls under this gets up to eat, if there is anything to eat.
+  "A sleeper whose :food falls under this gets up to eat, if there is food they can have.
    The wounded in a bed wait to be fed, and get up only once it is gone."
-  0.15)
+  0.12)
 
 (def ^:const too-tired-to-wake
-  "Not even hunger wakes a sleeper with less rest than this. Without it, somebody both
-   starving and spent would get up, collapse on the way to the food, and get up again."
-  0.10)
+  "Not even hunger wakes a sleeper with no more rest than this."
+  0.14)
 
-(defn- hungry-awake?
-  "Is `pawn` asleep, hungry enough to get up, and is there food to get up for?"
+(defn- gets-up-to-eat?
+  "Is `pawn`, lying down, hungry enough to get up, and is there food for them to get up for?"
   [world pawn rest-level]
   (and (if (rest/bedridden? pawn)
          (<= (food-level pawn) 0.0)
          (< (food-level pawn) (double wake-to-eat-below)))
-       (>= (double rest-level) (double too-tired-to-wake))
-       (some #(and (= :food (:material %)) (:pos %)) (entity/items world))))
+       (> (double rest-level) (double too-tired-to-wake))
+       (let [claims (reservation/claims world)]
+         (some #(edible? world claims pawn %) (entity/items world)))))
 
 (defmethod advance-delta :sleep
   [world pawn]
@@ -1200,7 +1243,9 @@
         :go-to-bed
         (let [[result d] (movement/walk-toward world pawn (:pos bed))]
           (case result
-            :arrived (td/cat-delta d (next-phase-delta pid :asleep))
+            :arrived (td/cat-delta d
+                                   (td/delta [(td/update-op pid {:own-bed (:id bed)})])
+                                   (next-phase-delta pid :asleep))
             :failed  (td/cat-delta d (mark-state-delta pawn :failed))
             :walking (td/cat-delta d (mark-in-progress-delta pawn))))
 
@@ -1209,20 +1254,16 @@
         :asleep
         (if-not (rare-due? world pawn)
           td/empty-delta
-          (let [q       (rest/quality bed)
-                rest!   (rest-delta pawn q)
-                level   (:value (first (:ops rest!)))
+          (let [lain    (rest/after-rare-tick pawn bed)
                 enough? (if (:patient? job)
                           (not (rest/keeps-to-bed? world pawn bed))
-                          (rest/rested? level q))]
-            (if (or enough? (hungry-awake? world pawn level))
-              (td/cat-delta
-               rest!
-               ;; Waiting for a bandage is not a night's sleep, so it leaves no memory of one.
-               (if (:patient? job)
-                 td/empty-delta
-                 (td/delta [(td/assoc-in-op pid [:thoughts]
-                                            (mood/add-thought (:thoughts pawn)
-                                                              (if bed :slept-in-bed :slept-on-ground)))]))
-               (mark-state-delta pawn :complete))
-              (td/cat-delta rest! (mark-in-progress-delta pawn)))))))))
+                          (:awake? lain))]
+            (td/cat-delta
+             (lie-delta world pawn bed lain)
+             (if (or enough? (gets-up-to-eat? world pawn (:rest lain)))
+               (td/cat-delta
+                (if (or bed (:patient? job))
+                  td/empty-delta
+                  (td/delta [(research/deed-op :slept-on-ground pid)]))
+                (mark-state-delta pawn :complete))
+               td/empty-delta))))))))

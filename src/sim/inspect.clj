@@ -131,8 +131,8 @@
 
 (defn- entity-lines
   "Concept line(s) for one selectable entity: its label, plus sub-lines for a
-   blueprint (build progress), a pawn (its generated identity + mood), or a tree
-   (growth + chop mark). Most non-pawn/tree entities yield one line. Takes `world`
+   blueprint (build progress), a pawn (its generated identity + mood), a tree
+   (growth + chop mark), or a bed (its owner). Most other entities yield one line. Takes `world`
    because a pawn's mood line is a pure read over (world, pawn)."
   [world ent]
   (let [label (truncate (entity-label ent))]
@@ -146,6 +146,12 @@
 
       (= :tree (:kind ent))
       (into [label] (map truncate) (tree-info-lines ent))
+
+      ;; a bed belongs to whoever lay down in it
+      (= :building (:kind ent))
+      (into [label] (keep #(when (= (:id ent) (:own-bed %))
+                             (truncate (str "  Owner: " (:name %)))))
+            (entity/pawns world))
 
       :else [label])))
 

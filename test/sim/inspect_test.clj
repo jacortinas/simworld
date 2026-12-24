@@ -150,6 +150,12 @@
       (is (= ["Grass 100%" "  Outdoors" "Stone wall"] (inspect/describe-tile w [2 1]))
           "shows as a labelled line on a covered tile"))))
 
+(deftest a-bed-names-its-owner
+  (let [bed  {:id 5 :kind :building :def :bed :state :built :pos [1 1] :size [1 2]}
+        mira {:id 6 :kind :pawn :name "Mira" :pos [4 4] :own-bed 5}
+        w    (assoc (world-with [] [bed mira]) :kinds {:pawn #{6}})]
+    (is (= ["Bed" "  Owner: Mira"] (drop 2 (inspect/describe-tile w [1 2]))))))
+
 (deftest blueprint-building-labels-with-its-state
   (testing "a blueprint reads as '<Type> (blueprint)' plus a progress sub-line; a built one is one plain line"
     (let [ghost {:id 7 :kind :building :def :wall :state :blueprint :pos [2 2]}

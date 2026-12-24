@@ -73,7 +73,7 @@
 ;; --- Needs tab ------------------------------------------------------------
 
 (def ^:private need-order
-  "Needs shown, in display order (a stable, content-light list for MVP)."
+  "Needs in display order. One whose def says :hidden? is left out."
   [[:food "Food"] [:rest "Rest"] [:recreation "Recreation"]])
 
 (defn needs-rows
@@ -92,7 +92,9 @@
       ;; a mental break headlines the tab: it is the most urgent thing about a pawn
       (when breaking [(header (str "! Mental break: " breaking))])
       [(header "Needs")]
-      (map (fn [[k label]] (bar label (double (get-in pawn [:needs k] 1.0)))) need-order)
+      (for [[k label] need-order
+            :when (not (:hidden? (defs/need k)))]
+        (bar label (double (get-in pawn [:needs k] 1.0))))
       [(header "Mood")
        (bar (str "Mood " now "%"
                  (cond (< now goal) (str ", rising to " goal "%")

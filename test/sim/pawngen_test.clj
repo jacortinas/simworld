@@ -76,6 +76,13 @@
                          (<= (apply max none) (apply min (concat major minor))))))
                 @crowd))))
 
+(deftest colonists-arrive-a-little-tired-and-not-in-step
+  (let [needs (for [seed (range 30)] (:needs (first (pawngen/pawn seed [0 0]))))]
+    (is (every? #(= 0.8 (:food %)) needs))
+    (is (every? #(<= 0.9 (:rest %) 1.0) needs))
+    (is (< 25 (count (set (map :rest needs)))))
+    (is (= needs (for [seed (range 30)] (:needs (first (pawngen/pawn seed [0 0]))))))))
+
 (deftest pawn-builds-a-colonist-entity
   (testing "pawngen/pawn yields an id-less colonist entity carrying the generated fields"
     (let [[p _] (pawngen/pawn 42 [3 4])]
