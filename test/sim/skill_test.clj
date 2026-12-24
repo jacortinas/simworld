@@ -96,6 +96,14 @@
                      (skill/gain-xp :construction)
                      (get-in [:skills :construction :xp])))))))
 
+;; Talking teaches a few points at a time, and no work type governs it.
+(deftest some-things-teach-all-at-once
+  (let [talk (fn [entry] (get-in (skill/gain-xp {:social (merge {:level 0 :passion :minor :xp 0.0} entry)} :social 10)
+                                 [:skills :social :xp]))]
+    (is (== 10.0 (talk nil)))
+    (is (== 15.0 (talk {:passion :major})))
+    (is (== 2.0 (talk {:xp-today 4001.0})) "which counts toward a full day like any other")))
+
 (deftest gain-xp-levels-up-and-carries-remainder
   (testing "xp crossing the level-0 threshold (1000) levels up, remainder carries"
     (let [skills {:construction {:level 0 :passion :minor :xp 999.75}}
