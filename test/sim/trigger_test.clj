@@ -13,6 +13,7 @@
    [sim.roof       :as roof]
    [sim.simulation :as simulation]
    [sim.tile       :as tile]
+   [sim.think      :as think]
    [sim.trigger    :as trigger]
    [sim.world      :as world]))
 
@@ -96,6 +97,14 @@
         (is (unhurt? w) (str area " " people " people from tick " clock))
         (is (= [] (:triggers w)))
         (is (not-any? entity/sealed? (entity/buildings w)) "and the crate gets opened, once the roof is off")))))
+
+(deftest nobody-strolls-into-it
+  (let [w     (assoc-in (old-house 1 0) [:entities 1 :pos] [12 14])
+        goals (fn [w] (keep #(:target (think/deliberate (assoc w :clock %) (entity/entity w 1))) (range 0 3000 10)))
+        in?   #(trigger/inside? [11 11 2 2] %)]
+    (is (< 100 (count (goals w))))
+    (is (not-any? in? (goals w)) "of their own accord")
+    (is (some in? (goals (assoc w :triggers []))) "a house that has nothing the matter with it is as good as any spot")))
 
 (deftest there-is-no-way-round-the-work
   (let [until-open (fn [w] (first (filter #(or (seq (letters/letters %)) (not-any? entity/sealed? (entity/buildings %)))

@@ -206,6 +206,7 @@ where we differ and why.
   So a new event at a place is EDN; a new KIND of event is one method. The house with
   `:under-roof?` falls on whoever walks in unaware, but never on somebody who is there under
   the player's No Roof order (`trigger/careful?`), and it is over once the inside is open.
+  Nobody strolls into it of their own accord (`trigger/unsafe?`).
 - **Opening things.** Crates and caskets carry `:holds` (`entity/sealed?`) and are opened only
   on order: the Open tool, a right-click with a colonist selected, or before they are taken
   down. Work type `:basic`, job `:open`, no skill. It enqueues `:opened`, and `sim.finds` hands

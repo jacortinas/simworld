@@ -24,6 +24,7 @@
    [sim.roof-plan   :as roof-plan]
    [sim.schedule    :as schedule]
    [sim.tile        :as tile]
+   [sim.trigger     :as trigger]
    [sim.zone        :as zone]))
 
 (set! *warn-on-reflection* true)
@@ -552,11 +553,12 @@
 
 (defn- stroll-goal
   "A cell near `spot` to stroll to: easy ground to stop on, that nobody else has taken.
-   Failing that, any they can reach but a doorway, or nil."
+   Failing that, any they can reach but a doorway or a place that is not safe, or nil."
   [world pawn ctx spot]
   (let [cells (->> (draws world pawn :cell 35 stroll-offsets)
                    (map #(shift spot %))
                    (filter #(and (regions/reachable? world (:pos pawn) %)
+                                 (not (trigger/unsafe? world %))
                                  (not (pathgrid/portal? (pathgrid/for-world world) (first %) (second %))))))
         free? #(not (or (contains? @(:taken ctx) %) (contains? (:new-goals ctx) %)))
         easy? #(and (pathgrid/standable? world %) (<= (pathgrid/plan-cost world %) too-rough))]

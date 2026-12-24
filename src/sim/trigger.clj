@@ -72,6 +72,14 @@
     :roofless (roofless? world trigger)
     false))
 
+(defn unsafe?
+  "Is `cell` under a roof that is about to come down on whoever walks in? Nobody strolls
+   there of their own accord."
+  [world cell]
+  (boolean (some (fn [{:keys [script area]}]
+                   (and (:under-roof? (defs/script script)) (inside? area cell)))
+                 (:triggers world))))
+
 (defn- careful?
   "Does `pawn` know better than to bring down the roof they stand under? Whoever is taking it
    down does, and so does everybody else once the player has ordered it off (No Roof), on
