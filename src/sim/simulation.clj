@@ -137,6 +137,29 @@
   [world _due]
   (tick-delta/reconcile world ai/advance-job-delta))
 
+(def ^:const ^:private noisy-step 12)
+
+(defn footsteps-system
+  "Normal: every 12th cell somebody walks makes a noise, and spoils the sleep of those near
+   enough to hear it. It does not wake them. Runs right after the jobs, so a walker whose
+   step has not begun to elapse is one who entered a new cell this tick."
+  [world _due]
+  (store/reduce-column
+   world :pawn :job
+   (fn [w id job]
+     (if (= 0 (:elapsed (:move job)))
+       (let [walker (entity/entity w id)
+             steps  (mod (inc (long (:steps walker 0))) noisy-step)]
+         (reduce (fn [w sleeper]
+                   (entity/update-entity w (:id sleeper) assoc
+                                         :disturbed-at (:clock w)
+                                         :thoughts (mood/add-thought (:thoughts sleeper)
+                                                                     :disturbed-sleep)))
+                 (entity/update-entity w id assoc :steps steps)
+                 (when (zero? steps) (rest/disturbed-by w walker))))
+       w))
+   world))
+
 (defn redeliberate-idle-system
   "Normal + sub-throttled: idle pawns pick behavior on their staggered rare tick.
    Gates on `due?` FIRST (cheap id math that skips ~124/125 of pawns) before the
@@ -194,7 +217,7 @@
 ;; ---------------------------------------------------------------------------
 ;; Registration. Idempotent across reloads (register-system! replaces by name).
 ;; Order within :normal: events -> decay -> age-thoughts -> mental-break -> collapse ->
-;; advance-jobs -> research -> tick-doors -> roof-collapse -> redeliberate, so needs decay and memory thoughts age
+;; advance-jobs -> footsteps -> research -> tick-doors -> roof-collapse -> redeliberate, so needs decay and memory thoughts age
 ;; before any decision, matching the old step-pawns ordering. mental-break runs
 ;; BEFORE advance-jobs/redeliberate so a break
 ;; started this tick clears the pawn's job and the in-mental-break? reflex routes it
@@ -228,6 +251,7 @@
 ;; tick is dead/interrupted before it can take another work tick.
 (schedule/register-system! :normal ::health         health/health-system)
 (schedule/register-system! :normal ::advance-jobs   advance-jobs-system)
+(schedule/register-system! :normal ::footsteps      footsteps-system)
 (schedule/register-system! :normal ::research       research/research-system)
 (schedule/register-system! :normal ::tick-doors     door/tick-doors-system)
 (schedule/register-system! :normal ::roof-collapse  roof-collapse/roof-collapse-system)

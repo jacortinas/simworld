@@ -167,6 +167,21 @@
                   (entity/update-entity (:id (mira w)) assoc :pos [10 0] :needs {:rest 0.3 :food 1.0}))]
         (is (= bed (rest/bed-of (mira (run w 600)))))))))
 
+(deftest footsteps-spoil-sleep
+  (let [w    (run (colony 0.32 evening [6 6]) 1500)
+        id   (:id (mira w))
+        ;; Bo walks eleven cells past the bed, having walked `before` since his last noise
+        past (fn [w before]
+               (run (entity/add-entity w (assoc (entity/make-pawn "Bo" [0 9])
+                                                :job (job/go-to [11 9]) :steps before))
+                    180))
+        disturbed? (fn [w] (contains? (memories w) :disturbed-sleep))
+        wall (reduce (fn [w x] (update w :grid tile/set-tile x 8 :stone)) w (range 12))]
+    (is (not (disturbed? (past w 0))) "most steps are quiet")
+    (is (disturbed? (past w 5)))
+    (is (rest/asleep? (entity/entity (past w 5) id)) "it does not wake them")
+    (is (not (disturbed? (past wall 5))) "a wall keeps the noise out")))
+
 (deftest a-rested-patient-lies-awake
   (let [w   (colony 1.0 noon [6 6])
         bed (:id (first (entity/buildings w)))

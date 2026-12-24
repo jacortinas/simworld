@@ -164,3 +164,27 @@
                 (not carried-by)
                 (< (roll world pawn :collapse)
                    (collapse-chance (- (long (:clock world 0)) (long spent-since)))))))
+
+(def ^:const ^:private earshot 7)               ; cells
+(def ^:const ^:private quiet-again 150)          ; ticks before the same sleeper is disturbed again
+
+(defn- within-earshot? [[ax ay] [bx by]]
+  (let [dx (- (long ax) (long bx))
+        dy (- (long ay) (long by))]
+    (<= (+ (* dx dx) (* dy dy)) (* (long earshot) (long earshot)))))
+
+(defn disturbed-by
+  "The sleepers that `walker`'s footsteps disturb: near, in the same room, and not just
+   disturbed already."
+  [world walker]
+  (let [index   (rooms/for-world world)
+        room-of (fn [{[x y] :pos}] (rooms/room-at index x y))
+        clock   (long (:clock world 0))]
+    (filter (fn [{:keys [pos disturbed-at] :as p}]
+              (and pos
+                   (within-earshot? pos (:pos walker))
+                   (asleep? p)
+                   (not (health/downed? p))
+                   (or (nil? disturbed-at) (>= (- clock (long disturbed-at)) (long quiet-again)))
+                   (= (room-of p) (room-of walker))))
+            (entity/pawns world))))
