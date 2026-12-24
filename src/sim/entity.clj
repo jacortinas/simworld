@@ -17,7 +17,8 @@
    reindex/`reindex-kinds` rebuild them."
   (:require
    [sim.defs     :as defs]
-   [sim.schedule :as schedule]))
+   [sim.schedule :as schedule]
+   [sim.tile     :as tile]))
 
 (set! *warn-on-reflection* true)
 
@@ -366,16 +367,93 @@
     (apply update-in world [:entities id] f args)
     world))
 
+;; ---------------------------------------------------------------------------
+;; Stacks on the ground: one to a cell, and no more units than its :stack-limit.
+;; Everything put down goes through `place`, which never loses a unit.
+;; ---------------------------------------------------------------------------
+
+(defn stack-limit
+  "The most units of `item` that one cell holds."
+  ^long [item]
+  (long (:stack-limit (defs/thing (:def item)) 1)))
+
+(defn ground
+  "What is in the way of putting things down, for `room`: :stacks (cell -> the item on it)
+   and :sites (every cell of a building, finished or planned). O(items + buildings), so
+   build it once for many cells."
+  [world]
+  {:stacks (into {} (keep #(when (:pos %) [(:pos %) %])) (items world))
+   :sites  (into #{} (mapcat footprint) (buildings world))})
+
+(defn room
+  "How many more units of `item` fit on `cell`."
+  ^long [{:keys [stacks sites]} item cell]
+  (let [there (stacks cell)]
+    (cond
+      (sites cell)                  0
+      (nil? there)                  (stack-limit item)
+      (= (:id there) (:id item))    0
+      (= (:def there) (:def item))  (max 0 (- (stack-limit item) (long (:count there 1))))
+      :else                         0)))
+
+(defn- outward
+  "`cell`, then the cells one can walk to from it, nearest first. Straight steps only, so
+   it never looks past the corner of a wall."
+  [world cell]
+  (let [{:keys [width height] :as grid} (:grid world)
+        walls (into #{} (comp (filter :blocks-path?) (mapcat footprint)) (buildings world))
+        open? (fn [[x y :as c]]
+                (and (tile/in-bounds? width height x y)
+                     (tile/passable? (tile/tile-at grid x y))
+                     (not (walls c))))
+        rings (fn rings [ring seen]
+                (when (seq ring)
+                  (lazy-cat ring
+                            (let [ring' (distinct
+                                         (for [[x y] ring
+                                               [dx dy] [[0 -1] [-1 0] [1 0] [0 1]]
+                                               :let  [c [(+ (long x) (long dx)) (+ (long y) (long dy))]]
+                                               :when (and (not (seen c)) (open? c))]
+                                           c))]
+                              (rings ring' (into seen ring'))))))]
+    (rings [cell] #{cell})))
+
+(defn place
+  "Put `item` on the ground at `cell`: a carried stack, one lying somewhere else, or a new
+   one without an :id. It joins stacks of its kind, and what does not fit goes to the
+   nearest cells with room. With none anywhere it all lies on `cell`."
+  [world item cell]
+  (let [ground (ground world)
+        item   (if (:id item) (entity world (:id item)) item)]
+    (loop [world world
+           left  (long (:count item 1))
+           own   (:id item)                      ; until the item itself has a new place
+           cells (outward world cell)]
+      (let [c     (first cells)
+            n     (if c (min left (room ground item c)) left)
+            there (get-in ground [:stacks c])
+            stack {:count n :pos (or c cell) :carried-by nil}]
+        (cond
+          (nil? item)            world
+          (zero? left)           (if own (remove-entity world own) world)
+          (zero? n)              (recur world left own (rest cells))
+          there                  (recur (update-entity world (:id there) update :count (fnil + 1) n)
+                                        (- left n) own (rest cells))
+          own                    (recur (update-entity world own merge stack) (- left n) nil (rest cells))
+          :else                  (recur (add-entity world (merge (dissoc item :id) stack))
+                                        (- left n) nil (rest cells)))))))
+
 (defn drop-carried
-  "Pawn `id` lets go of whatever it carries, onto the cell it stands on: the clean way
+  "Pawn `id` lets go of whatever they carry, where they stand (see `place`): the clean way
    to interrupt a haul, so the item is left behind rather than orphaned."
   [world id]
-  (let [{:keys [carrying pos]} (entity world id)]
-    (if carrying
-      (-> world
-          (update-entity carrying assoc :carried-by nil :pos pos)
-          (update-entity id assoc :carrying nil))
-      world)))
+  (let [{:keys [carrying pos]} (entity world id)
+        held  (entity world carrying)
+        world (if carrying (update-entity world id assoc :carrying nil) world)]
+    (cond
+      (nil? held)            world
+      (= :item (:kind held)) (place world held pos)
+      :else                  (update-entity world carrying assoc :carried-by nil :pos pos))))   ; somebody
 
 ;; Takes from a stack: `spawn` (below) is what hands back the new half's id.
 (declare spawn)

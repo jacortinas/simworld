@@ -54,7 +54,8 @@
    :path-index 0})
 
 (defn haul
-  "A job that picks up `item-id` and brings it to `destination`."
+  "A job that brings as much of the stack `item-id` as `destination` has room for, and the
+   pawn can carry, to that cell. Claims the cell too."
   [item-id destination]
   {:type        :haul
    :state       :pending
@@ -82,21 +83,20 @@
    :path-index 0})
 
 (defn deliver
-  "A job that picks up material item `item-id` and DELIVERS it into blueprint
-   `blueprint-id`, tallying it on the blueprint's :delivered (rather than dropping
-   it on the ground like :haul). A near-clone of :haul reusing :item-id, so the
-   carried material is reserved for free; its terminal :deposit phase mirrors
-   :eat's :consume (it consumes the item into the target)."
-  [item-id blueprint-id]
-  {:type         :deliver
-   :state        :pending
-   :priority     :normal
-   :source       :auto-assigned
-   :item-id      item-id
-   :blueprint-id blueprint-id
-   :phase        :go-to-item    ; :go-to-item | :pickup | :go-to-dest | :deposit
-   :path         nil
-   :path-index   0})
+  "A job that takes material from the stack `item` to building sites, tallying it on each
+   blueprint's :delivered rather than putting it on the ground. `sites` are visited in
+   order, each {:id blueprint :count units-meant-for-it :stand cell-beside-it}."
+  [item sites]
+  {:type       :deliver
+   :state      :pending
+   :priority   :normal
+   :source     :auto-assigned
+   :item-id    (:id item)
+   :material   (:material item)
+   :sites      (vec sites)
+   :phase      :go-to-item    ; :go-to-item | :pickup | :go-to-dest | :deposit
+   :path       nil
+   :path-index 0})
 
 (defn construct
   "A job to BUILD a ready blueprint `blueprint-id` (its material bill already
@@ -398,21 +398,17 @@
     (td/delta [(td/assoc-in-op (:id pawn) [:job :state] :in-progress)])))
 
 (defn- drop-carried-delta
-  "Delta returning a carried item to the ground at the pawn's cell (clear the
-   pawn's :carrying, restore the item's :pos + :carried-by) with a :job/drop log.
-   Empty if not carrying; a bare slot-clear if the carried item is already gone.
-   Used on a FAILED transition so a haul/deliver that fails AFTER pickup never
-   leaks (loses) the carried material. Reads the snapshot world for item existence."
+  "Delta putting down what the pawn carries, where they stand, with a :job/drop log.
+   Empty if not carrying."
   [world pawn]
-  (let [pid     (:id pawn)
-        item-id (:carrying pawn)]
-    (cond
-      (nil? item-id)                       td/empty-delta
-      (nil? (entity/entity world item-id)) (td/delta [(td/update-op pid {:carrying nil})])
-      :else
-      {:ops [(td/update-op pid {:carrying nil})
-             (td/update-op item-id {:carried-by nil :pos (:pos pawn)})]
-       :log [{:type :job/drop :pawn pid :item item-id :at (:pos pawn)}]})))
+  (if-let [item-id (:carrying pawn)]
+    {:ops [(td/drop-op (:id pawn))]
+     :log [{:type     :job/drop
+            :pawn     (:id pawn)
+            :item     item-id
+            :material (:material (entity/entity world item-id))
+            :at       (:pos pawn)}]}
+    td/empty-delta))
 
 (defn- fail-carrying-delta
   "Delta dropping any carried item, then marking the job :failed: the fail
@@ -484,67 +480,75 @@
           :failed  (td/cat-delta d (mark-state-delta pawn :failed))
           :walking (td/cat-delta d (mark-in-progress-delta pawn)))))))
 
-(defmethod advance-delta :haul
-  [world pawn]
-  (let [job     (:job pawn)
-        pid     (:id pawn)
-        item-id (:item-id job)
-        item    (entity/entity world item-id)]
-    (cond
-      (done? job) td/empty-delta
+(def ^:const ^:private carrying-capacity
+  "Units somebody with two good hands carries in one go."
+  75)
 
-      ;; The item disappeared (eaten? despawned?): fail, dropping anything carried.
-      (nil? item)
-      (fail-carrying-delta world pawn)
+(defn carry-limit
+  "How many units of `item` `pawn` can carry: a full stack, or less with hurt hands."
+  ^long [pawn item]
+  (-> (Math/round (* (double carrying-capacity) (health/capacity pawn :manipulation)))
+      (min (entity/stack-limit item))
+      (max 1)))
+
+(defn- fetch-delta
+  "The first two phases of :haul and :deliver: walk to the stack, then take `(units item)`
+   of it and go on to the next phase. The job forgets the stack once its share is in hand,
+   which frees the rest of it for others."
+  [world pawn units]
+  (let [pid  (:id pawn)
+        item (entity/entity world (:item-id (:job pawn)))]
+    (cond
+      ;; Gone, or in somebody else's hands.
+      (nil? (:pos item))
+      (mark-state-delta pawn :failed)
+
+      (= :go-to-item (:phase (:job pawn)))
+      (let [[result d] (movement/walk-toward world pawn (:pos item))]
+        (case result
+          :arrived (td/cat-delta d (next-phase-delta pid :pickup))
+          :failed  (td/cat-delta d (mark-state-delta pawn :failed))
+          :walking (td/cat-delta d (mark-in-progress-delta pawn))))
 
       :else
-      (case (:phase job)
-        :go-to-item
-        ;; Item could have been picked up by someone else (Layer 3): fail.
-        (if (and (:carried-by item) (not= (:carried-by item) pid))
-          (mark-state-delta pawn :failed)
-          (let [[result d] (movement/walk-toward world pawn (:pos item))]
-            (case result
-              :arrived (td/cat-delta d (next-phase-delta pid :pickup))
-              :failed  (td/cat-delta d (mark-state-delta pawn :failed))
-              :walking (td/cat-delta d (mark-in-progress-delta pawn)))))
-
-        :pickup
-        ;; Reservation guard: if another pawn holds the claim (the same-tick race
-        ;; where two pawns reach :pickup together), this one loses and fails rather
-        ;; than double-grabbing. The lone hauler is its own claimant, so the normal
-        ;; path is unaffected. Execution-time half of "reserve what you'll write":
-        ;; it keeps pawn writes disjoint.
-        (if-not (reservation/can-reserve? world item-id pid)
+      (let [n (min (long (units item)) (carry-limit pawn item) (long (:count item 1)))]
+        ;; Reservation guard: if another pawn holds the claim (the same-tick race where two
+        ;; pawns reach :pickup together), this one fails rather than double-grabbing. The
+        ;; lone hauler is its own claimant. Execution-time half of "reserve what you'll
+        ;; write": it keeps pawn writes disjoint.
+        (if-not (and (pos? n) (reservation/can-reserve? world (:id item) pid))
           (mark-state-delta pawn :failed)
           (td/cat-delta
-           {:ops [(td/update-op pid {:carrying item-id})
-                  (td/update-op item-id {:carried-by pid :pos nil})]
+           {:ops [(td/take-op pid (:id item) n)
+                  (td/assoc-in-op pid [:job :item-id] nil)]
             :log [{:type     :job/pickup
                    :pawn     pid
-                   :item     item-id
+                   :item     (:id item)
                    :material (:material item)
+                   :count    n
                    :at       (:pos item)}]}
-           (next-phase-delta pid :go-to-dest)))
+           (next-phase-delta pid :go-to-dest)))))))
+
+(defmethod advance-delta :haul
+  [world pawn]
+  (let [job  (:job pawn)
+        dest (:destination job)]
+    (if (done? job)
+      td/empty-delta
+      (case (:phase job)
+        (:go-to-item :pickup)
+        (fetch-delta world pawn #(entity/room (entity/ground world) % dest))
 
         :go-to-dest
-        (let [[result d] (movement/walk-toward world pawn (:destination job))]
+        (let [[result d] (movement/walk-toward world pawn dest)]
           (case result
-            :arrived (td/cat-delta d (next-phase-delta pid :drop))
+            :arrived (td/cat-delta d (next-phase-delta (:id pawn) :drop))
             :failed  (td/cat-delta d (fail-carrying-delta world pawn))
             :walking d))
 
         :drop
-        (let [drop-pos (:pos pawn)]
-          (td/cat-delta
-           {:ops [(td/update-op pid {:carrying nil})
-                  (td/update-op item-id {:carried-by nil :pos drop-pos})]
-            :log [{:type     :job/drop
-                   :pawn     pid
-                   :item     item-id
-                   :material (:material item)
-                   :at       drop-pos}]}
-           (mark-state-delta pawn :complete)))))))
+        (td/cat-delta (drop-carried-delta world pawn)
+                      (mark-state-delta pawn :complete))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Food. Eating and feeding differ only in whose mouth it is: both walk to a stack, take
@@ -662,77 +666,82 @@
           (fail-carrying-delta world pawn)
           (eat-up-delta world pawn patient feeding-ticks))))))
 
+(defn material-needs
+  "What blueprint `b` still wants: material -> units (cost - delivered), positive entries
+   only. Reads :cost from the def."
+  [b]
+  (let [delivered (:delivered b {})]
+    (into {} (keep (fn [[m n]]
+                     (let [r (- (long n) (long (get delivered m 0)))]
+                       (when (pos? r) [m r]))))
+          (:cost (defs/thing (:def b)) {}))))
+
+(defn- wanted-at
+  "How much of its share of `material` a delivery's `site` still wants: nothing once the
+   blueprint is cancelled, built, or filled by somebody else."
+  ^long [world material {:keys [id count]}]
+  (let [b (entity/entity world id)]
+    (if (and b (entity/blueprint? b))
+      (min (long count) (long (get (material-needs b) material 0)))
+      0)))
+
+(defn- next-site-delta
+  "Delta crossing off a deliverer's first site: on to the next one, if the load is in hand."
+  [pawn]
+  (let [{:keys [phase sites]} (:job pawn)]
+    (td/cat-delta (td/delta [(td/assoc-in-op (:id pawn) [:job :sites] (subvec sites 1))])
+                  (next-phase-delta (:id pawn) (if (= :deposit phase) :go-to-dest phase)))))
+
 (defmethod advance-delta :deliver
   [world pawn]
-  (let [job     (:job pawn)
-        pid     (:id pawn)
-        item-id (:item-id job)
-        bp-id   (:blueprint-id job)
-        item    (entity/entity world item-id)
-        bp      (entity/entity world bp-id)]
+  (let [{:keys [material sites phase] :as job} (:job pawn)
+        pid    (:id pawn)
+        site   (first sites)
+        wanted (if site (wanted-at world material site) 0)]
     (cond
-      (done? job) td/empty-delta
-
-      ;; The material vanished, or the blueprint was cancelled / already built by
-      ;; someone else (now :built, not a blueprint): fail, dropping any carried
-      ;; material so it is not lost.
-      (or (nil? item) (nil? bp) (not (entity/blueprint? bp)))
-      (fail-carrying-delta world pawn)
+      (done? job)     td/empty-delta
+      (nil? site)     (fail-carrying-delta world pawn)      ; nobody wants it any more
+      (zero? wanted)  (next-site-delta pawn)
 
       :else
-      (case (:phase job)
-        :go-to-item
-        ;; Someone else grabbed the item first (a Layer 3 race): fail.
-        (if (and (:carried-by item) (not= (:carried-by item) pid))
-          (mark-state-delta pawn :failed)
-          (let [[result d] (movement/walk-toward world pawn (:pos item))]
-            (case result
-              :arrived (td/cat-delta d (next-phase-delta pid :pickup))
-              :failed  (td/cat-delta d (mark-state-delta pawn :failed))
-              :walking (td/cat-delta d (mark-in-progress-delta pawn)))))
-
-        :pickup
-        ;; Same-tick reservation guard as :haul: the loser fails rather than
-        ;; double-grab.
-        (if-not (reservation/can-reserve? world item-id pid)
-          (mark-state-delta pawn :failed)
-          (td/cat-delta
-           {:ops [(td/update-op pid {:carrying item-id})
-                  (td/update-op item-id {:carried-by pid :pos nil})]
-            :log [{:type     :job/pickup
-                   :pawn     pid
-                   :item     item-id
-                   :material (:material item)
-                   :at       (:pos item)}]}
-           (next-phase-delta pid :go-to-dest)))
+      (case phase
+        (:go-to-item :pickup)
+        (fetch-delta world pawn (fn [_] (reduce + (map #(wanted-at world material %) sites))))
 
         :go-to-dest
-        ;; Walk to the blueprint's origin cell (passable while ghosted).
-        (let [[result d] (movement/walk-toward world pawn (:pos bp))]
+        (let [[result d] (movement/walk-toward world pawn (:stand site))]
           (case result
             :arrived (td/cat-delta d (next-phase-delta pid :deposit))
             :failed  (td/cat-delta d (fail-carrying-delta world pawn))
             :walking d))
 
+        ;; Hand over what the site wants, and no more. :tally commutes (it is the one
+        ;; un-reserved multi-writer field), so deposits by several pawns in one tick add up.
         :deposit
-        ;; Consume the carried material STACK into the blueprint: remove the item
-        ;; and bump the blueprint's :delivered tally for that material by the whole
-        ;; stack :count, via the COMMUTATIVE :tally verb (the one un-reserved multi-
-        ;; writer field), so a future parallel reconcile merges concurrent deposits
-        ;; with no lost update. Depositing the stack is what lets one trip fill a
-        ;; wall; an over-deliver (stack > the outstanding bill) just lands :delivered
-        ;; above :cost, and material-needs floors the remainder at 0.
-        (td/cat-delta
-         {:ops [(td/update-op pid {:carrying nil})
-                (td/remove-op item-id)
-                (td/tally-op bp-id [:delivered (:material item)] (long (:count item 1)))]
-          :log [{:type      :job/deliver
-                 :pawn      pid
-                 :item      item-id
-                 :material  (:material item)
-                 :blueprint bp-id
-                 :at        (:pos bp)}]}
-         (mark-state-delta pawn :complete))))))
+        (let [item (entity/entity world (:carrying pawn))
+              have (long (:count item 0))
+              n    (min wanted have)
+              left (- have n)]
+          (if (zero? n)
+            (fail-carrying-delta world pawn)
+            (td/cat-delta
+             {:ops (into [(td/tally-op (:id site) [:delivered material] n)]
+                         (if (pos? left)
+                           [(td/update-op (:id item) {:count left})]
+                           [(td/update-op pid {:carrying nil})
+                            (td/remove-op (:id item))]))
+              :log [{:type      :job/deliver
+                     :pawn      pid
+                     :item      (:id item)
+                     :material  material
+                     :count     n
+                     :blueprint (:id site)
+                     :at        (:pos (entity/entity world (:id site)))}]}
+             (cond
+               (zero? left)       (mark-state-delta pawn :complete)
+               (next sites)       (next-site-delta pawn)
+               :else              (td/cat-delta (drop-carried-delta world pawn)
+                                                (mark-state-delta pawn :complete))))))))))
 
 (defn- work-xp-delta
   "Delta for one work tick of skill xp in the skill governing `work-type` (empty

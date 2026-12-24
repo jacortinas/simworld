@@ -100,6 +100,28 @@
       (is (= [6 0] (:pos item))        "item dropped at the pawn's tile")
       (is (nil? (:carried-by item))    "item is free again"))))
 
+(deftest haul-takes-what-the-cell-has-room-for
+  (let [[w0 pid iid] (setup [0 0] [3 0])
+        [w1 there]   (entity/spawn (entity/update-entity w0 iid assoc :count 40)
+                                   (entity/make-item :wood [6 0] 60))
+        haul-to      (fn [w dest]
+                       (drive (entity/update-entity w pid assoc :job (job/haul iid dest)) pid 200))]
+    (testing "onto a part stack: it is filled up and the rest stays where it was"
+      (let [wf (haul-to w1 [6 0])]
+        (is (= 75 (:count (entity/entity wf (:id there)))))
+        (is (= [[3 0] 25] ((juxt :pos :count) (entity/entity wf iid))))))
+    (testing "onto something else, or a full stack: nothing is picked up"
+      (doseq [w [(entity/update-entity w1 (:id there) assoc :count 75)
+                 (entity/update-entity w1 (:id there) assoc :def :stone)]]
+        (let [wf (haul-to w [6 0])]
+          (is (job/failed? (:job (entity/entity wf pid))))
+          (is (= [[3 0] 40] ((juxt :pos :count) (entity/entity wf iid)))))))
+    (testing "one good arm carries half as much"
+      (let [w  (entity/update-entity w1 pid assoc :health [{:def :cut :part :left-arm :severity 1000.0 :tended? true}])
+            wf (haul-to w [8 0])]
+        (is (= [[[3 0] 2] [[6 0] 60] [[8 0] 38]]
+               (sort (map (juxt :pos :count) (entity/items wf)))))))))
+
 (deftest haul-fails-when-item-disappears
   (testing "an item that vanishes mid-haul fails the job rather than NPEing"
     (let [[w0 pid iid] (setup [0 0] [3 0])
@@ -123,63 +145,91 @@
         [w3 bp]   (entity/spawn w2 (entity/make-blueprint :wall bp-pos))]
     [w3 (:id pawn) (:id item) (:id bp)]))
 
+(defn- delivery
+  "A :deliver job taking `item` to `sites`, each [blueprint-id units stand]."
+  [w iid & sites]
+  (job/deliver (entity/entity w iid)
+               (for [[id n stand] sites] {:id id :count n :stand stand})))
+
+(defn- in-hand
+  "`w` with the pawn already carrying item `iid` and `jobv` at `phase`."
+  [w pid iid jobv phase]
+  (-> w
+      (entity/update-entity pid assoc :carrying iid
+                            :job (assoc jobv :phase phase :state :in-progress :item-id nil))
+      (entity/update-entity iid assoc :carried-by pid :pos nil)))
+
 (deftest deliver-happy-path
   (let [[w0 pid iid bid] (setup-deliver [0 0] [3 0] [6 0])
-        w1   (entity/update-entity w0 pid assoc :job (job/deliver iid bid))
+        w1   (entity/update-entity w0 pid assoc :job (delivery w0 iid [bid 5 [5 0]]))
         wf   (drive w1 pid 200)
         pawn (entity/entity wf pid)
         bp   (entity/entity wf bid)]
     (is (job/complete? (:job pawn))     "deliver reaches :complete")
     (is (nil? (:carrying pawn))         "pawn is no longer carrying")
+    (is (= [5 0] (:pos pawn))           "beside the site, not on it")
     (is (nil? (entity/entity wf iid))   "the material item is consumed into the site")
     (is (= 1 (get-in bp [:delivered :stone])) "the blueprint tallies one stone")
     (is (seq (log/of-type wf :job/deliver)) "delivery was logged")))
 
 (deftest deliver-deposit-increments-not-overwrites
   (testing "the :deposit phase consumes the item and bumps an existing tally"
-    (let [[w0 pid iid bid] (setup-deliver [6 0] [3 0] [6 0])     ; pawn already on the site
-          w1   (-> w0
-                   (entity/update-entity pid assoc :carrying iid
-                                         :job (assoc (job/deliver iid bid) :phase :deposit))
-                   (entity/update-entity iid assoc :carried-by pid :pos nil)
-                   (entity/update-entity bid assoc :delivered {:stone 2}))   ; pre-seeded tally
-          w2   (step w1 (entity/entity w1 pid))
-          pawn (entity/entity w2 pid)
-          bp   (entity/entity w2 bid)]
-      (is (job/complete? (:job pawn)))
-      (is (nil? (:carrying pawn)))
-      (is (nil? (entity/entity w2 iid))           "item consumed")
-      (is (= 3 (get-in bp [:delivered :stone]))   "tally incremented 2 to 3, not replaced"))))
+    (let [[w0 pid iid bid] (setup-deliver [5 0] [3 0] [6 0])
+          w1   (-> (in-hand w0 pid iid (delivery w0 iid [bid 1 [5 0]]) :deposit)
+                   (entity/update-entity bid assoc :delivered {:stone 2}))
+          w2   (step w1 (entity/entity w1 pid))]
+      (is (job/complete? (:job (entity/entity w2 pid))))
+      (is (nil? (entity/entity w2 iid)) "item consumed")
+      (is (= 3 (get-in (entity/entity w2 bid) [:delivered :stone]))))))
 
-(deftest deliver-deposits-the-whole-stack-in-one-trip
-  (testing "a 6-wood STACK fills a 5-wood-wall bill in a single deposit (the
-            build-speed fix: one trip, not five)"
-    (let [w0        (world/initial-world {:width 12 :height 12})
-          [w1 pawn] (entity/spawn w0 (entity/make-pawn "builder" [3 0]))
-          [w2 item] (entity/spawn w1 (entity/make-item :wood [3 0] 6))      ; a 6-stack
-          [w3 bp]   (entity/spawn w2 (entity/make-blueprint :wood-wall [3 0]))
-          pid (:id pawn) iid (:id item) bid (:id bp)
-          w4  (-> w3
-                  (entity/update-entity pid assoc :carrying iid
-                                        :job (assoc (job/deliver iid bid) :phase :deposit))
-                  (entity/update-entity iid assoc :carried-by pid :pos nil))
-          w5  (step w4 (entity/entity w4 pid))
-          bp' (entity/entity w5 bid)]
-      (is (job/complete? (:job (entity/entity w5 pid))))
-      (is (nil? (entity/entity w5 iid)) "the whole stack is consumed in one deposit")
-      (is (= 6 (get-in bp' [:delivered :wood])) "all 6 units land at once (>= the 5 bill)"))))
+(deftest deliver-takes-only-what-the-site-wants
+  (let [w0        (world/initial-world {:width 12 :height 12})
+        [w1 pawn] (entity/spawn w0 (entity/make-pawn "builder" [0 0]))
+        [w2 item] (entity/spawn w1 (entity/make-item :wood [3 0] 46))
+        [w3 bp]   (entity/spawn w2 (entity/make-blueprint :wood-wall [6 0]))
+        pid (:id pawn) bid (:id bp)
+        w4  (entity/update-entity w3 pid assoc :job (delivery w3 (:id item) [bid 46 [5 0]]))]
+    (testing "at the stack"
+      (let [wf (drive w4 pid 200)]
+        (is (= {:wood 5} (:delivered (entity/entity wf bid))))
+        (is (= 41 (:count (entity/entity wf (:id item)))) "the rest never left")))
+    (testing "at the site, when somebody else has brought some meanwhile"
+      (let [w  (-> (in-hand w4 pid (:id item) (:job (entity/entity w4 pid)) :deposit)
+                   (entity/move-entity pid [5 0])
+                   (entity/update-entity bid assoc :delivered {:wood 2}))
+            wf (drive w pid 5)]
+        (is (= {:wood 5} (:delivered (entity/entity wf bid))))
+        (is (nil? (:carrying (entity/entity wf pid))))
+        (is (= [[[5 0] 43]] (map (juxt :pos :count) (entity/items wf))) "what is over is put down")))))
+
+(deftest one-load-serves-several-sites
+  (let [w0        (world/initial-world {:width 12 :height 12})
+        [w1 pawn] (entity/spawn w0 (entity/make-pawn "builder" [0 0]))
+        [w2 item] (entity/spawn w1 (entity/make-item :wood [3 0] 30))
+        [w3 a]    (entity/spawn w2 (entity/make-blueprint :wood-wall [6 0]))
+        [w4 b]    (entity/spawn w3 (entity/make-blueprint :wood-wall [8 0]))
+        [w5 c]    (entity/spawn w4 (entity/make-blueprint :wood-wall [10 0]))
+        pid (:id pawn)
+        w6  (entity/update-entity w5 pid assoc :job
+                                  (delivery w5 (:id item) [(:id a) 5 [5 0]] [(:id b) 5 [7 0]] [(:id c) 5 [9 0]]))
+        ;; the middle one is cancelled while they are on their way
+        w7  (entity/remove-entity (drive-n w6 pid 60) (:id b))
+        wf  (drive w7 pid 400)]
+    (is (job/complete? (:job (entity/entity wf pid))))
+    (is (= [{:wood 5} {:wood 5}] (map :delivered (entity/blueprints wf))))
+    (is (= 20 (reduce + (map :count (entity/items wf)))) "and the cancelled share is still about")))
 
 (deftest deliver-fails-when-blueprint-vanishes
   (testing "a cancelled or already-built blueprint fails the delivery, no NPE"
     (let [[w0 pid iid bid] (setup-deliver [0 0] [3 0] [6 0])
-          w1   (entity/update-entity w0 pid assoc :job (job/deliver iid bid))
+          w1   (entity/update-entity w0 pid assoc :job (delivery w0 iid [bid 1 [5 0]]))
           w2   (entity/remove-entity w1 bid)            ; blueprint cancelled mid-haul
-          w3   (step w2 (entity/entity w2 pid))]
+          w3   (drive w2 pid 3)]
       (is (job/failed? (:job (entity/entity w3 pid)))))))
 
 (deftest deliver-fails-when-item-vanishes
   (let [[w0 pid iid bid] (setup-deliver [0 0] [3 0] [6 0])
-        w1   (entity/update-entity w0 pid assoc :job (job/deliver iid bid))
+        w1   (entity/update-entity w0 pid assoc :job (delivery w0 iid [bid 1 [5 0]]))
         w2   (entity/remove-entity w1 iid)
         w3   (step w2 (entity/entity w2 pid))]
     (is (job/failed? (:job (entity/entity w3 pid))))))
@@ -233,13 +283,9 @@
 (deftest deliver-failure-drops-carried-material-not-leaks-it
   (testing "a deliver that fails WHILE carrying returns the material to the ground"
     (let [[w0 pid iid bid] (setup-deliver [6 0] [3 0] [6 0])
-          w1   (-> w0
-                   (entity/update-entity pid assoc :carrying iid
-                                         :job (assoc (job/deliver iid bid)
-                                                     :phase :go-to-dest :state :in-progress))
-                   (entity/update-entity iid assoc :carried-by pid :pos nil)
+          w1   (-> (in-hand w0 pid iid (delivery w0 iid [bid 1 [5 0]]) :go-to-dest)
                    (entity/remove-entity bid))               ; blueprint built/cancelled out from under it
-          w2   (step w1 (entity/entity w1 pid))
+          w2   (drive w1 pid 3)
           pawn (entity/entity w2 pid)
           item (entity/entity w2 iid)]
       (is (job/failed? (:job pawn))  "the job fails")

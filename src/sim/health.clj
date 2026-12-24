@@ -250,13 +250,11 @@
   [world pawn]
   (let [pid    (:id pawn)
         pos    (:pos pawn)
-        world  (if-let [item-id (:carrying pawn)]
-                 (entity/update-entity world item-id assoc :carried-by nil :pos pos)
-                 world)
         corpse (assoc (entity/make-item :corpse pos 1)
                       :name (str "Corpse of " (:name pawn "colonist"))
                       :look (look/of pawn))]          ; still recognizably them
     (-> world
+        (entity/drop-carried pid)
         (entity/remove-entity pid)
         (entity/add-entity corpse)
         (events/enqueue (events/event :pawn-died {:pawn-id pid :name (:name pawn) :at pos}))

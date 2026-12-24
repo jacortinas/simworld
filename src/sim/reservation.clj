@@ -18,17 +18,19 @@
 (set! *warn-on-reflection* true)
 
 (defn reserved-targets
-  "The entity ids a job claims (reserves). :haul, :eat and :deliver claim their
-   carried item (:item-id); :construct claims its blueprint (:blueprint-id) so two
-   pawns never build the same site; :chop claims its tree (:tree-id) so two pawns
-   never fell the same tree; :research claims its bench and :sleep its bed; :go-to claims nothing (cell/destination reservations
-   are out of scope). A :deliver claims only the item, NOT the blueprint: many
-   pawns deliver to one blueprint, so over-commitment to the site is bounded by the
-   give-deliver in-flight cap, not by a reservation. New reservable job types extend
-   this. Returns a seq or nil."
+  "What a job claims (reserves): entity ids and cells. :haul, :eat and :deliver claim the
+   stack they go to (:item-id) until they have taken their share of it, and :haul the cell
+   it goes to as well, so that two loads never meet on one; :construct claims its
+   blueprint (:blueprint-id) so two pawns never build the same site; :chop claims its tree
+   (:tree-id) so two pawns never fell the same tree; :research claims its bench and :sleep
+   its bed; :go-to claims nothing. A :deliver does NOT claim its sites: many pawns deliver
+   to one blueprint, so over-commitment is bounded by what is already on its way
+   (sim.think's :deliveries), not by a reservation. New reservable job types extend this.
+   Returns a seq or nil."
   [job]
   (case (:type job)
-    (:haul :eat :deliver) (when-let [item-id (:item-id job)] [item-id])
+    (:eat :deliver)       (when-let [item-id (:item-id job)] [item-id])
+    :haul                 (filterv some? [(:item-id job) (:destination job)])
     :construct            (when-let [bp-id (:blueprint-id job)] [bp-id])
     :chop                 (when-let [tree-id (:tree-id job)] [tree-id])
     ;; :tend claims its PATIENT (a pawn id): one doctor per patient, and the

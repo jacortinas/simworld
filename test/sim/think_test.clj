@@ -111,6 +111,36 @@
           j        (think/deliberate w (entity/entity w pid))]
       (is (= [2 2] (:destination j)) "the [2 2] corner is nearest [5 5] in the rect"))))
 
+(deftest haul-giver-looks-for-room
+  (let [wood   (fn [pos n] (entity/make-item :wood pos n))
+        choice (fn [zone & items]
+                 (let [[w0 pid] (world+pawn {:food 1.0} [0 0])
+                       w (reduce entity/add-entity (apply zone/add-stockpile w0 zone) items)
+                       j (think/deliberate w (entity/entity w pid))]
+                   (when (= :haul (:type j))
+                     [(:pos (entity/entity w (:item-id j))) (:destination j)])))]
+    (is (= [[2 2] [6 5]] (choice [[5 5] [6 5]] (wood [5 5] 70) (wood [2 2] 20)))
+        "a cell for the whole load before a nearer one for part of it")
+    (is (= [[2 2] [5 5]] (choice [[5 5] [5 5]] (wood [5 5] 70) (wood [2 2] 20)))
+        "but part of it, when there is no other")
+    (is (= [[2 2] [6 5]] (choice [[5 5] [6 5]] (entity/make-item :stone [5 5] 1) (wood [2 2] 1)))
+        "never two kinds on one cell")
+    (is (nil? (choice [[5 5] [5 5]] (wood [5 5] 75) (wood [2 2] 1))) "no room: it stays")
+    (is (nil? (choice [[5 5] [5 5]] (entity/make-blueprint :bed [5 5]) (wood [2 2] 1)))
+        "a planned bed is no place for it")
+    (is (nil? (choice [[5 5] [5 5]] (entity/make-item :corpse [2 2] 1)))
+        "the dead do not lie among the stores")))
+
+(deftest part-stacks-in-a-stockpile-are-merged
+  (let [[w0 pid] (world+pawn {:food 1.0} [0 0])
+        w (reduce entity/add-entity (zone/add-stockpile w0 [5 5] [7 5])
+                  [(entity/make-item :wood [5 5] 10) (entity/make-item :wood [6 5] 60)
+                   (entity/make-item :stone [7 5] 10)])
+        j (think/deliberate w (entity/entity w pid))]
+    (is (= [:haul [5 5] [6 5]]
+           [(:type j) (:pos (entity/entity w (:item-id j))) (:destination j)])
+        "the smaller to the larger")))
+
 (deftest haul-giver-needs-a-stockpile
   (testing "loose item but no stockpile -> nil giver -> wander"
     (let [[w0 pid] (world+pawn {:food 1.0} [0 0])
@@ -172,7 +202,7 @@
           j        (think/deliberate w (entity/entity w pid))]
       (is (= :deliver (:type j)))
       (is (= (:id stone) (:item-id j))      "carries the matching material")
-      (is (= (:id bp)    (:blueprint-id j)) "targets the blueprint"))))
+      (is (= [(:id bp)]  (map :id (:sites j))) "targets the blueprint"))))
 
 (deftest deliver-giver-needs-a-matching-material
   (testing "a wall wants stone; a lone wood item never becomes a delivery"
@@ -204,7 +234,7 @@
                   [w4 b]      (entity/spawn w3 (entity/make-pawn "B" [3 0]))
                   w      (-> w4
                             (entity/update-entity (:id b) assoc :carrying (:id bstone)
-                                                  :job (assoc (job/deliver (:id bstone) (:id bp))
+                                                  :job (assoc (job/deliver bstone [{:id (:id bp) :count 1 :stand [5 0]}])
                                                               :state :in-progress :phase :go-to-dest))
                             (entity/update-entity (:id bstone) assoc :carried-by (:id b) :pos nil))]
               [w a]))]

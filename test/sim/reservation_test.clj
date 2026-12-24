@@ -23,8 +23,9 @@
 ;; ---------------------------------------------------------------------------
 
 (deftest reserved-targets-by-job-type
-  (testing "a haul job claims its item id"
-    (is (= [7] (rsv/reserved-targets (job/haul 7 [3 3])))))
+  (testing "a haul job claims its item id and the cell it goes to, then only the cell"
+    (is (= [7 [3 3]] (rsv/reserved-targets (job/haul 7 [3 3]))))
+    (is (= [[3 3]] (rsv/reserved-targets (assoc (job/haul 7 [3 3]) :item-id nil)))))
   (testing "an eat job claims its food item id"
     (is (= [9] (rsv/reserved-targets (job/eat 9)))))
   (testing "a bench seats one researcher and a bed sleeps one"

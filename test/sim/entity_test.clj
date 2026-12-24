@@ -4,7 +4,8 @@
    [sim.defs     :as defs]
    [sim.entity   :as entity]
    [sim.schedule :as schedule]
-   [sim.tile     :as tile]))
+   [sim.tile     :as tile]
+   [sim.world    :as world]))
 
 ;; make-* now reads thing-defs from the shared global registry; reload the
 ;; bundled defs before each test so a sibling ns swapping in alternate sources
@@ -247,3 +248,29 @@
       (is (= 3 (count (entity/buildings w))) "buildings spans built + blueprint")
       (is (= 2 (count (entity/blueprints w))) "blueprints filters to :state :blueprint")
       (is (every? entity/blueprint? (entity/blueprints w))))))
+
+;; ---------------------------------------------------------------------------
+;; Stacks on the ground
+;; ---------------------------------------------------------------------------
+
+(deftest place-puts-one-stack-on-a-cell-and-loses-nothing
+  (let [w0    (assoc (world/initial-world {:width 5 :height 5}) :next-entity-id 1)
+        put   (fn [w & items] (reduce (fn [w [def-id pos n]] (entity/place w (entity/make-item def-id pos n) pos)) w items))
+        lying (fn [w] (into {} (map (juxt :pos (juxt :def :count))) (entity/items w)))]
+    (testing "it fills up a stack of its kind, and the rest goes beside it"
+      (is (= {[2 2] [:wood 75] [2 1] [:wood 15]} (lying (put w0 [:wood [2 2] 50] [:wood [2 2] 40])))))
+    (testing "something else on the cell: beside it"
+      (is (= {[2 2] [:wood 50] [2 1] [:stone 40]} (lying (put w0 [:wood [2 2] 50] [:stone [2 2] 40])))))
+    (testing "not on or under a building, planned or finished, nor behind a wall"
+      (let [w (reduce entity/add-entity w0 [(entity/make-blueprint :wall [0 0])
+                                            (entity/make-building [1 0]) (entity/make-building [1 1])
+                                            (entity/make-building [1 2]) (entity/make-building [0 2])])]
+        (is (= {[0 1] [:wood 75] [0 0] [:wood 5]} (lying (put w [:wood [0 0] 80])))
+            "with no room left it all lies where it was put")))
+    (testing "a carried stack keeps its id; one that joins another is gone"
+      (let [[w1 p]    (entity/spawn w0 (entity/make-pawn "p" [2 2]))
+            [w2 item] (entity/spawn w1 (entity/make-item :wood [4 4] 30))
+            held      (entity/pick-up w2 (:id p) (:id item) 30)]
+        (is (= [2 2] (:pos (entity/entity (entity/drop-carried held (:id p)) (:id item)))))
+        (is (= {[2 2] [:wood 40]}
+               (lying (entity/drop-carried (put held [:wood [2 2] 10]) (:id p)))))))))
