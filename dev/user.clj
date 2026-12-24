@@ -166,18 +166,17 @@
    widget's GEOMETRY is a pure fn, and this collects all of them.
 
    `opts` fakes the interactive state the layout depends on: {:build-menu-open
-   :alerts n :detail-rows n}."
+   :alerts n}."
   ([vw vh] (ui-rects vw vh {}))
-  ([vw vh {:keys [build-menu-open alerts detail-rows]
-           :or   {build-menu-open :structure alerts 3 detail-rows 6}}]
+  ([vw vh {:keys [build-menu-open alerts]
+           :or   {build-menu-open :structure alerts 3}}]
    (let [spec (fn [fill label rect] {:rect rect :label label :fill fill})
          hud  [0.10 0.10 0.13 0.92]
          warm [0.32 0.29 0.18 0.92]
          cool [0.20 0.34 0.46 0.92]
          live [0.20 0.42 0.30 0.92]
          alrt [0.60 0.22 0.20 0.92]
-         pawn-ids (mapv :id (entity/pawns @world/world))
-         rows     (repeat detail-rows {:type :text :s "row"})]
+         pawn-ids (mapv :id (entity/pawns @world/world))]
      (concat
       [(spec hud "hud" [0 0 vw ui-layout/hud-bar-h])]
       (map #(spec cool (name (:id %)) (:rect %)) (overlay-toggles/button-rects vw vh))
@@ -186,7 +185,7 @@
            (colonist-bar/chip-rects vw vh (if (seq pawn-ids) pawn-ids [1 2 3])))
       (map #(spec cool (name (:id %)) (:rect %)) (main-tabs/tab-rects))
       (map #(spec warm (str (:label %)) (:rect %)) (build-menu/all-rects build-menu-open))
-      [(spec cool "detail" (:pane (detail-pane/layout rows :bio)))]
+      [(spec cool "detail" (:pane (detail-pane/layout [] :bio)))]
       (map #(spec live (:label %) (:rect %)) (time-controls/button-rects vw vh))
       [(spec hud "environment" (environment/panel-rect vw vh))
        ;; The hover panel measures its own text, so a nominal size stands in for

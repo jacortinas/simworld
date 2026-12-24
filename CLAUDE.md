@@ -896,6 +896,8 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/ui/detail_pane.clj`: bottom-left SELECTION detail pane (RimWorld's
   inspect pane): tab buttons + the active tab's rows for the selected pawn. Pure
   geometry (`layout`/`hit-tab`) headless-tested; `draw`/`click!` are the GL edge.
+  One fixed size (`max-rows`, the longest Bio) so the tabs never move; longer content
+  ends in "+N more".
   Reads `ui/selected` + `ui/detail-tab`; CONSUMES tab-switch clicks (unlike the
   hover panel). Content comes from the pure `sim.detail`.
 - `src/sim/render/gdx.clj`: libGDX window, layer compositor, HUD draw, input wiring
