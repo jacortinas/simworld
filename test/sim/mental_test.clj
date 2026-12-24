@@ -6,6 +6,7 @@
    [sim.calendar :as calendar]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
+   [sim.health   :as health]
    [sim.log      :as log]
    [sim.mental   :as mental]
    [sim.schedule :as schedule]
@@ -178,12 +179,16 @@
     (is (some #{:catharsis} (map :def (:thoughts p))))))
 
 (deftest hunger-breaks-somebody-in-time-and-care-never-does
-  (testing "in the whole simulation the mood of the starving sinks for hours first"
-    (let [run    (fn [w id n] (some #(when ((in-a-break? id) %) (:clock %))
-                                    (take n (iterate simulation/tick w))))
-          [w id] (with-pawn {:mood 0.62 :needs {:food 0.0 :rest 1.0} :traits #{:depressive :nervous}})
-          hour   (/ (run w id (* 6 calendar/ticks-per-day)) (double calendar/ticks-per-hour))]
-      (is (< 3.0 hour))
+  (testing "in the whole simulation the mood of the starving sinks for hours first, and some
+            break down before hunger has them off their feet"
+    (let [[w id] (with-pawn {:mood 0.62 :needs {:food 0.0 :rest 1.0} :traits #{:depressive :nervous}})
+          hours  (keep (fn [seed]
+                         (some #(when ((in-a-break? id) %) (/ (:clock %) (double calendar/ticks-per-hour)))
+                               (take-while #(not (health/downed? (entity/entity % id)))
+                                           (iterate simulation/tick (assoc w :rng-seed seed)))))
+                       (range 8))]
+      (is (seq hours))
+      (is (every? #(< 3.0 %) hours))
       (let [[w id] (with-pawn {:needs {:food 1.0 :rest 1.0}})
             fed    (fn [w] (entity/update-entity (simulation/tick w) id assoc :needs {:food 1.0 :rest 1.0}))]
         (is (not-any? (in-a-break? id) (take calendar/ticks-per-day (iterate fed w))))))))

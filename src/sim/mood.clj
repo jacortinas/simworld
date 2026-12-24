@@ -75,13 +75,23 @@
     (when (and work-phase (= phase work-phase))
       (get-in pawn [:skills (skill/governing work-type) :passion]))))
 
+(defn- starving?
+  "Has `pawn` no food left in them, with malnutrition at stage `n`?"
+  [pawn n]
+  (and (health/starving? pawn) (= (long n) (health/malnutrition-stage pawn))))
+
 (def situational
   "Situational thought registry (mirrors sim.stats' code-side bases): each is
    {:id :label :offset :when (fn [world pawn] -> bool)}. Bands of one need are exclusive,
    so only one of them fires. People go to eat at 30% food and to bed before 28% rest, so a
    colony with enough of both never sees those. The cold is the shelter payoff: a cold
    snap only bites pawns with open sky overhead."
-  [{:id :starving :label "Starving"          :offset -0.20 :when (fn [_w p] (<= (need p :food) 0.0))}
+  [;; one id, whatever the stage: sim.alerts goes by it
+   {:id :starving :label "Dying of hunger"     :offset -0.44 :when (fn [_w p] (starving? p 4))}
+   {:id :starving :label "Wasting away"        :offset -0.38 :when (fn [_w p] (starving? p 3))}
+   {:id :starving :label "Weak from hunger"    :offset -0.32 :when (fn [_w p] (starving? p 2))}
+   {:id :starving :label "Starving badly"      :offset -0.26 :when (fn [_w p] (starving? p 1))}
+   {:id :starving :label "Starving"            :offset -0.20 :when (fn [_w p] (starving? p 0))}
    {:id :ravenous :label "Ravenously hungry" :offset -0.12 :when (fn [_w p] (< 0.0 (need p :food) 0.12))}
    {:id :hungry   :label "Hungry"            :offset -0.06
     :when (fn [_w p] (let [f (need p :food)] (and (<= 0.12 f) (< f 0.24))))}
