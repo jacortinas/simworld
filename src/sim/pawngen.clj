@@ -18,6 +18,7 @@
    unspecified), so a same-seed roll is reproducible regardless of registry
    iteration order, the same reason reservations sort by id."
   (:require
+   [sim.curve  :as curve]
    [sim.defs   :as defs]
    [sim.entity :as entity]
    [sim.look :as look]
@@ -45,19 +46,6 @@
   "Rolled skill -> level: past 10, each further level takes more."
   [[0 0] [10 10] [20 16] [27 20]])
 
-(defn- curve
-  "The value at `x` of the line through `points` [[x y] ...], flat beyond both ends."
-  ^double [points x]
-  (let [x (double x)
-        [before after] (split-with (fn [[px _]] (<= (double px) x)) points)
-        [x0 y0] (last before)
-        [x1 y1] (first after)]
-    (cond
-      (nil? x0) (double y1)
-      (nil? x1) (double y0)
-      :else (+ (double y0) (* (- (double y1) (double y0))
-                              (/ (- x (double x0)) (- (double x1) (double x0))))))))
-
 (defn- sorted-ids
   "Sorted vector of ids in def `category` (deterministic order before a seeded pick)."
   [category]
@@ -73,7 +61,7 @@
     [(str first " " family) s2]))
 
 (defn- roll-age [state]
-  (rng/pick-weighted state (range 14 100) #(curve age-weight (+ 0.5 (double %)))))
+  (rng/pick-weighted state (range 14 100) #(curve/at age-weight (+ 0.5 (double %)))))
 
 (defn- slot-ids
   "Sorted backstory ids for `slot` (:childhood / :adulthood)."
@@ -124,9 +112,9 @@
                              [x s]))
                          [(double base) s]
                          (keep backstory [:childhood :adulthood]))
-        [f s]    (between s 1.0 (curve age-reach age))
-        x        (* (double x) (double f) (curve child-share age))]
-    [(-> (Math/round (curve squeeze x)) (max 0) (min (long skill-cap))) s]))
+        [f s]    (between s 1.0 (curve/at age-reach age))
+        x        (* (double x) (double f) (curve/at child-share age))]
+    [(-> (Math/round (curve/at squeeze x)) (max 0) (min (long skill-cap))) s]))
 
 (defn- bell
   "A draw from the bell curve (mean 0, spread 1) plus the advanced state."

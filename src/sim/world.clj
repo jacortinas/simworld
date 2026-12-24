@@ -49,8 +49,8 @@
      :events       []
      :log          log/empty-log
      :rng-seed     seed
-     :storyteller  {:def :cassandra :last-incident 0}  ; event director pacing state (see sim.storyteller)
-     :active-incidents []       ; lingering incidents, {:def :until} (cold snap etc.)
+     :storyteller  {:def :cassandra :last-joined 0 :fired {} :recent []}  ; what the event director remembers (see sim.storyteller)
+     :active-incidents []       ; lingering incidents, {:def :since :until} (cold snap etc.)
      :research     research/empty-state}))  ; what the colony knows and is learning (see sim.research)
 
 ;; ---------------------------------------------------------------------------

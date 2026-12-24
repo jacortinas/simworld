@@ -175,15 +175,29 @@
 (s/def ::letter-entry (s/keys :req-un [::label] :opt-un [::body ::envelope]))
 
 ;; --- storyteller pacing + incident pool (sim.storyteller) ---
+(s/def ::curve        (s/coll-of (s/tuple number? number?) :kind vector? :min-count 2))   ; [x y] points, x rising
 (s/def ::grace-ticks  nat-int?)
+(s/def ::first-event  nat-int?)
 (s/def ::mtb-ticks    pos-int?)
-(s/def ::min-interval nat-int?)
+(s/def ::settle-ticks pos-int?)
+(s/def ::wanted-by-colonists ::curve)
+(s/def ::newcomer-share      ::curve)
 (s/def ::storyteller-entry
-  (s/keys :req-un [::label ::mtb-ticks] :opt-un [::grace-ticks ::min-interval]))
-(s/def ::weight   (s/and number? pos?))
-(s/def ::stacks   (s/map-of keyword? pos-int?))
+  (s/keys :req-un [::label ::mtb-ticks ::wanted-by-colonists ::newcomer-share ::settle-ticks]
+          :opt-un [::grace-ticks ::first-event]))
+(s/def ::newcomer?     boolean?)
+(s/def ::min-refire    pos-int?)
+(s/def ::answer-within pos-int?)
+(s/def ::contents      (s/map-of keyword? (s/and number? pos?)))
+(s/def ::budget        (s/tuple (s/and number? pos?) (s/and number? pos?)))
+(s/def ::stack         (s/tuple pos-int? pos-int?))
+(s/def ::max-stacks    pos-int?)
+(s/def ::lasts         (s/tuple pos-int? pos-int?))
+(s/def ::end-letter    keyword?)
 (s/def ::incident-entry
-  (s/keys :req-un [::label] :opt-un [::weight ::duration ::stacks]))
+  (s/keys :req-un [::label ::weight]
+          :opt-un [::newcomer? ::min-refire ::answer-within ::contents ::budget ::stack
+                   ::max-stacks ::lasts ::end-letter]))
 
 ;; --- looks: the parts and colors a colonist is composed from (sim.look rolls,
 ;; sim.art.person draws). Path strings are checked by the art tests, not here.

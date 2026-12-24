@@ -1,11 +1,20 @@
 ;; Storyteller defs: the event director's pacing personalities (RimWorld's
 ;; Cassandra/Phoebe/Randy). The DIRECTOR (sim.storyteller) samples these to
-;; decide WHEN an incident fires; WHAT fires is the incidents.edn pool. All in
-;; TICKS (~30 Hz). :grace-ticks = quiet start before anything can fire;
-;; :mtb-ticks = mean time between incidents (rolled per director check);
-;; :min-interval = hard floor between two incidents regardless of the roll.
+;; decide WHEN an incident fires; WHAT fires is the incidents.edn pool. Times are in
+;; TICKS, 30000 a day.
+;;   :first-event  one incident is certain to come at this tick
+;;   :grace-ticks  no other can come before this one
+;;   :mtb-ticks    from then on, the mean time between two (rolled per director check)
+;;
+;; Newcomers follow the size of the colony. How much the storyteller WANTS more people
+;; comes from the number of colonists; just after somebody joined it is nothing, and it is
+;; back in full after :settle-ticks. What it wants gives the share of events that bring a
+;; newcomer. Both curves are [from to] points with straight lines between them.
 ;; Pure content: edit + (reload-defs!); a new personality is a new entry.
-{:cassandra {:label        "Cassandra Classic"
-             :grace-ticks  3600      ; ~2 min of peace to settle in
-             :mtb-ticks    18000     ; an incident about every ~10 min on average
-             :min-interval 5400}}    ; but never two within ~3 min
+{:cassandra {:label       "Cassandra Classic"
+             :first-event 132000                       ; day 4.4
+             :grace-ticks 150000                       ; day 5
+             :mtb-ticks   144000                       ; 4.8 days
+             :wanted-by-colonists [[0 8] [1 2] [5 1] [9 0.4] [12 0] [20 -1]]
+             :settle-ticks        300000               ; 10 days
+             :newcomer-share      [[0 0.05] [1 0.30] [3 0.45]]}}

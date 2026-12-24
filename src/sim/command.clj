@@ -15,6 +15,7 @@
    [sim.job      :as job]
    [sim.letters  :as letters]
    [sim.research :as research]
+   [sim.storyteller :as storyteller]
    [sim.think    :as think]
    [sim.tile     :as tile]
    [sim.zone     :as zone]))
@@ -355,16 +356,31 @@
                            (think/next-priority (get-in p [:work-priorities wt-id])))))
   nil)
 
-(defn dismiss-letter!
-  "Remove letter `id` from the world's feed and close the dialog if it was
-   showing that letter. The letter-dialog's Dismiss verb; a world write, so it
-   lives here at the bridge (the letter STACK's open-click is pure view state
-   and calls ui/set-open-letter! directly)."
-  [id]
-  (swap! world/world letters/dismiss id)
+(defn- answer-letter!
+  "Change the world by (f world id), which deals with letter `id`, and close the dialog if
+   it was showing that letter. World writes, so the letter dialog's verbs live here at the
+   bridge (the letter STACK's open-click is pure view state and calls
+   ui/set-open-letter! directly)."
+  [f id]
+  (swap! world/world f id)
   (when (= id (ui/open-letter))
     (ui/set-open-letter! nil))
   nil)
+
+(defn dismiss-letter!
+  "Remove letter `id` from the feed."
+  [id]
+  (answer-letter! letters/dismiss id))
+
+(defn accept-joiner!
+  "The person asking in letter `id` may join."
+  [id]
+  (answer-letter! storyteller/welcome id))
+
+(defn reject-joiner!
+  "The person asking in letter `id` is turned away."
+  [id]
+  (answer-letter! storyteller/turn-away id))
 
 (defn toggle-research!
   "Research `node` from now on, or stop if it is already the one being researched."
