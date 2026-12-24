@@ -254,6 +254,15 @@
       (is (= [true false] (map :tended? h)))
       (is (apply = (map :part h))))))
 
+(deftest the-dead-lie-where-they-died
+  (let [[w pid] (fresh-pawn-world [2 2])
+        w       (entity/add-entity w (entity/make-item :wood [2 2] 40))
+        w       (health/kill w (entity/entity w pid))
+        at      (into {} (map (juxt :def :pos)) (entity/items w))]
+    (is (= [2 2] (:corpse at)))
+    (is (= 1 (apply max (map #(Math/abs (- 2 (long %))) (:wood at)))) "what lay there is right beside them")
+    (is (= [40 1] (sort > (map :count (entity/items w)))))))
+
 (deftest apply-damage-kills-on-a-vital-hit
   (testing "a large enough hit that lands on a vital part (brain/heart) kills on
             the spot: pawn removed, a corpse dropped, death logged and enqueued"

@@ -12,7 +12,7 @@
      - An overhead mountain buries its cell. Everybody and everything there is gone, the
        cell is rock again (:collapsed-rocks), and the mountain is still overhead, now
        held up by what fell. Dig that out with nothing else to hold it, and it falls again.
-   One letter per cave-in names whoever was underneath.
+   One letter per cave-in names whoever was underneath, and what is buried.
 
    A normal-band system, self-throttled to every `check-interval` ticks: the support
    field it reads is memoized (sim.roof-support), so a tick with no holder change is cheap, and a real cave-in lands within ~1 s of the dig. PURE
@@ -21,6 +21,7 @@
    identically)."
   (:require
    [clojure.string   :as str]
+   [sim.defs         :as defs]
    [sim.entity       :as entity]
    [sim.health       :as health]
    [sim.letters      :as letters]
@@ -39,23 +40,43 @@
 (defn- pawns-at [world cell]
   (filterv #(= cell (:pos %)) (entity/pawns world)))
 
+(defn- things-at
+  "Everything but people that lies or stands on `cell`."
+  [world cell]
+  (filterv #(and (:pos %) (not= :pawn (:kind %)) (entity/building-covers? % cell))
+           (entity/all-entities world)))
+
+(defn- think-again
+  "Whoever is bleeding to death from the blow lets go of what they were doing at once, to lie
+   down for the doctor. Not somebody lying down already, nor under orders."
+  [world id]
+  (let [{:keys [job] :as pawn} (entity/entity world id)]
+    (if (and job
+             (health/bleeding-out? pawn)
+             (not (health/downed? pawn))
+             (not (#{:sleep :downed} (:type job)))
+             (not= :forced (:priority job)))
+      (-> (entity/drop-carried world id)
+          (entity/update-entity id assoc :job nil :idle-until nil))
+      world)))
+
 (defn- strike
   "Thin roof tile `cell` comes down on pawn `id`."
   [world [cx cy] id]
   (let [seed     (rng/derive-seed (:rng-seed world 0) (:clock world 0) cx cy id)
         [n seed] (rng/next-int seed (- (inc (long most-damage)) (long least-damage)))]
-    (health/apply-damage world id :crush (+ (long least-damage) (long n)) seed :top?)))
+    (-> (health/apply-damage world id :crush (+ (long least-damage) (long n)) seed :top?)
+        (think-again id))))
 
 (defn- bury
-  "The mountain comes down on `cell`. One death at a time, looking again after each:
-   somebody carried is let go of there when their carrier dies. The bodies go with the rest."
+  "The mountain comes down on `cell`, first on what lies there, so that nothing is pushed
+   aside by a body. One death at a time, looking again after each: somebody carried is let go
+   of there when their carrier dies. The bodies go with the rest."
   [world [cx cy :as cell]]
-  (if-let [pawn (first (pawns-at world cell))]
-    (recur (health/kill world pawn) cell)
-    (-> (reduce entity/remove-entity world
-                (for [e (entity/all-entities world) :when (and (:pos e) (entity/building-covers? e cell))]
-                  (:id e)))
-        (update :grid tile/set-tile cx cy :collapsed-rocks))))
+  (let [world (transduce (map :id) (completing entity/remove-entity) world (things-at world cell))]
+    (if-let [pawn (first (pawns-at world cell))]
+      (recur (health/kill world pawn) cell)
+      (update world :grid tile/set-tile cx cy :collapsed-rocks))))
 
 (defn collapse-cell
   "Cave in roof tile `cell`, on whoever and whatever is under it. Returns world'."
@@ -66,17 +87,32 @@
       (bury world cell)
       (reduce #(strike %1 cell %2) (roof/set-roof-in world cx cy nil) under))))
 
+(defn- buried
+  "The goods and buildings that go when the tiles in `cells` fall, ascending by id: all that
+   is under an overhead mountain."
+  [world cells]
+  (->> cells
+       (filter (fn [[x y]] (= :thick (roof/roof-at (:roof-grid world) x y))))
+       (mapcat #(things-at world %))
+       (filter #(or (= :item (:kind %)) (entity/built? %)))
+       (into (sorted-map) (map (juxt :id identity)))
+       vals))
+
 (defn- cave-in
-  "Every roof tile in `cells` falls, and the player hears of it if anybody was there."
+  "Every roof tile in `cells` falls. The player hears of it if anybody was there, or anything
+   was lost."
   [world cells]
   (let [fallen (set cells)
         under  (filterv #(contains? fallen (:pos %)) (entity/pawns world))
+        lost   (buried world cells)
+        names  (concat (map #(:name % "a colonist") under)
+                       (map #(str/lower-case (defs/thing-label (:def %))) lost))
         world' (reduce collapse-cell world cells)]
-    (if (empty? under)
+    (if (and (empty? under) (empty? lost))
       world'
       (letters/post world' {:def     :roof-collapse
-                            :params  {:names (str/join ", " (map #(:name % "a colonist") under))}
-                            :targets [(:pos (first under))]}))))
+                            :params  {:names (str/join ", " (distinct names))}
+                            :targets [(:pos (first (concat under lost)))]}))))
 
 (defn roof-collapse-system
   "Normal + self-throttled (every check-interval ticks): cave in every roof tile

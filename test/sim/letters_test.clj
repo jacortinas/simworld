@@ -79,7 +79,8 @@
                          (events/event :pawn-died {:pawn-id 9 :name "Mira" :at [1 1]}))
         [l] (letters/letters w)]
     (is (= :colonist-died (:def l)))
-    (is (= "Mira" (:subject l))))
+    (is (= "Mira" (:subject l)))
+    (is (= [[1 1]] (:targets l)) "it leads to where it happened"))
   (testing "and one from hunger says so"
     (let [w (events/handle (base-world)
                            (events/event :pawn-died {:pawn-id 9 :name "Mira" :at [1 1] :cause :malnutrition}))]

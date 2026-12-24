@@ -419,12 +419,14 @@
         pos    (:pos pawn)
         death  (cond-> {:name (:name pawn) :at pos}
                  (>= (malnutrition pawn) 1.0) (assoc :cause :malnutrition))
+        lay-there (vec (entity/items-at world pos))
         corpse (assoc (entity/make-item :corpse pos 1)
                       :name (str "Corpse of " (:name pawn "colonist"))
                       :look (look/of pawn))]          ; still recognizably them
-    (-> world
-        (entity/add-entity corpse)
-        (entity/drop-carried pid)                 ; beside the corpse: one stack to a cell
+    ;; One stack to a cell: the body lies where they died, what lay there or in their hands
+    ;; goes beside it.
+    (-> (reduce #(entity/place %1 %2 pos) (entity/add-entity world corpse) lay-there)
+        (entity/drop-carried pid)
         (entity/remove-entity pid)
         (events/enqueue (events/event :pawn-died (assoc death :pawn-id pid)))
         (log/append (assoc death :type :health/died :pawn pid)))))

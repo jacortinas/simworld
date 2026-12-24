@@ -6,6 +6,7 @@
    [sim.command       :as command]
    [sim.defs          :as defs]
    [sim.entity        :as entity]
+   [sim.health        :as health]
    [sim.letters       :as letters]
    [sim.log           :as log]
    [sim.pathgrid      :as pathgrid]
@@ -65,6 +66,29 @@
     (is (re-find #"Ana, Bo" (letters/body (first (letters-of w)))))
     (is (= ["Bo"] (map :name (entity/pawns w))))))
 
+(deftest a-cave-in-says-what-is-lost
+  (let [w (fall (under-roof :thick (entity/make-item :wood [4 4] 75) (entity/make-built :bed [4 3])
+                            (entity/make-flora :sunflower [4 4])))]
+    (is (re-find #"down on wood, bed\." (letters/body (first (letters-of w)))))
+    (is (= [[4 4]] (:targets (first (letters-of w))))))
+  (testing "but not when nothing is"
+    (is (empty? (letters-of (fall (under-roof :thick (entity/make-flora :sunflower [4 4]))))))
+    (is (empty? (letters-of (fall (under-roof :thin (entity/make-item :wood [4 4] 75))))))))
+
+(deftest who-is-bleeding-to-death-drops-everything
+  (let [work   {:type :mine :target-cell [5 5] :phase :mine :state :in-progress}
+        blow   (fn [seed job]
+                 (first (entity/pawns (fall (assoc (under-roof :thin (assoc (entity/make-pawn "Ana" [4 4]) :job job))
+                                                   :rng-seed seed)))))
+        dying? #(and (health/bleeding-out? %) (not (health/downed? %)))
+        hurt   (map #(blow % work) (range 60))]
+    (is (some dying? hurt))
+    (is (every? #(nil? (:job %)) (filter dying? hurt)))
+    (is (every? #(= work (:job %)) (remove health/downed? (remove dying? hurt))) "a lesser wound can wait")
+    (testing "an order stands, and a sleeper is where they should be"
+      (doseq [job [(assoc work :priority :forced) {:type :sleep :phase :asleep :state :in-progress}]]
+        (is (every? #(= job (:job %)) (filter dying? (map #(blow % job) (range 60)))))))))
+
 (deftest a-mountain-buries-everything-under-it
   (let [w0  (under-roof :thick (entity/make-pawn "Ana" [4 4]) (entity/make-item :food [4 4] 3)
                         (entity/make-built :bed [4 3]) (entity/make-flora :sunflower [4 4]))
@@ -74,7 +98,7 @@
                 (entity/update-entity (:id ana) assoc :carrying (:id bo))
                 (entity/update-entity (:id bo) assoc :carried-by (:id ana))
                 fall)]
-    (is (empty? (:entities w)) "nobody left, no bodies, no bed, no flower")
+    (is (empty? (:entities w)) "nobody left, no bodies, no food, no bed, no flower")
     (is (= 2 (count (filter #(= :pawn-died (:type %)) (:events w)))))
     (is (= :collapsed-rocks (tile/tile-at (:grid w) 4 4)))
     (is (= :thick (roof/roof-at (:roof-grid w) 4 4)) "the mountain is still there")
