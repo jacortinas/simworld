@@ -59,12 +59,12 @@
       (concat
        (mapcat #(node-problems content from-start %) (sort (keys nodes)))
        (for [[id t] (sort-by key things)
-             :when (= :building (:kind t))
+             :when (or (= :building (:kind t)) (:sow-work t))
              :let  [known? (contains? from-start id) opened? (contains? unlocked id)]
              :when (= known? opened?)]
          (if known?
            (str id " is known from the start, so unlocking it does nothing")
-           (str id " can never be built: no node unlocks it and it is not :from-start?")))
+           (str id " can never be had: no node unlocks it and it is not :from-start?")))
        (for [[id b] (sort-by key backstories)
              node   (:ideas b)
              :when  (not (contains? nodes node))]

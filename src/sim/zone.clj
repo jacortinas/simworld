@@ -1,16 +1,15 @@
 (ns sim.zone
-  "Stockpile zones: rectangular cell regions the player drags out, where pawns
-   will deposit hauled items (the haul behavior is a later spec). Pure model +
-   rectangle geometry; nothing here touches input or rendering.
+  "Zones: areas of ground the player paints for a use. A :stockpile is where goods are
+   brought to, a :growing zone is where crops are sown (sim.farming). Pure model + rectangle
+   geometry; nothing here touches input or rendering.
 
-   Zones are plain world state under `:zones` (a vector of
-   {:id n :kind :stockpile :cells #{[x y]...}}), saved with the world. A cell
-   belongs to at most one zone. `:next-zone-id` is a monotonic counter so each
-   zone has a stable identity for future move/delete.
-
-   The rectangle core (`cells-in-rect`) is payload-agnostic — a future building
-   placement tool reuses it; only `add-stockpile`'s 'what to create' differs."
+   Zones are plain world state under :zones, saved with the world:
+     {:id n :kind :stockpile|:growing :cells #{[x y] ...}}
+   and a growing zone has the thing-def of its :crop, and :sow? false while the player wants
+   nothing new sown there. A cell belongs to at most one zone. :next-zone-id is a monotonic
+   counter, so each zone keeps its identity."
   (:require
+   [sim.defs :as defs]
    [sim.fog  :as fog]
    [sim.tile :as tile]))
 
@@ -26,54 +25,112 @@
                     y (range y0 (inc y1))]
                 [x y]))))
 
-(defn zones
-  "Seq of zone maps in the world."
-  [world]
-  (:zones world))
+;; --- reading ---------------------------------------------------------------
 
-(defn stockpile-cells
-  "Union of every stockpile zone's cells."
-  [world]
-  (into #{} (mapcat :cells) (:zones world)))
+(defn zones
+  "The zones of the world, or only those of one `kind`."
+  ([world] (:zones world))
+  ([world kind] (filter #(= kind (:kind %)) (:zones world))))
+
+(defn zone
+  "The zone with this `id`, or nil."
+  [world id]
+  (first (filter #(= id (:id %)) (:zones world))))
+
+(defn zone-at
+  "The zone that `cell` belongs to, or nil."
+  [world cell]
+  (first (filter #(contains? (:cells %) cell) (:zones world))))
 
 (defn cell-zoned?
-  "Is `cell` part of any stockpile zone?"
+  "Is `cell` part of any zone?"
   [world cell]
-  (contains? (stockpile-cells world) cell))
+  (some? (zone-at world cell)))
+
+(defn stockpile-cells
+  "Union of every stockpile's cells."
+  [world]
+  (into #{} (mapcat :cells) (zones world :stockpile)))
+
+(defn label
+  "What the player reads for `z`: \"Growing zone 2\"."
+  [z]
+  (str (case (:kind z) :growing "Growing zone" "Stockpile zone") " " (:id z)))
+
+;; --- painting --------------------------------------------------------------
 
 (defn- zonable?
-  "A cell joins a stockpile only if it's in-bounds, passable, in sight, and not already
-   part of another zone (a cell belongs to at most one zone)."
-  [world existing [x y :as cell]]
+  "Can `cell` join a zone of `kind`: walkable ground in sight, in no zone yet, and for
+   growing, soil that crops grow in."
+  [world kind [x y :as cell]]
   (let [{:keys [width height] :as grid} (:grid world)]
     (and (tile/in-bounds? width height x y)
          (tile/passable? (tile/tile-at grid x y))
+         (or (not= :growing kind)
+             (>= (tile/fertility (tile/tile-at grid x y)) (double (defs/rule :farm-fertility))))
          (not (fog/fogged? grid x y))
-         (not (contains? existing cell)))))
+         (not (cell-zoned? world cell)))))
+
+(defn- joined
+  "Those of `cells` that hang together with `cells-of-zone`, edge to edge."
+  [cells cells-of-zone]
+  (loop [todo (seq cells-of-zone) left (set cells) got #{}]
+    (if-let [[x y] (first todo)]
+      (let [next-to (filter left [[(inc (long x)) y] [(dec (long x)) y] [x (inc (long y))] [x (dec (long y))]])]
+        (recur (into (rest todo) next-to) (reduce disj left next-to) (into got next-to)))
+      got)))
+
+(defn paint
+  "Zone the rectangle from `a` to `b` as `kind`, as far as its cells can be. Whatever hangs
+   together with the zone `into-id`, or else with the only zone of the kind that the rectangle
+   touches, is added to that one; the rest becomes a new zone, with `props` on it. Returns
+   [world' id], the id being that of the zone painted last, or nil when nothing was."
+  [world kind a b & {:keys [into-id props]}]
+  (let [rect    (cells-in-rect a b)
+        cells   (into #{} (filter #(zonable? world kind %)) rect)
+        same    (zones world kind)
+        touched (filter #(some (:cells %) rect) same)
+        old     (or (first (filter #(= into-id (:id %)) same))
+                    (when (= 1 (count touched)) (first touched)))
+        more    (if old (joined cells (:cells old)) #{})
+        fresh   (reduce disj cells more)
+        id      (long (:next-zone-id world 1))]
+    [(cond-> world
+       (seq more)
+       (update :zones (fn [zs] (mapv #(if (= (:id old) (:id %)) (update % :cells into more) %) zs)))
+       (seq fresh)
+       (-> (update :zones (fnil conj []) (merge props {:id id :kind kind :cells fresh}))
+           (assoc :next-zone-id (inc id))))
+     (cond (seq fresh) id
+           (seq more)  (:id old))]))
 
 (defn add-stockpile
-  "Add a stockpile zone covering the rectangle from `a` to `b`, restricted to
-   in-bounds, passable, currently-unzoned cells. Adds NOTHING if that set is
-   empty. Returns world'."
+  "`paint` a stockpile, and return the world alone."
   [world a b]
-  (let [existing (stockpile-cells world)
-        cells    (into #{} (filter #(zonable? world existing %)) (cells-in-rect a b))]
-    (if (empty? cells)
-      world
-      (let [id (or (:next-zone-id world) 1)]
-        (-> world
-            (update :zones (fnil conj []) {:id id :kind :stockpile :cells cells})
-            (assoc :next-zone-id (inc (long id))))))))
+  (first (paint world :stockpile a b)))
 
 (defn remove-cells
-  "Remove the rectangle from `a` to `b` from every stockpile zone, dropping any
-   zone left with no cells. Returns world'. The erase twin of add-stockpile."
-  [world a b]
-  (let [doomed (cells-in-rect a b)]
-    (update world :zones
-            (fn [zs]
-              (into []
-                    (keep (fn [z]
-                            (let [cells' (reduce disj (:cells z) doomed)]
-                              (when (seq cells') (assoc z :cells cells')))))
-                    (or zs []))))))
+  "Take the rectangle from `a` to `b` out of every zone, or of every zone of one `kind`,
+   dropping any zone left with no cells. Returns world'. The erase twin of `paint`."
+  ([world a b] (remove-cells world nil a b))
+  ([world kind a b]
+   (let [doomed (cells-in-rect a b)]
+     (update world :zones
+             (fn [zs]
+               (into []
+                     (keep (fn [z]
+                             (if (and kind (not= kind (:kind z)))
+                               z
+                               (let [cells' (reduce disj (:cells z) doomed)]
+                                 (when (seq cells') (assoc z :cells cells'))))))
+                     zs))))))
+
+(defn change
+  "Merge `props` into zone `id`."
+  [world id props]
+  (update world :zones (fn [zs] (mapv #(if (= id (:id %)) (merge % props) %) zs))))
+
+(defn remove-zone
+  "World without zone `id`. What grows or lies there stays."
+  [world id]
+  (update world :zones (fn [zs] (filterv #(not= id (:id %)) zs))))

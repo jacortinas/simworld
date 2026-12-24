@@ -25,7 +25,9 @@
     (let [w (-> (world/initial-world {:width 10 :height 10})
                 (entity/add-entity (entity/make-pawn "Ada" [1 1]))
                 (entity/add-entity (entity/make-item :wood [2 2]))
-                (zone/add-stockpile [0 0] [2 0]))]
+                (zone/add-stockpile [0 0] [2 0])
+                (zone/paint :growing [0 4] [2 5] :props {:crop :rice-plant :sow? false})
+                first)]
       (binding [save/*save-dir* (temp-dir)]
         (save/save! w "rt")
         (let [loaded (save/load! "rt")]

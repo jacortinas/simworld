@@ -45,10 +45,11 @@
     :downed               (when-let [bed-id (:bed-id job)] [bed-id])   ; none where they fell
     :research             (when-let [bench-id (:bench-id job)] [bench-id])
     :sleep                (when-let [bed-id (:bed-id job)] [bed-id])   ; none on bare ground
-    ;; :mine / :build-roof / :remove-roof reserve their CELL ([x y], not an entity
+    ;; :sow / :mine / :build-roof / :remove-roof reserve their CELL ([x y], not an entity
     ;; id). claimant/claims are value-based (=), so a cell works as a target with no
-    ;; special-casing -- one miner per rock cell, one roofer/unroofer per roof cell.
-    (:mine :build-roof :remove-roof) (when-let [cell (:cell job)] [cell])
+    ;; special-casing -- one miner per rock cell, one roofer/unroofer per roof cell,
+    ;; one sower per cell of a field.
+    (:sow :mine :build-roof :remove-roof) (when-let [cell (:cell job)] [cell])
     nil))
 
 (defn- active?

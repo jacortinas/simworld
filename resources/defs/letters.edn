@@ -15,6 +15,8 @@
                   :body "Cargo pods have come down from orbit and burst open. What was in them is yours: haul it to a stockpile."}
  :cold-snap      {:label "Cold snap" :envelope :threat
                   :body "It is getting colder by the hour, and it will stay cold for days. Colonists out under the open sky will be miserable; keep them under a roof where you can."}
+ :crops-frozen   {:label "Crops freezing" :envelope :threat
+                  :body "It has become cold enough to kill what stands in the fields. Some plants are hardier than others, but the longer and deeper the cold, the fewer will be left. Nothing can be sown until it is over."}
  :cold-snap-over {:label "Cold snap over" :envelope :neutral
                   :body "The cold has passed. It is as warm as it was before."}
  :colonist-died  {:label "Colonist died" :envelope :threat
@@ -30,4 +32,4 @@
  :idea-brought   {:label "Idea" :envelope :good
                   :body "{name} did this kind of work before coming here ({title}) and still remembers how it goes.\n\n{node} will now take less work to research."}
  :research-done  {:label "Research done" :envelope :good
-                  :body "The colony has worked out {node}.\n\nNew in the Architect menu: {opens}."}}
+                  :body "The colony has worked out {node}.\n\nNew to the colony: {opens}.{how}"}}

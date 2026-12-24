@@ -22,6 +22,7 @@
    [sim.calendar    :as calendar]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
+   [sim.farming     :as farming]
    [sim.flora       :as flora]
    [sim.health      :as health]
    [sim.log         :as log]
@@ -249,6 +250,21 @@
    :tree-id    tree-id
    :stand      stand
    :phase      :go-to-tree    ; :go-to-tree | :chop
+   :path       nil
+   :path-index 0})
+
+(defn sow
+  "A job to SOW `crop` on `cell`, from `stand` beside it or on it. The work done banks on the
+   JOB, so somebody called away starts over, as in RimWorld. Reserves the cell."
+  [crop cell stand]
+  {:type       :sow
+   :state      :pending
+   :priority   :normal
+   :source     :auto-assigned
+   :crop       crop
+   :cell       cell
+   :stand      stand
+   :phase      :go-to-cell    ; :go-to-cell | :sow
    :path       nil
    :path-index 0})
 
@@ -661,7 +677,9 @@
   [world pawn eater ticks]
   (let [pid  (:id pawn)
         food (entity/entity world (:carrying pawn))
-        done (inc (long (:ticks (:job pawn) 0)))]
+        done (inc (long (:ticks (:job pawn) 0)))
+        self? (= pid (:id eater))
+        after (:after-eating (defs/thing (:def food)))]
     (cond
       (nil? food)            (mark-state-delta pawn :failed)
       (< done (long ticks))  (td/delta [(td/assoc-in-op pid [:job :ticks] done)])
@@ -673,16 +691,18 @@
                                                   (* (nutrition food) (long (:count food 1))))))
                       (td/update-op pid {:carrying nil})
                       (td/remove-op (:id food))]
-               (= pid (:id eater))
-               (conj (td/assoc-in-op pid [:thoughts]
-                                     (mood/add-thought (:thoughts pawn) :ate-without-table))))
+               (or self? after)
+               (conj (td/assoc-in-op (:id eater) [:thoughts]
+                                     (cond-> (:thoughts eater)
+                                       self? (mood/add-thought :ate-without-table)
+                                       after (mood/add-thought after)))))
         :log [(cond-> {:type     :job/eat
                        :pawn     (:id eater)
                        :item     (:id food)
                        :material (:material food)
                        :count    (:count food 1)
                        :at       (:pos eater)}
-                (not= pid (:id eater)) (assoc :fed-by pid))]}
+                (not self?) (assoc :fed-by pid))]}
        (mark-state-delta pawn :complete)))))
 
 (defmethod advance-delta :eat
@@ -982,16 +1002,56 @@
              (td/delta [(td/assoc-in-op pid [:job :chop-progress] done)])
              (let [units (harvest world pawn tree)]
                (td/cat-delta
-                {:ops (into [(if picked?
-                               (td/update-op tree-id {:growth regrows-from :chop? false})
-                               (td/remove-op tree-id))]
-                            (place-ops units (:pos pawn)))
+                {:ops (-> (if picked?
+                            [(td/update-op tree-id {:growth regrows-from :chop? false})
+                             (research/deed-op :bush-picked pid)]
+                            [(td/remove-op tree-id)])
+                          (into (place-ops units (:pos pawn))))
                  :log [{:type  (if picked? :job/picked :job/chopped)
                         :pawn  pid
                         :tree  tree-id
                         :at    (:pos tree)
                         :yield units}]}
                 (mark-state-delta pawn :complete))))))))))
+
+(defmethod advance-delta :sow
+  [world pawn]
+  (let [job  (:job pawn)
+        pid  (:id pawn)
+        {:keys [crop cell]} job]
+    (cond
+      (done? job) td/empty-delta
+
+      ;; Another crop is wanted by now, or none, or something has come up there.
+      (not (farming/wants? world crop cell))
+      (mark-state-delta pawn :failed)
+
+      :else
+      (case (:phase job)
+        :go-to-cell
+        (let [[result d] (movement/walk-toward world pawn (:stand job))]
+          (case result
+            :arrived (td/cat-delta d (next-phase-delta pid :sow))
+            :failed  (td/cat-delta d (mark-state-delta pawn :failed))
+            :walking (td/cat-delta d (mark-in-progress-delta pawn))))
+
+        :sow
+        (let [done (+ (double (:sow-progress job 0)) (skill/work-speed pawn :grow))]
+          (td/cat-delta
+           (work-xp-delta pawn :grow)
+           (cond
+             (< done (double (:sow-work (defs/thing crop))))
+             (td/delta [(td/assoc-in-op pid [:job :sow-progress] done)])
+
+             ;; Somebody has planned a building there meanwhile.
+             (entity/building-at world cell)
+             (mark-state-delta pawn :failed)
+
+             :else
+             (td/cat-delta
+              {:ops [(td/add-op (entity/make-flora crop cell 0.0))]
+               :log [{:type :job/sowed :pawn pid :crop crop :at cell}]}
+              (mark-state-delta pawn :complete)))))))))
 
 (defmethod advance-delta :mine
   [world pawn]
