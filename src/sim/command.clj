@@ -271,16 +271,16 @@
   nil)
 
 (defn mark-mine
-  "Pure: add (`on?` true) / remove (false) :mine-cells for every ROCK (:stone) cell
-   in the rect spanned by `start`..`current`. Only stone is minable, so non-rock
-   cells in the drag are ignored. World -> world. The mark is plain world state, so
-   it saves for free, and a mined-out cell is cleared by the :mine job."
+  "Pure: add (`on?` true) / remove (false) :mine-cells for every ROCK (tile/mineable?)
+   cell in the rect spanned by `start`..`current`; the others are ignored. World ->
+   world. The mark is plain world state, so it saves for free, and a mined-out cell is
+   cleared by the :mine job."
   [w start current on?]
   (let [{:keys [width height] :as grid} (:grid w)]
     (reduce (fn [w [x y :as cell]]
               (cond
                 (not (and (tile/in-bounds? width height x y)
-                          (= :stone (tile/tile-at grid x y)))) w
+                          (tile/mineable? (tile/tile-at grid x y)))) w
                 on?   (update w :mine-cells (fnil conj #{}) cell)
                 :else (update w :mine-cells (fnil disj #{}) cell)))
             w

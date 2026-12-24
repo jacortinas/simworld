@@ -37,6 +37,11 @@
   [terrain-key]
   (boolean (:opaque? (terrain-info terrain-key))))
 
+(defn mineable?
+  "Can this terrain be dug out: natural rock, or what fell from the roof?"
+  [terrain-key]
+  (some? (:mine-work (terrain-info terrain-key))))
+
 (defn move-cost
   ^double [terrain-key]
   (double (:move-cost (terrain-info terrain-key))))

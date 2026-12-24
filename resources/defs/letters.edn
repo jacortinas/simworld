@@ -15,6 +15,8 @@
                   :body "An unseasonal cold snap has settled over the region. Colonists caught outdoors will be miserable until it passes; keep them under a roof where you can."}
  :colonist-died  {:label "Colonist died" :envelope :threat
                   :body "A colonist has died. The survivors will carry the grief for a while; see to the body, and to them."}
+ :roof-collapse  {:label "Roof collapsed" :envelope :threat
+                  :body "A roof with nothing left to hold it up has come down on {names}.\n\nA roof stands only near a wall or solid rock. Before taking away more of either, make sure that something else holds up what is overhead."}
  :mental-break   {:label "Mental break" :envelope :threat
                   :body "A colonist's mood has collapsed and they have stopped taking orders. The episode will pass on its own; keep them out of trouble until it does."}
  :idea           {:label "Idea" :envelope :good

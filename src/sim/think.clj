@@ -256,7 +256,7 @@
       [nx ny])))
 
 (defn- give-mine
-  "Among designated rock cells (:mine-cells, still :stone) this pawn can reserve and
+  "Among designated rock cells (:mine-cells, still rock) this pawn can reserve and
    reach via a passable adjacent stand cell, pick the nearest and mint a :mine job
    standing at the nearest reachable adjacent cell. Cells with no reachable stand
    (sealed deep in rock) are dropped, so a miner never targets an unreachable face.
@@ -266,7 +266,7 @@
         claims (:claims ctx)
         grid   (:grid world)
         cells  (->> (:mine-cells world)
-                    (filter #(and (= :stone (tile/tile-at grid (first %) (second %)))
+                    (filter #(and (tile/mineable? (tile/tile-at grid (first %) (second %)))
                                   (reservation/reservable? claims % (:id pawn)))))
         candidates (keep (fn [cell]
                            (when-let [stand (->> (adjacent-passable world cell)

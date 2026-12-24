@@ -7,7 +7,6 @@
 ;; and carry no memory. Pure content: edit + (reload-defs!).
 {:ate-food      {:label "Ate food"             :mood-offset 0.04 :duration 3750}   ; ~2 min: a meal lingers
  :catharsis     {:label "Catharsis"            :mood-offset 0.15 :duration 1500}   ; ~50 s relief after a mental break
- :roof-collapse {:label "Roof collapsed nearby" :mood-offset -0.10 :duration 2500}   ; ~83 s rattled after a cave-in
  :passion-leveled {:label "Leveled a passion"   :mood-offset 0.06 :duration 3750}   ; ~2 min: got better at what I love
  :had-idea      {:label "Had a bright idea"     :mood-offset 0.08 :duration 15000}  ; half a day of feeling clever
  :slept-in-bed  {:label "Slept in a bed"        :mood-offset 0.04 :duration 15000}

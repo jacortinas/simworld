@@ -40,7 +40,8 @@
             the render Y-flip ((10-3-1)*32 + 16)"
     (let [w {:grid {:width 10 :height 10}
              :entities {7 {:id 7 :kind :pawn :pos [2 3]}}}]
-      (is (= [80.0 208.0] (stack/jump-target w 7 32))))))
+      (is (= [80.0 208.0] (stack/jump-target w 7 32)))
+      (is (= [80.0 208.0] (stack/jump-target w [2 3] 32)) "a place, for what has nobody left to show"))))
 
 (deftest jump-target-degrades-to-nil
   (let [w {:grid {:width 10 :height 10}

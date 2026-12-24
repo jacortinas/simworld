@@ -14,7 +14,7 @@
    (letters.edn: label/body/envelope), resolved at use time like every def.
 
    A letter:
-     {:id n :def kw :tick n :subject str-or-nil :targets [entity-id ...]
+     {:id n :def kw :tick n :subject str-or-nil :targets [entity-id-or-cell ...]
       :params {kw str}}                          ; only when it has any
    :subject is the instance half of the title (\"Colonist died: Mira\");
    :targets is what the dialog's Jump-to centers the camera on; :params fills the

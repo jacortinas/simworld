@@ -55,11 +55,11 @@
   (+ 0.72 (* 0.28 (Math/sin (* 2.0 Math/PI (/ (double (mod (long now-ms) 900)) 900.0))))))
 
 (defn jump-target
-  "Pure: the world-pixel [wx wy] center of pawn `pawn-id`'s tile in `world`
-   (the render Y-flip against the grid height), or nil when the pawn is gone
+  "Pure: the world-pixel [wx wy] center of `target`, an entity id or a cell [x y], in
+   `world` (the render Y-flip against the grid height), or nil when the entity is gone
    or has no :pos. What ui/center-camera! wants."
-  [world pawn-id tile-size]
-  (when-let [[tx ty] (:pos (get-in world [:entities pawn-id]))]
+  [world target tile-size]
+  (when-let [[tx ty] (if (vector? target) target (:pos (get-in world [:entities target])))]
     (let [ts (double tile-size)
           h  (double (:height (:grid world)))]
       [(+ (* (double tx) ts) (/ ts 2.0))
