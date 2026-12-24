@@ -31,6 +31,15 @@
               [(- 74.0 t) 20.0        t    96.0]]
              rects)))))
 
+(deftest the-box-goes-around-the-body-or-the-cells
+  (let [w {:grid {:width 5 :height 5} :entities {}}]
+    (let [[x y bw bh] (selection/frame w {:id 1 :kind :pawn :pos [2 1]} 32)]
+      (is (< 64 x (+ x bw) 96) "slimmer than the cell, [64 96] to [96 128]")
+      (is (< 128 (+ y bh)) "and over its top, for the head")
+      (is (< 90 y 97)))
+    (is (= [64.0 96.0 32.0 32.0] (selection/frame w {:id 2 :kind :tree :pos [2 1]} 32)))
+    (is (= [64.0 64.0 32.0 64.0] (selection/frame w {:id 3 :kind :building :pos [2 1] :size [1 2]} 32)))))
+
 (deftest box-thickness-is-positive
   (testing "box-thickness is a usable positive line width"
     (is (pos? selection/box-thickness))))

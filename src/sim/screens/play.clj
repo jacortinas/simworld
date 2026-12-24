@@ -68,6 +68,7 @@
    [sim.render.layers.debug-regions     :as debug-regions-layer]
    [sim.render.layers.debug-pathgrid    :as debug-pathgrid-layer]
    [sim.render.layers.debug-rooms       :as debug-rooms-layer]
+   [sim.render.layers.debug-hitboxes    :as debug-hitboxes-layer]
    [sim.render.layers.roof              :as roof-layer]
    [sim.render.layers.build-cursor      :as build-cursor-layer])
   (:import
@@ -174,6 +175,8 @@
     (debug-rooms-layer/draw world batch tile-size pixel)
     ;; Roof overlay (F4): per-cell indoor/outdoor tint (thick mountain vs thin built).
     (roof-layer/draw world batch tile-size pixel)
+    ;; Hitbox overlay (F5): everything one can click on, by its real shape.
+    (debug-hitboxes-layer/draw world batch bounds tile-size pixel)
     ;; Build cursor: single-cell indicator on top of all world layers so the
     ;; placement preview is never obscured.
     (build-cursor-layer/draw world batch tile-size pixel)
@@ -191,7 +194,7 @@
     ;; frame. Panes it opens are the widgets below.
     (main-tabs/draw batch font pixel now-ms)
     ;; Top-right overlay toggles, flush with the corner: clickable buttons for the
-    ;; path/region/grid/room/roof overlays (also on backtick/F1-F4).
+    ;; path/region/grid/room/roof/hitbox overlays (also on backtick/F1-F5).
     (overlay-toggles/draw batch font pixel)
     ;; Minimap under the toggles: the terrain FBO blitted small, entity dots,
     ;; and the camera's viewport rectangle. Click warps the camera.
@@ -231,7 +234,7 @@
     (time-controls/draw batch font pixel)
     (environment/draw batch font font-title pixel world)
     ;; Hover inspect panel: reads (ui/hover). No-op when nothing is hovered.
-    (inspect-panel/draw batch font pixel world)
+    (inspect-panel/draw batch font pixel world tile-size)
     ;; The Research tab, centered: it covers the map, so it draws over every widget
     ;; except a letter.
     (research-tab/draw batch font (or font-small font) pixel world)

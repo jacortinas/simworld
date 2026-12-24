@@ -91,7 +91,7 @@
    CENTERED top widget (the colonist bar) can never sit on top of one. The
    numbers are those clusters' declared footprints plus the standard pad: the
    resource readout on the left (the Work button moved into the bottom
-   main-tab bar in Wave 4), the five overlay toggles on the right. This is the
+   main-tab bar in Wave 4), the overlay toggles on the right. This is the
    reserved-corners half of the layout convention; the columns above handle
    widgets that share a corner, this handles a widget that shares an EDGE."
   {:left 140 :right 320})

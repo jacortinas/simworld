@@ -29,6 +29,9 @@
     (is (nil? (ui/hover)) "absent key reads nil")
     (ui/set-hover! [3 7])
     (is (= [3 7] (ui/hover)))
+    (is (= [3.5 7.5] (ui/hover-point)) "the middle, unless told")
+    (ui/set-hover! [3 7] [3.1 7.9])
+    (is (= [3.1 7.9] (ui/hover-point)))
     (ui/set-hover! nil)
     (is (nil? (ui/hover)))))
 

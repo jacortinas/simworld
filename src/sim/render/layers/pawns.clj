@@ -10,7 +10,7 @@
   (:require
    [sim.defs           :as defs]
    [sim.entity         :as entity]
-   [sim.health         :as health]
+   [sim.render.body    :as body]
    [sim.render.interp  :as interp]
    [sim.render.layers.buildings :as buildings]
    [sim.render.people  :as people]
@@ -25,32 +25,24 @@
 (defn- draw-in-bed!
   "`pawn` lying in `bed`: their head on its pillow, then the bed's :cover over the rest."
   [^SpriteBatch batch pawn bed tile-size height]
-  (let [ts      (double tile-size)
-        [x y]   (:pos bed)
-        [_ h]   (:size bed [1 1])
-        foot    [(* (double x) ts) (* ts (- (double height) (double y) (double h)))]]
-    (people/draw-tucked-in! batch pawn foot tile-size)
+  (let [corner (body/bed-corner bed tile-size height)]
+    (people/draw-tucked-in! batch pawn corner tile-size)
     (some->> (:cover (defs/graphic (:graphic bed)))
-             (#(sprites/draw-graphic! batch % foot tile-size {:seed (buildings/variant bed)})))))
+             (#(sprites/draw-graphic! batch % corner tile-size {:seed (buildings/variant bed)})))))
 
 (defn draw-one
   "Blit `pawn` at its interpolated anchor, facing along its in-flight move; or lying down,
    asleep or downed, in bed or on the ground. Nothing for somebody being carried: they are
    drawn with their carrier, in front of them."
   [world ^SpriteBatch batch pawn tile-size height]
-  (cond
-    (:carried-by pawn)
-    nil
-
-    (health/lying? pawn)
-    (if-let [bed (entity/entity world (rest/bed-of pawn))]
-      (draw-in-bed! batch pawn bed tile-size height)
-      (people/draw-lying! batch pawn :asleep Color/WHITE tile-size height))
-
-    :else
-    (do
-      (people/draw-standing! batch pawn tile-size height)
-      (when-let [held (entity/entity world (:carrying pawn))]
-        (when (= :pawn (:kind held))
-          (people/draw-lying! batch (interp/as-carried world held)
-                              :asleep Color/WHITE tile-size height))))))
+  (when-not (:carried-by pawn)
+    (case (body/pose world pawn)
+      :tucked-in (draw-in-bed! batch pawn (entity/entity world (rest/bed-of pawn)) tile-size height)
+      :lying     (people/draw-lying! batch pawn :asleep Color/WHITE tile-size height)
+      :standing
+      (do
+        (people/draw-standing! batch pawn tile-size height)
+        (when-let [held (entity/entity world (:carrying pawn))]
+          (when (= :pawn (:kind held))
+            (people/draw-lying! batch (interp/as-carried world held)
+                                :asleep Color/WHITE tile-size height)))))))

@@ -30,23 +30,37 @@
    the selection."
   [entities]
   (reset! world/world
-          {:clock 0
-           :grid (tile/make-grid 5 5 :grass)
-           :entities (into {} (map (juxt :id identity)) entities)
-           :events [] :log []})
+          (entity/reindex-kinds
+           {:clock 0
+            :grid (tile/make-grid 5 5 :grass)
+            :entities (into {} (map (juxt :id identity)) entities)
+            :events [] :log []}))
   (ui/select! nil))
 
 (deftest cycle-advances-and-wraps
-  (testing "repeated clicks on one tile advance through entities, by id, wrapping"
+  (testing "repeated clicks on one tile advance through people first, then the rest, wrapping"
     (let [tree {:id 1 :kind :tree :pos [3 3]}
           pawn {:id 2 :kind :pawn :name "Dave" :pos [3 3]}]
       (setup! [tree pawn])
       (command/left-click! 3 3)
-      (is (= 1 (ui/selected)) "first click -> lowest id")
+      (is (= 2 (ui/selected)) "first click -> the person")
       (command/left-click! 3 3)
-      (is (= 2 (ui/selected)) "second click -> next id")
+      (is (= 1 (ui/selected)) "second click -> the tree")
       (command/left-click! 3 3)
-      (is (= 1 (ui/selected)) "third click wraps to the first"))))
+      (is (= 2 (ui/selected)) "third click wraps to the first"))))
+
+(deftest a-click-takes-whoever-is-drawn-there
+  (let [walker {:id 2 :kind :pawn :name "Dave" :pos [3 3]
+                :move {:from [2 3] :to [3 3] :elapsed 1 :cost 10}}]
+    (setup! [walker])
+    (command/left-click! 3 3 [3.6 3.5] 0.0)
+    (is (nil? (ui/selected)) "the cell they are only on their way to")
+    (command/left-click! 2 3 [2.6 3.5] 0.0)
+    (is (= 2 (ui/selected)) "where they are seen")
+    (command/left-click! 2 3 [2.2 3.5] 0.0)
+    (is (nil? (ui/selected)) "beside them")
+    (command/left-click! 2 3 [2.2 3.5] 0.1)
+    (is (= 2 (ui/selected)) "but close enough from far away")))
 
 (deftest empty-tile-clears
   (testing "clicking a tile with no selectable entities clears the selection"

@@ -28,8 +28,9 @@
   (let [grid (reduce (fn [g [x y k]] (tile/set-tile g x y k))
                      (tile/make-grid 5 5 :grass)
                      terrain-pokes)]
-    {:grid grid
-     :entities (into {} (map (juxt :id identity)) entities)}))
+    (entity/reindex-kinds
+     {:grid grid
+      :entities (into {} (map (juxt :id identity)) entities)})))
 
 (deftest off-map-is-nil
   (testing "describe-tile returns nil outside the grid"
@@ -84,13 +85,13 @@
       (is (= ["Grass 87%" "  Outdoors"]
              (inspect/describe-tile w [3 3])) "unzoned cell shows none"))))
 
-(deftest entity-lines-sorted-by-id
-  (testing "terrain+shelter first, then one label per selectable entity, by :id"
+(deftest entity-lines-people-first-then-by-id
+  (testing "terrain+shelter first, then one label per selectable entity, as a click takes them"
     (let [tree {:id 7 :kind :tree :pos [3 3]}
           pawn {:id 9 :kind :pawn :name "Dave" :pos [3 3]}
           item {:id 4 :kind :item :material :wood :pos [3 3]}
           w    (world-with [] [tree pawn item])]
-      (is (= ["Grass 87%" "  Outdoors" "Wood" "Tree" "Dave" "  Mood 62%"]
+      (is (= ["Grass 87%" "  Outdoors" "Dave" "  Mood 62%" "Wood" "Tree"]
              (inspect/describe-tile w [3 3]))))))
 
 (deftest generated-pawn-shows-identity-sublines
@@ -152,6 +153,16 @@
            (lines (assoc (entity/make-item :berries [2 2] 12) :spoils-at 150000))))
     (is (= "  Spoils in 1 hour" (last (lines (assoc (entity/make-item :berries [2 2]) :spoils-at 61000)))))))
 
+(deftest people-come-first-and-by-where-they-are-drawn
+  (let [w   (world-with [] [{:id 1 :kind :tree :pos [1 1]}
+                            {:id 2 :kind :pawn :name "A" :pos [1 2]
+                             :move {:from [1 2] :to [1 2] :elapsed 0 :cost 10}}])
+        ids (fn [point] (map :id (inspect/selectable-at w [1 1] point 0.0)))]
+    (is (= [2 1] (ids [1.5 1.95])) "the hair of whoever stands below the tree")
+    (is (= [1] (ids [1.5 1.5])))
+    (is (= [1] (ids [1.05 1.95])) "beside the head")
+    (is (some #{"A"} (inspect/describe-tile w [1 1] [1.5 1.95] 0.0)) "the readout agrees")))
+
 (deftest selectable-at-filters-and-sorts
   (testing "only selectable kinds, at the tile, sorted by id; carried items excluded"
     (let [tree    {:id 2 :kind :tree :pos [1 1]}
@@ -176,7 +187,7 @@
 (deftest a-bed-names-its-owner
   (let [bed  {:id 5 :kind :building :def :bed :state :built :pos [1 1] :size [1 2]}
         mira {:id 6 :kind :pawn :name "Mira" :pos [4 4] :own-bed 5}
-        w    (assoc (world-with [] [bed mira]) :kinds {:pawn #{6}})]
+        w    (world-with [] [bed mira])]
     (is (= ["Bed" "  Owner: Mira"] (drop 2 (inspect/describe-tile w [1 2]))))))
 
 (deftest blueprint-building-labels-with-its-state

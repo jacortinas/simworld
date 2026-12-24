@@ -29,10 +29,10 @@
 (defn draw
   "Render the hover readout. No-op when nothing is hovered or the hovered tile
    is off-map (describe-tile -> nil). `world` supplies terrain/entities; the
-   readout always reflects the HOVERED tile, never the selection."
-  [^SpriteBatch batch ^BitmapFont font ^Texture _pixel world]
+   readout always reflects what is HOVERED, never the selection."
+  [^SpriteBatch batch ^BitmapFont font ^Texture _pixel world tile-size]
   (when-let [hov (ui/hover)]
-    (when-let [lines (inspect/describe-tile world hov)]
+    (when-let [lines (inspect/describe-tile world hov (ui/hover-point) (ui/click-slack tile-size))]
       (let [vw       (.getWidth Gdx/graphics)
             vh       (.getHeight Gdx/graphics)
             cap      (.getCapHeight font)
