@@ -279,7 +279,8 @@
           (is (some? corpse) "a corpse item exists at the pawn's position")
           (is (str/starts-with? (:name corpse) "Corpse of"))
           (is (seq (log/of-type w1 :health/died)))
-          (is (some #(= :pawn-died (:type %)) (:events w1)) "a :pawn-died event was enqueued"))))))
+          (is (= [pid] (map (comp :id :person) (filter #(= :pawn-died (:type %)) (:events w1))))
+              "a :pawn-died event was enqueued, once, and says who they were"))))))
 
 ;; ---------------------------------------------------------------------------
 ;; 3. health-system: bleed, heal, regenerate, die -- on its rare-band due tick.

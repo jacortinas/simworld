@@ -419,7 +419,9 @@
 
 (defn kill
   "Death: replace the pawn with a :corpse ITEM at its cell, drop anything carried, log,
-   and ENQUEUE :pawn-died, for whoever cares (see sim.events). Both say when it was hunger that did it: :cause :malnutrition."
+   and ENQUEUE :pawn-died, for whoever cares (see sim.events). Both say when it was hunger
+   that did it: :cause :malnutrition. The event has the :person too, as they were, for they
+   are nowhere to be looked up any more."
   [world pawn]
   (let [pid    (:id pawn)
         pos    (:pos pawn)
@@ -433,7 +435,7 @@
     (-> (reduce #(entity/place %1 %2 pos) (entity/add-entity world body) lay-there)
         (entity/drop-carried pid)
         (entity/remove-entity pid)
-        (events/enqueue (events/event :pawn-died (assoc death :pawn-id pid)))
+        (events/enqueue (events/event :pawn-died (assoc death :pawn-id pid :person pawn)))
         (log/append (assoc death :type :health/died :pawn pid)))))
 
 (defn- toughness

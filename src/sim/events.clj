@@ -5,7 +5,7 @@
    (:events world) and are drained each tick. Whoever cares about one listens for its
    :type (point :event of sim.plug), as many as like, so systems need not know each other:
 
-     :pawn-died  {:pawn-id :name :at :faction :cause}    somebody died (sim.health)
+     :pawn-died  {:pawn-id :name :at :faction :cause :person}    somebody died, who was :person (sim.health)
      :joined     {:pawn}                      somebody became a colonist (sim.storyteller)
      :tended     {:pawn :patient}             a wound was dressed (sim.job)
      :rescued    {:pawn :patient}             somebody was carried to a bed (sim.job)

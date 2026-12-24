@@ -123,19 +123,22 @@
       :else                       (assoc entry :xp xp'))))
 
 (defn gain-xp
-  "Pure: one work tick of xp in `skill-id` against `skills` (a pawn's :skills
-   map). Returns {:skills skills' :leveled? bool :passion kw}, or nil when the
-   map has no entry for the skill (bare pawns don't train)."
-  [skills skill-id]
-  (when-let [{:keys [level passion] :as entry} (get skills skill-id)]
-    (let [entry' (learn entry (* (double (:xp (defs/skill skill-id) 0.0))
-                                 (double (passion-xp-mult passion 1.0))
-                                 (if (> (double (:xp-today entry 0.0)) (double full-day-xp))
-                                   (double saturated)
-                                   1.0)))]
-      {:skills   (assoc skills skill-id entry')
-       :leveled? (> (long (:level entry')) (long level))
-       :passion  passion})))
+  "Pure: `skills` (a pawn's :skills map) after one work tick in `skill-id`, or after `xp`
+   points for something that is done all at once. Passion and a full day count either way.
+   Returns {:skills skills' :leveled? bool :passion kw}, or nil when the map has no entry
+   for the skill (bare pawns don't train)."
+  ([skills skill-id]
+   (gain-xp skills skill-id (:xp (defs/skill skill-id) 0.0)))
+  ([skills skill-id xp]
+   (when-let [{:keys [level passion] :as entry} (get skills skill-id)]
+     (let [entry' (learn entry (* (double xp)
+                                  (double (passion-xp-mult passion 1.0))
+                                  (if (> (double (:xp-today entry 0.0)) (double full-day-xp))
+                                    (double saturated)
+                                    1.0)))]
+       {:skills   (assoc skills skill-id entry')
+        :leveled? (> (long (:level entry')) (long level))
+        :passion  passion}))))
 
 (defn fade
   "Pure: `skills` after `days` (a fraction of one) more, whatever the pawn did with it:

@@ -45,7 +45,7 @@
    :event        [#{:on :hear} "(hear world event) -> world, for every event of type :on"]
    :incident     [#{:happen} "(happen world) -> world: the storyteller's incident :id, whose content is an :incident def. (room? world), if given, says whether it can happen now"]
 
-   :think/state  [#{:when :give} "What has somebody wholly in its grip: if (when world pawn), then (give world pawn ctx), a job or nil, and nothing else. :minds as for a reflex"]
+   :think/state  [#{:when :give} "What has somebody wholly in its grip: if (when world pawn), then (give world pawn ctx), a job or nil, and nothing else, and no orders are taken. :minds as for a reflex"]
    :think/reflex [#{:when :give} "What comes before all work. :minds is the set of minds that have it, #{:colonist} if not given, or :all"]
    :think/idle   [#{:give} "What to do when there is nothing else to do. :minds as for a reflex"]
    :think/view   [#{:view} "(view world), worked out once a tick and only if asked for, is @(:id ctx) for every giver. A giver never goes through all the pawns, items or trees itself"]
