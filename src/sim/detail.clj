@@ -11,10 +11,12 @@
 
    So the GL pane stays a dumb interpreter and the CONTENT is headless-tested, the
    same split as sim.inspect / sim.ui.inspect-panel. Tabs are plugged in at the point
-   :detail-tab, so a system brings its own and the shell stays as it is."
+   :detail-tab, so a system brings its own and the shell stays as it is. A tab may say whom
+   it is for (:shown?): what a stranger needs and feels is not ours to know."
   (:require
    [clojure.string :as str]
    [sim.defs   :as defs]
+   [sim.entity :as entity]
    [sim.health :as health]
    [sim.mental :as mental]
    [sim.mood   :as mood]
@@ -51,12 +53,13 @@
     (str (:label (defs/skill sk) (name sk)) " " (long (or level 0)) (passion-mark passion))))
 
 (defn bio-rows
-  "Identity rows for a pawn: name, gender/age, backstories, traits, skills. A bare
-   (un-generated) pawn yields just its name; every absent field is skipped, so this
-   degrades cleanly."
+  "Identity rows for a pawn: name, gender/age and whose side they are on if not ours,
+   backstories, traits, skills. A bare (un-generated) pawn yields just its name; every absent
+   field is skipped, so this degrades cleanly."
   [_world pawn]
   (let [g   (some-> (:gender pawn) name)
         age (:age pawn)
+        who (concat (when (and g age) [g age]) (some-> (entity/side pawn) list))
         cb  (some-> (defs/backstory (get-in pawn [:backstory :childhood])) :title)
         ab  (some-> (defs/backstory (get-in pawn [:backstory :adulthood])) :title)
         trs (->> (:traits pawn) (keep #(:label (defs/trait %))) sort)
@@ -64,7 +67,7 @@
     (vec
      (concat
       [(text (:name pawn))]
-      (when (and g age) [(text (str g ", " age))])
+      (when (seq who) [(text (str/join ", " who))])
       (when cb [(text (str "Childhood: " cb))])
       (when ab [(text (str "Adulthood: " ab))])
       (when (seq trs) (cons (header "Traits") (map text trs)))
@@ -152,17 +155,24 @@
 
 (plug/add-all! :detail-tab
   [{:id :bio    :label "Bio"    :rows bio-rows}
-   {:id :needs  :label "Needs"  :rows needs-rows}
+   {:id :needs  :label "Needs"  :rows needs-rows :shown? (fn [_world pawn] (entity/ours? pawn))}
    {:id :health :label "Health" :rows health-rows}
    {:id :gear   :label "Gear"   :rows gear-rows}])
 
 (defn tabs
-  "The tabs, left to right, each {:id :label :rows (world pawn)->rows}."
-  []
-  (plug/entries :detail-tab))
+  "The tabs that `pawn` has, left to right, each {:id :label :rows (world pawn)->rows}."
+  [world pawn]
+  (filterv (fn [{:keys [shown?]}] (or (nil? shown?) (shown? world pawn)))
+           (plug/entries :detail-tab)))
+
+(defn tab
+  "The tab to show of `pawn` when `tab-id` is wanted: the first one if they have no such tab,
+   so the pane always has content."
+  [world pawn tab-id]
+  (let [have (tabs world pawn)]
+    (or (first (filter #(= tab-id (:id %)) have)) (first have))))
 
 (defn rows
-  "Rows for tab `tab-id` over (world, pawn). An unknown/absent id falls back to the
-   first tab (reload-safe), so the pane always has content."
+  "The rows of `pawn`'s tab `tab-id`, see `tab`."
   [world pawn tab-id]
-  ((:rows (or (plug/entry :detail-tab tab-id) (first (tabs)))) world pawn))
+  ((:rows (tab world pawn tab-id)) world pawn))

@@ -221,6 +221,12 @@
   [pawn]
   (nil? (:faction pawn)))
 
+(defn side
+  "What the player reads for the side `pawn` is on; nil for one of ours."
+  [pawn]
+  (when-not (ours? pawn)
+    (:label (defs/entry :faction (faction pawn)) "Stranger")))
+
 (defn colonists
   "Sequence of the colony's own people, ascending by id. `pawns` is everybody on the map:
    take that for what is true of any body (it stands in the way, it bleeds, it makes a

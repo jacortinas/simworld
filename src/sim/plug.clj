@@ -56,7 +56,7 @@
 
    :mood         [#{:thoughts} "(thoughts world pawn) -> [{:id :label :offset} ...], what weighs on somebody or cheers them right now. What lasts is a memory instead (mood/add-thought)"]
    :alert        [#{:severity :detect} "(detect world colonists) -> an alert or nil, see sim.alerts"]
-   :detail-tab   [#{:label :rows} "A tab of the details pane: (rows world pawn) -> rows, see sim.detail"]
+   :detail-tab   [#{:label :rows} "A tab of the details pane: (rows world pawn) -> rows, see sim.detail. (shown? world pawn), if given, says whether they have it at all: not everybody is ours"]
 
    :main-tab     [#{:label :icon :open? :on-click} "A tab on the bottom bar"]
    :architect    [#{:label} "A category of the Architect menu"]

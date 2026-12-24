@@ -85,5 +85,16 @@
       (is (= (detail/bio-rows nil pawn) (detail/rows nil pawn :bogus))))))
 
 (deftest tabs-registry-is-complete
-  (is (= [:bio :needs :health :gear] (map :id (take 4 (detail/tabs))))
+  (is (= [:bio :needs :health :gear] (map :id (take 4 (detail/tabs nil {:kind :pawn}))))
       "and after them whatever the systems bring"))
+
+(deftest a-stranger-shows-who-they-are-but-not-how-they-feel
+  (let [them {:kind :pawn :name "Odo" :gender :male :age 51 :faction :elsewhere :needs {:food 0.1}}]
+    (is (= [:bio :health :gear] (map :id (take 3 (detail/tabs nil them)))))
+    (is (= ["Odo" "male, 51, Stranger"] (map :s (detail/rows nil them :bio))) "whose side they are on")
+    (is (= [{:type :text :s "Ada"} {:type :text :s "Stranger"}]
+           (detail/rows nil {:kind :pawn :name "Ada" :faction :elsewhere} :bio)))
+    (testing "with Needs left open from a colonist, the pane shows something they do have"
+      (is (= :bio (:id (detail/tab nil them :needs))))
+      (is (= (detail/bio-rows nil them) (detail/rows nil them :needs)))
+      (is (= :needs (:id (detail/tab nil (dissoc them :faction) :needs)))))))
