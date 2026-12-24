@@ -1,10 +1,9 @@
 (ns sim.pawngen-test
   "Pawn generation must be DETERMINISTIC (same seed -> same colonist), produce
-   well-formed fields (gender, age in range, 1-3 non-conflicting traits, every
-   skill rolled with a level/passion), and honor backstory skill-gain biases."
+   well-formed fields (gender, age in range, 1-3 traits of different scales, every
+   skill rolled with a level/passion), and make people of the kinds RimWorld makes."
   (:require
    [clojure.test :refer [deftest is testing]]
-   [clojure.set  :as set]
    [sim.defs    :as defs]
    [sim.entity  :as entity]
    [sim.world   :as world]
@@ -18,42 +17,64 @@
       (is (= a b) "same seed reproduces every field")
       (is (not= a c) "a different seed produces a different colonist"))))
 
-(deftest fields-are-well-formed
-  (let [[f _] (pawngen/generate 7)]
-    (testing "gender, age, name"
-      (is (#{:male :female} (:gender f)))
-      (is (<= 19 (:age f) 65))
-      (is (re-find #"\S \S" (:name f)) "name is 'First Last'"))
-    (testing "backstory: a valid childhood + adulthood"
-      (is (= :childhood (:slot (defs/backstory (get-in f [:backstory :childhood])))))
-      (is (= :adulthood (:slot (defs/backstory (get-in f [:backstory :adulthood]))))))
-    (testing "traits: 1-3, distinct, non-conflicting, all real"
-      (let [ts (:traits f)]
-        (is (set? ts))
-        (is (<= 1 (count ts) 3))
-        (is (every? defs/trait ts) "every trait id is defined")
-        (doseq [t ts]
-          (is (empty? (set/intersection ts (:conflicts (defs/trait t))))
-              "no chosen trait conflicts with another chosen trait"))))
-    (testing "skills: every defined skill rolled with a level 0-20 and a passion"
-      (let [sk (:skills f)]
-        (is (= (set (keys (defs/all :skill))) (set (keys sk))) "all skills present")
-        (doseq [[_ {:keys [level passion xp]}] sk]
-          (is (<= 0 level 20))
-          (is (#{:none :minor :major} passion))
-          (is (= 0.0 xp)))))))
+(def ^:private crowd
+  "Two thousand people."
+  (delay (mapv #(first (pawngen/generate %)) (range 2000))))
 
-(deftest backstory-gain-floors-the-skill
-  (testing "a backstory skill-gain is a floor on that skill (level = base + gain,
-            base >= 0). Soldiers gain shooting +3, and no childhood touches
-            shooting, so every soldier's shooting is at least 3."
-    (let [soldiers (for [seed (range 300)
-                         :let [[f _] (pawngen/generate seed)]
-                         :when (= :soldier (get-in f [:backstory :adulthood]))]
-                     f)]
-      (is (seq soldiers) "the sample hit some soldiers")
-      (is (every? #(>= (get-in % [:skills :shooting :level]) 3) soldiers)
-          "every soldier's shooting is at least the +3 gain"))))
+(defn- share [pred people] (/ (count (filter pred people)) (double (count people))))
+(defn- mean [xs] (/ (reduce + 0.0 xs) (count xs)))
+
+(deftest fields-are-well-formed
+  (doseq [f (take 200 @crowd)]
+    (is (#{:male :female} (:gender f)))
+    (is (re-find #"\S \S" (:name f)) "name is 'First Last'")
+    (is (= :childhood (:slot (defs/backstory (get-in f [:backstory :childhood])))))
+    (is (every? defs/trait (:traits f)) "every trait id is defined")
+    (is (<= 1 (count (:traits f)) 3))
+    (is (= (defs/ids :skill) (set (keys (:skills f)))) "all skills present")
+    (doseq [{:keys [level passion xp]} (vals (:skills f))]
+      (is (and (int? level) (<= 0 level 20)))
+      (is (#{:none :minor :major} passion))
+      (is (= 0.0 xp)))))
+
+(deftest ages-follow-the-curve
+  (let [ages (sort (map :age @crowd))]
+    (is (<= 14 (first ages)))
+    (is (<= 36 (nth ages 1000) 40) "half are under 38 or so")
+    (is (< 0.08 (share #(< (:age %) 20) @crowd) 0.13))
+    (is (< 0.05 (share #(< 65 (:age %)) @crowd) 0.09)))
+  (testing "the young have had no working life yet"
+    (is (every? #(= (< (:age %) 20) (nil? (get-in % [:backstory :adulthood]))) @crowd))))
+
+(deftest nobody-has-two-traits-of-one-scale
+  (let [scales (fn [f] (keep #(:scale (defs/trait %)) (:traits f)))]
+    (is (some #(< 1 (count (scales %))) @crowd))
+    (is (every? #(or (empty? (scales %)) (apply distinct? (scales %))) @crowd)))
+  (testing "Tough stands alone, so it is the most common; one of four nerves is not"
+    (is (< 0.22 (share #((:traits %) :tough) @crowd) 0.32))
+    (is (< 0.08 (share #((:traits %) :nervous) @crowd) 0.14))))
+
+(deftest every-trait-does-something
+  (doseq [[id t] (defs/all :trait)]
+    (is (some t [:mood-offset :stat-offsets :damage-factor]) id)))
+
+(deftest skill-comes-from-the-past-and-the-years
+  (let [level (fn [skill people] (mean (map #(get-in % [:skills skill :level]) people)))
+        cook? #(= :cook (get-in % [:backstory :adulthood]))]
+    (is (< 1.8 (level :shooting (remove #(#{:soldier :hunter} (get-in % [:backstory :adulthood])) @crowd)) 2.4))
+    (is (< 6.5 (level :cooking (filter cook? @crowd)) 8.0))
+    (is (< (+ 1.0 (level :cooking (filter #(and (cook? %) (< (:age %) 30)) @crowd)))
+           (level :cooking (filter #(and (cook? %) (< 55 (:age %))) @crowd))))))
+
+(deftest passions-go-to-what-they-are-good-at
+  (let [with (fn [passion f] (keep #(when (= passion (:passion %)) (:level %)) (vals (:skills f))))]
+    (is (< 1.5 (mean (map #(count (with :major %)) @crowd)) 1.8))
+    (is (< 1.9 (mean (map #(count (with :minor %)) @crowd)) 2.2))
+    (is (every? (fn [f]
+                  (let [[major minor none] (map #(with % f) [:major :minor :none])]
+                    (and (or (empty? major) (empty? minor) (<= (apply max minor) (apply min major)))
+                         (<= (apply max none) (apply min (concat major minor))))))
+                @crowd))))
 
 (deftest pawn-builds-a-colonist-entity
   (testing "pawngen/pawn yields an id-less colonist entity carrying the generated fields"
