@@ -111,6 +111,14 @@
   (is (nil? (:job (get-in @world/world [:entities 2]))))
   (is (= 2 (ui/selected)) "but stays selected"))
 
+(deftest nor-does-somebody-who-is-down
+  (testing "who would give up the bed they lie in to somebody else, for an order they cannot follow"
+    (let [lying {:type :downed :state :in-progress :bed-id 7}]
+      (setup! [{:id 2 :kind :pawn :name "Dave" :pos [3 3] :blood 0.2 :job lying}])
+      (ui/select! 2)
+      (command/right-click! 4 4)
+      (is (= lying (:job (get-in @world/world [:entities 2])))))))
+
 (deftest right-click-ignores-a-selected-non-pawn
   (testing "right-clicking with a tree selected does NOT stamp a job on the tree"
     (let [tree {:id 1 :kind :tree :pos [3 3]}]

@@ -134,9 +134,10 @@
   "RimWorld right-click. With a tool armed it only disarms the tool. With a PAWN
    of ours selected it is an order: the first of those plugged in at the point :command that
    the tile can be meant for, and in the end to go there. When none can, nothing happens and
-   the pawn stays selected. Somebody in a mental break takes no orders. With neither,
-   there is nobody to order, so it steps back toward the default view (ui/back-out!):
-   deselect the stranger, tree, item or zone, then close the build menu."
+   the pawn stays selected. Somebody in a state they cannot help (think/state-of: down, or
+   breaking down) takes no orders. With neither, there is nobody to order, so it steps back
+   toward the default view (ui/back-out!): deselect the stranger, tree, item or zone, then
+   close the build menu."
   [tx ty]
   (let [w    @world/world
         sel  (ui/selected)
@@ -144,7 +145,7 @@
     (if (and (= :select (ui/mode))
              (= :pawn (:kind ent))
              (entity/ours? ent))
-      (when-not (:mental-state ent)
+      (when-not (think/state-of w ent)
         (swap! world/world order-to sel [tx ty]))
       (ui/back-out!)))
   nil)
