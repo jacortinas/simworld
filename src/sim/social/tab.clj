@@ -102,13 +102,13 @@
 (defn rows
   "The rows of the tab for `pawn`."
   [world pawn]
-  (if-not (entity/ours? pawn)
-    [{:type :note :s "Keeps to their own."}]
-    (let [foe    (some->> (brawl/foe world (:id pawn)) (entity/entity world))
-          people (into (if foe [{:type :header :s (str "! Brawling with " (:name foe))}] [])
-                       (people-rows world pawn))]
-      (vec (concat people
-                   [{:type :header :s "Lately"}]
-                   (talk-rows world pawn (- (long room) (count people) 1)))))))
+  (let [foe    (some->> (brawl/foe world (:id pawn)) (entity/entity world))
+        people (into (if foe [{:type :header :s (str "! Brawling with " (:name foe))}] [])
+                     (people-rows world pawn))]
+    (vec (concat people
+                 [{:type :header :s "Lately"}]
+                 (talk-rows world pawn (- (long room) (count people) 1))))))
 
-(plug/add! :detail-tab {:id :social :label "Social" :rows rows})
+;; What strangers think of each other they keep to themselves.
+(plug/add! :detail-tab {:id :social :label "Social" :rows rows
+                        :shown? (fn [_world pawn] (entity/ours? pawn))})

@@ -167,8 +167,6 @@
 (deftest strangers-keep-to-their-own
   (let [w (camp (pawn "Ana" 5) (pawn "Grub" 7 :faction :raiders))
         grub (first (remove entity/ours? (entity/pawns w)))]
-    (is (= 1 (count (tab/rows w grub))))
+    (is (not-any? #{:social} (map :id (detail/tabs w grub))))
+    (is (some #{:social} (map :id (detail/tabs w (person w 0)))) "ours have the tab")
     (is (not (str/includes? (str/join (shown w)) "Grub")))))
-
-(deftest the-tab-is-one-of-the-pane
-  (is (some #{:social} (map :id (detail/tabs)))))

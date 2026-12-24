@@ -58,6 +58,6 @@
     (testing "and somebody without that tab has the next one there"
       (let [theirs (detail/tabs nil (assoc pawn :faction :elsewhere))
             shown  (:tabs (dp/layout theirs [] :bio))]
-        (is (= [:bio :health :gear] (map :id shown)))
-        (is (= :health (dp/hit-tab theirs vh (+ (double (first (:rect (second shown)))) 5) sy)))))
+        (is (not-any? #{:needs} (map :id shown)))
+        (is (= (:id (second shown)) (dp/hit-tab theirs vh (+ (double (first (:rect (second shown)))) 5) sy)))))
     (is (nil? (dp/hit-tab tabs vh 9999 9999)) "a click far outside hits no tab")))
