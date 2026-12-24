@@ -18,6 +18,7 @@
    [sim.health          :as health]
    [sim.inspect         :as inspect]
    [sim.job             :as job]
+   [sim.look            :as look]
    [sim.letters         :as letters]
    [sim.mood            :as mood]
    [sim.plug            :as plug]
@@ -221,6 +222,13 @@
     (is (= n (view)))))
 
 ;; --- what is really there --------------------------------------------------
+
+(deftest a-people-wears-and-gives-what-there-is
+  (doseq [[id {:keys [dress goods]}] (defs/all :faction)]
+    (doseq [[k part] dress]
+      (is (= (look/layers k :no-such-key) (:layer (defs/look part))) [id k part]))
+    (doseq [item (keys goods)]
+      (is (= :item (:kind (defs/thing item))) [id item]))))
 
 (deftest everything-plugged-in-refers-to-something
   (let [ids    (fn [point] (set (map :id (plug/entries point))))

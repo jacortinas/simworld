@@ -335,7 +335,16 @@
   (s/keys :req-un [::label ::tier ::points ::unlocks] :opt-un [::requires ::idea ::how]))
 
 ;; --- the sides people are on (entity/faction). The colony itself needs no def.
-(s/def ::faction-entry (s/keys :req-un [::label]))
+;; :label is what ONE of them is called, and what the player reads below their name; :plural is
+;; all of them, :about a word on who they are. :dress is what every one of them wears, laid
+;; over their own look (sim.look key -> looks.edn id). :goods is what they have a lot of and
+;; may give away, item -> the worth of one in silver. :peaceful? ones want nothing of ours.
+(s/def ::plural        string?)
+(s/def ::about         string?)
+(s/def ::dress         (s/map-of keyword? keyword?))
+(s/def ::goods         ::contents)
+(s/def ::peaceful?     boolean?)
+(s/def ::faction-entry (s/keys :req-un [::label] :opt-un [::plural ::about ::dress ::goods ::peaceful?]))
 
 ;; --- single tuning numbers that belong to no one thing ---
 (s/def ::value      number?)
