@@ -76,4 +76,6 @@
   :visitors-shut-in {:label "Shut in" :envelope :threat
                    :body "{names} would like to go home, but there is no way from where they are to the edge of the map. Take down a wall, or put a door in it: they know how to open one.\n\nThey have brought food for two days, and will not touch yours."}
   :traveler-died  {:label "Traveler died" :envelope :neutral
-                   :body "{name}, of the {people}, has died here, a long way from home. Those who came along are leaving."}}}
+                   :body "{name}, of the {people}, has died here, a long way from home. Those who came along are leaving."}
+  :last-traveler-died {:label "Traveler died" :envelope :neutral
+                   :body "{name}, of the {people}, has died here, a long way from home. There is nobody left to bring them the news."}}}

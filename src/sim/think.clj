@@ -677,14 +677,28 @@
   [_world _pawn _ctx]
   (job/be-downed nil))
 
+(defn- for-mind?
+  "Is `entry` for somebody with `mind`?"
+  [mind {:keys [minds]}]
+  (cond (nil? minds)   (= :colonist mind)
+        (= :all minds) true
+        :else          (contains? minds mind)))
+
+(defn state-of
+  "The state that `pawn` cannot help being in right now, an entry of :think/state, or nil.
+   Somebody in one does not do as they are told either."
+  [world pawn]
+  (let [mind (:mind pawn :colonist)]
+    (first (filter #(and (for-mind? mind %) ((:when %) world pawn))
+                   (plug/entries :think/state)))))
+
 (defn- free-doctor?
   "Could `d` come and treat `patient`? Not in their sleep, nor while waiting for a bandage of
    their own. Somebody bandaged and resting gets up for it."
   [world patient d]
   (and (:pos d)
        (not= (:id d) (:id patient))
-       (not (health/downed? d))
-       (not (:mental-state d))
+       (nil? (state-of world d))
        (or (not= :sleep (:type (:job d)))
            (and (:patient? (:job d)) (not (health/needs-tending? d))))
        (pos? (long (:doctor (pawn-priorities d) 0)))
@@ -991,21 +1005,6 @@
     (some (fn [{:keys [id]}]
             (some (fn [give] (give world pawn ctx)) (givers id)))
           (enabled-work pawn))))
-
-(defn- for-mind?
-  "Is `entry` for somebody with `mind`?"
-  [mind {:keys [minds]}]
-  (cond (nil? minds)   (= :colonist mind)
-        (= :all minds) true
-        :else          (contains? minds mind)))
-
-(defn state-of
-  "The state that `pawn` cannot help being in right now, an entry of :think/state, or nil.
-   Somebody in one does not do as they are told either."
-  [world pawn]
-  (let [mind (:mind pawn :colonist)]
-    (first (filter #(and (for-mind? mind %) ((:when %) world pawn))
-                   (plug/entries :think/state)))))
 
 (defn deliberate
   "Pure (world, pawn) -> job-or-nil: a STATE they cannot help, which decides alone, even

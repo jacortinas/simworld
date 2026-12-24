@@ -46,6 +46,7 @@
    [sim.research    :as research]
    [sim.rest        :as rest]
    [sim.rng         :as rng]
+   [sim.rooms       :as rooms]
    [sim.schedule    :as schedule]
    [sim.think       :as think]
    [sim.travel-plans :as plans]
@@ -277,12 +278,22 @@
                (not-any? #(= fire (:id %)) (plans/fires world from))
                (boolean (seq (plans/fires world from))))))))
 
+(defn- same-room?
+  "Is there no wall between the two cells, nor is one of them a doorway?"
+  [world [ax ay] [bx by]]
+  (let [rooms (rooms/for-world world)
+        room  (rooms/room-at rooms ax ay)]
+    (and (not= -1 room) (= room (rooms/room-at rooms bx by)))))
+
 (defn- listeners
-  "Those of ours who are awake and near the fire, the nearest first."
+  "Those of ours who are awake, near the fire and have an ear for it, the nearest first."
   [world spot]
   (->> (entity/colonists world)
-       (filter #(and (:pos %) (not (health/lying? %)) (not (:mental-state %))
-                     (<= (party/distance spot (:pos %)) (double earshot))))
+       (filter #(and (:pos %)
+                     (<= (party/distance spot (:pos %)) (double earshot))
+                     (not (health/lying? %))
+                     (nil? (think/state-of world %))
+                     (same-room? world spot (:pos %))))
        (sort-by (juxt #(party/distance spot (:pos %)) :id))))
 
 (defn- tell-a-tale
@@ -353,14 +364,16 @@
     world))
 
 (defn- died
-  "One of theirs has died here. The others will not stay, and leave no present."
-  [world {:keys [pawn-id name faction]}]
-  (if-let [id (some (fn [[id {:keys [members]}]] (when (some #{pawn-id} members) id))
-                    (get-in world [:travelers :parties]))]
-    (cond-> (letters/post world {:def     :traveler-died
-                                 :subject name
-                                 :params  {:name name :people (:plural (defs/entry :faction faction))}})
-      (not= :leaving (:stage (party-of world id))) (go-home id))
+  "One of theirs has died here. The others will not stay, and leave no present. The party
+   itself may be gone by now, if this was the last of them."
+  [world {:keys [name faction person]}]
+  (if-let [id (:party (:travel person))]
+    (let [{:keys [stage] :as party} (party-of world id)
+          others? (boolean (some #(entity/entity world %) (:members party)))]
+      (cond-> (letters/post world {:def     (if others? :traveler-died :last-traveler-died)
+                                   :subject name
+                                   :params  {:name name :people (:plural (defs/entry :faction faction))}})
+        (and others? (not= :leaving stage)) (go-home id)))
     world))
 
 ;; ---------------------------------------------------------------------------
@@ -370,22 +383,27 @@
 (def ^:private seats
   "[dx dy] to the cells around a fire that are close enough to be warm."
   (vec (for [dy (range -3 4) dx (range -3 4)
-             :when (<= 1.5 (party/distance [0 0] [dx dy]) 3.2)]
+             :when (<= 1.0 (party/distance [0 0] [dx dy]) 3.2)]
          [dx dy])))
 
 (def ^:const ^:private restless 0.15)   ; the chance that somebody who sits looks for another seat
 
 (defn- give-seat
-  "A place by the fire at `spot`; nil for whoever has one, but for now and then."
+  "A place by the fire at `spot`; nil for whoever has one, but for now and then. It is on the
+   same side of the walls, not in the door, and not where the colony wants to build."
   [world pawn ctx [x y :as spot]]
   (let [seed  (seed world :seat (:id pawn))
         taken @(:taken ctx)
         here  (:pos pawn)
-        seat? (fn [cell] (and (pathgrid/standable? world cell)
+        sites (:sites @(:ground ctx))
+        fine? (fn [cell] (and (not (contains? sites cell)) (same-room? world cell spot)))
+        seat? (fn [cell] (and (fine? cell)
+                              (pathgrid/standable? world cell)
                               (regions/reachable? world here cell)
                               (not (contains? taken cell))
                               (not (contains? (:new-goals ctx) cell))))]
     (when (or (< 3.2 (party/distance spot here))
+              (not (fine? here))
               (< 1 (long (get taken here 0)))
               (chance? seed restless))
       (let [cells (map (fn [[dx dy]] [(+ (long x) (long dx)) (+ (long y) (long dy))]) seats)]

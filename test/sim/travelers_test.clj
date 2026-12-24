@@ -287,6 +287,30 @@
                   (contains? (letter-defs (run-until (over w) 200 (stage? :leaving))) :present)))]
     (is (< 3 (count (filter gave? (range 40))) 18) "one time in four")))
 
+(defn- hut
+  "`w` with a wall `r` cells around the fire at [22 28], and a door in the south of it."
+  [w r]
+  (reduce (fn [w pos] (entity/add-entity w (entity/make-built (if (= pos [22 (+ 28 r)]) :door :wall) pos)))
+          w (ring [22 28] r)))
+
+(deftest they-sit-inside-with-the-fire
+  (doseq [r [2 3]]
+    (let [w     (visit (hut (first (with-fire (meadow) [22 28])) r))
+          later (take-nth 50 (take 4000 (iterate simulation/tick (nth (iterate simulation/tick w) 900))))
+          far   (fn [[x y]] (max (abs (- x 22)) (abs (- y 28))))]
+      (is (every? #(< (far (:pos %)) r) (mapcat strangers later)) (str r " cells to the wall: not behind it, nor in the door")))))
+
+(deftest nobody-sits-where-the-colony-builds
+  (let [w     (nth (iterate simulation/tick (visit (first (with-fire (meadow) [22 28])))) 600)
+        cells (set (map :pos (strangers w)))
+        w     (reduce (fn [w pos] (entity/add-entity w (entity/make-blueprint :wall pos)))
+                      (reduce (fn [w {:keys [id]}] (entity/update-entity w id assoc :idle-until 999999 :job nil)) w (entity/colonists w))
+                      cells)
+        later (take 1500 (iterate simulation/tick (nth (iterate simulation/tick w) 300)))]
+    (is (seq cells))
+    (is (not-any? #(and (cells (:pos %)) (nil? (:move %)) (not= :go-to (:type (:job %)))) (mapcat strangers later))
+        "whoever sat there gets up")))
+
 (defn- at-the-fire
   "Visitors who have sat for more than an hour at a fire at [22 28], with Ana at `pos`, and Bo
    far away. She was asleep all the while if `asleep?`."
@@ -313,6 +337,7 @@
        (is (not (str/includes? (letters/body letter) "{")) (letters/body letter))
        (is (zero? (ideas (listen (at-the-fire [22 30] true)))) "not in her sleep")
        (is (zero? (ideas (listen (at-the-fire [40 10] false)))) "nor out of earshot")
+       (is (zero? (ideas (listen (hut (at-the-fire [22 24] false) 3)))) "nor through a wall")
        (testing "nor right after they sat down"
          (let [w (at-the-fire [22 30] false)]
            (is (zero? (ideas (listen (set-party w :since (:clock w))))))))))))
@@ -434,6 +459,17 @@
        (let [end (last (on-the-way w' 6000))]
          (is (empty? (strangers end)))
          (is (= [:corpse] (map :def (entity/items end)))))))))
+
+(deftest the-last-of-them-dies
+  (let [w     (visit (meadow))
+        all   (strangers w)
+        alone (reduce (fn [w {:keys [id]}] (entity/remove-entity w id)) w (rest all))]
+    (testing "in whatever tick: their party may be forgotten before the news is out"
+      (doseq [wait [0 37 99 100]]
+        (let [w (nth (iterate simulation/tick alone) wait)
+              w (nth (iterate simulation/tick (health/kill w (first (strangers w)))) 150)]
+          (is (empty? (parties w)))
+          (is (= [:last-traveler-died] (filter #{:last-traveler-died :traveler-died} (map :def (letters/letters w)))) wait))))))
 
 (deftest what-they-were-heading-for-is-shut-off
   (let [w   (nth (iterate simulation/tick (happen (meadow) :visitors)) 300)

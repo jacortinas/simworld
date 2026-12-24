@@ -35,8 +35,8 @@
   (let [entry (assoc entry :at (:clock world 0))]
     (reduce (fn [w id]
               (entity/update-entity w id update-in [:social :log]
-                                    #(let [log (conj (or % []) entry)]
-                                       (subvec log (max 0 (- (count log) (long remembered)))))))
+                                    ;; copied, for a part of a vector holds on to all of it
+                                    #(vec (take-last remembered (conj (or % []) entry)))))
             world ids)))
 
 (defn note

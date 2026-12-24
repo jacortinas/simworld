@@ -521,6 +521,9 @@ where we differ and why.
   see each other's code: no line in conflict, and one collision, a core function
   (`detail/tabs`) that one of them gave another argument. So: change what a core function takes
   or returns in a commit of its own, early, and no core test may list ALL entries of a point.
+  What neither could see is how the two MEET (a brawler was told a tale, a patient waited for a
+  doctor who was brawling): `sim.together-test` asks that. To know whether somebody is free to
+  do as they like ask `think/state-of`, never `:mental-state` or `downed?` alone.
 - **Sides and minds.** `:faction` on a pawn is its side, absent for ours; `:mind` decides
   which states, reflexes and pastimes it has, absent for a colonist. Only a colonist works.
   `entity/pawns` is EVERYBODY (who is hurt, who stands in the way), `entity/colonists` is ours
