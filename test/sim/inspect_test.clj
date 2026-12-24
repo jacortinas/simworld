@@ -157,7 +157,9 @@
           w     (world-with [] [ghost built])]
       (is (= ["Grass 100%" "  Outdoors" "Stone wall (blueprint)" "  stone 0/5, built 0%"]
              (inspect/describe-tile w [2 2])))
-      (is (= ["Grass 100%" "  Outdoors" "Stone wall"] (inspect/describe-tile w [3 2]))))))
+      (is (= ["Grass 100%" "  Outdoors" "Stone wall"] (inspect/describe-tile w [3 2])))
+      (is (= ["Grass 100%" "  Outdoors" "Stone wall" "  Marked: deconstruct"]
+             (inspect/describe-tile (assoc-in w [:entities 8 :deconstruct?] true) [3 2]))))))
 
 (deftest blueprint-progress-line-reflects-delivery-and-work
   (testing "the sub-line tracks delivered material and construction percent"

@@ -73,10 +73,8 @@
 (defn make-item
   "Construct an item of thing-def `def-id` at [x y], a STACK of `count` units
    (default 1). `def-id` is the item thing-def id (== material keyword for the
-   current 1:1 content: :wood/:food/:stone). The :count is the stack size: a pawn
-   hauls/delivers the whole stack in ONE trip, so a 6-wood stack fills a 5-wood
-   wall in a single haul (RimWorld's stack model). A count-1 item behaves exactly
-   as a pre-stack item, so existing callers and saves are unaffected."
+   current 1:1 content: :wood/:food/:stone). The :count is the stack size:
+   colonists take what they need of it (`pick-up`), and `place` puts it down."
   ([def-id pos] (make-item def-id pos 1))
   ([def-id pos count]
    (assoc (make-thing def-id pos) :carried-by nil :count (long count))))

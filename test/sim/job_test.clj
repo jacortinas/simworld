@@ -362,6 +362,35 @@
       (is (false? (:blocks-path? door)) "a door does not block paths"))))
 
 ;; ---------------------------------------------------------------------------
+;; Deconstruct: a finished building comes down again, and half of it comes back
+;; ---------------------------------------------------------------------------
+
+(deftest taking-down-a-building-gives-back-half
+  (let [down (fn [def-id seed]
+               (let [[w1 pawn] (entity/spawn (world/initial-world {:width 12 :height 12 :seed seed})
+                                             (entity/make-pawn "b" [4 5]))
+                     [w2 b]    (entity/spawn w1 (assoc (entity/promote-blueprint (entity/make-blueprint def-id [5 5]))
+                                                       :deconstruct? true))
+                     w3        (entity/update-entity w2 (:id pawn) assoc :job (job/deconstruct (:id b) [4 5]))]
+                 [w3 (:id pawn) (:id b)]))
+        back (fn [def-id seed]
+               (let [[w pid bid] (down def-id seed)
+                     wf          (drive w pid 1000)]
+                 (is (nil? (entity/entity wf bid)))
+                 (map (juxt :def :pos :count) (entity/items wf))))]
+    (is (= #{[[:stone [5 5] 2]] [[:stone [5 5] 3]]} (set (map #(back :wall %) (range 20))))
+        "of five, two or three")
+    (is (= [] (back :campfire 1)) "a fire leaves nothing")
+    (let [[w pid bid] (down :wall 1)]
+      (testing "a wall takes 279 ticks, and stands until then"
+        (is (entity/built? (entity/entity (drive-n w pid 275) bid)))
+        (is (nil? (entity/entity (drive-n w pid 285) bid))))
+      (testing "called off half way, it stays"
+        (let [wf (drive (entity/update-entity (drive-n w pid 100) bid dissoc :deconstruct?) pid 1000)]
+          (is (job/failed? (:job (entity/entity wf pid))))
+          (is (entity/built? (entity/entity wf bid))))))))
+
+;; ---------------------------------------------------------------------------
 ;; Chop: the renewable supply, fell a designated tree into wood
 ;; ---------------------------------------------------------------------------
 

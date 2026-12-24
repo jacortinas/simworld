@@ -194,26 +194,22 @@
                w))))
   nil)
 
-(defn- remove-building
-  "Remove building `b` from world `w`. If it is a partially-delivered BLUEPRINT,
-   first scatter its :delivered material back onto its cell as ground items, so
-   cancelling a designation REFUNDS the hauled resources (RimWorld's behavior)
-   instead of silently destroying them. (A player command, not the pure tick, so
-   minting item ids from the global counter here is fine.)"
+(defn- take-down
+  "World `w` with building `b` ordered gone. A BLUEPRINT vanishes at once and all that was
+   brought to it lies there, one stack per material. A finished building is only marked: a
+   colonist takes it apart (sim.job :deconstruct)."
   [w b]
-  (-> (if (entity/blueprint? b)
-        (reduce-kv (fn [w material n]
-                     (reduce (fn [w _] (entity/add-entity w (entity/make-item material (:pos b))))
-                             w (range n)))
-                   w (:delivered b {}))
-        w)
-      (entity/remove-entity (:id b))))
+  (if (entity/blueprint? b)
+    (reduce-kv (fn [w material n]
+                 (entity/place w (entity/make-item material (:pos b) n) (:pos b)))
+               (entity/remove-entity w (:id b))
+               (:delivered b {}))
+    (entity/update-entity w (:id b) assoc :deconstruct? true)))
 
 (defn deconstruct-span!
-  "Remove every building intersecting the dragged line (start..current). The
-   shift-drag erase twin of build-door-span!; building-at is footprint-aware, so
-   a multi-cell building is removed from any cell the line touches. A cancelled
-   blueprint refunds its delivered material (see remove-building)."
+  "Order down every building intersecting the dragged line (start..current), see
+   take-down. The shift-drag erase twin of build-door-span!; building-at is
+   footprint-aware, so a multi-cell building is found from any cell the line touches."
   [start current]
   (let [[[ox oy] [w h]] (door-span start current)
         ox (long ox) oy (long oy)
@@ -222,21 +218,25 @@
            (fn [wd]
              (reduce (fn [wd' [x y]]
                        (if-let [b (building-at wd' x y)]
-                         (remove-building wd' b)
+                         (take-down wd' b)
                          wd'))
                      wd
                      cells))))
   nil)
 
 (defn deconstruct-building!
-  "Remove the building at tile [tx ty], if any (wall or door alike). Terrain is
-   untouched (it was never overwritten), so the cell simply becomes passable
-   again."
+  "Order down the building at tile [tx ty], if any (wall or door alike). See take-down."
+  [tx ty]
+  (deconstruct-span! [tx ty] [tx ty]))
+
+(defn cancel-deconstruct!
+  "Let the building at tile [tx ty] stand after all: the shift-click twin of
+   deconstruct-building!."
   [tx ty]
   (swap! world/world
          (fn [w]
            (if-let [b (building-at w tx ty)]
-             (remove-building w b)
+             (entity/update-entity w (:id b) dissoc :deconstruct?)
              w)))
   nil)
 

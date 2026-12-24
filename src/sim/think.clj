@@ -253,6 +253,18 @@
                      (tile/passable? (tile/tile-at grid nx ny)))]
       [nx ny])))
 
+(defn- give-deconstruct
+  "The nearest building the player wants gone, to take down from beside it. One in use (a
+   bed slept in, a bench worked at) waits until it is free."
+  [world pawn ctx]
+  (->> (entity/buildings world)
+       (filter #(and (:deconstruct? %)
+                     (reservation/reservable? (:claims ctx) (:id %) (:id pawn))))
+       (sort-by (juxt #(manhattan (:pos pawn) (:pos %)) :id))
+       (some (fn [b]
+               (when-let [stand (nearest-stand world pawn ctx (adjacent-stand-cells world b))]
+                 (job/deconstruct (:id b) stand))))))
+
 (defn- chop-job [world pawn ctx tree]
   (when-let [stand (nearest-stand world pawn ctx (adjacent-passable world (:pos tree)))]
     (job/chop (:id tree) stand)))
@@ -595,6 +607,7 @@
    ::haul          give-haul
    ::merge         give-merge
    ::clear         give-clear
+   ::deconstruct   give-deconstruct
    ::wander        give-wander
    ::mental-break  give-mental-break
    ::be-downed     give-be-downed
@@ -640,7 +653,7 @@
   [{:id :patient  :label "Patient"  :givers [::patient] :handless? true}
    {:id :doctor   :label "Doctor"   :givers [::tend ::feed ::rescue]}
    {:id :bed-rest :label "Bed rest" :givers [::recover] :handless? true}
-   {:id :build  :label "Build"  :givers [::clear ::construct ::deliver ::roof ::unroof]}
+   {:id :build  :label "Build"  :givers [::clear ::construct ::deliver ::roof ::unroof ::deconstruct]}
    {:id :mine   :label "Mine"   :givers [::mine]}
    {:id :chop   :label "Chop"   :givers [::chop]}
    {:id :research :label "Research" :givers [::research]}

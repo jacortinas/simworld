@@ -483,6 +483,16 @@
     (is (= [:construct nil nil] (site :door (entity/make-item :stone [5 5] 9))) "but may lie in a doorway")
     (is (= [:construct nil nil] (site :wood-wall (entity/make-tree [6 6]))))))
 
+(deftest a-marked-building-is-taken-down
+  (let [[w0 pid]  (world+pawn {:food 1.0} [0 0])
+        [w1 wall] (entity/spawn w0 (entity/make-building [5 5]))
+        job       (fn [w] (think/deliberate w (entity/entity w pid)))
+        marked    (entity/update-entity w1 (:id wall) assoc :deconstruct? true)]
+    (is (= :go-to (:type (job w1))))
+    (is (= [:deconstruct (:id wall) [4 4]] ((juxt :type :building-id :stand) (job marked))))
+    (is (= :construct (:type (job (entity/add-entity marked (assoc (entity/make-blueprint :wall [9 9]) :delivered {:stone 5})))))
+        "after what there is to build")))
+
 (deftest chop-giver-ignores-undesignated-tree
   (testing "an unmarked tree is NOT work, so the fed pawn wanders past it"
     (let [[w0 pid] (world+pawn {:food 1.0} [0 0])

@@ -85,6 +85,8 @@
 (s/def ::work-to-chop (s/and int? pos?))                              ; harvest: ticks of chop labor to fell a tree
 (s/def ::standing?    boolean?)   ; render: join the y-sorted body pass (sim.render.zsort)
 (s/def ::nutrition    (s/and number? pos?))   ; food: share of a full stomach in one unit
+(s/def ::work-to-deconstruct (s/and int? pos?))   ; building: to take it down; absent = :work-to-build
+(s/def ::refund       (s/and number? #(<= 0.0 (double %) 1.0)))   ; building: share of its :cost given back then
 (s/def ::stack-limit  (s/and int? pos?))      ; item: most units on one cell
 (s/def ::category     keyword?)   ; item: resource-readout grouping (sim.readout); open, like ::kind
 (s/def ::label        string?)
@@ -104,7 +106,7 @@
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
                              :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::stack-limit
-                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::category
+                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
                                       ::growth-rate ::reproduce-chance ::reproduce-radius ::crowd-limit ::sprout-growth ::yield ::harvest-from ::work-to-chop]))
 
 ;; --- graphic defs: sprite selection as content (the render-side axis) ---

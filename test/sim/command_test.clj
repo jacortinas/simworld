@@ -5,6 +5,7 @@
    [clojure.test :refer [deftest is testing use-fixtures]]
    [sim.world    :as world]
    [sim.ui-state :as ui]
+   [sim.tools    :as tools]
    [sim.tile     :as tile]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
@@ -191,6 +192,19 @@
     (is (not (contains? b :blocks-path?)) "the ghost does not block paths until built"))
   (command/deconstruct-building! 3 3)
   (is (zero? (count (entity/buildings @world/world))) "deconstruct cancels the designation"))
+
+(deftest a-blueprint-goes-at-once-and-a-building-is-marked
+  (let [scene (fn [building]
+                (world/reset-world!)
+                (swap! world/world entity/add-entity building)
+                (command/deconstruct-building! 3 3)
+                [(map :deconstruct? (entity/buildings @world/world))
+                 (map (juxt :def :count) (entity/items @world/world))])]
+    (is (= [[] [[:wood 25]]] (scene (assoc (entity/make-blueprint :bed [3 3]) :delivered {:wood 25})))
+        "with all that was brought to it, as one stack")
+    (is (= [[true] []] (scene (entity/make-building [3 3]))))
+    ((:on-click (tools/tool :deconstruct)) 3 3 true)
+    (is (= [nil] (map :deconstruct? (entity/buildings @world/world))) "a shift-click takes the mark off")))
 
 (deftest door-span-clamps-a-drag-to-a-line
   (is (= [[2 5] [3 1]] (command/door-span [2 5] [4 5])) "horizontal drag -> n-wide line")

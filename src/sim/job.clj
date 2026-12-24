@@ -114,6 +114,22 @@
    :path         nil
    :path-index   0})
 
+(defn deconstruct
+  "A job to TAKE DOWN the finished building `building-id`, from the cell `stand` beside it.
+   The work done banks on the job, so somebody called away starts over; the building stands
+   until it is done, and then part of what it cost lies in its place. Stops when the
+   building is no longer marked."
+  [building-id stand]
+  {:type        :deconstruct
+   :state       :pending
+   :priority    :normal
+   :source      :auto-assigned
+   :building-id building-id
+   :stand       stand
+   :phase       :go-to-site    ; :go-to-site | :deconstruct
+   :path        nil
+   :path-index  0})
+
 (defn be-downed
   "The job an incapacitated pawn holds: lie in bed `bed-id`, or with nil where it fell,
    until sim.health's capacities recover (advance self-completes then). Minted by the
@@ -863,6 +879,41 @@
                         :building  (:def bp)
                         :at        (:pos bp)}]}
                 (mark-state-delta pawn :complete))))))))))
+
+(defmethod advance-delta :deconstruct
+  [world pawn]
+  (let [job (:job pawn)
+        pid (:id pawn)
+        b   (entity/entity world (:building-id job))]
+    (cond
+      (done? job)                  td/empty-delta
+      (not (:deconstruct? b))      (mark-state-delta pawn :failed)
+
+      (= :go-to-site (:phase job))
+      (let [[result d] (movement/walk-toward world pawn (:stand job))]
+        (case result
+          :arrived (td/cat-delta d (next-phase-delta pid :deconstruct))
+          :failed  (td/cat-delta d (mark-state-delta pawn :failed))
+          :walking (td/cat-delta d (mark-in-progress-delta pawn))))
+
+      :else
+      (let [{:keys [cost refund work-to-build work-to-deconstruct]
+             :or   {refund 0.5 work-to-build 1}} (defs/thing (:def b))
+            done (+ (double (:work-done job 0)) (skill/work-speed pawn :build))]
+        (td/cat-delta
+         (work-xp-delta pawn :build)
+         (if (< done (double (or work-to-deconstruct work-to-build)))
+           (td/delta [(td/assoc-in-op pid [:job :work-done] done)])
+           (let [luck (roll world pawn (:id b))
+                 back (update-vals cost #(whole (* (double refund) (double %)) luck))]
+             (td/cat-delta
+              {:ops (into [(td/remove-op (:id b))] (place-ops back (:pos b)))
+               :log [{:type     :job/deconstructed
+                      :pawn     pid
+                      :building (:def b)
+                      :refund   back
+                      :at       (:pos b)}]}
+              (mark-state-delta pawn :complete)))))))))
 
 (defmethod advance-delta :chop
   [world pawn]
