@@ -82,14 +82,12 @@
 
 (deftest carrying-somebody-is-slow
   (let [w     (ward [{:health no-legs} {}] [15 8])
-        [w _] (until w #(:move (:job (person % 1))) 2000)
-        cost  (fn [w p]
-                (let [p (assoc p :job {:type :go-to :path [(:pos p) (update (:pos p) 0 inc)] :path-index 0})]
-                  (->> (movement/walk-toward w p (update (:pos p) 0 inc))
-                       second :ops (some #(:cost (:value %))))))]
-    (is (= 15 (cost w (assoc (person w 1) :carrying nil))))
-    (is (= 25 (cost w (assoc (person w 1) :carrying (:id (person w 0))))) "60% of the speed")
-    (is (= 15 (cost w (assoc (person w 1) :carrying (:id (first (entity/items w)))))) "an armful is nothing")))
+        [w _] (until w #(:move (person % 1)) 2000)
+        ticks (fn [carrying] (movement/step-cost w (assoc (person w 1) :carrying carrying) [3 8] [4 8]))
+        about (fn [expected x] (< (Math/abs (- (double expected) (double x))) 0.01))]
+    (is (about 7.52 (ticks nil)))
+    (is (about 11.87 (ticks (:id (person w 0)))) "60% of the speed")
+    (is (about 7.52 (ticks (:id (first (entity/items w))))) "an armful is nothing")))
 
 (deftest a-bed-comes-before-the-bandage-but-only-if-there-is-one
   (let [hurt {:health (conj no-legs open-wound)}]

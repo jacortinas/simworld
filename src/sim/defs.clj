@@ -27,11 +27,8 @@
 ;; ---------------------------------------------------------------------------
 
 (s/def ::char      char?)
-;; >= 1.0, not merely positive: 1.0 is the move-cost baseline and the octile
-;; heuristic's per-step floor. Sub-1.0 ("faster than baseline") terrain would
-;; break A* consistency (sim.pathfinding) — allowing it must be a deliberate
-;; change (rescale the heuristic), not silent content. See sim.pathfinding.
-(s/def ::move-cost (s/and number? #(<= 1.0 (double %))))
+(s/def ::path-cost  (s/and number? #(<= 0.0 (double %))))   ; extra ticks to step into the cell, whoever walks
+(s/def ::avoid-cost ::path-cost)                            ; terrain: counted when planning a route, not when walking it
 (s/def ::passable? boolean?)
 (s/def ::weight    (s/and number? pos?))
 (s/def ::decay      (s/and number? #(<= 0.0 (double %) 1.0)))
@@ -51,8 +48,8 @@
 (s/def ::density        (s/and number? #(<= 0.0 (double %) 1.0)))   ; expected decals per cell
 (s/def ::graphics       (s/coll-of keyword? :kind vector? :min-count 1))
 (s/def ::clutter        (s/keys :req-un [::density ::graphics]))
-(s/def ::terrain-entry  (s/keys :req-un [::move-cost ::passable?]
-                                :opt-un [::char ::color ::graphic ::mine-work ::yield ::mine-floor ::opaque?
+(s/def ::terrain-entry  (s/keys :req-un [::passable?]
+                                :opt-un [::path-cost ::avoid-cost ::char ::color ::graphic ::mine-work ::yield ::mine-floor ::opaque?
                                          ::mottle? ::blend-priority ::clutter]))
 (s/def ::material-entry (s/keys :opt-un [::weight ::char]))
 (s/def ::seek-below-night ::seek-below)          ; rest: the threshold after dark
@@ -81,6 +78,7 @@
 (s/def ::sprout-growth    (s/and number? #(<= 0.0 (double %) 1.0)))    ; a new sapling's starting :growth
 (s/def ::yield        (s/map-of keyword? (s/and int? pos?)))           ; harvest: material-keyword -> unit count dropped
 (s/def ::work-to-chop (s/and int? pos?))                              ; harvest: ticks of chop labor to fell a tree
+(s/def ::gather-spot? boolean?)   ; building: people with nothing to do drift to it
 (s/def ::standing?    boolean?)   ; render: join the y-sorted body pass (sim.render.zsort)
 (s/def ::nutrition    (s/and number? pos?))   ; food: share of a full stomach in one unit
 (s/def ::category     keyword?)   ; item: resource-readout grouping (sim.readout); open, like ::kind
@@ -101,7 +99,7 @@
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
                              :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition
-                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::category
+                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::category
                                       ::growth-rate ::reproduce-chance ::reproduce-radius ::crowd-limit ::sprout-growth ::yield ::work-to-chop]))
 
 ;; --- graphic defs: sprite selection as content (the render-side axis) ---

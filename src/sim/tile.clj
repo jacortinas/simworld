@@ -1,7 +1,7 @@
 (ns sim.tile
   "Tile types and grid access helpers.
 
-   Terrain DEFS (move-cost / passable? / char) are content — they live in
+   Terrain DEFS (path-cost / passable? / char) are content: they live in
    sim.defs (resources/defs/terrain.edn), not here. This namespace owns the
    grid representation and thin lookup wrappers that delegate to sim.defs.
 
@@ -16,7 +16,7 @@
 
 ;; ---------------------------------------------------------------------------
 ;; Terrain lookups — delegate to the Def DB (sim.defs). The defs themselves
-;; (move-cost / passable? / char) are content in resources/defs/terrain.edn.
+;; (path-cost / passable? / char) are content in resources/defs/terrain.edn.
 ;; ---------------------------------------------------------------------------
 
 (defn terrain-info
@@ -37,9 +37,15 @@
   [terrain-key]
   (boolean (:opaque? (terrain-info terrain-key))))
 
-(defn move-cost
+(defn path-cost
+  "Extra ticks a step onto this terrain takes."
   ^double [terrain-key]
-  (double (:move-cost (terrain-info terrain-key))))
+  (double (:path-cost (terrain-info terrain-key) 0.0)))
+
+(defn avoid-cost
+  "What a route planner counts on top of path-cost: ground people would rather go round."
+  ^double [terrain-key]
+  (double (:avoid-cost (terrain-info terrain-key) 0.0)))
 
 (defn terrain-color
   "Base [r g b] render color for a terrain type (delegates to sim.defs)."

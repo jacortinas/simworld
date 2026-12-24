@@ -89,7 +89,7 @@
       (is (= :colonist (:def p)))
       (is (= :pawn (:kind p)))
       (is (= :never (:ticker-type p)))
-      (is (= 15 (:move-ticks p)))
+      (is (= 6.5217 (:move-ticks p)))
       (is (= {:food 1.0 :rest 1.0 :recreation 1.0} (:needs p)))
       (is (= [3 4] (:pos p)))
       (is (nil? (:id p)) "id is minted at add (mint-at-add), not at construction")))

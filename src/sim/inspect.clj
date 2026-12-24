@@ -54,12 +54,12 @@
 
 (defn- terrain-line
   "Concept line for a terrain keyword: '<Type> <speed>%' when passable, else
-   '<Type> (impassable)'. speed% = round(100 / move-cost)."
+   '<Type> (impassable)'. speed% is an ordinary colonist's, against a bare floor."
   [terrain-key]
-  (let [{:keys [passable? move-cost]} (tile/terrain-info terrain-key)
-        nm (str/capitalize (name terrain-key))]
-    (if passable?
-      (str nm " " (Math/round (/ 100.0 (double move-cost))) "%")
+  (let [ticks (double (:move-ticks (defs/thing :colonist)))
+        nm    (str/capitalize (name terrain-key))]
+    (if (tile/passable? terrain-key)
+      (str nm " " (Math/round (/ (* 100.0 ticks) (+ ticks (tile/path-cost terrain-key)))) "%")
       (str nm " (impassable)"))))
 
 (defn- entity-label

@@ -1,10 +1,11 @@
 ;; Terrain defs — loaded by sim.defs into (:terrain db). Content, not code.
-;; :move-cost is a traversal-cost multiplier (1.0 = baseline, higher = slower);
+;; :path-cost is the extra ticks a step onto it takes, whoever walks and however fast (none
+;; = 0, a smooth floor); all natural ground costs the same 1. :avoid-cost is what a route
+;; planner counts on top: people would rather go round, though walking it takes no longer.
 ;; :passable? false makes pathfinding refuse the tile; :char is legacy (terminal
-;; renderer only — sprites drive real rendering). :color is the [r g b] base
-;; (0-1 doubles) the terrain render layer stamps under the detail sprite — tune
-;; live with (reload-defs!). Values loosely model RimWorld's terrain modifiers
-;; (gravel ~87%, paved 100%); tune at will.
+;; renderer only; sprites drive real rendering). :color is the [r g b] base
+;; (0-1 doubles) the terrain render layer stamps under the detail sprite; tune
+;; live with (reload-defs!).
 ;;
 ;; GROUND DECORATION (sim.render.ground, all baked into the FBO terrain cache):
 ;; :mottle? adds a green pull to the low-frequency patch noise, so the terrain
@@ -18,16 +19,16 @@
 ;; per cell (a per-cell roll yields 0, 1 or 2), :graphics is the pool drawn from
 ;; uniformly, so repeating an id is how you weight it. Turn a field busy or bare
 ;; by editing :density alone.
-{:grass  {:char \. :move-cost 1.0  :passable? true  :color [0.40 0.52 0.30] :graphic :grass
+{:grass  {:char \. :path-cost 1 :passable? true  :color [0.40 0.52 0.30] :graphic :grass
           :mottle? true :blend-priority 30
           :clutter {:density 0.30
                     :graphics [:clutter/tuft :clutter/tuft :clutter/tuft :clutter/tuft
                                :clutter/bloom-white :clutter/bloom-yellow :clutter/bloom-pink]}}
- :dirt   {:char \, :move-cost 1.15 :passable? true  :color [0.50 0.41 0.30] :graphic :dirt
+ :dirt   {:char \, :path-cost 1 :passable? true  :color [0.50 0.41 0.30] :graphic :dirt
           :blend-priority 10
           :clutter {:density 0.10
                     :graphics [:clutter/pebble]}}
- :gravel {:char \: :move-cost 1.30 :passable? true  :color [0.53 0.52 0.49] :graphic :gravel
+ :gravel {:char \: :path-cost 1 :passable? true  :color [0.53 0.52 0.49] :graphic :gravel
           :blend-priority 20}
  ;; :stone is mountain rock: impassable, MINEABLE, and OPAQUE. :mine-work is ticks
  ;; of mining labor to break it; :yield is the stone stack it drops; :mine-floor is
@@ -36,8 +37,8 @@
  ;; until mining exposes it. Distinct from :passable? false (a player :wall is
  ;; impassable but NOT opaque). These are read at job time (sim.job :mine), like a
  ;; thing-def's :cost/:work-to-build.
- :stone  {:char \# :move-cost 1.0  :passable? false :opaque? true :color [0.42 0.40 0.40]
+ :stone  {:char \# :passable? false :opaque? true :color [0.42 0.40 0.40]
           :mine-work 100 :yield {:stone 10} :mine-floor :gravel}
- :water  {:char \~ :move-cost 2.5  :passable? true  :color [0.25 0.43 0.56] :graphic :water
+ :water  {:char \~ :path-cost 15 :avoid-cost 90 :passable? true  :color [0.25 0.43 0.56] :graphic :water
           :blend-priority 0}
- :wall   {:char \# :move-cost 1.0  :passable? false :color [0.30 0.30 0.32] :graphic :wall}}
+ :wall   {:char \# :passable? false :color [0.30 0.30 0.32] :graphic :wall}}

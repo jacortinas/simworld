@@ -13,7 +13,7 @@
 (deftest terrain-lookup-returns-entry
   (testing "a known terrain resolves to its def"
     (let [g (defs/terrain :grass)]
-      (is (= 1.0 (:move-cost g)))
+      (is (= 1 (:path-cost g)))
       (is (true? (:passable? g)))))
   (testing "impassable terrain reports passable? false"
     (is (false? (:passable? (defs/terrain :wall))))))
@@ -46,7 +46,7 @@
   (testing "a terrain entry with a non-boolean :passable? throws a useful message"
     (is (thrown-with-msg?
          clojure.lang.ExceptionInfo #"(?i)passable"
-         (defs/load-sources! {:terrain [{:grass {:move-cost 1.0 :passable? "yes"}}]}))))
+         (defs/load-sources! {:terrain [{:grass {:passable? "yes"}}]}))))
   (testing "a need entry with an out-of-range :decay throws"
     (is (thrown-with-msg?
          clojure.lang.ExceptionInfo #"(?i)decay"
@@ -79,19 +79,18 @@
   (testing "an unknown terrain falls back to grass's color (terrain falls back to grass)"
     (is (= (defs/terrain-color :grass) (defs/terrain-color :no-such-terrain)))))
 
-(deftest load-rejects-sub-baseline-move-cost
-  (testing "a terrain move-cost below 1.0 fails validation — the octile heuristic
-            floor (sim.pathfinding): faster-than-baseline terrain would break A*
-            consistency, so it must be a deliberate change here, not silent content"
+(deftest load-rejects-a-negative-path-cost
+  (testing "ground can only slow a walker down: a step that cost less than none would break
+            the route planner"
     (is (thrown-with-msg?
-         clojure.lang.ExceptionInfo #"(?i)move-cost"
-         (defs/load-sources! {:terrain [{:road {:move-cost 0.5 :passable? true}}]})))))
+         clojure.lang.ExceptionInfo #"(?i)path-cost"
+         (defs/load-sources! {:terrain [{:road {:path-cost -1 :passable? true}}]})))))
 
 (deftest load-rejects-out-of-range-color
   (testing "a terrain :color component above 1.0 fails validation"
     (is (thrown-with-msg?
          clojure.lang.ExceptionInfo #"(?i)color"
-         (defs/load-sources! {:terrain [{:grass {:move-cost 1.0 :passable? true
+         (defs/load-sources! {:terrain [{:grass {:passable? true
                                                  :color [2.0 0.0 0.0]}}]})))))
 
 (deftest thing-lookup-returns-construction-template
@@ -99,7 +98,7 @@
     (let [c (defs/thing :colonist)]
       (is (= :pawn (:kind c)))
       (is (= :never (:ticker-type c)))
-      (is (= 15 (:move-ticks c)))
+      (is (= 6.5217 (:move-ticks c)))
       (is (= {:food 1.0 :rest 1.0 :recreation 1.0} (:needs c)))))
   (testing "an item thing-def references its material orthogonally"
     (is (= :item (:kind (defs/thing :wood))))

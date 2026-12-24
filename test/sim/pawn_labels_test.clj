@@ -36,7 +36,7 @@
 (deftest anchor-follows-the-glide
   (testing "a pawn halfway into a move anchors halfway between cells"
     (let [pawn {:pos [3 3]
-                :job {:move {:from [2 3] :to [3 3] :elapsed 5 :cost 10}}}
+                :move {:from [2 3] :to [3 3] :elapsed 5 :cost 10}}
           [ax _] (labels/label-anchor pawn 32 10)]
       (is (= 96.0 ax) "x = lerp(64, 96, 0.5) + 16 = 96"))))
 

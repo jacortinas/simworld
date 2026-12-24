@@ -5,8 +5,8 @@
    live in a tiny registry; the offset SOURCES are code that reads the pawn (its
    traits today, its health capacities + apparel in later phases) via sim.defs.
 
-   Two consumers today: :move-speed feeds sim.movement (effective move-ticks =
-   base-move-ticks / move-speed, so a higher speed crosses a cell in fewer ticks)
+   Two consumers today: :move-speed feeds sim.movement (the walker's own part of a step
+   takes :move-ticks / move-speed, so a higher speed crosses a cell in fewer ticks)
    and :work-speed-global feeds construction. Grow the registry only as a stat
    gains a real consumer, the value-per-cost rule: do not pre-build a stat nothing
    reads.

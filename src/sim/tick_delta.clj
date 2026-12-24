@@ -87,12 +87,6 @@
   {:ops (into [] (mapcat :ops) deltas)
    :log (into [] (mapcat :log) deltas)})
 
-(defn prepend-op
-  "Prepend `op` to delta `d`'s ops (used by the movement roll branch to force the
-   completed-segment :move clear ahead of whatever the next step proposes)."
-  [d op]
-  (update d :ops #(into [op] %)))
-
 ;; ---------------------------------------------------------------------------
 ;; Application.
 ;; ---------------------------------------------------------------------------
