@@ -46,13 +46,14 @@
 
 (defn- need-loss
   "What `pawn` loses of need `k`, now at `level`, in one rare tick. The rate is content
-   (resources/defs/needs.edn). Nobody tires asleep, and boredom also waits out a mental
-   break."
+   (resources/defs/needs.edn); the malnourished get hungry faster. Nobody tires asleep, and
+   boredom also waits out a mental break."
   ^double [pawn k level]
   (if (or (and (= :rest k) (rest/asleep? pawn))
           (and (= :recreation k) (or (rest/asleep? pawn) (:mental-state pawn))))
     0.0
-    (defs/need-decay k level)))
+    (cond-> (defs/need-decay k level)
+      (= :food k) (* (health/hunger-factor pawn)))))
 
 (defn- decay-needs-map
   "`pawn`'s `needs` after one more rare tick. Pure needs-map -> needs-map."
@@ -230,7 +231,7 @@
                     (<= (+ (* dx dx) (* dy dy)) (* sees-to sees-to)))))))
 
 (defmethod events/handle :pawn-died
-  [world {:keys [pawn-id name at]}]
+  [world {:keys [name at cause]}]
   ;; Colony-wide grief: every remaining colonist remembers it, those who saw it worse
   ;; than those who heard. Registered HERE (not in sim.health) so health stays below sim.mood
   ;; in the require graph; Phase 4's social fallout becomes another consumer of
@@ -242,7 +243,8 @@
                                       (if (witnessed? p at) :witnessed-death :colonist-died)))
               world
               (entity/pawns world))
-      (letters/post {:def :colonist-died :subject name})))
+      (letters/post {:def     (if (= :malnutrition cause) :colonist-starved :colonist-died)
+                     :subject name})))
 
 (defn deteriorate-system
   "Long-band system that WOULD deteriorate the due :item entities. Deliberately

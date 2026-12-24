@@ -41,6 +41,12 @@
                              [0.11 :ravenous -0.12] [0.01 :ravenous -0.12] [0.0 :starving -0.20]]]
         (is (= (if id #{id} #{}) (ids (pawn :needs {:food food}))) (str "food " food))
         (is (near? hit (offset {:food food})) (str "food " food))))
+    (testing "with nothing left in them it is malnutrition that goes on weighing more"
+      (doseq [[m hit] [[0.0 -0.20] [0.19 -0.20] [0.2 -0.26] [0.4 -0.32] [0.6 -0.38] [0.8 -0.44]]]
+        (let [p (pawn :needs {:food 0.0} :malnutrition m)]
+          (is (= [:starving] (remove #{:expectations} (map :id (mood/active-thoughts w p)))) (str m))
+          (is (near? (max 0.0 (+ 0.62 hit)) (mood/target w p)) (str m))))
+      (is (= #{} (ids (pawn :needs {:food 0.9} :malnutrition 0.7))) "and none of it once they have eaten"))
     (doseq [[rest id hit] [[0.28 nil 0.0] [0.27 :drowsy -0.06] [0.13 :tired -0.12]
                            [0.01 :tired -0.12] [0.0 :exhausted -0.18]]]
       (is (= (if id #{id} #{}) (ids (pawn :needs {:rest rest}))) (str "rest " rest))

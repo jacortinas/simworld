@@ -111,6 +111,14 @@
     (is (some? (alert-by starving :starving)) "nothing left in them")
     (is (nil? (alert-by hungry :starving))    "ravenous is bad, but not an alert")))
 
+(deftest whoever-is-about-to-starve-comes-first
+  (let [thin   (fn [name m food] (pawn name {:malnutrition m :needs {:food food}}))
+        w      (with-entities [(thin "Ana" 0.1 0.0) (thin "Bo" 0.6 0.0) (thin "Cy" 0.7 0.5) (food 40)])
+        a      (alert-by w :starving)
+        [_ bo] (entity/pawns w)]
+    (is (= ["Starving to death: Bo" 1 (:id bo)] ((juxt :label :count :pawn-id) a))
+        "not Ana, who has days, nor Cy, who has eaten")))
+
 ;; --- no doctor -------------------------------------------------------------
 
 (deftest no-doctor-does-not-fire-for-a-default-colony

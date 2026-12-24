@@ -121,7 +121,7 @@
            (when tended? " (tended)")))))
 
 (defn health-rows
-  "Capacity meters + blood + pain, then one line per hediff. A pristine pawn
+  "Capacity meters + blood + pain + malnutrition, then one line per hediff. A pristine pawn
    reads 'No injuries'; DOWNED headlines the tab when capacities are under the
    act thresholds (the elastic-failure banner)."
   [_world pawn]
@@ -136,6 +136,10 @@
       (let [p (health/pain pawn)]
         (when (pos? p) [(assoc (bar (str "Pain " (long (Math/round (* 100.0 p))) "%") p)
                                :type :bad-bar)]))
+      (when-let [{:keys [label]} (health/malnutrition-effects pawn)]
+        (let [m (health/malnutrition pawn)]
+          [(assoc (bar (str "Malnutrition " (long (Math/round (* 100.0 m))) "%, " label) m)
+                  :type :bad-bar)]))
       (when (seq (:health pawn))
         (cons (header "Injuries") (map #(note (hediff-line %)) (:health pawn))))))))
 

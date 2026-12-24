@@ -73,6 +73,11 @@
     (is (contains? (lines gone) "Missing left leg (fresh)"))
     (is (contains? (lines (assoc gone :tended? true)) "Missing left leg"))))
 
+(deftest the-health-tab-says-how-far-hunger-has-gone
+  (let [rows (detail/health-rows nil {:malnutrition 0.43})]
+    (is (some #{{:type :bad-bar :label "Malnutrition 43%, moderate" :frac 0.43}} rows))
+    (is (not-any? #(= "Injuries" (:s %)) rows))))
+
 (deftest rows-dispatches-by-tab-id
   (let [pawn {:kind :pawn :name "X" :needs {:food 0.9}}]
     (is (= (detail/bio-rows   nil pawn) (detail/rows nil pawn :bio)))

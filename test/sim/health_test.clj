@@ -356,6 +356,63 @@
 (deftest a-starving-body-does-not-heal
   (is (about? 0 (healed-in-a-day {:needs {:food 0.0} :health [(wound :cut :torso 10 :tended? true)]}))))
 
+;; --- hunger ---------------------------------------------------------------
+
+(def ^:private empty-stomach {:needs {:food 0.0 :rest 1.0}})
+
+(deftest hunger-wastes-people-each-at-their-own-pace
+  (let [wasted (fn [w] (health/malnutrition (patient w)))
+        days   (for [seed (range 20)]
+                 (after-days (assoc (hurt empty-stomach) :rng-seed seed) 1))]
+    (testing "0.453 a day, for some a fifth more and for some a fifth less"
+      (is (every? #(<= 0.362 (wasted %) 0.544) days))
+      (is (< 0.1 (- (apply max (map wasted days)) (apply min (map wasted days))))))
+    (testing "and a day with food makes up for one without"
+      (let [fed (after-days (entity/update-entity (first days) (:id (patient (first days)))
+                                                  assoc-in [:needs :food] 1.0)
+                            1.01)]
+        (is (not (contains? (patient fed) :malnutrition)))
+        (is (not (health/impaired? (patient fed))))))))
+
+(deftest the-malnourished-grow-faint-and-then-fall
+  (let [awake #(health/capacity % :consciousness)]
+    (is (= [0.95 0.95 0.9 0.8 0.7 0.1]
+           (map #(awake {:malnutrition %}) [0.01 0.19 0.2 0.4 0.6 0.8])))
+    (is (= [false true] (map #(health/downed? {:malnutrition %}) [0.79 0.8])))
+    (testing "with blood loss on top they are out cold, and no worse"
+      (is (= [0.1 0.1 0.1] (map #(awake {:malnutrition % :blood 0.35}) [0.0 0.3 0.9])))
+      (is (= 0.1 (awake {:malnutrition 0.9 :blood 0.5}))))
+    (testing "but hunger can be the last straw"
+      (let [hurt {:blood 0.5 :health [(wound :cut :brain 4)]}]
+        (is (not (health/dead? hurt)))
+        (is (health/dead? (assoc hurt :malnutrition 0.7)))))))
+
+(deftest malnutrition-is-not-a-wound
+  (let [p {:malnutrition 0.5}]
+    (is (not (health/wounded? p)))
+    (is (not (health/needs-tending? p))))
+  (is (about? 8 (healed-in-a-day {:malnutrition 0.7 :health [(wound :bruise :torso 30)]}))
+      "somebody who eats again heals, however thin they are"))
+
+(deftest a-wasted-body-asks-for-more-food
+  (let [eaten (fn [m] (- 1.0 (get-in (patient (nth (iterate simulation/tick
+                                                            (hurt {:malnutrition m :needs {:food 1.0 :rest 1.0}}))
+                                                   calendar/ticks-per-hour))
+                                     [:needs :food])))]
+    (is (near? 1.5 (/ (eaten 0.1) (eaten 0.0))))
+    (is (near? 1.6 (/ (eaten 0.9) (eaten 0.0))))))
+
+(deftest nobody-lives-three-days-on-an-empty-stomach
+  (let [w0    (assoc (hurt empty-stomach) :storyteller {:def :nobody})
+        until (fn [w done?] (first (filter done? (take (* 3 calendar/ticks-per-day) (iterate simulation/tick w)))))
+        days  (fn [w] (/ (double (- (:clock w) (:clock w0))) calendar/ticks-per-day))
+        down  (until w0 #(health/downed? (patient %)))
+        dead  (until down #(nil? (patient %)))]
+    (is (< 1.84 (days dead) 2.76))
+    (is (about? 0.8 (/ (days down) (days dead))) "down for the last fifth of it")
+    (is (= ["Corpse of W"] (keep :name (entity/items dead))))
+    (is (some #{:colonist-starved} (map :def (:letters (simulation/tick dead)))))))
+
 (deftest blood-comes-back-in-three-days-once-the-bleeding-is-slight
   (let [blood (fn [w] (health/blood (patient w)))]
     (is (about? 5/6 (blood (after-days (hurt {:blood 0.5}) 1))))
