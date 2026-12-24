@@ -4,8 +4,8 @@
 
    The sim.detail pattern, one level up: a DATA registry of DETECTORS, each a
    pure (world, pawns) -> alert-or-nil, and one dispatcher that runs them in
-   order. sim.ui.alert-stack is the dumb GL interpreter. Nothing here reads GL,
-   ui-state or the clock, so the whole thing is headless-tested.
+   order. sim.ui.alert-stack is the dumb GL interpreter. Nothing here reads GL or
+   ui-state, so the whole thing is headless-tested.
 
    An alert:
      {:id kw :severity :critical|:warn|:note :label s :count n :pawn-id id :tab kw}
@@ -35,19 +35,23 @@
   (:require
    [sim.entity :as entity]
    [sim.health :as health]
+   [sim.job    :as job]
    [sim.mental :as mental]
    [sim.mood   :as mood]
    [sim.research :as research]
-   [sim.think  :as think]))
+   [sim.think  :as think]
+   [sim.zone   :as zone]))
 
 (set! *warn-on-reflection* true)
 
 (def ^:const low-food-per-colonist
-  "Food units per colonist under which the low-food alert fires. Roughly a day
-   and a half of meals at the current :food decay. The one judgement call in this
-   ns rather than a value derived from something else; it moves into needs.edn
-   only if it earns a second consumer."
+  "Full stomachs in storage per colonist under which the low-food alert fires: two and a
+   half days of eating."
   4)
+
+(def ^:const low-food-silent
+  "Ticks a new colony gets to lay in food before the alert may fire: two and a half days."
+  75000)
 
 ;; --- helpers ---------------------------------------------------------------
 
@@ -143,29 +147,26 @@
              #(str (pawn-name %) ": " (mental/break-label %))
              #(str % " colonists are breaking")))
 
-(defn food-stock
-  "Total GROUNDED food units in the colony. Counts a stack's :count (not one per
-   entity), and skips carried food (:pos nil), which is about to be eaten rather
-   than stock on hand."
-  ^long [world]
-  (reduce (fn [^long acc item]
-            (if (and (:pos item) (= :food (:material item)))
-              (+ acc (long (:count item 1)))
-              acc))
-          0
-          (entity/items world)))
+(defn stored-food
+  "The stacks of food lying in a stockpile. Food elsewhere on the map is not laid in: it
+   may be anywhere, and the player should be told to bring it home."
+  [world]
+  (let [stored? (zone/stockpile-cells world)]
+    (filter #(and (= :food (:material %)) (stored? (:pos %))) (entity/items world))))
 
 (defn low-food-alert
-  "Food stock under low-food-per-colonist per living colonist. Reports both
-   numbers, because 'low food' with no scale tells the player nothing."
+  "Too little food in storage for the living colonists. It says how many meals there are,
+   because 'low food' with no scale tells the player nothing."
   [world pawns]
-  (let [colonists (count (living pawns))
-        want      (* colonists (long low-food-per-colonist))
-        have      (food-stock world)]
-    (when (and (pos? colonists) (< have want))
-      {:count   1
-       :pawn-id nil
-       :label   (str "Low food (" have " of " want ")")})))
+  (let [colonists (count (living pawns))]
+    (when (and (pos? colonists) (>= (long (:clock world 0)) (long low-food-silent)))
+      (let [food  (stored-food world)
+            meals (fn [f] (long (:count f 1)))
+            fills (transduce (map #(* (meals %) (job/nutrition %))) + 0.0 food)]
+        (when (< fills (* colonists (long low-food-per-colonist)))
+          {:count   1
+           :pawn-id nil
+           :label   (str "Low food (" (transduce (map meals) + 0 food) " meals stored)")})))))
 
 ;; --- registry (DATA) -------------------------------------------------------
 

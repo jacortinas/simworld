@@ -8,7 +8,8 @@
    [sim.alerts   :as alerts]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
-   [sim.world    :as world]))
+   [sim.world    :as world]
+   [sim.zone     :as zone]))
 
 (use-fixtures :each (fn [t] (defs/load!) (t)))
 
@@ -142,23 +143,27 @@
 
 ;; --- low food --------------------------------------------------------------
 
-(deftest low-food-compares-stock-against-colonist-count
-  (let [w (with-entities [(pawn "Ana") (pawn "Bo") (pawn "Cy") (food 6)])
+(defn- settled
+  "A colony old enough to have laid in food, with a stockpile where `food` lies."
+  [ents]
+  (-> (with-entities ents)
+      (assoc :clock alerts/low-food-silent)
+      (zone/add-stockpile [1 1] [1 1])))
+
+(deftest low-food-compares-storage-against-colonist-count
+  (let [w (settled [(pawn "Ana") (pawn "Bo") (pawn "Cy") (food 6)])
         a (alert-by w :low-food)]
-    (is (some? a) "3 colonists want 12, only 6 on hand")
-    (is (= "Low food (6 of 12)" (:label a)))))
+    (is (= "Low food (6 meals stored)" (:label a)))
+    (is (nil? (alert-by (assoc w :clock 0) :low-food)) "a new colony gets time to settle in")))
 
-(deftest low-food-counts-stack-size-not-entity-count
-  (testing "the :count vs entity-count trap: one stack of 20 is 20 units"
-    (let [w (with-entities [(pawn "Ana") (food 20)])]
-      (is (nil? (alert-by w :low-food)))
-      (is (= 20 (alerts/food-stock w))))))
+(deftest low-food-counts-what-fills-a-stomach
+  (testing "one stack of 5 is 5 meals, and a meal fills 0.9 of a stomach"
+    (is (nil? (alert-by (settled [(pawn "Ana") (assoc (food 5) :def :food)]) :low-food)))
+    (is (some? (alert-by (settled [(pawn "Ana") (assoc (food 4) :def :food)]) :low-food)))))
 
-(deftest carried-food-is-not-stock
-  (let [w (with-entities [(pawn "Ana")
-                          (assoc (food 20) :pos nil)])]
-    (is (= 0 (alerts/food-stock w)) "food with no :pos is carried, about to be eaten")
-    (is (some? (alert-by w :low-food)))))
+(deftest food-lying-about-is-not-in-storage
+  (doseq [pos [nil [2 2]]]
+    (is (some? (alert-by (settled [(pawn "Ana") (assoc (food 20) :pos pos)]) :low-food)) pos)))
 
 ;; --- ordering --------------------------------------------------------------
 
