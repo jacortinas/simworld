@@ -97,12 +97,17 @@
              #(str % " colonists need treatment")))
 
 (defn starving-alert
-  "Starvation, defined by sim.mood's situational detector and nowhere else."
+  "Starvation, defined by sim.mood's situational detector and nowhere else. Once it is about
+   to kill somebody, the alert is about them alone, so that a click leads there."
   [world pawns]
-  (aggregate (living pawns)
-             (fn [p] (boolean (some #(= :starving (:id %)) (mood/active-thoughts world p))))
-             #(str "Starving: " (pawn-name %))
-             #(str % " colonists starving")))
+  (let [pawns (living pawns)]
+    (or (aggregate pawns health/starving-to-death?
+                   #(str "Starving to death: " (pawn-name %))
+                   #(str % " colonists starving to death"))
+        (aggregate pawns
+                   (fn [p] (boolean (some #(= :starving (:id %)) (mood/active-thoughts world p))))
+                   #(str "Starving: " (pawn-name %))
+                   #(str % " colonists starving")))))
 
 (defn exhausted-alert
   "Colonists about to drop, or who just did, defined by sim.mood's detector."
