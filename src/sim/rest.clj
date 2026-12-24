@@ -113,7 +113,7 @@
   [world {:keys [id]}]
   (-> world
       (entity/drop-carried id)
-      (entity/update-entity id assoc :job nil)
+      (entity/update-entity id assoc :job nil :idle-until nil)
       (research/count-deed :exhausted id)
       (log/append {:type :rest/ran-out :pawn id})))
 

@@ -13,6 +13,7 @@
    [sim.entity      :as entity]
    [sim.health      :as health]
    [sim.job         :as job]
+   [sim.pathgrid    :as pathgrid]
    [sim.regions     :as regions]
    [sim.research    :as research]
    [sim.reservation :as reservation]
@@ -65,20 +66,34 @@
   "The view of `world` shared by every giver across one deliberation PASS:
      :claims    target -> claiming pawn-id (sim.reservation/claims)
      :patients  delay of the hurt who are off their feet, ascending by id
-   Both cost O(pawns) to build, so a pass over many idle pawns builds ONE context
-   and calls `note-assigned` after each assignment. Assignment writes only a pawn's
-   :job (and the log), so :claims is the only part it can change; :patients holds
-   for the whole pass."
+     :marked    delay of the trees to fell, ascending by id
+     :taken     delay of cell -> how many pawns stand there or are on their way to it
+     :new-goals where the pawns assigned during the pass are going
+     :people, :gather-spots, :walls  delays of what an idle pawn keeps close to
+   All cost O(pawns), O(trees) or O(buildings) to build, so a pass over many idle pawns
+   builds ONE context and calls `note-assigned` after each assignment. Assignment writes
+   only a pawn's :job (and the log), so :claims and :new-goals are the only parts it can
+   change; the rest holds for the whole pass."
   [world]
-  {:claims   (reservation/claims world)
-   :patients (delay (filterv #(and (:pos %) (health/impaired? %) (health/lying? %))
-                             (entity/pawns world)))})
+  {:claims       (reservation/claims world)
+   :patients     (delay (filterv #(and (:pos %) (health/impaired? %) (health/lying? %))
+                                 (entity/pawns world)))
+   :marked       (delay (filterv :chop? (entity/trees world)))
+   :taken        (delay (frequencies (map #(or (peek (:path (:job %))) (:pos %))
+                                          (entity/pawns world))))
+   :new-goals    #{}
+   :people       (delay (vec (entity/pawns world)))
+   :gather-spots (delay (filterv #(and (entity/built? %) (:gather-spot? (defs/thing (:def %))))
+                                 (entity/buildings world)))
+   :walls        (delay (filterv :blocks-path? (entity/buildings world)))})
 
 (defn note-assigned
   "Fold `pawn`'s just-assigned job into `ctx`, so the next pawn in the pass sees
-   the new claim. Pass the pawn as it is AFTER the assignment."
+   the new claim and the new goal. Pass the pawn as it is AFTER the assignment."
   [ctx pawn]
-  (update ctx :claims reservation/claim pawn))
+  (let [goal (peek (:path (:job pawn)))]
+    (cond-> (update ctx :claims reservation/claim pawn)
+      goal (update :new-goals conj goal))))
 
 (defn- manhattan ^long [[ax ay] [bx by]]
   (+ (Math/abs (- (long ax) (long bx)))
@@ -197,6 +212,18 @@
                      c)))
          distinct)))
 
+(defn- nearest-stand
+  "Of `cells`, all beside some job, the one for this pawn to do it from: a cell they can
+   reach, one to stand on before one with a tree or furniture in the way, then by `rank`
+   (lower is better), then the nearest. nil when they can reach none."
+  ([world pawn cells] (nearest-stand world pawn cells (constantly 0)))
+  ([world pawn cells rank]
+   (let [pos (:pos pawn)]
+     (->> cells
+          (filter #(regions/reachable? world pos %))
+          (sort-by (juxt #(if (pathgrid/standable? world %) 0 1) rank #(manhattan pos %) identity))
+          first))))
+
 (defn- give-construct
   "Among READY blueprints (material bill fully delivered) this pawn can reserve,
    pick the nearest and mint a :construct job that stands at the nearest passable
@@ -215,10 +242,7 @@
         ;; un-standable ready ghost would mask every buildable site nearer to it,
         ;; and a doomed construct would walk-fail then re-pick the same site forever.
         candidates (keep (fn [b]
-                           (when-let [stand (->> (adjacent-stand-cells world b)
-                                                 (filter #(regions/reachable? world pos %))
-                                                 (sort-by (juxt #(manhattan pos %) identity))
-                                                 first)]
+                           (when-let [stand (nearest-stand world pawn (adjacent-stand-cells world b))]
                              [b stand]))
                          ready)]
     (when (seq candidates)
@@ -234,9 +258,8 @@
   [world pawn ctx]
   (let [pos    (:pos pawn)
         claims (:claims ctx)
-        marked (->> (entity/trees world)
-                    (filter #(and (:chop? %)
-                                  (reservation/reservable? claims (:id %) (:id pawn))
+        marked (->> @(:marked ctx)
+                    (filter #(and (reservation/reservable? claims (:id %) (:id pawn))
                                   (regions/reachable? world pos (:pos %)))))]
     (when (seq marked)
       (let [target (first (sort-by (juxt #(manhattan pos (:pos %)) :id) marked))]
@@ -269,10 +292,7 @@
                     (filter #(and (= :stone (tile/tile-at grid (first %) (second %)))
                                   (reservation/reservable? claims % (:id pawn)))))
         candidates (keep (fn [cell]
-                           (when-let [stand (->> (adjacent-passable world cell)
-                                                 (filter #(regions/reachable? world pos %))
-                                                 (sort-by (juxt #(manhattan pos %) identity))
-                                                 first)]
+                           (when-let [stand (nearest-stand world pawn (adjacent-passable world cell))]
                              [cell stand]))
                          cells)]
     (when (seq candidates)
@@ -311,37 +331,101 @@
         (when (seq cells)
           (job/remove-roof (first (sort-by (fn [c] [(manhattan pos c) c]) cells))))))))
 
-(def ^:const ^:private wander-radius 5)
+;; ---------------------------------------------------------------------------
+;; Strolling. Somebody with nothing to do walks a little way, stands about, and walks
+;; again, always around the colony. Every choice is a seeded draw from (world seed, tick,
+;; pawn id), so it varies across pawns and ticks WITHOUT coupling to entity iteration
+;; order (see sim.rng).
+;; ---------------------------------------------------------------------------
 
-(defn- wander-target
-  "A passable cell within wander-radius of the pawn, or nil if boxed in. Seeded
-   deterministically from (world :rng-seed, tick, pawn id): the choice is a pure
-   function of (world, pawn) — same inputs pick the same cell, and it varies
-   across pawns and across ticks WITHOUT coupling to entity iteration order
-   (the determinism the parallel-job path needs; see sim.rng)."
+(def ^:const ^:private stroll-radius 7)
+
+(def ^:private stroll-offsets
+  "[dx dy] of every cell within stroll-radius."
+  (vec (for [dy (range (- stroll-radius) (inc stroll-radius))
+             dx (range (- stroll-radius) (inc stroll-radius))
+             :when (<= (+ (* dx dx) (* dy dy)) (* stroll-radius stroll-radius))]
+         [dx dy])))
+
+(def ^:const ^:private wall-near
+  "A wall within this many cells is as good as any other to stroll around."
+  35)
+
+(def ^:const ^:private too-rough
+  "Nobody ends a stroll on a cell that a route planner counts more than this for."
+  10.0)
+
+(def ^:private stroll-salt {:spot 7001 :wall 7002 :side 7003 :person 7004 :cell 7005 :pause 7006})
+
+(defn- draws
+  "`n` seeded picks from the vector `v`, lazily; nothing from an empty one."
+  [world pawn salt n v]
+  (when (seq v)
+    (let [seed (rng/derive-seed (:rng-seed world 0) (:clock world 0) (:id pawn) (stroll-salt salt))]
+      (->> (iterate (fn [[_ state]] (rng/pick state v)) (rng/pick seed v))
+           (map first)
+           (take n)))))
+
+(defn- shift [[x y] [dx dy]]
+  [(+ (long x) (long dx)) (+ (long y) (long dy))])
+
+(def ^:private around
+  (vec (for [dy [-1 0 1] dx [-1 0 1] :when (not= 0 dx dy)] [dx dy])))
+
+(defn- colony-spot
+  "Somewhere in the colony for `pawn` to stroll around: a gathering spot; with none, beside
+   a wall, one nearby if possible; with none of those either, a colonist, who may be
+   themselves."
+  [world pawn ctx]
+  (let [pos       (:pos pawn)
+        reach?    #(regions/reachable? world pos %)
+        near?     (fn [[x y]] (let [[px py] pos
+                                    dx (- (long x) (long px))
+                                    dy (- (long y) (long py))]
+                                (<= (+ (* dx dx) (* dy dy)) (* wall-near wall-near))))
+        by-walls  (->> (map (fn [wall side] (shift (:pos wall) side))
+                            (draws world pawn :wall 40 @(:walls ctx))
+                            (draws world pawn :side 40 around))
+                       (filter #(and (pathgrid/standable? world %) (reach? %))))
+        reachable #(->> % (map :pos) (filter reach?) first)]
+    (or (reachable (draws world pawn :spot 20 @(:gather-spots ctx)))
+        (first (filter near? by-walls))
+        (first by-walls)
+        (reachable (draws world pawn :person 20 @(:people ctx)))
+        pos)))
+
+(defn- stroll-goal
+  "A cell near a colony-spot to stroll to: easy ground to stop on, that nobody else has
+   taken. Failing that, any they can reach but a doorway, or nil."
+  [world pawn ctx]
+  (let [spot  (colony-spot world pawn ctx)
+        cells (->> (draws world pawn :cell 35 stroll-offsets)
+                   (map #(shift spot %))
+                   (filter #(and (regions/reachable? world (:pos pawn) %)
+                                 (not (pathgrid/portal? (pathgrid/for-world world) (first %) (second %))))))
+        free? #(not (or (contains? @(:taken ctx) %) (contains? (:new-goals ctx) %)))
+        easy? #(and (pathgrid/standable? world %) (<= (pathgrid/plan-cost world %) too-rough))]
+    (or (first (filter #(and (easy? %) (free? %)) cells))
+        (first (filter free? cells))
+        (first cells))))
+
+(defn stroll-pause
+  "The tick until which `pawn` stands about after a stroll."
   [world pawn]
-  (let [{:keys [width height] :as grid} (:grid world)
-        [x y]  (:pos pawn)
-        cells  (for [dx (range (- wander-radius) (inc wander-radius))
-                     dy (range (- wander-radius) (inc wander-radius))
-                     :let  [nx (+ (long x) dx) ny (+ (long y) dy)]
-                     :when (and (not (and (zero? dx) (zero? dy)))
-                                (tile/in-bounds? width height nx ny)
-                                (tile/passable? (tile/tile-at grid nx ny)))]
-                 [nx ny])
-        seed   (rng/derive-seed (:rng-seed world 0) (:clock world 0) (:id pawn))]
-    (first (rng/pick seed cells))))
+  (+ (long (:clock world 0))
+     (long (first (draws world pawn :pause 1 (vec (range 62 101)))))))
 
 (defn- give-wander
-  "Mint a go-to job to a random nearby passable cell (the aimless fallback)."
-  [world pawn _ctx]
-  (when-let [c (wander-target world pawn)]
-    (job/go-to c)))
+  "Nothing to do: a stroll. nil right after one, which makes them stand about for a while,
+   unless somebody else stands on the same cell."
+  [world pawn ctx]
+  (when (or (not (:strolled? pawn))
+            (< 1 (long (get @(:taken ctx) (:pos pawn) 0))))
+    (some-> (stroll-goal world pawn ctx) job/stroll)))
 
 (defn- give-mental-break
-  "Behavior while in a mental break: wander aimlessly (refusing work and eating).
-   Reuses the wander target picker; the reflex re-fires it each time the previous
-   wander completes, so a breaking pawn loiters until sim.mental ends the break."
+  "Behavior while in a mental break: stroll about, refusing work and eating, until
+   sim.mental ends the break."
   [world pawn ctx]
   (give-wander world pawn ctx))
 
@@ -439,13 +523,9 @@
        (sort-by (juxt #(manhattan (:pos pawn) (:pos %)) :id))))
 
 (defn- bedside
-  "The cell beside `patient` nearest to this pawn, of those they can reach, or nil."
+  "The cell beside `patient` for this pawn to see to them from, or nil."
   [world pawn patient]
-  (let [pos (:pos pawn)]
-    (->> (adjacent-passable world (:pos patient))
-         (filter #(regions/reachable? world pos %))
-         (sort-by (juxt #(manhattan pos %) identity))
-         first)))
+  (nearest-stand world pawn (adjacent-passable world (:pos patient))))
 
 (defn- give-tend
   "The nearest patient with a wound to dress. RimWorld's Doctor WorkType: tending stops the
@@ -499,12 +579,8 @@
           candidates (for [b     (entity/buildings world)
                            :when (and (research/bench? b)
                                       (reservation/reservable? claims (:id b) (:id pawn)))
-                           :let  [stand (->> (adjacent-stand-cells world b)
-                                             (filter #(regions/reachable? world pos %))
-                                             (sort-by (juxt #(if (behind? b %) 0 1)
-                                                            #(manhattan pos %)
-                                                            identity))
-                                             first)]
+                           :let  [stand (nearest-stand world pawn (adjacent-stand-cells world b)
+                                                       #(if (behind? b %) 0 1))]
                            :when stand]
                        [b stand])]
       (when (seq candidates)

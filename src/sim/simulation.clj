@@ -97,33 +97,25 @@
   (tick-delta/reconcile world ai/advance-job-delta))
 
 (defn redeliberate-idle-system
-  "Normal + sub-throttled: idle pawns pick behavior on their staggered rare tick.
-   Gates on `due?` FIRST (cheap id math that skips ~124/125 of pawns) before the
-   entity fetch and idle check, so a non-due or busy pawn costs almost nothing.
-   Behavior matches the old order: ai/redeliberate already no-ops a pawn with a
-   job, so skipping the call for a busy pawn is equivalent.
+  "Normal band: every pawn with no job, unless it is standing about for a while
+   (ai/idle?), picks one. This runs after advance-jobs, so a pawn whose job ended this
+   tick has the next one at the end of it.
 
    The O(pawns) deliberation context (who claims what, who needs a doctor) is built
    ONCE, by the first pawn that deliberates this tick, then carried forward with
-   each new claim folded in. Rebuilding it per pawn made this pass quadratic in
-   colony size (87% of the tick at 1000 pawns). Later pawns still see earlier
-   pawns' same-tick claims, so the choices are identical."
+   each new claim folded in: rebuilding it per pawn would make this pass quadratic in
+   colony size. Later pawns still see earlier pawns' same-tick claims, so the choices
+   are identical."
   [world _due]
-  (let [clock    (long (:clock world))
-        interval (long (:rare schedule/bands))]
-    (first
-     (reduce (fn [[w ctx :as acc] stale]
-               (let [id (:id stale)]
-                 (if (schedule/due? clock interval id)
-                   (let [pawn (entity/entity w id)]
-                     (if (and pawn (nil? (:job pawn)))
-                       (let [ctx (or ctx (think/context w))
-                             w'  (ai/redeliberate w pawn ctx)]
-                         [w' (think/note-assigned ctx (entity/entity w' id))])
-                       acc))
-                   acc)))
-             [world nil]
-             (entity/pawns world)))))
+  (first
+   (reduce (fn [[w ctx :as acc] pawn]
+             (if (ai/idle? w pawn)
+               (let [ctx (or ctx (think/context w))
+                     w'  (ai/redeliberate w pawn ctx)]
+                 [w' (think/note-assigned ctx (entity/entity w' (:id pawn)))])
+               acc))
+           [world nil]
+           (entity/pawns world))))
 
 (defmethod events/handle :pawn-died
   [world {:keys [pawn-id name]}]

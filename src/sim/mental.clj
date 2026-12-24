@@ -99,7 +99,8 @@
         (entity/drop-carried pid)
         (entity/update-entity pid assoc
                               :mental-state {:id (:id break) :rare-left (:duration-rare break)}
-                              :job nil)
+                              :job nil
+                              :idle-until nil)
         (letters/post {:def :mental-break :subject (:name pawn) :targets [pid]})
         (log/append {:type :mental/break-start :pawn pid :break (:id break)}))))
 
