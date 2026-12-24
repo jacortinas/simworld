@@ -63,6 +63,14 @@
                 (= i (dec fold)) (assoc :folded fold))))
           (range (max 0 (dec fold)) n))))
 
+(defn opens
+  "Pure: the letter of `ls` that a click on `pill` (of `stack-rects`) opens. The folded pill
+   stands for many: it opens one that will not wait, if there is any, else the newest."
+  [ls {:keys [index folded]}]
+  (or (when folded
+        (first (filter :expires (take folded ls))))
+      (nth ls index)))
+
 (defn- rects-for
   "`stack-rects` for the letters `ls` of `world` in the live window."
   [world ls]
@@ -97,12 +105,13 @@
 
 (defn click!
   "Offer screen click (sx,sy) to the stack. A hit opens that letter in the
-   dialog and consumes the click; the folded pill opens the newest letter in it, and shrinks
-   as they are dealt with. Returns true if consumed."
+   dialog and consumes the click (see `opens`); the folded pill shrinks as its letters are
+   dealt with. Returns true if consumed."
   [sx sy]
   (let [w  @world/world
         ls (letters/letters w)]
     (when (seq ls)
-      (when-let [i (panel/hit-index (rects-for w ls) (.getHeight Gdx/graphics) sx sy)]
-        (ui/set-open-letter! (:id (nth ls i)))
-        true))))
+      (let [pills (rects-for w ls)]
+        (when-let [i (panel/hit-index pills (.getHeight Gdx/graphics) sx sy)]
+          (ui/set-open-letter! (:id (opens ls (first (filter #(= i (:index %)) pills)))))
+          true)))))

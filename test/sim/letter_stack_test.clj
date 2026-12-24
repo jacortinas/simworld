@@ -40,6 +40,14 @@
         (is (not= 1 folded) "a pill never stands for one letter alone")))
     (is (nil? (:folded (first (stack/stack-rects 800 1400 12 1)))) "a tall window shows them all")))
 
+(deftest the-folded-pill-opens-what-will-not-wait
+  (let [ls   [{:id 0} {:id 1 :expires 900} {:id 2} {:id 3}]
+        opens (fn [ls pill] (:id (stack/opens ls pill)))]
+    (is (= 1 (opens ls {:index 2 :folded 3})))
+    (is (= 2 (opens (update ls 1 dissoc :expires) {:index 2 :folded 3})) "else the newest in it")
+    (is (= 3 (opens ls {:index 3})))
+    (is (= 0 (opens (assoc-in ls [3 :expires] 900) {:index 0 :folded 1})) "one in sight has its own pill")))
+
 ;; --- dialog geometry -------------------------------------------------------
 
 (deftest dialog-centers-on-the-viewport
