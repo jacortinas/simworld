@@ -123,6 +123,13 @@
   (reduce-kv (fn [s k v] (str/replace s (str "{" (name k) "}") (str v)))
              (str text) params))
 
+(defn in-words
+  "\"a, b and c\", for a list in a letter."
+  ^String [parts]
+  (if (< 1 (count parts))
+    (str (str/join ", " (butlast parts)) " and " (last parts))
+    (str (first parts))))
+
 (defn body
   "Dialog body text for `letter`, its :params filled in; \"\" for an unknown def."
   ^String [letter]

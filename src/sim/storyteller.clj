@@ -95,7 +95,7 @@
 ;; Places: where somebody can walk in, and where cargo can come down.
 ;; ---------------------------------------------------------------------------
 
-(defn- open-edge
+(defn open-edge
   "The walkable cells along the edge of the map."
   [world]
   (let [{:keys [width height]} (:grid world)
