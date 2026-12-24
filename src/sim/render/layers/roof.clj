@@ -5,6 +5,7 @@
    other debug overlays its GL fill is not unit-tested (the roof model itself is
    covered by sim.roof-test). Mirrors layers/debug-rooms."
   (:require
+   [sim.fog      :as fog]
    [sim.roof     :as roof]
    [sim.ui-state :as ui])
   (:import
@@ -28,7 +29,7 @@
             ts     (double ts)]
         (dotimes [x width]
           (dotimes [y height]
-            (when-let [v (roof/roof-at rg x y)]
+            (when-let [v (when-not (fog/fogged? (:grid world) x y) (roof/roof-at rg x y))]
               (let [px (* (double x) ts)
                     py (* (double (- height 1 y)) ts)]
                 (if (= v :thick)

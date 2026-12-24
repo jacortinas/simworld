@@ -3,6 +3,7 @@
    region id to a stable hue; the GL fill mirrors layers/zones.clj and is not
    unit-tested."
   (:require
+   [sim.fog      :as fog]
    [sim.pathgrid :as pathgrid]
    [sim.regions  :as regions]
    [sim.ui-state :as ui])
@@ -37,7 +38,7 @@
       (dotimes [x width]
         (dotimes [y height]
           (let [id (regions/region-at ri x y)]
-            (when (>= id 0)
+            (when (and (>= id 0) (not (fog/fogged? (:grid world) x y)))
               (let [[r g b a] (region->color id)
                     px  (* (double x) (double ts))
                     py  (* (double (- height 1 y)) (double ts))]

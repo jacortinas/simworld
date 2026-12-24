@@ -59,7 +59,7 @@
       (concat
        (mapcat #(node-problems content from-start %) (sort (keys nodes)))
        (for [[id t] (sort-by key things)
-             :when (or (= :building (:kind t)) (:sow-work t))
+             :when (and (or (= :building (:kind t)) (:sow-work t)) (not (:found-only? t)))
              :let  [known? (contains? from-start id) opened? (contains? unlocked id)]
              :when (= known? opened?)]
          (if known?

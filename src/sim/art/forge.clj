@@ -37,6 +37,12 @@
     :ground-fillet {:draw t/fillet! :grid [4 4] :fills? true}
     :wall-stone {:draw t/stone-wall! :grid [4 4] :fills? true}
     :wall-wood  {:draw t/wood-wall!  :grid [4 4] :fills? true}
+    :wall-old   {:draw t/old-wall!   :grid [4 4] :fills? true}
+    :wall-vault {:draw t/vault-wall! :grid [4 4] :fills? true}
+    :old-floor  {:draw t/old-floor!  :grid [8 1] :fills? true}
+    :old-crate  {:draw t/old-crate!  :grid [2 1]}
+    :casket     {:draw t/casket!     :grid [2 1] :cell [128 256]}
+    :gravestone {:draw t/gravestone! :grid [3 1]}
     :door       {:draw t/door!      :fills? true}
     :door-side  {:draw t/door-side! :fills? true}
     :campfire   {:draw t/campfire!  :grid [4 1]}

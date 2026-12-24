@@ -37,6 +37,13 @@
   [terrain-key]
   (boolean (:opaque? (terrain-info terrain-key))))
 
+(defn hides?
+  "Can nobody see past this terrain: rock, or the wall of a vault (which is no rock, so
+   :opaque? is not for it)?"
+  [terrain-key]
+  (let [{:keys [opaque? hides?]} (terrain-info terrain-key)]
+    (boolean (or opaque? hides?))))
+
 (defn known?
   "Opaque, but no secret to the colony: what fell in where people had been."
   [terrain-key]
@@ -53,7 +60,7 @@
   (double (:fertility (terrain-info terrain-key) 0.0)))
 
 (defn mineable?
-  "Can this terrain be dug out: natural rock, or what fell from the roof?"
+  "Can this terrain be dug out: natural rock, what fell from the roof, a vault's wall?"
   [terrain-key]
   (some? (:mine-work (terrain-info terrain-key))))
 

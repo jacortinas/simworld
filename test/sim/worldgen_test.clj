@@ -110,7 +110,7 @@
     (is (= 9 (count near)) "in a few big stacks")))
 
 (deftest a-mountain-is-roofed-by-its-height
-  (let [w     (gen {:seed 7})
+  (let [w     (gen {:seed 7 :ruins [0 0] :vault-from Long/MAX_VALUE})   ; those have roofs of their own
         at    (fn [[x y]] (roof/roof-at (:roof-grid w) x y))
         cells (for [y (range 160) x (range 160)] [x y])
         rock? (fn [[x y]] (tile/opaque? (tile/tile-at (:grid w) x y)))

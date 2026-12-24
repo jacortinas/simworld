@@ -3,6 +3,7 @@
    :debug-pathgrid?. No pure helper beyond pathgrid/passable?; the GL fill
    mirrors layers/zones.clj and is not unit-tested."
   (:require
+   [sim.fog      :as fog]
    [sim.pathgrid :as pathgrid]
    [sim.ui-state :as ui])
   (:import
@@ -24,7 +25,7 @@
       (.setColor batch blocked-color)
       (dotimes [x width]
         (dotimes [y height]
-          (when-not (pathgrid/passable? pg x y)
+          (when-not (or (pathgrid/passable? pg x y) (fog/fogged? (:grid world) x y))
             (let [px (* (double x) (double ts))
                   py (* (double (- height 1 y)) (double ts))]
               (.draw batch pixel (float px) (float py) (float ts) (float ts))))))

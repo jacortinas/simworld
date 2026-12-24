@@ -27,8 +27,8 @@
 
 (set! *warn-on-reflection* true)
 
-(def ^:const ^:private dialog-w 380)
-(def ^:const ^:private dialog-h 200)
+(def ^:const ^:private dialog-w 456)
+(def ^:const ^:private dialog-h 244)     ; the longest letters are 9 lines at this width
 (def ^:const ^:private btn-w 92)
 (def ^:const ^:private btn-h 24)
 
@@ -46,7 +46,7 @@
   "Pure: the buttons `letter` offers, right to left. `jump?`: is there somewhere to jump to?"
   [letter jump?]
   (cond
-    (:joiner letter) [:close :reject :accept]
+    (:joiner letter) (cond-> [:close :reject :accept] jump? (conj :jump))
     jump?            [:close :dismiss :jump]
     :else            [:close :dismiss]))
 

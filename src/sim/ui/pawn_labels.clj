@@ -22,6 +22,7 @@
   (:require
    [sim.entity        :as entity]
    [sim.health        :as health]
+   [sim.letters       :as letters]
    [sim.render.interp :as interp]
    [sim.ui-state      :as ui]
    [sim.ui.panel      :as panel])
@@ -68,7 +69,7 @@
       (let [vw (.getWidth Gdx/graphics)
             vh (.getHeight Gdx/graphics)
             gh (:height (:grid world))]
-        (doseq [p (entity/pawns world)
+        (doseq [p (concat (entity/pawns world) (letters/waiting world))
                 :when (and (:pos p) (not (:carried-by p)) (not (health/dead? p)))]
           (let [[wx wy] (label-anchor p tile-size gh)
                 [sx sy] (world->screen cam vw vh wx wy)]

@@ -17,7 +17,7 @@
 
 (set! *warn-on-reflection* true)
 
-(defn- see-through [terrain] (or (not (tile/opaque? terrain)) (tile/known? terrain)))
+(defn- see-through [terrain] (or (not (tile/hides? terrain)) (tile/known? terrain)))
 
 (defn- flood
   "Cells of `open?` joined to cell `start`, side by side: a gap that only opens at a corner
@@ -70,7 +70,15 @@
                             (aget seen (tile/idx width nx ny))))]
            (not (or (seen? x y)
                     ;; a face of rock shows from any side; open land has to be joined on
-                    (and (tile/opaque? (tile/tile-at grid x y))
+                    (and (tile/hides? (tile/tile-at grid x y))
                          (or (seen? (dec x) y) (seen? (inc x) y) (seen? x (dec y)) (seen? x (inc y))
                              (seen? (dec x) (dec y)) (seen? (inc x) (dec y))
                              (seen? (dec x) (inc y)) (seen? (inc x) (inc y))))))))))
+
+(defn diggable?
+  "Can an order to mine stand on cell (x, y)? On rock, and on what nobody has seen, which may
+   be rock for all they know: a hole in the plan would show what is in the mountain."
+  [{:keys [width height] :as grid} x y]
+  (and (tile/in-bounds? width height x y)
+       (or (tile/mineable? (tile/tile-at grid x y))
+           (fogged? grid x y))))

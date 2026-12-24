@@ -18,7 +18,8 @@
      {:id n :def kw :tick n :subject str-or-nil :targets [entity-id-or-cell ...]
       :params {kw str}                           ; only when it has any
       :expires n                                 ; tick at which it goes by itself
-      :joiner pawn}                              ; the person asking to join in it
+      :joiner pawn                               ; the person asking to join in it
+      :at cell :hurt? true}                      ; who is there already, and badly hurt
    :subject is the instance half of the title (\"Colonist died: Mira\");
    :targets is what the dialog's Jump-to centers the camera on; :params fills the
    {words in braces} of the def's :body. A letter with a :joiner is a question: it is
@@ -41,7 +42,7 @@
 
 (defn post
   "Append a letter to `world`'s feed: {:def kw, :subject str?, :targets ids?, :params?,
-   :expires?, :joiner?}. Mints the id, stamps the tick, and logs :letter/posted. The ONE
+   :expires?, :joiner?, :at?, :hurt?}. Mints the id, stamps the tick, and logs :letter/posted. The ONE
    writer; producers never touch :letters directly."
   [world {:keys [def subject targets] :as letter}]
   (let [id (long (:next-letter-id world 1))
@@ -50,7 +51,7 @@
                    :tick    (:clock world 0)
                    :subject subject
                    :targets (vec targets)}
-                  (select-keys letter [:params :expires :joiner]))]
+                  (select-keys letter [:params :expires :joiner :at :hurt?]))]
     (-> world
         (assoc :letters (conj (letters world) l) :next-letter-id (inc id))
         (log/append {:type :letter/posted :letter-id id :def def :subject subject}))))
@@ -61,19 +62,39 @@
   [world id]
   (update world :letters (fn [ls] (filterv #(not= id (:id %)) (or ls [])))))
 
+(defn overdue
+  "The letters whose time is up."
+  [world]
+  (let [clock (long (:clock world 0))]
+    (filterv (fn [{:keys [expires]}] (and expires (<= (long expires) clock))) (letters world))))
+
 (defn lapse
   "Remove the letters whose time is up."
   [world]
-  (let [clock (long (:clock world 0))
-        up?   (fn [{:keys [expires]}] (and expires (<= (long expires) clock)))]
-    (if (some up? (letters world))
-      (update world :letters #(filterv (complement up?) %))
-      world)))
+  (reduce dismiss world (map :id (overdue world))))
+
+(defn halts?
+  "Has a letter come between the worlds `before` and `after` that stops the game?"
+  [before after]
+  (let [seen (long (:next-letter-id before 1))]
+    (boolean (and (< seen (long (:next-letter-id after 1)))
+                  (some #(and (<= seen (long (:id %))) (:pauses? (defs/letter (:def %))))
+                        (letters after))))))
 
 (defn by-id
   "The pending letter with `id`, or nil."
   [world id]
   (first (filter #(= id (:id %)) (letters world))))
+
+;; --- those who wait for an answer -------------------------------------------
+
+(defn waiting
+  "The people who ask something in a letter and are somewhere on the map, as pawns to draw:
+   each with the :pos where they are, and the id of their letter, negative, for an :id."
+  [world]
+  (for [{:keys [id joiner at]} (letters world)
+        :when (and joiner at)]
+    (assoc joiner :pos at :id (- (long id)))))
 
 ;; --- def resolution (use-time reads, graceful on a dangling :def) -----------
 

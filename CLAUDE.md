@@ -187,8 +187,34 @@ where we differ and why.
   a cell neither seen nor the face of rock beside a seen one: the inside of a mountain, and
   any cave sealed in it, which is seen all at once when somebody breaks in. One flood per
   terrain grid, memoized by its identity, so nothing is stored. Nothing may be built, grown,
-  dropped or zoned on a fogged cell. Mining is permissive (you may paint a dig plan over
-  fog); the give-mine reachability gate digs the reachable rim first, revealing inward.
+  dropped or zoned on a fogged cell. A dig plan takes unseen cells as well as rock
+  (`fog/diggable?`), since a hole in it would show the cave; marks on cells that turn out open
+  show no more. The give-mine reachability gate digs the reachable rim first, revealing inward.
+  The debug overlays leave fogged cells out for the same reason.
+- **What was here before (`sim.places`, content in `places.edn`).** A new map has 3 to 7
+  ruins in the open (storehouse, study, garden, grave, a house that has not fallen yet) and
+  one vault shut up in the rock. OURS: RimWorld's ancient danger is on some maps only, ours on
+  every big one; and there are no hostile sleepers, mechanoids or insects, for want of combat.
+  A place never cuts anybody off, and what a vault holds is not on the map until it has been
+  seen (it waits in the trigger), or counts and the minimap would give it away. Things that
+  nobody can build say `:found-only? true`.
+- **Trigger areas (`sim.trigger`, content in `scripts.edn`).** `(:triggers world)`, plain saved
+  data: a rectangle, and the name of a script that fires ONCE when a colonist walks in
+  (`:entered`, looked for once a second) or the middle of the place comes to light (`:seen`).
+  What a script does is a list of actions, each a method of `trigger/act`: a letter, a memory,
+  a research idea, things brought on to the map, a cave-in. `F5` shows every area and its name.
+  So a new event at a place is EDN; a new KIND of event is one method. The house with
+  `:under-roof?` falls on whoever walks in unaware, but never on somebody who is there under
+  the player's No Roof order (`trigger/careful?`), and it is over once the inside is open.
+- **Opening things.** Crates and caskets carry `:holds` (`entity/sealed?`) and are opened only
+  on order: the Open tool, a right-click with a colonist selected, or before they are taken
+  down. Work type `:basic`, job `:open`, no skill. It enqueues `:opened`, and `sim.finds` hands
+  out goods and notes (an idea for something not known yet), or wakes a whole vault at once:
+  the well ask to stay, the hurt die in 8 hours unless taken in, the dead are dead. Whoever
+  asks is in the letter (`:joiner`, `:at`) and not of the colony: `letters/waiting` lets them
+  be drawn and named where they are, and a click on them opens their letter.
+- **Letters that stop the game.** `:pauses? true` in `letters.edn`, for a danger the player can
+  still do something about. `sim.clock` pauses in the very tick the letter came.
 - **Wild plants.** Nothing seeds anything. Every cell of soil has a number of wild plants
   that belong on it (terrain `:fertility`, `:plant-density` in `rules.edn`), and an empty one
   sooner or later gets one. `sim.flora/wild-plant` chooses what, from every thing def that
@@ -228,7 +254,8 @@ where we differ and why.
   (`sim.roof-plan`): a closed room of at most 320 cells with at least one wall or door of
   ours is covered whole, walls and doors included. Roofs go up in 3x3 patches (`:build-roof`,
   a Build giver; no xp). Player controls: Roof Area + No Roof designators (Architect Zone
-  tab); No Roof suppresses auto-roof and has thin roof taken down (`:remove-roof`).
+  tab); No Roof suppresses auto-roof and has thin roof taken down (`:remove-roof`); thin roof
+  that this leaves loose comes away with it and hurts nobody (`roof-support/take-down`).
   SHELTER is a question about a room: `sim.rooms/indoors?` is true in a closed one with less
   than a quarter of it open to the sky, so a roof on posts keeps no cold out.
   `roof/roofed?` answers for one cell (what falls, what grows).
@@ -474,7 +501,7 @@ where we differ and why.
 - **AI is a DATA think-tree, not a cond.** `sim.think` walks, first valid leaf wins:
   `states` (downed, mental break: the first that holds decides ALONE, even when it has
   nothing for them), `reflexes` (bleeding to death, on call for somebody who is, hungry,
-  tired), the pawn's work types by priority then column (patient, doctor, bed rest, build,
+  tired), the pawn's work types by priority then column (patient, doctor, bed rest, basic, build,
   grow, mine, plants, haul, research; within build: roofs, clear, construct, deliver,
   deconstruct), and a stroll near home. Nodes name predicates and job-givers by KEYWORD
   (`preds`/`givers`), so the order is data and behavior is code. `deliberate` is pure
@@ -891,10 +918,16 @@ old compiled loop body until `start!` respawns it.
   Below sim.mood/sim.stats in the require graph (they read it, not vice versa).
 - `src/sim/storyteller.clj`: the event director: `due?`, `newcomer-chance`,
   `pick-incident`, `storyteller-system`, the `events/handle :incident` executors,
-  `welcome`/`turn-away` (a wanderer's letter), `active?` (is an incident lingering).
+  `ask-to-join`/`welcome`/`turn-away` (the letter of somebody who waits for a yes, at the
+  map's edge or `:at` a cell, maybe `:hurt?`), `active?` (is an incident lingering).
+- `src/sim/trigger.clj`: `trigger-system`, `act` (the actions), and the rectangle helpers
+  `cells`/`grow`/`inside?`/`middle` that places share.
+- `src/sim/places.clj`: PURE: `settle` (worldgen's pass), `put-ruin`, `put-vault`.
+- `src/sim/finds.clj`: what containers hold (`roll-goods`, `roll-sleepers`) and the
+  `events/handle :opened` consumer. `src/sim/cargo.clj`: `roll`, goods for so much silver.
 - `src/sim/curve.clj`: `at`, a value on a line through `[from to]` points; for content curves.
 - `src/sim/letters.clj`: the letter feed: stored event notifications
-  (`:letters`, saved), `post` (the one writer) / `dismiss` / `by-id` +
+  (`:letters`, saved), `post` (the one writer) / `dismiss` / `by-id` / `halts?` +
   def-resolving `title`/`body`/`envelope` (letters.edn). GL edges:
   `sim.ui.letter_stack` (pills) + `sim.ui.letter_dialog` (modal).
 - `src/sim/readout.clj`: PURE resource-readout content: `counts` (per-category
@@ -957,7 +990,7 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/body.clj`: PURE: `pose`, where the picture goes in each pose, `rect` (the
   body as drawn), `under` (the people at a point, nearest first).
 - `src/sim/render/layers/debug_hitboxes.clj`: `F5`, all that can be clicked on, by its real
-  shape. A new kind of shape (say, an area that sets something off) is one entry in `shapes`.
+  shape, and every trigger area with its name. A new kind of shape is one entry in `shapes`.
 - `src/sim/render/layers/selection.clj`: world-space selection box; pure
   `selection-box-rects` (world-pixel based; follows the glide via `draw-pos`) +
   the GL `draw`
@@ -970,13 +1003,13 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/layers/{debug_regions,debug_pathgrid}.clj`: gated transparent
   overlays: per-region tint (`F1`) and blocked-cell wash (`F2`); pure
   `region->color` + untested GL fill
-- `src/sim/fog.clj`: PURE fog of war (`seen`, `fogged?`), one flood from the map centre,
+- `src/sim/fog.clj`: PURE fog of war (`seen`, `fogged?`, `diggable?`), one flood from the map centre,
   memoized by grid identity. Depends only on `sim.tile`.
 - `src/sim/flora.clj`: plants: `plant-at`, `soil`, `wild-plant` (what comes up on a cell),
   `days-to-grow`, `held-up` (dark, cold), `mature?`, `ripe?`, `ripeness`, `stage`, `crop?`,
   `order`, `grow-system` and `frost-system` (rare band), `refill-system` (hourly).
 - `src/sim/worldgen.clj`: the pipeline: base, clearing, way-out (one can always walk from the
-  start to the map's edge), scatter (stone, plants, `:supplies`), roof, name.
+  start to the map's edge), roof, places, scatter (stone, plants, `:supplies`), name.
 - `src/sim/render/layers/fog.clj`: opaque-dark overlay over the fogged cells in the
   cull bounds (pure `fogged-cells` + untested GL fill). Drawn just above terrain.
   Also baked into `sim.render.snapshot` (same layer order) for headless eyeballing.
@@ -988,7 +1021,7 @@ old compiled loop body until `start!` respawns it.
   area, minus no-roof, minus roofed), `ready-cells` (those that would hold: the work on
   offer), `patch` (the 3x3 one job covers), `removal-cells`. Memoized on rooms-index identity.
 - `src/sim/roof_support.clj`: PURE support field: `holds?`, `in-reach?`, `supported?`,
-  `unsupported-roof-cells`; two memos, on grid + buildings and on the roof grid.
+  `unsupported-roof-cells`, `take-down`; two memos, on grid + buildings and on the roof grid.
 - `src/sim/roof_collapse.clj`: the cave-in (normal-band system, self-throttled): what falls,
   whom it hits, and the one letter that names them and what is buried. Whoever bleeds to
   death from the blow thinks again ONCE, there (`think-again`), never per tick: a job

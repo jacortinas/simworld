@@ -106,7 +106,7 @@
         (is (= :active (bm/button-state wall :structure :build)))))))
 
 (deftest every-building-is-on-the-menu-under-its-own-id
-  (let [buildable (set (filter #(let [t (defs/thing %)] (and (= :building (:kind t)) (:cost t)))
+  (let [buildable (set (filter #(let [t (defs/thing %)] (and (= :building (:kind t)) (:cost t) (not (:found-only? t))))
                                (defs/ids :thing)))
         on-menu   (set (map :id (mapcat :items bm/categories)))]
     (is (empty? (set/difference buildable on-menu)))

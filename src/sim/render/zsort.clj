@@ -26,6 +26,7 @@
   (:require
    [sim.defs          :as defs]
    [sim.entity        :as entity]
+   [sim.letters       :as letters]
    [sim.render.cull   :as cull]
    [sim.render.interp :as interp]))
 
@@ -101,7 +102,7 @@
   (let [b     (expand-bounds bounds margin-cells)
         near? #(cull/in-bounds? b (:pos %))
         trees (filterv near? (entity/trees world))]
-    (->> (concat (entity/pawns world) (entity/buildings world) (entity/items world))
+    (->> (concat (entity/pawns world) (letters/waiting world) (entity/buildings world) (entity/items world))
          (filter #(and (standing? %) (near? %)))
          (concat trees
                  (mapcat #(when (:standable? (defs/thing (:def %)))

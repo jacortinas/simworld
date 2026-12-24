@@ -49,7 +49,7 @@
 
 (defn cell-index
   "Which cell of `graphic`'s :grid to draw. `which` holds what the caller knows:
-   :seed, :links, :count (stack size), :stage, :now-ms, or :index to choose outright."
+   :seed, :links, :count (stack size), :stage, :now-ms, :opened?, or :index to choose outright."
   ^long [{:keys [grid pick fps steps]} which]
   (if-not grid
     0
@@ -64,6 +64,7 @@
                   :stage (let [cols (long (nth grid 0))]
                            (+ (* cols (long (:stage which 0))) (rem (long (:seed which 0)) cols)))
                   :time  (quot (long (* (double (:now-ms which 0)) (double (or fps 1)))) 1000)
+                  :opened (if (:opened? which) 1 0)
                   0))]
       (mod (long i) n))))
 

@@ -54,4 +54,10 @@
  :water  {:char \~ :path-cost 15 :avoid-cost 90 :passable? true  :color [0.25 0.43 0.56] :graphic :water
           :blend-priority 0}
  :deep-water {:char \~ :passable? false :color [0.14 0.27 0.42] :graphic :water :blend-priority -10}
- :wall   {:char \# :passable? false :holds-roof? true :color [0.30 0.30 0.32] :graphic :wall}}
+ :wall   {:char \# :passable? false :holds-roof? true :color [0.30 0.30 0.32] :graphic :wall}
+ ;; What people built here before the colony came (sim.places): smooth paving, and the wall
+ ;; of a vault. :hides? is what :opaque? is to rock: nothing behind it is seen until
+ ;; somebody digs through. It is no rock, so it is drawn as the wall it is.
+ :old-floor  {:char \_ :path-cost 0 :passable? true :color [0.47 0.46 0.46] :graphic :old-floor}
+ :vault-wall {:char \# :passable? false :hides? true :holds-roof? true :color [0.34 0.38 0.42] :graphic :vault-wall
+              :mine-work 500 :yield {:stone 5} :mine-floor :old-floor}}

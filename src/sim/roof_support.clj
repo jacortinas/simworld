@@ -10,11 +10,13 @@
    building-set identity, and what is joined to them, by that and the roof grid's identity.
    So they rebuild exactly when a holder or a roof comes or goes.
 
-   Two consumers: sim.roof-plan, so that nobody builds a roof that cannot stand, and
-   sim.roof-collapse, which brings down what `unsupported-roof-cells` finds."
+   Three consumers: sim.roof-plan, so that nobody builds a roof that cannot stand,
+   sim.roof-collapse, which brings down what `unsupported-roof-cells` finds, and the
+   :remove-roof job, by `take-down`."
   (:require
    [sim.defs   :as defs]
    [sim.entity :as entity]
+   [sim.roof   :as roof]
    [sim.tile   :as tile])
   (:import
    (java.util ArrayDeque)))
@@ -141,3 +143,15 @@
                           (when (and roof (not (and (aget near i) (aget joined i))))
                             [(rem (long i) width) (quot (long i) width)])))
           (:cells (:roof-grid world)))))
+
+(defn take-down
+  "World with the roof over `cell` taken down by somebody who means to. Whatever thin roof that
+   leaves with nothing to hold it comes away with it and hurts nobody, as in RimWorld; an
+   overhead mountain still falls."
+  [world [x y]]
+  (let [loose  (unsupported-roof-cells world)
+        world  (roof/set-roof-in world x y nil)
+        came   (remove loose (unsupported-roof-cells world))]
+    (reduce (fn [w [x y]]
+              (if (= :thin (roof/roof-at (:roof-grid w) x y)) (roof/set-roof-in w x y nil) w))
+            world came)))

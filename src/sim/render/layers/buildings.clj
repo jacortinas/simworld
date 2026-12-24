@@ -63,5 +63,6 @@
       (doseq [[cx cy] (graphic/cells-to-draw (defs/graphic (:graphic b)) (:pos b) (:size b [1 1]))]
         (sprites/draw-graphic! batch (:graphic b) (tile-anchor cx cy height ts) ts
                                {:now-ms now-ms
+                                :opened? (:opened? b)
                                 :seed   (variant b)
                                 :links  (when (walls/joins? (:graphic b)) (walls/links world cx cy))})))))

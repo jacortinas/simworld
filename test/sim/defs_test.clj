@@ -58,7 +58,8 @@
 
 (deftest ids-returns-all-keys-in-a-category
   (testing "ids enumerates the def keys registered under a category"
-    (is (= #{:grass :dirt :gravel :rough-stone :stone :collapsed-rocks :water :deep-water :wall}
+    (is (= #{:grass :dirt :gravel :rough-stone :stone :collapsed-rocks :water :deep-water :wall
+             :old-floor :vault-wall}
            (defs/ids :terrain)))
     (is (= #{:stone :wood :food :berries :rice :potatoes :corn :corpse} (defs/ids :material))))
   (testing "an unknown category is the empty set"
@@ -125,7 +126,8 @@
   (testing "ids enumerates every shipped thing type"
     (is (= #{:colonist :tree :sunflower :berry-bush :rice-plant :potato-plant :corn-plant :strawberry-plant
              :rice :potatoes :corn :wood :food :berries :stone :wall :door :wood-wall
-             :corpse :campfire :research-bench :bed}
+             :corpse :campfire :research-bench :bed
+             :old-wall :old-crate :casket :gravestone}
            (defs/ids :thing)))))
 
 (deftest load-rejects-malformed-thing-entry

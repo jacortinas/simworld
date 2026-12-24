@@ -121,7 +121,8 @@
      :no-roof    delay of cell -> the tree to fell before it can be roofed
      :taken      delay of cell -> how many pawns stand there or are on their way to it
      :new-goals  where the pawns assigned during the pass are going
-     :people, :gather-spots, :walls  delays of what an idle pawn keeps close to
+     :people, :gather-spots, :walls  delays of what an idle pawn keeps close to; the walls
+                 of a ruin are none of theirs
    Each costs O(pawns), O(items), O(trees) or O(buildings) to build, so a pass over many
    idle pawns builds ONE context and calls `note-assigned` after each assignment.
    Assignment writes only a pawn's :job (and the log), so :claims, :deliveries and
@@ -156,7 +157,8 @@
      :people       (delay (vec pawns))
      :gather-spots (delay (filterv #(and (entity/built? %) (:gather-spot? (defs/thing (:def %))))
                                    (entity/buildings world)))
-     :walls        (delay (filterv :blocks-path? (entity/buildings world)))}))
+     :walls        (delay (filterv #(and (:blocks-path? %) (not (:found-only? (defs/thing (:def %)))))
+                                   (entity/buildings world)))}))
 
 (defn note-assigned
   "Fold `pawn`'s just-assigned job into `ctx`, so the next pawn in the pass sees
@@ -337,15 +339,48 @@
 
 (defn- give-deconstruct
   "The nearest building the player wants gone, to take down from beside it. One in use (a
-   bed slept in, a bench worked at) waits until it is free."
+   bed slept in, a bench worked at) waits until it is free, and a sealed container until it
+   has been opened."
   [world pawn ctx]
   (->> (entity/buildings world)
        (filter #(and (:deconstruct? %)
+                     (not (entity/sealed? %))
                      (reservation/reservable? (:claims ctx) (:id %) (:id pawn))))
        (sort-by (juxt #(manhattan (:pos pawn) (:pos %)) :id))
        (some (fn [b]
                (when-let [stand (nearest-stand world pawn ctx (adjacent-stand-cells world b))]
                  (job/deconstruct (:id b) stand))))))
+
+(defn open-job
+  "The job of `pawn` to open container `c`, or nil when they have not the hands for it, or no
+   way to it."
+  [world pawn ctx c]
+  (when (hands? pawn)
+    (when-let [stand (nearest-stand world pawn ctx (adjacent-stand-cells world c))]
+      (job/open (:id c) stand))))
+
+(defn- open-one-of
+  "The job of opening the nearest container that is `wanted`. One under a roof that is to come
+   down waits for that."
+  [world pawn ctx wanted]
+  (->> (entity/buildings world)
+       (filter #(and (wanted %)
+                     (entity/sealed? %)
+                     (not (roof-plan/to-come-down? world (:pos %)))
+                     (reservation/reservable? (:claims ctx) (:id %) (:id pawn))))
+       (sort-by (juxt #(manhattan (:pos pawn) (:pos %)) :id))
+       (some #(open-job world pawn ctx %))))
+
+(defn- give-open
+  "The nearest container the player wants opened."
+  [world pawn ctx]
+  (open-one-of world pawn ctx :open?))
+
+(defn- give-open-first
+  "The nearest container the player wants taken down, which is a builder's work from the start,
+   with nobody else to open it."
+  [world pawn ctx]
+  (open-one-of world pawn ctx :deconstruct?))
 
 (defn- chop-job [world pawn ctx tree]
   (when-let [stand (nearest-stand world pawn ctx (adjacent-passable world (:pos tree)))]
@@ -820,6 +855,8 @@
    ::merge         give-merge
    ::clear         give-clear
    ::deconstruct   give-deconstruct
+   ::open          give-open
+   ::open-first    give-open-first
    ::wander        give-wander
    ::mental-break  give-mental-break
    ::be-downed     give-be-downed
@@ -866,14 +903,16 @@
    (RimWorld's WorkType -> WorkGivers). Add a work type here (then add its giver):
    Cook slots in unchanged. All of it takes hands but what is marked :handless?.
    The order is RimWorld's, between the types and within them. First be treated,
-   treat others, then stay in bed until healed, all before building. Haulers bring
+   treat others, then stay in bed until healed, then what takes a moment and no skill
+   (Basic: opening things), all before building. Haulers bring
    material to building sites too, once nothing is left lying about. Research is what is
    left to do when all else is done, so a colony that wants to learn faster gives somebody
    a better priority for it."
   [{:id :patient  :label "Patient"  :givers [::patient] :handless? true}
    {:id :doctor   :label "Doctor"   :givers [::tend ::feed ::rescue]}
    {:id :bed-rest :label "Bed rest" :givers [::recover] :handless? true}
-   {:id :build  :label "Build"  :givers [::roof ::unroof ::clear ::construct ::deliver ::deconstruct]}
+   {:id :basic  :label "Basic"  :givers [::open]}
+   {:id :build  :label "Build"  :givers [::roof ::unroof ::clear ::construct ::deliver ::open-first ::deconstruct]}
    {:id :grow   :label "Grow"   :givers [::harvest ::sow]}
    {:id :mine   :label "Mine"   :givers [::mine]}
    {:id :chop   :label "Plant cut" :givers [::chop]}

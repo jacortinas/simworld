@@ -85,6 +85,14 @@
                    (command/cancel-harvest! start current)
                    (command/designate-harvest! start current)))}
 
+   ;; Open is the same over crates and caskets that nobody has opened yet.
+   :open
+   {:drag?     true
+    :on-commit (fn [start current erase?]
+                 (if erase?
+                   (command/cancel-open! start current)
+                   (command/designate-open! start current)))}
+
    ;; Mine DRAGs a marquee over rock to designate cells for mining. SHIFT+drag
    ;; cancels. A pawn with Mine work then digs the marked rock into floor + stone.
    :mine
