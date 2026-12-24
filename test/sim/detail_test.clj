@@ -32,15 +32,16 @@
            (detail/bio-rows nil {:kind :pawn :name "Dave"})))))
 
 (deftest needs-rows-bars-mood-and-thoughts
-  (testing "a need bar each, then a Mood bar, then a note per active thought"
+  (testing "a bar per need the player can do something about, then a Mood bar, then a note
+            per active thought"
     (let [pawn {:kind :pawn :needs {:food 0.2 :rest 0.8 :recreation 0.5}}
           rows (detail/needs-rows nil pawn)]
-      (is (= [:header :bar :bar :bar :header :bar :note] (mapv :type rows)))
-      (is (= ["Food" "Rest" "Recreation"]
+      (is (= [:header :bar :bar :header :bar :note] (mapv :type rows)))
+      (is (= ["Food" "Rest"]
              (->> rows (filter #(= :bar (:type %))) (map :label) butlast)))
       (is (== 0.2 (:frac (nth rows 1))) "Food bar reads the need value")
       ;; food 0.2 -> Hungry -0.12 -> mood 0.38
-      (is (= "Mood 38%" (:label (nth rows 5))))
+      (is (= "Mood 38%" (:label (nth rows 4))))
       (is (= {:type :note :s "Hungry  -12%"} (last rows))))))
 
 (deftest needs-rows-content-when-nothing-presses
@@ -50,9 +51,9 @@
 
 (deftest needs-rows-show-memory-thoughts
   (testing "a stored memory thought appears as a note alongside situational ones"
-    (let [pawn {:kind :pawn :needs {:food 0.9} :thoughts [{:def :ate-food :age 0}]}
+    (let [pawn {:kind :pawn :needs {:food 0.9} :thoughts [{:def :slept-outside :age 0}]}
           rows (detail/needs-rows nil pawn)]
-      (is (some #(= {:type :note :s "Ate food  +4%"} %) rows)))))
+      (is (some #(= {:type :note :s "Slept outside  -4%"} %) rows)))))
 
 (deftest needs-rows-headlines-a-mental-break
   (testing "a breaking pawn's Needs tab leads with the break (the most urgent thing)"

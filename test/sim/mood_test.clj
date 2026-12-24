@@ -64,18 +64,18 @@
 
 (deftest memory-thoughts-shift-mood
   (testing "a stored memory thought adds its def's mood-offset to the aggregate"
-    ;; 0.5 base + 0.04 ate-food (fed, so no situational penalty)
-    (is (< (Math/abs (- 0.54 (mood/mood w (pawn :needs {:food 1.0}
-                                                 :thoughts [{:def :ate-food :age 0}]))))
+    ;; 0.5 base - 0.03 ate-without-table (fed, so no situational penalty)
+    (is (< (Math/abs (- 0.47 (mood/mood w (pawn :needs {:food 1.0}
+                                                 :thoughts [{:def :ate-without-table :age 0}]))))
            1e-9))))
 
 (deftest add-thought-appends-then-refreshes
   (testing "first add appends {:def :age 0}; re-adding the same def refreshes its age
             (no unbounded stacking); a different def appends"
-    (let [t0 (mood/add-thought [] :ate-food)
-          t1 (mood/add-thought (assoc-in t0 [0 :age] 99) :ate-food)]
-      (is (= [{:def :ate-food :age 0}] t0))
-      (is (= [{:def :ate-food :age 0}] t1) "same def refreshes to age 0, not a 2nd entry")
+    (let [t0 (mood/add-thought [] :ate-without-table)
+          t1 (mood/add-thought (assoc-in t0 [0 :age] 99) :ate-without-table)]
+      (is (= [{:def :ate-without-table :age 0}] t0))
+      (is (= [{:def :ate-without-table :age 0}] t1) "same def refreshes to age 0, not a 2nd entry")
       (is (= 2 (count (mood/add-thought t1 :catharsis))) "a different def appends"))))
 
 (deftest age-thoughts-ages-and-drops-expired
@@ -88,7 +88,7 @@
         "1375+125=1500 reaches its :duration -> dropped")))
 
 (deftest memory-thoughts-resolve-labels-and-offsets
-  (is (= [{:def :ate-food :age 10 :label "Ate food" :offset 0.04}]
-         (mood/memory-thoughts {:thoughts [{:def :ate-food :age 10}]})))
+  (is (= [{:def :ate-without-table :age 10 :label "Ate without a table" :offset -0.03}]
+         (mood/memory-thoughts {:thoughts [{:def :ate-without-table :age 10}]})))
   (testing "an unknown thought def is dropped (graceful), contributing nothing"
     (is (= [] (mood/memory-thoughts {:thoughts [{:def :bogus :age 0}]})))))

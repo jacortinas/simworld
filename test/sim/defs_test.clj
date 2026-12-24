@@ -26,11 +26,15 @@
   (is (= 0.7 (:weight (defs/material :wood))))
   (is (= \s (:char (defs/material :stone)))))
 
-(deftest need-decay-returns-rate
-  (testing "a known need returns its decay rate"
-    (is (= 0.0125 (defs/need-decay :food))))
+(deftest needs-fall-slower-as-they-run-low
+  (let [day (fn [k level] (* 240 (defs/need-decay k level)))   ; 240 rare ticks
+        near (fn [a b] (< (abs (- a b)) 0.001))]
+    (is (near 1.6 (day :food 1.0)))
+    (is (near 0.8 (day :food 0.2)))
+    (is (near 0.4 (day :food 0.1)))
+    (is (near 0.95 (day :rest 0.28)) "a band ends below its bound"))
   (testing "an unknown need falls back to the default rate"
-    (is (= 0.0125 (defs/need-decay :no-such-need)))))
+    (is (= 0.0125 (defs/need-decay :no-such-need 0.1)))))
 
 (deftest shipped-defs-load-and-validate
   (testing "loading bundled EDN returns a registry with the four categories"

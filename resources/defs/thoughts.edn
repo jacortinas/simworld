@@ -5,11 +5,13 @@
 ;; lifetime in TICKS (~30 Hz; omit for a permanent thought). Distinct from sim.mood's
 ;; SITUATIONAL thoughts (Hungry/Starving), which are code detectors over current state
 ;; and carry no memory. Pure content: edit + (reload-defs!).
-{:ate-food      {:label "Ate food"             :mood-offset 0.04 :duration 3750}   ; ~2 min: a meal lingers
+;; An ordinary meal and a plain bed cheer nobody up: they only spare a colonist the
+;; thoughts below.
+{:ate-without-table {:label "Ate without a table" :mood-offset -0.03 :duration 30000}  ; a day
+ :slept-on-ground {:label "Slept on the ground" :mood-offset -0.04 :duration 30000}
+ :slept-outside {:label "Slept outside"        :mood-offset -0.04 :duration 30000}  ; bed or no bed
  :catharsis     {:label "Catharsis"            :mood-offset 0.15 :duration 1500}   ; ~50 s relief after a mental break
  :roof-collapse {:label "Roof collapsed nearby" :mood-offset -0.10 :duration 2500}   ; ~83 s rattled after a cave-in
  :passion-leveled {:label "Leveled a passion"   :mood-offset 0.06 :duration 3750}   ; ~2 min: got better at what I love
  :had-idea      {:label "Had a bright idea"     :mood-offset 0.08 :duration 15000}  ; half a day of feeling clever
- :slept-in-bed  {:label "Slept in a bed"        :mood-offset 0.04 :duration 15000}
- :slept-on-ground {:label "Slept on the ground" :mood-offset -0.06 :duration 15000}
  :colonist-died {:label "A colonist died"       :mood-offset -0.12 :duration 7500}} ; ~4 min of colony-wide grief

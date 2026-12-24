@@ -6,6 +6,7 @@
    [clojure.test        :refer [deftest is testing use-fixtures]]
    [sim.defs            :as defs]
    [sim.entity          :as entity]
+   [sim.job             :as job]
    [sim.research        :as research]
    [sim.research-checks :as checks]
    [sim.simulation      :as simulation]
@@ -72,10 +73,12 @@
          (update :grid tile/set-tile 4 4 :stone)
          (assoc :mine-cells #{[4 4]})
          (entity/add-entity (entity/make-pawn "Mira" [2 4]))))
-   :exhausted
+   :slept-on-ground
    (fn []
      (-> (world/initial-world {:width 8 :height 8})
-         (entity/add-entity (assoc-in (entity/make-pawn "Mira" [2 4]) [:needs :rest] 0.001))))})
+         (entity/add-entity (-> (entity/make-pawn "Mira" [2 4])
+                                (assoc-in [:needs :rest] 0.98)
+                                (assoc :job (assoc (job/sleep nil) :state :in-progress))))))})
 
 (deftest every-deed-is-counted-when-it-happens
   (is (= (set (keys research/deeds)) (set (keys playing)))

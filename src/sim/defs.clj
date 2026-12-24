@@ -58,7 +58,14 @@
 (s/def ::seek-below-night ::seek-below)          ; rest: the threshold after dark
 (s/def ::feed-below     ::seek-below)            ; food: others bring it to the bedridden from here
 (s/def ::refill         (s/and number? pos?))    ; rest: gained per rare tick asleep in a full-quality bed
-(s/def ::need-entry     (s/keys :req-un [::decay] :opt-un [::seek-below ::seek-below-night ::feed-below ::refill]))
+(s/def ::share          (s/and number? #(<= 0.0 (double %) 1.0)))
+(s/def ::slow           (s/and (s/coll-of (s/tuple ::share ::share) :kind vector?)
+                               #(apply < (map first %))))   ; [below factor], lowest first
+(s/def ::start          (s/tuple ::share ::share))          ; a new colonist's level, lowest and highest
+(s/def ::hidden?        boolean?)                           ; not shown to the player
+(s/def ::need-entry     (s/keys :req-un [::decay]
+                                :opt-un [::seek-below ::seek-below-night ::feed-below ::refill
+                                         ::slow ::start ::hidden?]))
 
 (s/def ::kind        keyword?)                 ; open: adding :building is a data edit
 (s/def ::ticker-type #{:never :rare :long})    ; closed: the scheduler's bands
@@ -89,7 +96,7 @@
 ;; bed or bench is a data edit.
 (s/def ::from-start?   boolean?)                                       ; buildable with no research (sim.research)
 (s/def ::bench-for     keyword?)                                       ; the work type done at it
-(s/def ::sleep-quality (s/and number? pos?))                           ; a bed: how fast, and how fully, one rests in it
+(s/def ::sleep-quality (s/and number? pos?))                           ; a bed: how fast one rests in it
 (s/def ::heal-per-day  (s/and number? pos?))                           ; a bed: extra wound points healed a day lying in it
 
 ;; --- light emission: content read at USE time by the render glow pass, and by
@@ -359,9 +366,13 @@
   (get-in @db [:need k]))
 
 (defn need-decay
-  "Decay-per-rare-tick for need `k`; falls back to the default rate."
-  ^double [k]
-  (double (:decay (need k) default-decay)))
+  "What need `k` loses per rare tick at `level`: its rate (the default one for a need with
+   no def), or the share of it that its :slow bands leave."
+  ^double [k level]
+  (let [{:keys [decay slow]} (need k)
+        band (first (filter (fn [[below _]] (< (double level) (double below))) slow))]
+    (* (double (or decay default-decay))
+       (double (or (second band) 1.0)))))
 
 (defn thing
   "Thing-def (construction template) for type `k`, or nil. Unlike the terrain/

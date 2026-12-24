@@ -107,11 +107,12 @@
   "Pure: count pawn `pid`'s active break down by one due tick; when it expires, clear
    the flag, leave a `:catharsis` memory thought (a relief that lifts mood for a
    while, so the pawn does not immediately re-break), and log the recovery. The pawn
-   then re-deliberates normally. Being downed ends a break at once."
+   then re-deliberates normally. Going down, or falling asleep worn out, ends a break at
+   once."
   [world pid]
   (let [pawn (entity/entity world pid)
         left (dec (long (:rare-left (:mental-state pawn) 0)))]
-    (if (and (pos? left) (not (health/downed? pawn)))
+    (if (and (pos? left) (not (health/lying? pawn)))
       (entity/update-entity world pid assoc-in [:mental-state :rare-left] left)
       (-> world
           (entity/update-entity pid (fn [p]

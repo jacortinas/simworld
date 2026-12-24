@@ -1,14 +1,19 @@
 ;; Need defs -- loaded by sim.defs into (:need db). Content, not code.
-;; :decay is the amount a need drops per rare tick (every 125 ticks, 240 a day).
+;; :decay is the amount a need drops per rare tick (every 125 ticks, 240 a day), and
+;; :slow is how much of that is left as it runs low: [below factor] bands, lowest first.
 ;; :seek-below is the threshold under which a pawn will act to satisfy the need
 ;; (food: go eat; rest: go to bed).
-;; Rest is paced to the day. Awake it loses about 0.035 an hour, so a full bar lasts
-;; about 28 hours. After dark (sim.calendar/night?) :seek-below-night applies instead,
-;; which is what sends everybody to bed in the evening rather than at any odd hour.
-;; :feed-below is when somebody else brings food to those who cannot get up for it.
-;; :refill is what a rare tick asleep in a :sleep-quality 1.0 bed gives back, so a
-;; night takes about eight hours. No bed, no bedtime: they work until they drop.
-;; Nothing refills recreation yet.
-{:food       {:decay 0.0125 :seek-below 0.3 :feed-below 0.26}
- :rest       {:decay 0.0035 :seek-below 0.3 :seek-below-night 0.75 :refill 0.007}
- :recreation {:decay 0.0125}}
+;; Food: a full stomach is down to :seek-below in ten and a half hours, so two meals a
+;; day. :feed-below is when somebody else brings food to those who cannot get up for it.
+;; Rest is paced to the day. After dark (sim.calendar/night?) :seek-below-night applies
+;; instead, which is what sends everybody to bed in the evening rather than at any odd
+;; hour; it is also when somebody lying awake dozes off. :refill is what a rare tick asleep
+;; in a :sleep-quality 1.0 bed gives back, so a night there takes about seven hours.
+;; Recreation is :hidden? from the Needs tab: nothing refills it yet.
+;; :start is the range a new colonist's level is rolled from.
+{:food       {:decay 0.0066667 :slow [[0.12 0.25] [0.24 0.5]]
+              :seek-below 0.3 :feed-below 0.26 :start [0.8 0.8]}
+ :rest       {:decay 0.0039583 :slow [[0.01 0.6] [0.14 0.3] [0.28 0.7]]
+              :seek-below 0.3 :seek-below-night 0.75 :refill 0.0095238 :start [0.9 1.0]}
+ :recreation {:decay 0.0025 :slow [[0.01 1.0] [0.15 0.4] [0.3 0.7]]
+              :start [0.5 0.6] :hidden? true}}
