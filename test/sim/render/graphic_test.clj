@@ -28,6 +28,13 @@
     (is (= 2 (i {:grid [3 1] :pick :seed} {:index 5})) "an explicit index wins, wrapped")
     (is (= 0 (i {:grid [3 1] :pick :stack} {})) "knowing nothing still draws something")))
 
+(deftest only-a-full-stack-looks-full
+  (doseq [id    (defs/ids :thing)
+          :let  [{:keys [stack-limit graphic]} (defs/thing id)
+                 look (defs/graphic graphic)]
+          :when (and stack-limit (= :stack (:pick look)))]
+    (is (= [1 2] (map #(graphic/cell-index look {:count %}) [(dec stack-limit) stack-limit])) (str id))))
+
 (deftest cell-seed-varies-between-neighbors
   (let [vs (for [x (range 40) y (range 40)] (rem (graphic/cell-seed x y) 8))]
     (is (every? #(<= 120 % 280) (vals (frequencies vs))) "all eight variants, about evenly")

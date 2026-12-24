@@ -63,7 +63,7 @@
  ;; very hungry (:raw-below in needs.edn), and :appeal is how many cells further somebody
  ;; goes for it, or less far.
  ;; :food is a packaged meal. One unit is one meal, and it keeps for ever.
- :food     {:kind :item :label "Packaged meal" :ticker-type :long :material :food :graphic :apple
+ :food     {:kind :item :label "Packaged meal" :ticker-type :long :material :food :graphic :meal
             :category :food :nutrition 0.9 :appeal -5 :stack-limit 10 :path-cost 7}
  :berries  {:kind :item :ticker-type :long :material :berries :graphic :berries :category :food
             :nutrition 0.05 :raw? true :keeps-days 14 :stack-limit 75 :path-cost 7}

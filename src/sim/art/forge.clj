@@ -48,7 +48,7 @@
     :berry-bush {:draw t/berry-bush! :grid [4 3] :cell [160 144]}
     :wood       {:draw t/wood!          :grid [3 1]}
     :stone      {:draw t/stone-chunks!  :grid [3 1]}
-    :food       {:draw t/food!          :grid [3 1]}
+    :food       {:draw t/meals!         :grid [3 1]}
     :berries    {:draw t/berries!       :grid [3 1]}
     :clutter-tuft         {:draw t/tuft!   :grid [4 1] :cell [32 32]}
     :clutter-bloom-white  {:draw (t/bloom! [238 234 222]) :grid [3 1] :cell [32 32]}

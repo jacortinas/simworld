@@ -420,19 +420,17 @@
               [[5 38 94 25] [6 88 96 26] [7 63 100 24] [8 50 68 24] [9 78 70 23] [10 64 46 20]]]
            (fn [seed x y s] (chunk! g seed x y s))))
 
-(defn- apple! [g x y]
-  (let [x (double x) y (double y) c [176 62 52]]
-    (part! g (p "M%.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f Z"
-                x (- y 11) (+ x 8) (- y 19) (+ x 20) (- y 13) (+ x 18) (+ y 1)
-                (+ x 17) (+ y 12) (+ x 8) (+ y 19) x (+ y 15)
-                (- x 8) (+ y 19) (- x 17) (+ y 12) (- x 18) (+ y 1)
-                (- x 20) (- y 13) (- x 8) (- y 19) x (- y 11)) c {:depth 6 :line 4})
-    (fill! g (oval (- x 9) (- y 5) 3 4.4) [255 226 206] 0.75)
-    (line! g (p "M%.1f %.1f Q%.1f %.1f %.1f %.1f" x (- y 10) x (- y 17) (+ x 4) (- y 21)) [72 50 40] 3.4)
-    (part! g (turned (oval (+ x 11) (- y 19) 7 3.6) (+ x 11) (- y 19) -18) [112 142 70] {:line 3 :depth 2})))
-(defn food! [g i]
-  (each-of i [[[64 76]] [[44 86] [84 88] [64 66]] [[36 96] [92 98] [64 100] [49 72] [79 73] [64 50]]]
-           (fn [x y] (apple! g x y))))
+(defn- tin! "A lidded tin with a paper label: one packaged meal." [g x y]
+  (let [x (double x) y (double y) c [72 126 146] paper [228 214 178]
+        label (box (- x 11) (- y 3) 22 21)]
+    (part! g (round (- x 23) (- y 10) 46 32 8) c {:depth 6 :line 4})
+    (fill! g label paper)
+    (fill! g (box (- x 11) (+ y 12) 22 6) (dark paper 0.22))
+    (fill! g (oval x (+ y 5.5) 5.4 5.4) [196 112 56])
+    (part! g (round (- x 26) (- y 19) 52 14 8) (light c 0.16) {:depth 4 :line 4})))
+(defn meals! [g i]
+  (each-of i [[[64 76]] [[36 96] [92 98] [64 62]] [[36 98] [92 100] [36 66] [92 68] [64 34]]]
+           (fn [x y] (tin! g x y))))
 
 (defn berries! "A handful, a heap, a big heap." [g i]
   (let [rows (nth [[[92 [46 64 82]] [80 [55 73]]]
