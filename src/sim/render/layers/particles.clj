@@ -3,10 +3,9 @@
    The GL edge over the pure sim.render.particles core, in the shape every layer
    uses: the math is headless-tested, the drawing here is not.
 
-   REAL TIME, NOT SIM TIME. Everything reads the frame's wall-clock `now-ms`, so
-   the butterflies keep flitting and the smoke keeps rising while the game is
-   PAUSED. That is the point: a paused colony should look like a held breath, not
-   like a crashed process. Nothing here touches the world beyond reading it.
+   Everything moves by the world's own time (`now-ms`, from sim.clock/world-ms), so the
+   butterflies and the smoke stop while the game is PAUSED, like the people do. Nothing
+   here touches the world beyond reading it.
 
    STATE. Two atoms, both plain `def` and both disposable VIEW state:
 
@@ -177,7 +176,7 @@
 
 (defn draw
   "Draw the frame's ambient particles. `bounds` is the frame's visible tile rect
-   (computed once in the compositor); `now-ms` is the frame's wall clock.
+   (computed once in the compositor); `now-ms` is the world's time.
 
    No-op when zoomed far out. The pool is then left untouched rather than cleared,
    so zooming back in resumes with the same butterflies (their hops are absolute-

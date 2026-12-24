@@ -48,9 +48,8 @@
 
 (defn pulse-factor
   "Pure: brightness multiplier for a critical alert's accent bar at real-time
-   `now-ms`: a 900ms sine breathing between 0.44 and 1.0. Real-time, not the
-   sim clock, so it keeps breathing while paused (the butterfly rule: anything
-   that must animate under pause lives on wall-clock)."
+   `now-ms`: a 900ms sine breathing between 0.44 and 1.0. Real-time, not
+   clock/world-ms: a paused player still has to see what is urgent."
   ^double [now-ms]
   (+ 0.72 (* 0.28 (Math/sin (* 2.0 Math/PI (/ (double (mod (long now-ms) 900)) 900.0))))))
 

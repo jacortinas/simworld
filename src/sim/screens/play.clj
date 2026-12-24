@@ -92,11 +92,9 @@
            tile-size
            world]}]
   (let [cam    (ui/camera)
-        ;; Wall-clock stamp for this frame: drives real-time sprite animation
-        ;; (graphic-region, sim.render.graphic/frame). On real-time, NOT the sim
-        ;; clock, so water ripples while paused; captured once so all animated
-        ;; tiles share one frame.
-        now-ms (System/currentTimeMillis)
+        ;; Every picture that moves goes by the world's own time, so a paused world
+        ;; stands still, and so do the same pictures on buttons.
+        now-ms (clock/world-ms world)
         grid   (:grid world)
         height (long (:height grid))
         vw     (.viewportWidth world-cam)
@@ -141,7 +139,7 @@
     ;; land on a body already drawn), then the bodies themselves.
     (shadows-layer/draw batch standing tile-size height)
     (standing-layer/draw world batch standing tile-size height now-ms)
-    ;; Ambient life (render-only, real-time): butterflies over the flower decals
+    ;; Ambient life (render-only): butterflies over the flower decals
     ;; and smoke off the fires. ABOVE the bodies, because they are airborne and
     ;; pass over pawns and walls; BELOW the designations, the tint and the glow,
     ;; because they are still objects in the world and must dim with it (and a
@@ -159,8 +157,7 @@
     ;; Ambient day/night tint over the world, then the additive light glows that
     ;; punch through it. Both sit ABOVE the world's contents and BELOW every
     ;; player affordance below, so night dims the world without ever dimming a
-    ;; selection box, a path overlay or the build cursor. Keyed to SIM time, so
-    ;; the sky freezes while paused (deliberate: sprite animation is real-time).
+    ;; selection box, a path overlay or the build cursor.
     (daynight-layer/draw world batch pixel view-rect)
     (glow-layer/draw world batch tile-size bounds)
     ;; Selection box: world-space marker around the selected entity's tile (any
@@ -201,8 +198,8 @@
     (minimap/draw batch pixel world tile-size)
     ;; Top-right alert stack, under the toggles: one severity-colored pill per
     ;; firing alert (sim.alerts). Nothing is drawn for a healthy colony;
-    ;; critical accent bars breathe on now-ms (real-time, alive under pause).
-    (alert-stack/draw batch font pixel world now-ms)
+    ;; critical accent bars breathe by the wall clock, so they do under pause too.
+    (alert-stack/draw batch font pixel world (System/currentTimeMillis))
     ;; Right-edge letter stack, below the alert corner: pending event letters
     ;; (sim.letters), newest at the bottom. Quiet when the feed is empty.
     (letter-stack/draw batch font pixel world)

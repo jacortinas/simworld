@@ -31,9 +31,11 @@ where we differ and why.
   is DERIVED, not persisted; `schedule/reindex` rebuilds it on load. (RimWorld's
   TickManager model, see `docs/rimworld-engine-internals.md` §1.1.)
 - **sim-time vs real-time**: pause freezes *sim-time* (pawns/jobs/needs);
-  *real-time* (render, input, future animations/menus) keeps running. Anything
-  that must animate while paused (sprite frames, camera tweens, menus) lives on
-  real-time, not the clock.
+  *real-time* (render, input, menus) keeps running. Whatever moves IN the world is
+  animated by `clock/world-ms` (the tick count in milliseconds) and so stops on pause and
+  hurries at a higher speed, as in RimWorld: flames, smoke, butterflies, the sky. Only
+  what belongs to the player's screen (alert pulse, double click, camera, menus) lives on
+  the wall clock.
 - **Liveness vs sim-time**: `running?` (clock thread alive: `start!`/`stop!`)
   is a different axis from `paused?` (clock advancing: `pause!`/`resume!`).
 - **Screens (implemented):** `sim.app` is the app state machine ABOVE the clock
@@ -307,8 +309,8 @@ where we differ and why.
   (calendar date/time, FPS/TPS) with the time controls beneath it; the architect
   bar is icon-READY (`:icon` ids + `icon-button!` with text fallback + hover
   tooltips; icon art not yet forged). Phase D: `sim.render.particles` (pure) +
-  its GL layer: render-only butterflies (max 12, real-time `now-ms`, animate
-  while paused, NEVER sim entities) hover/flit between `:nectar?`-flagged
+  its GL layer: render-only butterflies (max 12, moved by `clock/world-ms`, so
+  they stop on pause; NEVER sim entities) hover/flit between `:nectar?`-flagged
   clutter decal positions derived live from `ground/clutter-at` (density scales
   with bloom density); alpha fades with daynight darkness (they roost at night).
   Campfire smoke is POOL-FREE: puffs are a closed-form function of (origin,
@@ -1017,7 +1019,7 @@ old compiled loop body until `start!` respawns it.
   `fonts/ui.ttf` is absent); `fonts/README.md` documents the drop-in.
 - `src/sim/render/particles.clj` + `layers/particles.clj`: pure ambient-particle
   core (flower-anchored butterflies, closed-form campfire smoke) + the
-  real-time GL layer (16px early-out, 48x48 anchor window memo).
+  GL layer (16px early-out, 48x48 anchor window memo).
 - `dev/user.clj`: REPL helpers (`go!`/`halt!`/`restart!`, `status`,
   spawn-*, assign-*, log, `debug!`, `recache!`, `spawn-flora!`,
   `set-clock!`/`time-of-day!`, `snap-ui!`, `art!`, etc.)

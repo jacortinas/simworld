@@ -75,3 +75,8 @@
           (clock/stop!)
           (clock/pause!)
           (reset! world/world saved))))))
+
+(deftest the-worlds-own-time-is-its-tick-count
+  (is (= 0 (clock/world-ms {})))
+  (is (= 1000 (clock/world-ms {:clock 30})) "a second is thirty ticks")
+  (is (= 1033 (clock/world-ms {:clock 31})) "it moves with every tick"))

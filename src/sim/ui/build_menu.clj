@@ -164,7 +164,7 @@
    draws each buildable's ICON when its graphic resolves (text label otherwise),
    and shows a tooltip for whatever the cursor is over.
 
-   `now-ms` is the frame's wall-clock stamp (icons go through the same animated
+   `now-ms` is the world's time (icons go through the same animated
    graphic path as world sprites); `small-font` renders the tooltip."
   [^SpriteBatch batch ^BitmapFont font ^BitmapFont small-font ^Texture pixel world now-ms]
   (when (ui/architect-open?)
