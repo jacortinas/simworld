@@ -46,6 +46,7 @@
    [sim.ui.work-tab                     :as work-tab]
    [sim.ui.research-tab                 :as research-tab]
    [sim.ui.detail-pane                  :as detail-pane]
+   [sim.ui.zone-pane                    :as zone-pane]
    [sim.ui.inspect-panel                :as inspect-panel]
    [sim.render.cull                     :as cull]
    [sim.render.people                   :as people]
@@ -224,6 +225,8 @@
     ;; Needs / ...) for the selected PAWN. Drawn after the build menu so it sits on
     ;; top in the shared bottom-left corner; no-op when no pawn is selected.
     (detail-pane/draw batch font pixel world)
+    ;; The same corner for a selected ZONE. Only one of the two is ever selected.
+    (zone-pane/draw batch (or font-small font) pixel world)
     ;; The bottom-right column, outermost first: the time controls resting on the
     ;; HUD bar, the environment cluster (date / conditions / rates) above them,
     ;; and the hover inspect panel on top of both. All three are right-aligned, so
@@ -284,6 +287,7 @@
                                       ;; left, so it gets first dibs there (over the
                                       ;; build menu) and swallows clicks within it.
                                       (detail-pane/click! x y)
+                                      (zone-pane/click! x y)
                                       (build-menu/click! x y)
                                       (work-tab/click! x y)
                                       ;; the tab row sits ON the bar, so it must

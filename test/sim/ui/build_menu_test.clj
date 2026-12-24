@@ -75,6 +75,21 @@
     (is (= :active (bm/button-state item :structure :build)) "its mode is live")
     (is (= :idle   (bm/button-state item :structure :mine)) "a different mode is live")))
 
+(deftest growing-waits-for-planting-though-it-is-no-building
+  (let [w     (world/initial-world {:width 8 :height 8})
+        field (fn [w] (first (filter #(= :growing-zone (:id %))
+                                     (bm/with-locks w (bm/item-column-rects :zone)))))]
+    (is (:locked (field w)))
+    (is (re-find #"Planting" (:tooltip (field w))))
+    (is (not (:locked (field (assoc-in w [:research :done] #{:planting})))))
+    (is (not-any? :locked (remove #(= :growing-zone (:id %)) (bm/with-locks w (bm/item-column-rects :zone)))))))
+
+(deftest a-pane-beside-the-open-menu-covers-none-of-it
+  (let [[px py] (bm/pane-corner true)]
+    (doseq [{[x y w h] :rect} (concat (bm/category-row-rects)
+                                      (mapcat #(bm/item-column-rects (:id %)) bm/categories))]
+      (is (or (<= (+ x w) px) (<= (+ y h) py))))))
+
 (deftest a-locked-building-is-greyed-out-and-says-what-to-research
   (let [w     (world/initial-world {:width 8 :height 8})
         specs (fn [w cat] (into {} (map (juxt :id identity)) (bm/with-locks w (bm/item-column-rects cat))))

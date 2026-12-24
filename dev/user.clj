@@ -364,14 +364,24 @@
   (swap! world/world zone/add-stockpile a b)
   (count (zone/zones @world/world)))
 
+(defn farm!
+  "Lay out a growing zone over the inclusive rectangle and have it sown with `crop` (a plant
+   thing-def), whether the colony has learned how or not. Returns the zone id."
+  ([a b] (farm! a b :potato-plant))
+  ([a b crop]
+   (swap! world/world update-in [:research :done] (fnil conj #{}) :planting)
+   (let [[w id] (zone/paint @world/world :growing a b :props {:crop crop})]
+     (reset! world/world w)
+     id)))
+
 (defn clear-zones!
-  "Remove all stockpile zones (dev convenience; the pair of `zone!`)."
+  "Remove all zones (dev convenience; the pair of `zone!`)."
   []
   (swap! world/world assoc :zones [])
   :cleared)
 
 (defn zones
-  "The stockpile zones in the live world."
+  "The zones in the live world."
   []
   (zone/zones @world/world))
 

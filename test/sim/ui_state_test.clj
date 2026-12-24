@@ -66,3 +66,12 @@
   (is (true? (ui/toggle-work-tab!)))
   (is (not (ui/research-tab-open?)))
   (is (false? (ui/toggle-work-tab!))))
+
+(deftest an-entity-or-a-zone-is-selected-never-both
+  (ui/select! 5)
+  (ui/select-zone! 2)
+  (is (= [nil 2] [(ui/selected) (ui/selected-zone)]))
+  (ui/select! 5)
+  (is (= [5 nil] [(ui/selected) (ui/selected-zone)]))
+  (testing "backing out lets go of a zone as it does of anybody"
+    (is (nil? (:selected-zone (ui/back-out {:mode :select :selected-zone 2}))))))

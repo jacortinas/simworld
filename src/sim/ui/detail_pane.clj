@@ -7,15 +7,15 @@
    reads the SELECTION, not the hover.
 
    The pane is one size and in one place whatever it shows, so the tabs stay under the
-   cursor while you click through them. `layout` is a pure function of (rows, active
-   tab); no viewport needed (only the click Y-flip needs vh)."
+   cursor while you click through them. `layout` is pure; no viewport needed (only the
+   click Y-flip needs vh)."
   (:require
    [sim.world     :as world]
    [sim.entity    :as entity]
    [sim.ui-state  :as ui]
    [sim.detail    :as detail]
    [sim.screens   :as screens]
-   [sim.ui.layout :as layout]
+   [sim.ui.build-menu :as build-menu]
    [sim.ui.panel  :as panel])
   (:import
    (com.badlogic.gdx Gdx)
@@ -51,28 +51,30 @@
 (defn layout
   "Pure geometry for the pane given the active tab's `rows` and `active-id`. Returns
    {:pane [x y w h] :tabs [{:id :label :active? :rect}] :rows [{:row :rect}]} in
-   UI-cam space (Y-up, origin bottom-left). The pane sits in the bottom-left
-   column's :detail slot (above the build menu's category row); tabs sit along its top
-   edge and rows fill it from there down. Only :rows depends on `rows`."
-  [rows active-id]
-  (let [pane-h (+ tab-h (* row-h max-rows) (* 2 ipad))
-        x      (long layout/pad)
-        y      (+ (long layout/pad) (layout/column-offset :bottom-left :detail))
-        top    (+ y pane-h)
-        ntabs  (count detail/tabs)
-        tab-w  (long (quot (long pane-w) ntabs))]
-    {:pane [x y pane-w pane-h]
-     :tabs (map-indexed
-            (fn [i t]
-              {:id (:id t) :label (:label t) :active? (= (:id t) active-id)
-               :rect [(+ x (* i tab-w)) (- top tab-h) tab-w tab-h]})
-            detail/tabs)
-     :rows (map-indexed
-            (fn [i r]
-              {:row r :rect [(+ x ipad)
-                             (- top tab-h (* (inc i) row-h))
-                             (- pane-w (* 2 ipad)) row-h]})
-            (fit rows))}))
+   UI-cam space (Y-up, origin bottom-left). The pane sits at the bottom left, beside the
+   build menu while that is open (`menu?`); tabs sit along its top edge and rows fill it
+   from there down. Only :rows depends on `rows`."
+  ([rows active-id] (layout rows active-id false))
+  ([rows active-id menu?]
+   (let [pane-h (+ tab-h (* row-h max-rows) (* 2 ipad))
+         [x y]  (build-menu/pane-corner menu?)
+         x      (long x)
+         y      (long y)
+         top    (+ y pane-h)
+         ntabs  (count detail/tabs)
+         tab-w  (long (quot (long pane-w) ntabs))]
+     {:pane [x y pane-w pane-h]
+      :tabs (map-indexed
+             (fn [i t]
+               {:id (:id t) :label (:label t) :active? (= (:id t) active-id)
+                :rect [(+ x (* i tab-w)) (- top tab-h) tab-w tab-h]})
+             detail/tabs)
+      :rows (map-indexed
+             (fn [i r]
+               {:row r :rect [(+ x ipad)
+                              (- top tab-h (* (inc i) row-h))
+                              (- pane-w (* 2 ipad)) row-h]})
+             (fit rows))})))
 
 (defn- rect-hit?
   "Is screen click (sx,sy) (Y-down) inside UI-cam rect [x y w h] (Y-up)? Flips the
@@ -85,9 +87,10 @@
 (defn hit-tab
   "Pure: the tab id under screen click (sx,sy), or nil. The tabs are in the same place
    whatever the pane shows, so it need not be told what that is."
-  [vh sx sy]
-  (some (fn [{:keys [id rect]}] (when (rect-hit? vh rect sx sy) id))
-        (:tabs (layout [] nil))))
+  ([vh sx sy] (hit-tab vh sx sy false))
+  ([vh sx sy menu?]
+   (some (fn [{:keys [id rect]}] (when (rect-hit? vh rect sx sy) id))
+         (:tabs (layout [] nil menu?)))))
 
 ;; --- GL drawing (untested edge) -------------------------------------------
 
@@ -99,7 +102,7 @@
   (when-let [pawn (selected-pawn world)]
     (let [active (ui/detail-tab)
           rows   (detail/rows world pawn active)
-          lay    (layout rows active)]
+          lay    (layout rows active (ui/architect-open?))]
       (panel/draw! batch pixel (:pane lay))
       (doseq [{:keys [label active? rect]} (:tabs lay)]
         (panel/button! batch font pixel rect label (if active? :strong :idle)))
@@ -114,7 +117,8 @@
    (falls through) when no pawn is selected."
   [sx sy]
   (when (selected-pawn @world/world)
-    (let [vh (.getHeight Gdx/graphics)]
-      (if-let [id (hit-tab vh sx sy)]
+    (let [vh    (.getHeight Gdx/graphics)
+          menu? (ui/architect-open?)]
+      (if-let [id (hit-tab vh sx sy menu?)]
         (do (ui/set-detail-tab! id) true)
-        (when (rect-hit? vh (:pane (layout [] nil)) sx sy) true)))))
+        (when (rect-hit? vh (:pane (layout [] nil menu?)) sx sy) true)))))

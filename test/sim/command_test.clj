@@ -12,7 +12,8 @@
    [sim.events   :as events]
    [sim.letters  :as letters]
    [sim.research :as research]
-   [sim.command  :as command]))
+   [sim.command  :as command]
+   [sim.zone     :as zone]))
 
 ;; Snapshot and restore both globals so tests don't leak into the live atoms.
 (use-fixtures :each
@@ -358,3 +359,66 @@
       (is (nil? (ui/open-letter)))
       (is (nil? (letters/by-id @world/world id)))
       (is (= people (count (entity/pawns @world/world)))))))
+
+;; --- zones ------------------------------------------------------------------
+
+(defn- farmland!
+  "An empty 12x12 world, in which the colony knows how to farm unless told otherwise."
+  [& {:keys [known?] :or {known? true}}]
+  (reset! world/world (cond-> (world/initial-world {:width 12 :height 12})
+                        known? (assoc-in [:research :done] #{:planting})))
+  (ui/select! nil))
+
+(deftest a-click-reaches-the-zone-under-what-stands-in-it
+  (farmland!)
+  (command/commit-stockpile! [2 2] [4 4])
+  (swap! world/world entity/add-entity (entity/make-pawn "Ann" [3 3]))
+  (let [pawn (first (entity/pawns @world/world))]
+    (ui/select! nil)
+    (command/left-click! 3 3)
+    (is (= [(:id pawn) nil] [(ui/selected) (ui/selected-zone)]) "who stands there first")
+    (command/left-click! 3 3)
+    (is (= [nil 1] [(ui/selected) (ui/selected-zone)]) "then the ground")
+    (command/left-click! 3 3)
+    (is (= [(:id pawn) nil] [(ui/selected) (ui/selected-zone)]))
+    (command/left-click! 4 4)
+    (is (= 1 (ui/selected-zone)))
+    (command/left-click! 9 9)
+    (is (= [nil nil] [(ui/selected) (ui/selected-zone)]))))
+
+(deftest a-field-is-painted-chosen-and-taken-away
+  (farmland!)
+  (let [field #(first (zone/zones @world/world :growing))]
+    (command/commit-growing! [2 2] [4 4])
+    (is (= [:potato-plant 9] [(:crop (field)) (count (:cells (field)))]))
+    (is (= (:id (field)) (ui/selected-zone)) "its pane opens, for the crop to be chosen")
+    (command/grow! (:id (field)) :rice-plant)
+    (is (= :rice-plant (:crop (field))))
+    (command/commit-growing! [5 2] [5 4])
+    (is (= [:rice-plant 12] [(:crop (field)) (count (:cells (field)))]) "the next stroke adds to it")
+    (command/toggle-sowing! (:id (field)))
+    (is (false? (:sow? (field))))
+    (command/toggle-sowing! (:id (field)))
+    (is (true? (:sow? (field))))
+    (testing "with the tool in hand, a click on a zone selects it"
+      (ui/select! nil)
+      (command/commit-growing! [3 3] [3 3])
+      (is (= (:id (field)) (ui/selected-zone))))
+    (testing "erasing goes by kind"
+      (command/erase-zone! :stockpile [0 0] [11 11])
+      (is (= 12 (count (:cells (field)))))
+      (command/erase-zone! :growing [5 0] [5 11])
+      (is (= 9 (count (:cells (field))))))
+    (command/delete-zone! (:id (field)))
+    (is (nil? (field)))
+    (is (nil? (ui/selected-zone)))))
+
+(deftest nobody-farms-before-they-know-how
+  (farmland! :known? false)
+  (command/commit-growing! [2 2] [4 4])
+  (is (empty? (zone/zones @world/world)))
+  (is (nil? (ui/selected-zone)))
+  (testing "nor can a field be given a crop they do not know"
+    (reset! world/world (first (zone/paint @world/world :growing [2 2] [4 4] :props {:crop :rice-plant})))
+    (command/grow! 1 :corn-plant)
+    (is (= :rice-plant (:crop (first (zone/zones @world/world)))))))

@@ -121,16 +121,20 @@
 
 (defn- tree-info-lines
   "Sub-line(s) for a plant: its growth ('Mature' or 'Growing N%') when it carries a
-   :growth, whether there is anything to pick, then 'Marked: chop' or 'Marked: harvest'.
-   Indented two spaces like the pawn/blueprint sub-lines; a bare (growth-less) tree yields
-   none, so only real plants show the status."
-  [ent]
+   :growth, what keeps it from growing, whether it is ready to be harvested, then 'Marked:
+   chop' or 'Marked: harvest'. Indented two spaces like the pawn/blueprint sub-lines; a bare
+   (growth-less) tree yields none, so only real plants show the status."
+  [world ent]
   (let [g (:growth ent)]
     (cond-> []
       (some? g)    (conj (str "  " (if (>= (double g) 1.0)
                                      "Mature"
                                      (str "Growing " (long (Math/round (* 100.0 (double g)))) "%"))))
-      (and (= :harvest (flora/order ent)) (flora/ripe? ent)) (conj "  Ready to harvest")
+      (some? g)    (into (case (flora/held-up world ent)
+                           :dark ["  Too dark to grow"]
+                           :cold ["  Too cold to grow"]
+                           nil))
+      (and (= :harvest (flora/order ent)) (flora/mature? ent)) (conj "  Ready to harvest")
       (:chop? ent) (conj (str "  Marked: " (name (flora/order ent)))))))
 
 (defn- spoil-line
@@ -164,7 +168,7 @@
                                          (pawn-mood-line world ent)))
 
       (= :tree (:kind ent))
-      (into [label] (map truncate) (tree-info-lines ent))
+      (into [label] (map truncate) (tree-info-lines world ent))
 
       (:spoils-at ent)
       [label (spoil-line world ent)]
@@ -183,7 +187,8 @@
    per selectable entity (by id) -- a blueprint adds a progress sub-line.
    nil if [x y] is off-map."
   [world [x y]]
-  (let [{:keys [width height] :as grid} (:grid world)]
+  (let [{:keys [width height] :as grid} (:grid world)
+        zone (zone/zone-at world [x y])]
     ;; guard: off-map -> nil; also keeps tile-at from handing terrain-line a nil
     (when (tile/in-bounds? width height x y)
       (into (cond-> (if (fog/fogged? grid x y)
@@ -192,7 +197,8 @@
                        ;; the shelter signal: what weather/temperature will key on
                        (if (rooms/indoors? world x y) "  Indoors" "  Outdoors")])
               ;; player designations on the cell, sub-lines like a chop mark
-              (zone/cell-zoned? world [x y])        (conj "  Stockpile zone")
+              zone (conj (str "  " (zone/label zone)
+                              (when-let [crop (:crop zone)] (str ": " (defs/thing-label crop)))))
               (contains? (:mine-cells world) [x y]) (conj "  Marked: mine"))
             (mapcat #(entity-lines world %))
             (selectable-at world [x y])))))

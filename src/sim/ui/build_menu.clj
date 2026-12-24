@@ -11,6 +11,7 @@
    dims + ui-state and dispatch to sim.ui-state."
   (:require
    [sim.defs      :as defs]
+   [sim.farming   :as farming]
    [sim.research  :as research]
    [sim.ui-state  :as ui]
    [sim.world     :as world]
@@ -27,7 +28,8 @@
 ;; Build-menu content: ordered categories, each an ordered list of items. An item
 ;; ARMS a ui-state :mode (an existing sim.tools/by-mode key), so adding a buildable
 ;; is one entry here, no new dispatch. A building's :id is its thing-def, which is how
-;; a locked one is recognized. Orders/Deconstruct uses the :deconstruct mode.
+;; a locked one is recognized; anything else that waits for research has a :locked-by of
+;; its own, world -> node or nil. Orders/Deconstruct uses the :deconstruct mode.
 ;;
 ;; :icon names a sim.defs :graphic id under the :icon/* namespace. Icons load
 ;; through the EXISTING graphics pipeline (a graphics.edn entry with an :image,
@@ -45,6 +47,8 @@
             {:id :bed :label "Bed" :mode :build-bed :icon :icon/bed}]}
    {:id :zone :label "Zone"
     :items [{:id :stockpile :label "Stockpile" :mode :zone-stockpile :icon :icon/stockpile}
+            {:id :growing-zone :label "Growing" :mode :zone-growing :icon :icon/grow-zone
+             :locked-by farming/locked-by}
             {:id :roof-area :label "Roof Area" :mode :roof-area :icon :icon/roof-area}
             {:id :no-roof-area :label "No Roof" :mode :no-roof-area :icon :icon/no-roof}]}
    {:id :orders :label "Orders"
@@ -70,6 +74,14 @@
   []
   (+ layout/pad (* (count categories) (+ cw gap))))
 
+(defn pane-corner
+  "Pure: the bottom-left corner [x y] of the pane that shows the selection: over the menu
+   while that is closed, to the right of it and above its row while it is `open?`."
+  [open?]
+  (if open?
+    [(category-row-width) (+ (long row-y) (long bh) (long gap))]
+    [layout/pad (+ (long layout/pad) (layout/column-offset :bottom-left :detail))]))
+
 (defn- category-index
   "Index of category `cat-id` in `categories`, or nil."
   [cat-id]
@@ -93,7 +105,7 @@
     (let [x (+ layout/pad (* i (+ cw gap)))]
       (map-indexed (fn [j item]
                      {:kind :item :id (:id item) :label (:label item) :mode (:mode item)
-                      :icon (:icon item) :tooltip (:label item)
+                      :icon (:icon item) :tooltip (:label item) :locked-by (:locked-by item)
                       :rect [x (+ row-y bh gap (* j (+ bh igap))) cw bh]})
                    (:items (nth categories i))))
     []))
@@ -117,12 +129,17 @@
                 spec)))
           (all-rects cat-id))))
 
+(defn- locking-node
+  "The research node that menu item `spec` waits for, or nil."
+  [world {:keys [id locked-by]}]
+  (if locked-by (locked-by world) (research/locked-by world id)))
+
 (defn with-locks
-  "Pure: `specs` with :locked on every building the colony cannot build yet, and a
+  "Pure: `specs` with :locked on every item the colony does not know how to use yet, and a
    tooltip that says what to research."
   [world specs]
-  (map (fn [{:keys [kind id label] :as spec}]
-         (if-let [node (and (= :item kind) (research/locked-by world id))]
+  (map (fn [{:keys [kind label] :as spec}]
+         (if-let [node (and (= :item kind) (locking-node world spec))]
            (assoc spec
                   :locked  node
                   :tooltip (str label ": research " (:label (defs/research node)) " first"))
@@ -179,7 +196,7 @@
       (if-let [spec (hit (ui/build-menu-open) vh sx sy)]
         (do (case (:kind spec)
               :category (ui/toggle-build-menu-category! (:id spec))
-              :item     (when-not (research/locked-by @world/world (:id spec))
+              :item     (when-not (locking-node @world/world spec)
                           (ui/set-mode! (:mode spec))))
             true)
         false))))
