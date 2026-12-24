@@ -262,26 +262,22 @@
 
 (def ^:private bleeding-to-death {:def :cut :part :head :severity 24.0 :age 0 :tended? false})
 
-(defn- bandaged-after
-  "Hours until colonist 0, who starts bleeding to death after an hour, is bandaged; nil if
-   nobody has done it in three."
+(def ^:private waits-for-the-doctor {:health [bleeding-to-death] :job (job/lie-up nil)})
+
+(defn- bandaged?
+  "Does colonist 0, bleeding to death, have a bandage within an hour and a half?"
   [w]
-  (let [w (hours w 1)
-        w (entity/update-entity w (:id (person w 0)) assoc :health [bleeding-to-death])]
-    (some-> (until w #(not (health/needs-tending? (person % 0))) (* 3 calendar/ticks-per-hour))
-            second
-            (/ (double calendar/ticks-per-hour)))))
+  (some? (until w #(not (health/needs-tending? (person % 0))) (* 3/2 calendar/ticks-per-hour))))
 
 (deftest a-life-at-stake-comes-before-food-and-sleep
-  (doseq [[doctor needs] {"starving and hardly on their feet" {:food 0.0 :rest 0.03 :recreation 1.0}
-                          "asleep"                             {:food 1.0 :rest 0.2 :recreation 1.0}}]
-    (testing doctor
-      (is (some-> (bandaged-after (ward [{} {:needs needs}] [4 8] [13 8])) (< 1.5)))
-      (testing "but not one who puts other work first"
-        (is (nil? (bandaged-after (ward [{} {:needs needs :work-priorities {:haul 1}}] [4 8] [13 8])))))))
+  (let [needs {:food 0.0 :rest 0.03 :recreation 1.0}]
+    (testing "starving and hardly on their feet, a doctor goes to them"
+      (is (bandaged? (ward [waits-for-the-doctor {:needs needs}] [13 8]))))
+    (testing "but not one who puts other work first"
+      (is (not (bandaged? (ward [waits-for-the-doctor {:needs needs :work-priorities {:haul 1}}]
+                                [13 8]))))))
   (testing "nor does one with no strength left drop what they are doing"
-    (let [w (ward [{:health [bleeding-to-death]} {:needs {:food 1.0 :rest 0.0}}])]
-      (is (some? (until w #(not (health/needs-tending? (person % 0))) 1000)))))
+    (is (bandaged? (ward [waits-for-the-doctor {:needs {:food 1.0 :rest 0.0}}]))))
   (testing "nor do they wait to be carried to a bed first"
     (let [w (ward [{:health (conj no-legs bleeding-to-death)} {:needs {:food 0.0 :rest 0.5}}] [13 8])]
       (is (= :tend (:type (decide w 1))))))
@@ -293,6 +289,26 @@
 ;; ---------------------------------------------------------------------------
 ;; The meal.
 ;; ---------------------------------------------------------------------------
+
+(deftest a-sleeping-doctor-gets-up-for-an-order-only
+  (let [w       (hours (ward [{} {:needs {:food 1.0 :rest 0.2}}] [4 8] [13 8]) 1)
+        patient (:id (person w 0))
+        doctor  (:id (person w 1))
+        hurt    (hours (entity/update-entity w patient assoc :health [bleeding-to-death]) 2)]
+    (is (rest/asleep? (person hurt 1)) "nobody wakes them")
+    (is (health/lying? (person hurt 0)) "the patient lies down to wait all the same")
+    (testing "sent anywhere, they see to the patient before they go back to bed"
+      (let [sent (job/assign hurt doctor (job/go-to [10 4]) job/forced-by-player)]
+        (is (some? (until sent #(not (health/needs-tending? (person % 0)))
+                          calendar/ticks-per-hour)))))))
+
+(deftest bleeding-to-death-alone-is-still-a-reason-to-lie-down
+  (let [w (ward [{:health [bleeding-to-death]}] [4 8])]
+    (is (:patient? (decide w 0)))
+    (testing "a lesser wound waits for a doctor to be there"
+      (is (nil? (some #(when (health/needs-tending? (person % 0)) (:patient? (:job (person % 0))))
+                      (take 50 (iterate simulation/tick
+                                        (ward [{:health [open-wound] :work-priorities {:bed-rest 0}}] [4 8])))))))))
 
 (deftest a-meal-is-one-helping
   (let [w     (ward [{:needs {:food 0.1 :rest 1.0}}])

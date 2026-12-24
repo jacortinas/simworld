@@ -220,9 +220,10 @@ where we differ and why.
   `:patient? true`. `:tend` reserves the PATIENT. Doctors also FEED the bedridden and
   RESCUE: the downed are carried to the nearest free bed, at 60% speed, before they are
   treated or fed. BLEEDING TO DEATH comes before food and sleep, for the patient and for a
-  doctor (who is woken for it, `wake-doctor-system`): they are bandaged where they lie and
-  carried afterwards, where RimWorld wants the bed first. Somebody carried keeps a `:pos`
-  beside `:carried-by`, unlike an item. NOT built: medicine, infection, scars, peg legs.
+  doctor who is up: they are bandaged where they lie and carried afterwards, where RimWorld
+  wants the bed first. A sleeping doctor is not woken for it, as in RimWorld: the player
+  sends them. Somebody carried keeps a `:pos` beside `:carried-by`, unlike an item. NOT
+  built: medicine, infection, scars, peg legs.
 - **Storyteller spine (the event director).** `sim.storyteller` decides WHEN a beat fires
   (`storytellers.edn`: one certain event on day 4.4, then seeded mean-time-between rolls
   every 600 ticks) and WHAT (seeded weights in `incidents.edn`; newcomers as often as the

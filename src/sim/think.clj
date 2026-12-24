@@ -20,7 +20,6 @@
    [sim.rest        :as rest]
    [sim.rng         :as rng]
    [sim.roof-plan   :as roof-plan]
-   [sim.schedule    :as schedule]
    [sim.tile        :as tile]
    [sim.zone        :as zone]))
 
@@ -574,17 +573,15 @@
   (job/be-downed nil))
 
 (defn- free-doctor?
-  "Could `d` come and treat `patient`? Not while waiting for a bandage of their own. Somebody
-   bandaged and resting gets up for it, and somebody asleep only to save a life."
+  "Could `d` come and treat `patient`? Not in their sleep, nor while waiting for a bandage of
+   their own. Somebody bandaged and resting gets up for it."
   [world patient d]
   (and (:pos d)
        (not= (:id d) (:id patient))
        (not (health/downed? d))
        (not (:mental-state d))
        (or (not= :sleep (:type (:job d)))
-           (if (:patient? (:job d))
-             (not (health/needs-tending? d))
-             (health/bleeding-out? patient)))
+           (and (:patient? (:job d)) (not (health/needs-tending? d))))
        (pos? (long (:doctor (pawn-priorities d) 0)))
        (hands? d)
        (regions/reachable? world (:pos d) (:pos patient))))
@@ -612,7 +609,8 @@
    on a patient who walks about. In a bed, or with none free, right here."
   [world pawn ctx]
   (when (and (health/needs-tending? pawn)
-             (some #(free-doctor? world pawn %) (entity/pawns world)))
+             (or (health/bleeding-out? pawn)
+                 (some #(free-doctor? world pawn %) (entity/pawns world))))
     (job/lie-up (:id (bed-for world pawn ctx)))))
 
 (defn- give-recover
@@ -714,35 +712,6 @@
   "Go to bed, or with no bed to go to, lie down on the ground right here."
   [world pawn ctx]
   (job/sleep (:id (bed-for world pawn ctx))))
-
-(defn- doctor-to-wake
-  "The nearest doctor asleep who would get up for `patient`, or nil."
-  [world patient]
-  (->> (entity/pawns world)
-       (filter #(and (rest/asleep? %)
-                     (pos? (rest/level %))
-                     (most-urgent? % :doctor)
-                     (free-doctor? world patient %)))
-       (sort-by (juxt #(manhattan (:pos patient) (:pos %)) :id))
-       first))
-
-(defn wake-doctor-system
-  "Normal band, each pawn on its rare tick: somebody lying there bleeding to death, whom
-   nobody is seeing to, wakes the nearest doctor. Looks for one only then."
-  [world _due]
-  (let [clock    (long (:clock world))
-        interval (long (:rare schedule/bands))]
-    (reduce (fn [w id]
-              (let [pawn (when (schedule/due? clock interval id) (entity/entity w id))]
-                (if-let [doctor (and pawn
-                                     (health/bleeding-out? pawn)
-                                     (health/lying? pawn)
-                                     (nil? (reservation/claimant w id))
-                                     (doctor-to-wake w pawn))]
-                  (entity/update-entity w (:id doctor) assoc :job nil :idle-until nil)
-                  w)))
-            world
-            (get-in world [:kinds :pawn]))))
 
 (def givers
   {::eat           give-eat
