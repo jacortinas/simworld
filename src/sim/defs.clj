@@ -59,6 +59,7 @@
 (s/def ::material-entry (s/keys :opt-un [::weight ::char]))
 (s/def ::seek-below-night ::seek-below)          ; rest: the threshold after dark
 (s/def ::feed-below     ::seek-below)            ; food: others bring it to the bedridden from here
+(s/def ::raw-below      ::seek-below)            ; food: hungry enough to eat it :raw?
 (s/def ::refill         (s/and number? pos?))    ; rest: gained per rare tick asleep in a full-quality bed
 (s/def ::share          (s/and number? #(<= 0.0 (double %) 1.0)))
 (s/def ::slow           (s/and (s/coll-of (s/tuple ::share ::share) :kind vector?)
@@ -66,7 +67,7 @@
 (s/def ::start          (s/tuple ::share ::share))          ; a new colonist's level, lowest and highest
 (s/def ::hidden?        boolean?)                           ; not shown to the player
 (s/def ::need-entry     (s/keys :req-un [::decay]
-                                :opt-un [::seek-below ::seek-below-night ::feed-below ::refill
+                                :opt-un [::seek-below ::seek-below-night ::feed-below ::raw-below ::refill
                                          ::slow ::start ::hidden?]))
 
 (s/def ::kind        keyword?)                 ; open: adding :building is a data edit
@@ -96,6 +97,9 @@
 (s/def ::gather-spot? boolean?)   ; building: people with nothing to do drift to it
 (s/def ::standing?    boolean?)   ; render: join the y-sorted body pass (sim.render.zsort)
 (s/def ::nutrition    (s/and number? pos?))   ; food: share of a full stomach in one unit
+(s/def ::raw?         boolean?)               ; food: eaten only under the need's :raw-below
+(s/def ::appeal       int?)                   ; food: how many cells further somebody goes for it
+(s/def ::keeps-days   (s/and number? pos?))   ; item: days until it has spoiled; absent = for ever
 (s/def ::work-to-deconstruct (s/and int? pos?))   ; building: to take it down; absent = :work-to-build
 (s/def ::refund       (s/and number? #(<= 0.0 (double %) 1.0)))   ; building: share of its :cost given back then
 (s/def ::stack-limit  (s/and int? pos?))      ; item: most units on one cell
@@ -116,7 +120,7 @@
 (s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity]))
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
-                             :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::stack-limit
+                             :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::keeps-days ::stack-limit
                                       ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
                                       ::holds-roof? ::blocks-roof?
                                       ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::yield ::harvest-from ::work-to-chop]))

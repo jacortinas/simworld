@@ -246,16 +246,17 @@
       (letters/post {:def     (if (= :malnutrition cause) :colonist-starved :colonist-died)
                      :subject name})))
 
-(defn deteriorate-system
-  "Long-band system that WOULD deteriorate the due :item entities. Deliberately
-   NOT registered (see below): it is a no-op until items actually deteriorate,
-   and run* skips any band with no system — so registering a no-op here would
-   just burn a due-bucket computation every tick for nothing. Items are still
-   `:ticker-type :long` and bucketed, so the day this does real work, one
-   `register-system! :long` call lights it up over the ready buckets. `due` is
-   the long bucket's items."
-  [world due]
-  (reduce (fn [w _item] w) world due))
+(defn spoil-system
+  "Long-band system: food that has been kept too long is thrown out. A stack in somebody's
+   hands goes once it is put down."
+  [{:keys [clock] :as world} due]
+  (reduce (fn [w {:keys [id pos spoils-at material count]}]
+            (if (and pos spoils-at (<= (long spoils-at) (long clock)))
+              (-> (entity/remove-entity w id)
+                  (log/append {:type :item/spoiled :item id :material material :count count :at pos}))
+              w))
+          world
+          due))
 
 ;; ---------------------------------------------------------------------------
 ;; Registration. Idempotent across reloads (register-system! replaces by name).
@@ -275,10 +276,7 @@
 ;;
 ;; The :rare band carries the growing of plants (trees are :ticker-type :rare): only
 ;; the rare bucket firing this tick grows. New ones come up in refill, on the normal band
-;; but once an hour. Deterioration (:long) still isn't implemented; run* skips a
-;; band with no registered system, so :long costs ZERO per tick while its buckets
-;; stay maintained (items live in :long, ready). Register a :long system the
-;; moment one has real work, no other wiring changes.
+;; but once an hour. The :long band, where items live, is where food spoils.
 ;; ---------------------------------------------------------------------------
 
 ;; storyteller runs BEFORE process-events so a beat enqueued at its check tick
@@ -303,6 +301,7 @@
 (schedule/register-system! :normal ::redeliberate   redeliberate-idle-system)
 (schedule/register-system! :normal ::refill         flora/refill-system)
 (schedule/register-system! :rare   ::grow           flora/grow-system)
+(schedule/register-system! :long   ::spoil          spoil-system)
 
 ;; ---------------------------------------------------------------------------
 

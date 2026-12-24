@@ -180,21 +180,21 @@
    may be anywhere, and the player should be told to bring it home."
   [world]
   (let [stored? (zone/stockpile-cells world)]
-    (filter #(and (= :food (:material %)) (stored? (:pos %))) (entity/items world))))
+    (filter #(and (job/food? %) (stored? (:pos %))) (entity/items world))))
 
 (defn low-food-alert
-  "Too little food in storage for the living colonists. It says how many meals there are,
-   because 'low food' with no scale tells the player nothing."
+  "Too little food in storage for the living colonists. It says how many meals it comes to,
+   berries and all, because 'low food' with no scale tells the player nothing."
   [world pawns]
   (let [colonists (count (living pawns))]
     (when (and (pos? colonists) (>= (long (:clock world 0)) (long low-food-silent)))
-      (let [food  (stored-food world)
-            meals (fn [f] (long (:count f 1)))
-            fills (transduce (map #(* (meals %) (job/nutrition %))) + 0.0 food)]
+      (let [fills (transduce (map #(* (long (:count % 1)) (job/nutrition %))) + 0.0
+                             (stored-food world))
+            meals (long (/ (+ fills 1.0e-6) (job/nutrition {:def :food})))]
         (when (< fills (* colonists (long low-food-per-colonist)))
           {:count   1
            :pawn-id nil
-           :label   (str "Low food (" (transduce (map meals) + 0 food) " meals stored)")})))))
+           :label   (str "Low food (" meals " meals stored)")})))))
 
 ;; --- registry (DATA) -------------------------------------------------------
 

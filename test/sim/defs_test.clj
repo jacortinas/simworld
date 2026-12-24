@@ -60,7 +60,7 @@
   (testing "ids enumerates the def keys registered under a category"
     (is (= #{:grass :dirt :gravel :rough-stone :stone :collapsed-rocks :water :deep-water :wall}
            (defs/ids :terrain)))
-    (is (= #{:stone :wood :food :corpse} (defs/ids :material))))
+    (is (= #{:stone :wood :food :berries :corpse} (defs/ids :material))))
   (testing "an unknown category is the empty set"
     (is (= #{} (defs/ids :no-such-category)))))
 
@@ -123,7 +123,7 @@
   (testing "the bundled registry includes the :thing category"
     (is (contains? (defs/load!) :thing)))
   (testing "ids enumerates every shipped thing type"
-    (is (= #{:colonist :tree :sunflower :wood :food :stone :wall :door :wood-wall
+    (is (= #{:colonist :tree :sunflower :wood :food :berries :stone :wall :door :wood-wall
              :corpse :campfire :research-bench :bed}
            (defs/ids :thing)))))
 

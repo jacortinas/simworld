@@ -601,11 +601,16 @@
 (defn- food-level ^double [pawn]
   (double (get-in pawn [:needs :food] 1.0)))
 
+(defn food?
+  "Can one eat `item`?"
+  [item]
+  (some? (:nutrition (defs/thing (:def item)))))
+
 (defn edible?
   "Is `item` food on the ground that `pawn` can reach, and that nobody else is after?
    `claims` is `reservation/claims`."
   [world claims pawn item]
-  (and (= :food (:material item))
+  (and (food? item)
        (:pos item)
        (reservation/reservable? claims (:id item) (:id pawn))
        (regions/reachable? world (:pos pawn) (:pos item))))

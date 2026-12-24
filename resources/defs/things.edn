@@ -48,9 +48,15 @@
  ;; :stack-limit is the most units of it on one cell; without one, a single unit.
  :wood     {:kind :item :ticker-type :long :material :wood  :graphic :wood  :category :resources
             :stack-limit 75 :path-cost 7}
- ;; One unit is a meal: :nutrition is the share of a full stomach it fills.
- :food     {:kind :item :ticker-type :long :material :food  :graphic :apple :category :food
-            :nutrition 0.9 :stack-limit 10 :path-cost 7}
+ ;; What can be eaten has :nutrition, the share of a full stomach that one unit fills.
+ ;; :keeps-days is how long until it has spoiled and is gone, :raw? is for those who are
+ ;; very hungry (:raw-below in needs.edn), and :appeal is how many cells further somebody
+ ;; goes for it, or less far.
+ ;; :food is a packaged meal. One unit is one meal, and it keeps for ever.
+ :food     {:kind :item :label "Packaged meal" :ticker-type :long :material :food :graphic :apple
+            :category :food :nutrition 0.9 :appeal -5 :stack-limit 10 :path-cost 7}
+ :berries  {:kind :item :ticker-type :long :material :berries :graphic :berries :category :food
+            :nutrition 0.05 :raw? true :keeps-days 14 :stack-limit 75 :path-cost 7}
  :stone    {:kind :item :ticker-type :long :material :stone :graphic :rock  :category :resources
             :stack-limit 75 :path-cost 7}
  ;; A corpse is an ITEM (haulable to a stockpile, RimWorld-style) minted by

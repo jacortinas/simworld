@@ -177,7 +177,8 @@
         (is (= 1 (count (distinct (map :def stacks)))) "all of one kind")
         (case (:def (first stacks))
           :wood (is (<= 125 total 273))
-          :food (is (<= 10 total 40)))
+          :food (is (<= 10 total 40))
+          :berries (is (<= 125 total 273)))
         (is (<= (count stacks) 7))
         (is (= (map :id stacks) (:targets (last (letters/letters w)))))))))
 

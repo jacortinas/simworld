@@ -18,6 +18,7 @@
    add-entity/remove-entity are the lifecycle chokepoint that keeps them in sync
    (update-entity too, for items that move); reindex/`reindex-kinds` rebuild them."
   (:require
+   [sim.calendar :as calendar]
    [sim.defs     :as defs]
    [sim.schedule :as schedule]
    [sim.tile     :as tile]))
@@ -305,6 +306,14 @@
   (cond-> (update-in world [:kinds kind] (fnil conj (sorted-set)) id)
     (= :item kind) (lay id pos)))
 
+(defn- dated
+  "`entity` with the tick it :spoils-at, if it is a new stack of something that spoils."
+  [world entity]
+  (let [days (when-not (:spoils-at entity) (:keeps-days (defs/thing (:def entity))))]
+    (cond-> entity
+      days (assoc :spoils-at (+ (long (:clock world 0))
+                                (long (* (double days) (long calendar/ticks-per-day))))))))
+
 (defn- unindex-kind
   "Remove an entity's id from its kind's set. No-op on a world without :kinds."
   [world {:keys [id kind pos]}]
@@ -356,7 +365,7 @@
         (index-kind entity)
         (schedule/register entity))
     (let [id (or (:next-entity-id world) (inc (max-entity-id world)))
-          e  (assoc entity :id id)]
+          e  (assoc (dated world entity) :id id)]
       (-> world
           (assoc :next-entity-id (inc id))
           (assoc-in [:entities id] e)
@@ -435,13 +444,24 @@
                               (rings ring' (into seen ring'))))))]
     (rings [cell] #{cell})))
 
+(defn- join
+  "`stack` with `n` units of `item` added. What spoils then keeps for as long as the two did
+   on average, by how much there is of each."
+  [stack item n]
+  (let [n     (long n)
+        there (long (:count stack 1))
+        fresh (:spoils-at item)]
+    (cond-> (assoc stack :count (+ there n))
+      fresh (assoc :spoils-at (quot (+ (* there (long (:spoils-at stack fresh))) (* n (long fresh)))
+                                    (+ there n))))))
+
 (defn place
   "Put `item` on the ground at `cell`: a carried stack, one lying somewhere else, or a new
    one without an :id. It joins stacks of its kind, and what does not fit goes to the
    nearest cells with room. With none anywhere it all lies on `cell`."
   [world item cell]
   (let [ground (ground world)
-        item   (if (:id item) (entity world (:id item)) item)]
+        item   (if (:id item) (entity world (:id item)) (dated world item))]
     (loop [world world
            left  (long (:count item 1))
            own   (:id item)                      ; until the item itself has a new place
@@ -454,7 +474,7 @@
           (nil? item)            world
           (zero? left)           (if own (remove-entity world own) world)
           (zero? n)              (recur world left own (rest cells))
-          there                  (recur (update-entity world (:id there) update :count (fnil + 1) n)
+          there                  (recur (update-entity world (:id there) join item n)
                                         (- left n) own (rest cells))
           own                    (recur (update-entity world own merge stack) (- left n) nil (rest cells))
           :else                  (recur (add-entity world (merge (dissoc item :id) stack))

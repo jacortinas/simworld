@@ -60,7 +60,7 @@
 (deftest graphic-and-label-come-from-the-def
   (let [w    (with-items [(entity/make-item :food [1 1] 2)])
         row  (first (:rows (group (readout/counts w) :food)))]
-    (is (= "Food" (:label row)))
+    (is (= "Packaged meal" (:label row)))
     (is (= :apple (:graphic row)) "graphic resolves through the thing def")))
 
 ;; --- rows-model ------------------------------------------------------------
