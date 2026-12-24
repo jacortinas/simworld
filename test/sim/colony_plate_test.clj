@@ -52,8 +52,6 @@
 
 (deftest generated-world-is-christened
   (let [w (worldgen/generate (world/initial-world {:width 24 :height 24})
-                             {:width 24 :height 24 :seed 7
-                              :tree-count 4 :wood-count 2 :food-count 2
-                              :stone-count 2 :sunflower-count 0})]
+                             {:width 24 :height 24 :seed 7})]
     (is (contains? (set (:names (defs/name-pool :colony))) (:colony-name w))
         "the full pipeline overrides the default via name-pass")))

@@ -1,9 +1,10 @@
 (ns sim.worldgen
   "Procedural map generation -- the GAME layer. Composes a pipeline of pure
    `state -> state` passes over the gridnoise core. Two phases:
-     - terrain phase: passes that write ONLY the cell grid (here: base-pass)
-     - detail phase:  a 'fat pass' (scatter-pass) that reads finished terrain
-                      and scatters entities (trees + haulable items)
+     - terrain phase: passes that write ONLY the cell grid (base-pass, clearing-pass,
+                      way-out-pass)
+     - detail phase:  passes that read finished terrain: the entities on it
+                      (scatter-pass), the roof over the mountains, the colony's name
 
    state = {:world <world> :seed <long> :opts <map> :reachable <set-or-nil>}
 
@@ -14,10 +15,14 @@
    [gridnoise.noise :as noise]
    [gridnoise.grid  :as grid]
    [sim.defs        :as defs]
+   [sim.flora       :as flora]
+   [sim.fog         :as fog]
    [sim.rng         :as rng]
    [sim.tile        :as tile]
    [sim.roof        :as roof]
-   [sim.entity      :as entity]))
+   [sim.entity      :as entity])
+  (:import
+   (java.util ArrayDeque)))
 
 (set! *warn-on-reflection* true)
 
@@ -27,47 +32,48 @@
    ;; lower freq -> larger, more coherent landmasses (mountain ranges, lakes) on
    ;; the bigger map, not fine scatter.
    :freq 0.06 :octaves 4 :persistence 0.5
-   ;; terrain thresholds. Elevation drives water (low) and MOUNTAIN ROCK (high,
-   ;; :stone, impassable, mineable); moisture splits the mid band into gravel/dirt/
-   ;; grass, tuned so GRASS dominates (the green space trees grow in) with dirt and
+   ;; terrain thresholds. Elevation drives water (low, and at its lowest too deep to
+   ;; cross) and MOUNTAIN ROCK (high, :stone, impassable, mineable); moisture splits the
+   ;; mid band into gravel/dirt/grass, tuned so GRASS dominates with dirt and
    ;; rocky-gravel as accents. :clearing-radius carves a guaranteed-open disc at map
-   ;; center so colonists never spawn boxed in by rock/water (connectivity guard).
-   :water-level 0.30 :mountain-level 0.62 :moist-low 0.34 :moist-high 0.46
+   ;; center, where the colony starts.
+   :deep-level 0.24 :water-level 0.30 :mountain-level 0.62 :moist-low 0.34 :moist-high 0.46
    :clearing-radius 7
-   ;; detail-phase densities -- scaled for the 160x160 default (~5x the old 80x60
-   ;; area) so the bigger map doesn't feel barren (tree placement is still capped by
-   ;; spaced grass). wood/stone scatter as STACKS (one pile = :*-stack units), so a
-   ;; single haul can fill a wall's bill, not one tedious trip per unit.
-   :tree-count 200 :tree-spacing 2 :wood-count 50 :food-count 60 :stone-count 40
-   ;; sunflowers: the taller-than-one-tile flora, scattered thinly so the depth
-   ;; sort has something to prove itself against on a fresh map. Same :kind :tree
-   ;; as an oak, so they respect the same spacing and self-seed the same way.
-   :sunflower-count 60
-   :wood-stack 6 :stone-stack 8})
+   ;; the roof of a mountain follows its elevation: none over the outermost rock, then
+   ;; thin rock, then overhead mountain. A patch of fewer cells than :smallest-roof is none.
+   :thin-roof-level 0.645 :thick-roof-level 0.707 :smallest-roof 20
+   ;; loose stone, in piles of :stone-stack.
+   :stone-count 40 :stone-stack 8
+   ;; what the colony brings along, in as few stacks as it takes, around the center.
+   :supplies [[:food 50] [:wood 300]]})
 
 ;; --- terrain phase -------------------------------------------------------
 
 (defn classify
   "Map an elevation + moisture sample to a terrain keyword. Elevation gates the
-   extremes (low = :water, high = :stone mountain rock, impassable + mineable);
-   moisture splits the passable mid band into gravel/dirt/grass. Because :stone is
-   impassable, mountains can fragment the open map, so the pipeline carves an open
-   spawn clearing (clearing-pass) as the connectivity guard."
-  [^double elev ^double moist {:keys [water-level mountain-level moist-low moist-high]}]
+   extremes (low = :water, lowest = :deep-water, high = :stone mountain rock);
+   moisture splits the mid band into gravel/dirt/grass. Rock and deep water are
+   impassable, so they can fragment the open map: see clearing-pass and way-out-pass."
+  [^double elev ^double moist {:keys [deep-level water-level mountain-level moist-low moist-high]}]
   (cond
+    (< elev (double deep-level))      :deep-water
     (< elev water-level)              :water
     (>= elev (double mountain-level)) :stone
     (< moist moist-low)               :gravel
     (< moist moist-high)              :dirt
     :else                             :grass))
 
+(defn- elevation
+  "The map's elevation, a fn of x and y: 0 to 1."
+  [seed {:keys [freq octaves persistence]}]
+  (noise/field {:seed (+ (long seed) 1) :freq freq :octaves octaves :persistence persistence}))
+
 (defn build-terrain-grid
   "Pure: produce the game grid {:width :height :tiles [...]} from noise.
    Uses gridnoise to make the shape, then renames :cells -> :tiles for the
    game world (the only naming bridge between core and game)."
   [seed {:keys [width height freq octaves persistence] :as opts}]
-  (let [elev  (noise/field {:seed (+ (long seed) 1) :freq freq
-                            :octaves octaves :persistence persistence})
+  (let [elev  (elevation seed opts)
         moist (noise/field {:seed (+ (long seed) 2) :freq freq
                             :octaves octaves :persistence persistence})
         g     (grid/generate width height
@@ -77,7 +83,7 @@
 (defn base-pass
   "Terrain phase: write the cell grid from noise. Reads/writes only :world's
    :grid, nothing entity-related. Invokes (:on-phase opts) with :terrain
-   before starting if present — the optional progress hook the screens layer
+   before starting if present, the optional progress hook the screens layer
    uses for phase-by-phase reporting."
   [state]
   (when-let [cb (:on-phase (:opts state))] (cb :terrain))
@@ -86,8 +92,7 @@
 
 (defn clearing-pass
   "Connectivity guard (terrain phase): carve a guaranteed-OPEN clearing at map
-   center so colonists always land on passable ground, mountains/water can never
-   box in the spawn. Sets a radius `:clearing-radius` disc of cells around center to
+   center so colonists always land on open ground. Sets a radius `:clearing-radius` disc of cells around center to
    :grass. Pure state -> state, writes only :grid. Runs after base-pass (so it
    overrides whatever terrain the noise put at center) and before scatter-pass (so
    trees/items can decorate the cleared ground)."
@@ -103,10 +108,54 @@
         grid' (reduce (fn [g [x y]] (tile/set-tile g x y :grass)) grid cells)]
     (assoc-in state [:world :grid] grid')))
 
-;; --- detail phase (the "fat pass" -- composed of lean helpers) -----------
+(defn- beside
+  "The indices of the cells side by side with cell `i` of a map."
+  [^long i ^long width ^long height]
+  (let [x (rem i width) y (quot i width)]
+    (cond-> []
+      (pos? x)               (conj (dec i))
+      (< (inc x) width)      (conj (inc i))
+      (pos? y)               (conj (- i width))
+      (< (inc y) height)     (conj (+ i width)))))
 
-(defn- chebyshev ^long [[ax ay] [bx by]]
-  (max (Math/abs (long (- ax bx))) (Math/abs (long (- ay by)))))
+(defn- way-out
+  "Indices of the cells of the easiest way from the center to the edge of the map: the one
+   that goes through the fewest `blocked` cells."
+  [^booleans blocked ^long width ^long height]
+  (let [start (+ (* width (quot height 2)) (quot width 2))
+        cost  (long-array (* width height) Long/MAX_VALUE)
+        from  (long-array (* width height) -1)
+        queue (doto (ArrayDeque.) (.add start))]
+    (aset cost start 0)
+    (loop []
+      (let [i (long (.poll queue)) near (beside i width height)]
+        (if (< (count near) 4)
+          (take-while #(not (neg? (long %))) (iterate #(aget from (int %)) i))
+          (do (doseq [n near]
+                (let [n (long n) c (+ (aget cost i) (if (aget blocked n) 1 0))]
+                  (when (< c (aget cost n))
+                    (aset cost n c)
+                    (aset from n i)
+                    ;; an open cell costs nothing, so it is looked at before all others
+                    (if (aget blocked n) (.addLast queue n) (.addFirst queue n)))))
+              (recur)))))))
+
+(defn way-out-pass
+  "Connectivity guard (terrain phase): from the clearing one can always walk to the edge of
+   the map, where new people come in. When mountains or deep water close it in, a gap one
+   cell wide is opened where they are thinnest."
+  [state]
+  (update-in state [:world :grid]
+             (fn [{:keys [width height tiles] :as grid}]
+               (let [blocked (boolean-array (map (complement tile/passable?) tiles))]
+                 (reduce (fn [g i]
+                           (if (aget blocked i)
+                             (update g :tiles update i #(if (tile/opaque? %) :gravel :water))
+                             g))
+                         grid
+                         (way-out blocked width height))))))
+
+;; --- detail phase --------------------------------------------------------
 
 (defn- shuffle-with
   "Deterministic Fisher-Yates using a seeded java.util.Random."
@@ -128,73 +177,127 @@
              :when (= kind (tile/tile-at grid x y))]
          [x y])))
 
-(defn- rejection-sample
-  "Greedily pick up to n coords from candidates such that each accepted coord
-   is >= min-dist (Chebyshev) from every other accepted coord. Deterministic
-   given rng."
-  [rng candidates n min-dist]
-  (reduce (fn [acc c]
-            (if (>= (count acc) n)
-              acc
-              (if (every? #(>= (chebyshev c %) min-dist) acc)
-                (conj acc c)
-                acc)))
-          []
-          (shuffle-with rng candidates)))
+(defn- scatter-stone
+  "Loose stone on the gravel."
+  [world rng {:keys [stone-count stone-stack]}]
+  (let [grid (:grid world)]
+    (->> (tiles-of grid :gravel)
+         (remove (fn [[x y]] (fog/fogged? grid x y)))
+         (shuffle-with rng)
+         (take stone-count)
+         (reduce (fn [w pos] (entity/add-entity w (entity/make-item :stone pos stone-stack))) world))))
+
+(defn- stamp!
+  "Set every cell of `near` within `radius` of [x y]."
+  [^booleans near {:keys [width height]} [x y] radius]
+  (let [reach (long radius) x (long x) y (long y)]
+    (doseq [dy (range (- reach) (inc reach)) dx (range (- reach) (inc reach))
+            :let  [dx (long dx) dy (long dy)]
+            :when (and (<= (+ (* dx dx) (* dy dy)) (* reach reach))
+                       (tile/in-bounds? width height (+ x dx) (+ y dy)))]
+      (aset near (tile/idx width (+ x dx) (+ y dy)) true))))
+
+(defn- plant
+  "Everything that grows wild, as much of it as belongs on the land, from saplings to full
+   grown. Each empty cell of soil is asked once (sim.flora/wild-plant), in random order, so
+   that woods form around what already stands."
+  [world ^java.util.Random rng]
+  (let [{:keys [width height] :as grid} (:grid world)
+        kinds (flora/wild-plants)
+        wild  (update-vals (into {} kinds) :wild)
+        near  (update-vals wild (fn [_] (boolean-array (* (long width) (long height)))))
+        taken (into #{} (map :pos) (entity/items world))
+        cells (for [y (range height) x (range width)
+                    :when (and (pos? (flora/soil (tile/tile-at grid x y)))
+                               (not (taken [x y]))
+                               (not (fog/fogged? grid x y)))]
+                [x y])]
+    (loop [[[x y :as cell] & more] (shuffle-with rng cells)
+           belong 0.0                    ; how many plants the cells asked so far should have
+           counts {}
+           world  world]
+      (if (nil? cell)
+        world
+        (let [terrain (tile/tile-at grid x y)
+              belong  (+ belong (flora/soil terrain))
+              crowd   (fn [id] (/ (double (get counts id 0))
+                                  (max 1.0 (* belong (double (:share (wild id)))))))
+              near?   (fn [id] (aget ^booleans (near id) (tile/idx width x y)))
+              id      (flora/wild-plant kinds terrain crowd near? (.nextDouble rng))]
+          (if (nil? id)
+            (recur more belong counts world)
+            (let [growth (min 1.0 (+ flora/sprout-growth (* 1.35 (.nextDouble rng))))]
+              (when-let [r (:cluster-radius (wild id))]
+                (stamp! (near id) grid cell r))
+              (recur more belong (update counts id (fnil inc 0))
+                     (entity/add-entity world (entity/make-flora id cell growth))))))))))
+
+(defn- unload
+  "What the colony brought along, in full stacks on free cells of the clearing."
+  [world rng {:keys [supplies clearing-radius]}]
+  (let [{:keys [width height] :as grid} (:grid world)
+        taken  (into #{} (map :pos) (entity/all-entities world))
+        r      (dec (long clearing-radius))
+        cells  (for [dy (range (- r) (inc r)) dx (range (- r) (inc r))
+                     :let  [x (+ (quot (long width) 2) (long dx)) y (+ (quot (long height) 2) (long dy))]
+                     :when (and (<= (+ (* dx dx) (* dy dy)) (* r r))
+                                (tile/in-bounds? width height x y)
+                                (tile/passable? (tile/tile-at grid x y))
+                                (not (taken [x y])))]
+                 [x y])
+        stacks (for [[def-id n] supplies
+                     units      (partition-all (entity/stack-limit {:def def-id}) (range n))]
+                 [def-id (count units)])]
+    (reduce (fn [w [[def-id n] cell]] (entity/add-entity w (entity/make-item def-id cell n)))
+            world
+            (map vector stacks (shuffle-with rng cells)))))
 
 (defn scatter-pass
-  "Detail phase: read the finished terrain and decorate it. Trees on grass
-   (spaced), wood near trees, food on grass, stone on gravel. Derives its own
+  "Detail phase: what is on the finished terrain: loose stone, all that grows wild, and the
+   colony's supplies. Nothing is put where nobody can see it. Derives its own
    Random so it's independent of any other pass's draws. Invokes
    (:on-phase opts) with :detail before starting if present."
-  [state]
-  (when-let [cb (:on-phase (:opts state))] (cb :detail))
-  (let [world (:world state)
-        grid  (:grid world)
-        opts  (:opts state)
-        rng   (java.util.Random. (+ (long (:seed state)) 1000))
-        grass (tiles-of grid :grass)
-        trees (rejection-sample rng grass (:tree-count opts) (:tree-spacing opts))
-        ;; place trees
-        world (reduce (fn [w pos] (entity/add-entity w (entity/make-tree pos)))
-                      world trees)
-        ;; wood on a passable neighbor of the first N trees
-        world (reduce (fn [w [tx ty]]
-                        (if-let [spot (->> (tile/neighbors-8 grid tx ty)
-                                           (filter (fn [[nx ny]]
-                                                     (tile/passable?
-                                                      (tile/tile-at grid nx ny))))
-                                           first)]
-                          (entity/add-entity w (entity/make-item :wood spot (:wood-stack opts)))
-                          w))
-                      world (take (:wood-count opts) trees))
-        ;; food on grass (reuse a fresh deterministic shuffle of grass)
-        food  (take (:food-count opts) (shuffle-with rng grass))
-        world (reduce (fn [w pos] (entity/add-entity w (entity/make-item :food pos)))
-                      world food)
-        ;; stone on gravel (a later plan retargets this to rock adjacency)
-        gravel (tiles-of grid :gravel)
-        stone  (take (:stone-count opts) (shuffle-with rng gravel))
-        world  (reduce (fn [w pos] (entity/add-entity w (entity/make-item :stone pos (:stone-stack opts))))
-                       world stone)
-        ;; sunflowers LAST, so every draw above keeps the rng sequence it always
-        ;; had (adding flora cannot move an existing tree or item). Spacing is
-        ;; enforced against the trees too, not just against each other, since both
-        ;; are :kind :tree and share the map's flora spacing rule.
-        spacing (:tree-spacing opts)
-        flora   (->> (rejection-sample rng grass (:sunflower-count opts 0) spacing)
-                     (remove (fn [c] (some #(< (chebyshev c %) (long spacing)) trees))))
-        world   (reduce (fn [w pos] (entity/add-entity w (entity/make-flora :sunflower pos)))
-                        world flora)]
-    (assoc state :world world)))
+  [{:keys [world opts seed] :as state}]
+  (when-let [cb (:on-phase opts)] (cb :detail))
+  (let [rng (java.util.Random. (+ (long seed) 1000))]
+    (assoc state :world (-> world
+                            (scatter-stone rng opts)
+                            (plant rng)
+                            (unload rng opts)))))
+
+(defn- patches
+  "`cells`, a set of indices, as the groups that join side by side."
+  [cells width height]
+  (loop [left cells, found []]
+    (if-let [start (first left)]
+      (let [patch (loop [patch #{start}, edge [start]]
+                    (let [more (into #{} (comp (mapcat #(beside % width height))
+                                               (filter left)
+                                               (remove patch))
+                                     edge)]
+                      (if (empty? more) patch (recur (into patch more) more))))]
+        (recur (reduce disj left patch) (conj found patch)))
+      found)))
 
 (defn roof-pass
-  "Roof phase: seed the world's :roof-grid with :thick over every opaque rock
-   cell (overhead mountain), so a freshly-generated mountain reads INDOORS and a
-   mined-out interior stays roofed (the roof persists when the rock below is dug
-   out). Runs AFTER the terrain phase has settled. Reads/writes only :world."
-  [state]
-  (assoc-in state [:world :roof-grid] (roof/from-grid (:grid (:world state)))))
+  "The natural roof: over rock, by how high up it is, so open at the rim of a mountain, then
+   thin, then overhead mountain. It stays when the rock below is dug out. Runs AFTER the
+   terrain phase has settled."
+  [{:keys [seed opts] :as state}]
+  (let [{:keys [width height tiles]} (:grid (:world state))
+        {:keys [thin-roof-level thick-roof-level smallest-roof]} opts
+        elev   (elevation seed opts)
+        roof   (fn [i t]
+                 (when (tile/opaque? t)
+                   (let [e (double (elev (rem (long i) (long width)) (quot (long i) (long width))))]
+                     (cond (>= e (double thick-roof-level)) :thick
+                           (>= e (double thin-roof-level))  :thin))))
+        cells  (into [] (map-indexed roof) tiles)
+        scraps (->> (patches (into #{} (keep-indexed #(when %2 %1)) cells) width height)
+                    (filter #(< (count %) (long smallest-roof))))]
+    (assoc-in state [:world :roof-grid]
+              {:width width :height height
+               :cells (reduce #(assoc %1 %2 nil) cells (mapcat identity scraps))})))
 
 (defn name-pass
   "Detail phase: christen the colony. A seeded pick from the :colony name pool
@@ -221,11 +324,10 @@
     {:world (assoc world :rng-seed (long seed)) :seed (long seed) :opts opts :reachable nil}))
 
 (def default-pipeline
-  "Ordered vector of passes: terrain phase (base-pass writes noise terrain,
-   clearing-pass carves the open spawn) then detail phase (scatter-pass adds
-   entities). The pipeline is DATA -- add/remove/reorder by editing this vector, or
-   override per-call with the :passes opt."
-  [base-pass clearing-pass scatter-pass roof-pass name-pass])
+  "Ordered vector of passes, the terrain phase and then the detail phase. The pipeline
+   is DATA -- add/remove/reorder by editing this vector, or override per-call with the
+   :passes opt."
+  [base-pass clearing-pass way-out-pass scatter-pass roof-pass name-pass])
 
 (defn generate
   "Pure: (world opts) -> world'. Runs the pipeline (or opts :passes) by

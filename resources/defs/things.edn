@@ -12,34 +12,36 @@
             :move-ticks 6.5217   ; for a straight step: 4.6 cells a second before the ground slows them
             :needs {:food 1.0 :rest 1.0 :recreation 1.0}
             :traits #{} :skills {}}   ; drawn from its look (sim.render.people), no :graphic
- ;; A tree is living flora that GROWS and SELF-SEEDS (sim.flora), so it is now a
- ;; :rare ticker (matured/propagated on its staggered rare bucket, true O(active)).
- ;; Instance carries a :growth 0.0-1.0 (worldgen forest starts mature 1.0; sprouts
- ;; start low). These are use-time reads (system/job), never copied to the instance:
- ;;   :growth-rate      growth gained per rare tick (~4.2s) while immature
- ;;   :reproduce-chance per-rare-tick chance a MATURE tree sprouts a sapling
- ;;   :reproduce-radius how far (Chebyshev) a sprout may land on empty grass
- ;;   :crowd-limit      a mature tree will NOT sprout if it already has this many
- ;;                     trees within :reproduce-radius (keeps forests from packing)
- ;;   :sprout-growth    a new sapling's starting :growth
+ ;; A tree is a plant that GROWS (sim.flora), so it is a :rare ticker. The instance
+ ;; carries a :growth 0.0-1.0. These are use-time reads (system/job), never copied to it:
+ ;;   :grow-days        days of growing from seed to full grown, in ordinary soil. Plants
+ ;;                     only grow by day, so on the calendar it takes nearly twice as long
+ ;;   :fertility-min    the poorest soil it grows in
+ ;;   :fertility-sensitivity  how much richer soil speeds it up: 0 not at all, 1 in full
+ ;;   :wild             it grows by itself: a new map is full of it, and what is cut comes
+ ;;                     back. :share is its part of all wild plants (the others are the
+ ;;                     grass underfoot, which is only painted), and near one of its kind,
+ ;;                     within :cluster-radius cells, it is :cluster-weight times as likely
+ ;;   :blocks-roof?     no roof goes up over it: it is cut down first
  ;;   :yield            wood from a full-grown one, down to half of it for a young one
  ;;   :harvest-from     up to this :growth it gives nothing at all
  ;;   :work-to-chop     ticks of chop labor to fell a full-grown one; the younger, the
  ;;                     quicker (sim.job :chop)
  :tree     {:kind :tree :ticker-type :rare :graphic :tree :path-cost 21
-            :growth-rate 0.02 :reproduce-chance 0.006 :reproduce-radius 4
-            :crowd-limit 4 :sprout-growth 0.05 :yield {:wood 46} :harvest-from 0.4 :work-to-chop 700}
+            :grow-days 30 :fertility-min 0.7 :fertility-sensitivity 0.5 :blocks-roof? true
+            :wild {:share 0.098 :cluster-radius 8 :cluster-weight 35}
+            :yield {:wood 46} :harvest-from 0.4 :work-to-chop 700}
  ;; A sunflower: the first flora whose ART is taller than its cell (:sunflower is
  ;; :draw-size [1 2], so the quad grows two tiles UP from the base cell). Logical
  ;; occupancy is still ONE cell -- pathing, selection, reservations and chopping
  ;; are untouched; only the drawn quad grows, and the depth sort (sim.render.zsort)
  ;; is what makes a pawn walk behind its head and in front of its stem.
- ;; :kind :tree deliberately: it inherits the :kinds index, the flora growth/seeding
- ;; system, chop designation and sort membership for free. Short-lived and quick to
- ;; spread compared with a tree, and it yields a token of wood when felled.
+ ;; :kind :tree deliberately: it inherits the :kinds index, the plant systems and sort
+ ;; membership for free. A wild flower: up in days, a rare sight, and of no use.
  :sunflower {:kind :tree :ticker-type :rare :graphic :sunflower
-             :growth-rate 0.05 :reproduce-chance 0.004 :reproduce-radius 3
-             :crowd-limit 3 :sprout-growth 0.05 :yield {:wood 1} :harvest-from 0.4 :work-to-chop 20}
+             :grow-days 2.5 :fertility-min 0.05 :fertility-sensitivity 0
+             :wild {:share 0.005 :cluster-radius 4 :cluster-weight 8}
+             :work-to-chop 20}
  ;; :category groups an item type under a resource-readout heading (sim.readout).
  ;; A use-time read like :cost/:light, never copied onto the instance; an item
  ;; def without one files under :misc, so the readout degrades, not crashes.
@@ -63,14 +65,15 @@
  ;; of the bill, or :refund of it.
  ;; A building is either :from-start? true or unlocked by a research node
  ;; (research.edn); a test fails when it is neither.
+ ;; :holds-roof? true makes it a support for the roof around it (sim.roof-support).
  :wall     {:kind :building :label "Stone wall" :ticker-type :long :material :stone
-            :graphic :wall :blocks-path? true
+            :graphic :wall :blocks-path? true :holds-roof? true
             :cost {:stone 5} :work-to-build 350 :work-to-deconstruct 279}
  ;; A wooden wall: same blocker as the stone wall, but its bill is WOOD, so it is
  ;; the sink that closes the chop-wood loop. Faster to build (wood is light work)
  ;; and cheaper, the early-game structure before stone.
  :wood-wall {:kind :building :ticker-type :long :material :wood :from-start? true
-             :graphic :wood-wall :blocks-path? true
+             :graphic :wood-wall :blocks-path? true :holds-roof? true
              :cost {:wood 5} :work-to-build 28}
  ;; A door: a PASSABLE building (no path block) that the region layer treats as
  ;; its own 1-cell portal region. Passable for A* (pawns walk through), but a
@@ -95,7 +98,7 @@
             :cost {:wood 20} :work-to-build 59 :refund 0
             :light {:radius 6 :color [1.0 0.58 0.26] :intensity 0.55}}
  :door     {:kind :building :ticker-type :long :material :wood :from-start? true
-            :graphic :door :blocks-path? false :portal? true :open-ticks 19
+            :graphic :door :blocks-path? false :portal? true :holds-roof? true :open-ticks 19
             :cost {:wood 25} :work-to-build 175}
  ;; Where research is done. :bench-for names the WORK TYPE done at it, so any
  ;; building with :bench-for :research is a research bench. The researcher works from a

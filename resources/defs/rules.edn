@@ -1,4 +1,6 @@
 ;; Single tuning numbers that belong to no one thing -- loaded by sim.defs into
 ;; (:rule db), read with (defs/rule :id). Content, not code.
 {:idea-saves   {:value 0.3}    ; an idea takes this share off a research node, once
- :ground-sleep {:value 0.8}}   ; :sleep-quality of the bare ground (a bed is 1.0)
+ :ground-sleep {:value 0.8}    ; :sleep-quality of the bare ground (a bed is 1.0)
+ :plant-density {:value 0.65}  ; wild plants per cell of ordinary soil, the painted grass included
+ :regrow-days   {:value 20}}   ; how long bare soil waits for a wild plant, on average

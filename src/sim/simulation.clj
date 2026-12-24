@@ -268,9 +268,9 @@
 ;; to every 30 ticks, so it costs nothing on the other ticks. (Registration order = run order; a hot reload appends
 ;; a NEW system name at the end, so a system-order change needs a fresh start.)
 ;;
-;; The :rare band now carries flora growth (trees are :ticker-type :rare): only
-;; the rare bucket firing this tick is matured/propagated, so growth is true
-;; O(active trees). Deterioration (:long) still isn't implemented; run* skips a
+;; The :rare band carries the growing of plants (trees are :ticker-type :rare): only
+;; the rare bucket firing this tick grows. New ones come up in refill, on the normal band
+;; but once an hour. Deterioration (:long) still isn't implemented; run* skips a
 ;; band with no registered system, so :long costs ZERO per tick while its buckets
 ;; stay maintained (items live in :long, ready). Register a :long system the
 ;; moment one has real work, no other wiring changes.
@@ -298,7 +298,8 @@
 (schedule/register-system! :normal ::tick-doors     door/tick-doors-system)
 (schedule/register-system! :normal ::roof-collapse  roof-collapse/roof-collapse-system)
 (schedule/register-system! :normal ::redeliberate   redeliberate-idle-system)
-(schedule/register-system! :rare   ::grow-trees     flora/grow-trees-system)
+(schedule/register-system! :normal ::refill         flora/refill-system)
+(schedule/register-system! :rare   ::grow           flora/grow-system)
 
 ;; ---------------------------------------------------------------------------
 

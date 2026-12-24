@@ -1,132 +1,107 @@
 (ns sim.flora-test
-  "Trees must GROW deterministically (same seed -> same forest), MATURE toward
-   1.0 on the rare band, and SELF-SEED saplings only onto empty grass within
-   reach, the renewable supply that makes the wood loop sustainable."
+  "Plants grow by day in the open, faster in better soil, and the land fills itself with
+   what grows wild: as much as belongs on it, and only where a plant can stand."
   (:require
    [clojure.test :refer [deftest is testing]]
-   [sim.entity   :as entity]
-   [sim.flora    :as flora]
-   [sim.rng      :as rng]
-   [sim.tile     :as tile]
-   [sim.world    :as world]
-   [sim.simulation :as sim]))
+   [sim.calendar   :as calendar]
+   [sim.entity     :as entity]
+   [sim.flora      :as flora]
+   [sim.roof       :as roof]
+   [sim.simulation :as simulation]
+   [sim.tile       :as tile]
+   [sim.world      :as world]))
 
-(defn- grass-world
-  "A fresh all-grass world with the given seed (for deterministic flora tests)."
-  [seed]
-  (world/initial-world {:width 12 :height 12 :seed seed}))
-
-(defn- with-tree
-  "Add a tree at `pos` with `growth` to `w`; returns [w' tree]."
-  [w pos growth]
-  (entity/spawn w (entity/make-tree pos growth)))
+(def ^:private day (long calendar/ticks-per-day))
 
 ;; ---------------------------------------------------------------------------
-;; Pure units
+;; Growing
 ;; ---------------------------------------------------------------------------
 
-(deftest mature-predicate
-  (is (flora/mature? (entity/make-tree [0 0])))            ; default 1.0
-  (is (flora/mature? (entity/make-tree [0 0] 1.0)))
-  (is (not (flora/mature? (entity/make-tree [0 0] 0.5))))
-  (is (not (flora/mature? (entity/make-tree [0 0] 0.0)))))
+(defn- days-to-grow
+  "Days until `plant` is full grown in `terrain`, or :never within `limit` days."
+  [plant terrain limit & [change]]
+  (let [[w p] (entity/spawn (cond-> (world/initial-world {:width 3 :height 3})
+                              true   (update :grid tile/set-tile 1 1 terrain)
+                              change change)
+                            plant)]
+    (loop [w w, clock 0]
+      (let [p (entity/entity w (:id p))]
+        (cond
+          (flora/mature? p)      (/ clock (double day))
+          (> clock (* limit day)) :never
+          :else (recur (flora/grow-system (assoc w :clock clock) [p]) (+ clock 125)))))))
 
-(deftest grown-growth-climbs-and-caps
-  (testing "an immature tree gains its def's :growth-rate (0.02), capped at 1.0"
-    (is (= 0.52 (flora/grown-growth (entity/make-tree [0 0] 0.5))))
-    (is (= 1.0  (flora/grown-growth (entity/make-tree [0 0] 0.99))))
-    (is (= 1.0  (flora/grown-growth (entity/make-tree [0 0] 1.0))))))
+(deftest an-oak-takes-a-month-and-a-half
+  (let [oak (entity/make-tree [1 1] flora/sprout-growth)]
+    (is (< 45 (days-to-grow oak :grass 60) 48))
+    (is (< 53 (days-to-grow oak :gravel 60) 56) "slower on poor soil")
+    (is (= :never (days-to-grow oak :grass 60 #(roof/set-roof-in % 1 1 :thin))) "not under a roof"))
+  (is (< 3 (days-to-grow (entity/make-flora :sunflower [1 1] flora/sprout-growth) :gravel 10) 5)
+      "a flower is up in days, on any soil"))
 
-(deftest grass-cells-near-filters
-  (testing "candidates are in-bounds grass within radius, excluding pos + occupied"
-    (let [w     (grass-world 1)
-          cells (flora/grass-cells-near w #{[6 5]} [5 5] 1)]
-      (is (not (some #{[5 5]} cells)) "excludes the tree's own cell")
-      (is (not (some #{[6 5]} cells)) "excludes an occupied cell")
-      (is (every? (fn [[x y]] (and (<= 4 x 6) (<= 4 y 6))) cells) "stays within radius")
-      (is (= 7 (count cells)) "8 neighbors minus the one occupied")))
-  (testing "a non-grass cell is never a candidate (green space only)"
-    (let [w (-> (grass-world 1)
-                (update :grid tile/set-tile 6 5 :stone))]
-      (is (not (some #{[6 5]} (flora/grass-cells-near w #{} [5 5] 1)))))))
+(deftest plants-rest-at-night
+  (let [[w t]   (entity/spawn (world/initial-world {:width 3 :height 3}) (entity/make-tree [1 1] 0.5))
+        grown   (fn [day-fraction]
+                  (let [clock (long (* day (mod (- day-fraction 0.25) 1.0)))]   ; the clock starts at 6:00
+                    (:growth (entity/entity (flora/grow-system (assoc w :clock clock) [t]) (:id t)))))]
+    (is (< 0.5 (grown 0.26)))
+    (is (< 0.5 (grown 0.79)))
+    (is (= 0.5 (grown 0.82) (grown 0.0) (grown 0.24)))))
 
 ;; ---------------------------------------------------------------------------
-;; The rare-band system
+;; What comes up
 ;; ---------------------------------------------------------------------------
 
-(deftest immature-tree-matures-without-sprouting
-  (testing "one rare tick climbs an immature tree's growth and adds no sapling"
-    (let [[w t]  (with-tree (grass-world 7) [5 5] 0.5)
-          w'     (flora/grow-trees-system w [t])]
-      (is (= 0.52 (:growth (entity/entity w' (:id t)))) "growth advanced one step")
-      (is (= 1 (count (entity/trees w'))) "an immature tree does not self-seed"))))
+(def ^:private rolls (map #(/ % 10000.0) (range 10000)))
 
-(defn- sprout-clock
-  "The first clock at which tree `tid` (under `seed`) rolls below `chance` and so
-   sprouts. Lets the propagation test be deterministic without depending on which
-   tick happens to fire (chance is content, 0.04)."
-  [seed tid chance]
-  (first (filter (fn [c] (< (first (rng/next-double (rng/derive-seed seed c tid))) chance))
-                 (range 1000000))))
+(defn- chance
+  "How often `id` comes up on an empty cell of `terrain`."
+  [kinds id terrain crowd near?]
+  (/ (count (filter #(= id (flora/wild-plant kinds terrain (constantly crowd) (constantly near?) %)) rolls))
+     (double (count rolls))))
 
-(deftest mature-tree-self-seeds-on-grass
-  (testing "on a passing roll a mature tree adds ONE sapling on a nearby grass
-            cell, at the def's :sprout-growth, deterministically"
-    (let [seed   424242
-          [w0 t] (with-tree (grass-world seed) [5 5] 1.0)
-          tid    (:id t)
-          clk    (sprout-clock seed tid 0.006)
-          w      (assoc w0 :clock clk)
-          w'     (flora/grow-trees-system w [(entity/entity w tid)])
-          trees  (entity/trees w')
-          sap    (first (filter #(not= tid (:id %)) trees))]
-      (is (= 2 (count trees)) "exactly one sapling sprouted")
-      (is (= 0.05 (:growth sap)) "the sapling starts at :sprout-growth")
-      (is (= :grass (tile/tile-at (:grid w') (first (:pos sap)) (second (:pos sap)))))
-      (let [[sx sy] (:pos sap)]
-        (is (<= (max (Math/abs (- (long sx) 5)) (Math/abs (- (long sy) 5))) 4)
-            "within :reproduce-radius 4 (Chebyshev)"))
-      (testing "rerunning the same world reproduces the same sapling cell"
-        (let [w'' (flora/grow-trees-system w [(entity/entity w tid)])]
-          (is (= (map :pos (entity/trees w')) (map :pos (entity/trees w'')))))))))
+(deftest every-wild-plant-gets-its-share
+  (let [kinds [[:bush {:fertility-min 0.8 :wild {:share 0.2}}]
+               [:herb {:wild {:share 0.1 :cluster-radius 5 :cluster-weight 20}}]]]
+    (is (< 0.12 (chance kinds :bush :grass 1.0 false) 0.14) "a fifth of the 65 plants to 100 cells")
+    (is (zero? (chance kinds :bush :gravel 0.0 false)) "too poor for it")
+    (is (pos? (chance kinds :herb :gravel 0.0 false)))
+    (is (zero? (+ (chance kinds :bush :water 0.0 true) (chance kinds :herb :rough-stone 0.0 true))))
+    (is (< (* 10 (chance kinds :herb :grass 1.0 false)) (chance kinds :herb :grass 1.0 true))
+        "it grows in clumps")
+    (is (> (chance kinds :bush :grass 0.0 false) (chance kinds :bush :grass 1.0 false)
+           (chance kinds :bush :grass 1.5 false))
+        "the scarcer, the likelier")))
 
-(deftest no-sprout-on-failing-roll
-  (testing "when the roll does NOT pass, the forest is unchanged"
-    (let [seed   55
-          [w0 t] (with-tree (grass-world seed) [5 5] 1.0)
-          tid    (:id t)
-          ;; a clock whose roll is >= chance (the common case)
-          clk    (first (filter (fn [c] (>= (first (rng/next-double (rng/derive-seed seed c tid))) 0.006))
-                                 (range 1000000)))
-          w'     (flora/grow-trees-system (assoc w0 :clock clk) [(entity/entity w0 tid)])]
-      (is (= 1 (count (entity/trees w')))))))
+(deftest a-bare-field-grows-over-by-itself
+  (let [size  40
+        w0    (-> (world/initial-world {:width size :height size :seed 5})
+                  (as-> w (reduce (fn [w [x y]] (roof/set-roof-in w x y :thin)) w
+                                  (for [x (range 10) y (range 10)] [x y])))
+                  (update :grid (fn [g] (reduce (fn [g [x y]] (tile/set-tile g x y :rough-stone)) g
+                                                (for [x (range 30 40) y (range 10)] [x y]))))
+                  (entity/add-entity (entity/make-built :bed [20 20])))
+        after (fn [days] (reduce (fn [w hour] (flora/refill-system (assoc w :clock (* hour calendar/ticks-per-hour)) nil))
+                                 w0 (range (* 24 days))))
+        trees (fn [w] (map :pos (filter #(= :tree (:def %)) (entity/trees w))))
+        w     (after 60)]
+    (is (empty? (trees w0)) "with not one tree to seed it")
+    (is (< (count (trees (after 2))) 30) "not at once")
+    (is (< 70 (count (trees w)) 125) "about the 90 that belong on 1400 cells of soil")
+    (is (apply distinct? (map :pos (entity/trees w))))
+    (is (not-any? (fn [[x y]] (or (roof/roofed? w x y)
+                                  (= :rough-stone (tile/tile-at (:grid w) x y))
+                                  (contains? (set (entity/footprint (first (entity/buildings w)))) [x y])))
+                  (map :pos (entity/trees w)))
+        "never indoors, on bare rock or in a bed")
+    (is (every? #(= flora/sprout-growth (:growth %)) (entity/trees w)))
+    (is (= (trees w) (trees (after 60))) "the same seed, the same wood")))
 
-(deftest mature-tree-respects-crowd-limit
-  (testing "a tree whose neighborhood already holds :crowd-limit (4) trees does NOT
-            sprout, even on a passing roll, so a forest fills to a cap not a pack"
-    (let [seed   424242
-          ;; the center tree plus 4 neighbors within radius 4 = crowd at the limit
-          w0     (reduce (fn [w pos] (first (with-tree w pos 1.0)))
-                         (grass-world seed)
-                         [[5 5] [4 5] [6 5] [5 4] [5 6]])
-          center (first (filter #(= [5 5] (:pos %)) (entity/trees w0)))
-          tid    (:id center)
-          clk    (sprout-clock seed tid 0.006)        ; a roll that WOULD sprout
-          before (count (entity/trees w0))
-          w'     (flora/grow-trees-system (assoc w0 :clock clk) [(entity/entity w0 tid)])]
-      (is (= before (count (entity/trees w'))) "the crowded tree did not self-seed"))))
-
-(deftest forest-evolution-is-deterministic
-  (testing "two worlds from the same seed tick to identical forests, and over enough
-            time the forest self-seeds (grows); a different seed grows a different one.
-            (Fully seeded, so deterministic: a passing run always passes.)"
-    (let [build (fn [seed]
-                  (let [w (reduce (fn [w pos] (first (with-tree w pos 1.0)))
-                                  (grass-world seed)
-                                  [[3 3] [8 8] [5 5] [10 10] [3 10] [10 3]])]
-                    (nth (iterate sim/tick w) 30000)))
-          a (build 99) b (build 99) c (build 12345)]
-      (is (= (:entities a) (:entities b)) "same seed -> bit-identical forest")
-      (is (> (count (entity/trees a)) 6) "the forest self-seeded past its 6 starters")
-      (is (not= (map :pos (entity/trees a)) (map :pos (entity/trees c)))
-          "a different seed grows a different forest"))))
+(deftest the-clock-drives-both
+  (let [w (nth (iterate simulation/tick
+                        (entity/add-entity (assoc (world/initial-world {:width 30 :height 30 :seed 3})
+                                                  :storyteller {:def :none})
+                                           (entity/make-tree [15 15] 0.5)))
+               (* 6 calendar/ticks-per-hour))]
+    (is (< 0.5 (:growth (first (entity/trees w)))) "the sapling grew")
+    (is (< 1 (count (entity/trees w))) "and it is not alone any more")))
