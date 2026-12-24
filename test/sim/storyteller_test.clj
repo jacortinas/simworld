@@ -72,10 +72,10 @@
 (deftest newcomers-get-rarer-the-more-people-there-are
   (let [settled (fn [n] (storyteller/newcomer-chance (assoc (colony 1 n) :clock (* 20 (long day)))))
         near?   (fn [a b] (< (abs (- (double a) (double b))) 1e-6))]
-    (is (near? 0.3375 (settled 3)))
-    (is (near? 0.30 (settled 5)))
-    (is (near? 0.15 (settled 9)))
-    (is (near? 0.05 (settled 12)))
+    (is (near? 0.325 (settled 3)))
+    (is (near? 0.30 (settled 4)))
+    (is (near? 0.09375 (settled 9)))
+    (is (near? 0.05 (settled 11)))
     (is (near? 0.05 (settled 14)))
     (testing "and nobody much wants another just after somebody joined"
       (let [w (assoc (colony 1 3) :clock (* 20 (long day)))]
@@ -96,7 +96,7 @@
 (deftest what-came-last-rarely-comes-again
   (let [fresh (picks (colony 3 3))
         after (picks (assoc-in (colony 3 3) [:storyteller :recent] [:resource-drop]))]
-    (is (> (:resource-drop fresh) (:cold-snap fresh)) "pods are the commoner of the two")
+    (is (< 0.8 (/ (:resource-drop fresh) (:cold-snap fresh)) 1.25) "one is as likely as the other")
     (is (< (* 10 (:resource-drop after 0)) (:cold-snap after)))))
 
 ;; --- somebody asks to join -------------------------------------------------
@@ -177,7 +177,7 @@
         (is (= 1 (count (distinct (map :def stacks)))) "all of one kind")
         (case (:def (first stacks))
           :wood (is (<= 125 total 273))
-          :food (is (<= 10 total 40))
+          :food (is (<= 6 total 25))
           :berries (is (<= 125 total 273)))
         (is (<= (count stacks) 7))
         (is (= (map :id stacks) (:targets (last (letters/letters w)))))))))

@@ -146,7 +146,7 @@
  :campfire {:kind :building :ticker-type :long :material :wood :from-start? true
             :graphic :campfire :path-cost 21 :gather-spot? true
             :cost {:wood 20} :work-to-build 59 :refund 0
-            :light {:radius 6 :color [1.0 0.58 0.26] :intensity 0.55}}
+            :light {:radius 10 :color [1.0 0.58 0.26] :intensity 0.55}}
  :door     {:kind :building :ticker-type :long :material :wood :from-start? true
             :graphic :door :blocks-path? false :portal? true :holds-roof? true :open-ticks 19
             :cost {:wood 25} :work-to-build 175}

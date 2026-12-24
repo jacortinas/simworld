@@ -516,11 +516,10 @@
         pos)))
 
 (defn- stroll-goal
-  "A cell near a colony-spot to stroll to: easy ground to stop on, that nobody else has
-   taken. Failing that, any they can reach but a doorway, or nil."
-  [world pawn ctx]
-  (let [spot  (colony-spot world pawn ctx)
-        cells (->> (draws world pawn :cell 35 stroll-offsets)
+  "A cell near `spot` to stroll to: easy ground to stop on, that nobody else has taken.
+   Failing that, any they can reach but a doorway, or nil."
+  [world pawn ctx spot]
+  (let [cells (->> (draws world pawn :cell 35 stroll-offsets)
                    (map #(shift spot %))
                    (filter #(and (regions/reachable? world (:pos pawn) %)
                                  (not (pathgrid/portal? (pathgrid/for-world world) (first %) (second %))))))
@@ -537,18 +536,13 @@
      (long (first (draws world pawn :pause 1 (vec (range 62 101)))))))
 
 (defn- give-wander
-  "Nothing to do: a stroll. nil right after one, which makes them stand about for a while,
-   unless somebody else stands on the same cell."
-  [world pawn ctx]
-  (when (or (not (:strolled? pawn))
-            (< 1 (long (get @(:taken ctx) (:pos pawn) 0))))
-    (some-> (stroll-goal world pawn ctx) job/stroll)))
-
-(defn- give-mental-break
-  "Behavior while in a mental break: stroll about, refusing work and eating, until
-   sim.mental ends the break."
-  [world pawn ctx]
-  (give-wander world pawn ctx))
+  "Nothing to do: a stroll around the colony, or around `spot`. nil right after one, which
+   makes them stand about for a while, unless somebody else stands on the same cell."
+  ([world pawn ctx] (give-wander world pawn ctx nil))
+  ([world pawn ctx spot]
+   (when (or (not (:strolled? pawn))
+             (< 1 (long (get @(:taken ctx) (:pos pawn) 0))))
+     (some-> (stroll-goal world pawn ctx (or spot (colony-spot world pawn ctx))) job/stroll))))
 
 (defn- places-for
   "The storage cells that take some of `item`, best first: where the whole load fits, then
@@ -775,6 +769,20 @@
   [world pawn ctx]
   (job/sleep (:id (bed-for world pawn ctx))))
 
+(def ^:private breaking-point
+  "Below how much of a need somebody in a mental break sees to it after all."
+  {:food 0.05 :rest 0.15})
+
+(defn- give-mental-break
+  "Behavior while in a mental break: stroll about, from wherever they are, until sim.mental
+   ends the break. No work, and no food or sleep before they are close to dropping. Once
+   asleep they are over it."
+  [world pawn ctx]
+  (let [out-of? (fn [k] (<= (double (get-in pawn [:needs k] 1.0)) (double (breaking-point k))))]
+    (or (when (out-of? :food) (give-eat world pawn ctx))
+        (when (out-of? :rest) (give-sleep world pawn ctx))
+        (give-wander world pawn ctx (:pos pawn)))))
+
 (defn give-up-waiting-system
   "Normal band, each pawn on its rare tick: somebody who lay down on the bare ground for a
    doctor gets up again when there is none to come any more. One in a bed is as well off
@@ -836,7 +844,8 @@
   "What has a colonist wholly in its grip, in order: [pred-key giver-key]. The first that
    holds decides ALONE, even when it finds them nothing to do: then they lie or stand
    there, and nothing further down gets a turn. The downed do nothing at all, and somebody
-   breaking down loiters and refuses even to eat or go to bed until sim.mental ends it."
+   breaking down loiters, and eats or goes to bed only when close to dropping, until
+   sim.mental ends it."
   [[::downed?          ::be-downed]
    [::in-mental-break? ::mental-break]])
 

@@ -139,12 +139,11 @@
       (conj v {:def def-id :age 0})
       (assoc-in v [(apply max-key #(long (:age (v %))) same) :age] 0))))
 
-(def ^:const ^:private stack-falloff 0.75)
-
 (defn- stacked
-  "What `n` copies of a memory weigh against one: each counts for 3/4 of the one before."
-  ^double [n]
-  (/ (- 1.0 (Math/pow stack-falloff (double n))) (- 1.0 stack-falloff)))
+  "What `n` copies of a memory weigh against one, when each counts for `falloff` of the one
+   before."
+  ^double [^long n ^double falloff]
+  (reduce + 0.0 (take n (iterate #(* falloff (double %)) 1.0))))
 
 (defn memory-thoughts
   "The pawn's memories resolved against thoughts.edn, one {:def :label :offset} per kind:
@@ -157,7 +156,7 @@
               (let [n (long (copies id))]
                 {:def    id
                  :label  (cond-> (:label d) (< 1 n) (str " x" n))
-                 :offset (* (double (:mood-offset d 0.0)) (stacked n))})))
+                 :offset (* (double (:mood-offset d 0.0)) (stacked n (:stack-falloff d 0.75)))})))
           (distinct (map :def (:thoughts pawn))))))
 
 (defn- memory-offset

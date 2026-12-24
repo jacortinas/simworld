@@ -208,8 +208,9 @@ where we differ and why.
   falloff. A new kind of skilled job needs an entry in `skilled-work` (loved work cheers).
   BREAKS (`sim.mental`): three lines at 1, 4/7 and 1/7 of `:mental-break-threshold` (0.35),
   each with a mean time to breaking; nobody breaks within 1000 ticks of going under a line,
-  nor in bed, nor again within 7500 waking ticks. It lasts 16 to 24 hours, refuses orders,
-  food and bed, and ends in `:catharsis`. Fed, with beds: about none. Without: about one per
+  nor in bed, nor again within 7500 waking ticks. It lasts 16 to 24 hours, or until they
+  fall asleep; no orders, no work, food only below 5% and bed only below 15% rest; and it
+  ends in `:catharsis`. Fed, with beds: about none. Without: about one per
   colonist in two weeks.
   All of it shows in the tabbed **details pane** (`sim.ui.detail-pane` + the pure
   `sim.detail`): Bio / Needs / Health / Gear / Social; Gear and Social are stubs.

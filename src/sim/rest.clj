@@ -5,7 +5,7 @@
      - Tired by day, or just not fresh after dark, a colonist goes to bed: their own, else
        a free one, else the bare ground right where they are.
      - Asleep, they rest until they are fresh again. A poor place only makes that slower.
-     - Kept from sleeping (by orders, or a mental break), somebody whose rest is gone
+     - Kept from sleeping, by orders, somebody whose rest is gone
        falls asleep on the spot sooner or later.
 
    Lying down is not the same as sleeping. The wounded lie down to be treated and then to

@@ -878,7 +878,7 @@
               before  (double (:work-done bp 0))
               done    (+ before speed)
               ;; the chance to finish, spread evenly over the work
-              safe    (Math/pow (skill/success pawn :construction) (/ speed (double work-to)))]
+              safe    (Math/pow (min 1.0 (skill/success pawn :construction)) (/ speed (double work-to)))]
           (td/cat-delta
            (work-xp-delta pawn :build)
            (cond

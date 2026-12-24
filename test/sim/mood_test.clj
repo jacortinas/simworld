@@ -78,6 +78,10 @@
     (is (= once (mood/add-thought (assoc-in once [0 :age] 99) :had-idea)))
     (is (= 2 (count (mood/add-thought once :catharsis))) "another kind is another memory")))
 
+(deftest every-disturbance-counts-in-full
+  (let [woken (nth (iterate #(mood/add-thought % :disturbed-sleep) []) 3)]
+    (is (near? -0.03 (- (mood/target w (pawn :thoughts woken)) 0.62)))))
+
 (deftest griefs-add-up-each-a-little-less
   (let [die    (fn [thoughts n] (nth (iterate #(mood/add-thought % :colonist-died) thoughts) n))
         weight (fn [n] (- (mood/target w (pawn :thoughts (die [] n))) 0.62))]

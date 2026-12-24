@@ -22,7 +22,7 @@
       (is (= 1 (count ls)))
       (let [l (first ls)]
         (is (= [5 5] (:pos l)))
-        (is (= 6.0 (:radius l)))
+        (is (= 10.0 (:radius l)))
         (is (= [1.0 0.58 0.26] (:color l)))
         (is (= 0.55 (:intensity l))))))
   (testing "a wall emits nothing (no :light key)"
@@ -32,8 +32,8 @@
                               all-bounds)))))
 
 (deftest culling-keeps-lights-whose-radius-spills-on-screen
-  (let [w (w-with (entity/make-built :campfire [2 2])       ; 4 cells outside, radius 6
-                  (entity/make-built :campfire [30 30]))]   ; far beyond radius+bounds
+  (let [w (w-with (entity/make-built :campfire [2 2])       ; 4 cells outside, radius 10
+                  (entity/make-built :campfire [35 35]))]   ; far beyond radius+bounds
     (let [ls (light/lights w [6 6 20 20])]
       (is (= [[2 2]] (mapv :pos ls))
           "a fire just off the edge still spills light onto the screen; one far

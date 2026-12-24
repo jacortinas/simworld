@@ -189,7 +189,8 @@
 ;; --- memory thoughts: stored, decaying mood memories (sim.mood) ---
 (s/def ::duration (s/and int? pos?))                                   ; thought lifetime in ticks
 (s/def ::stack-limit pos-int?)                                          ; how many of it add up (absent: 1)
-(s/def ::thought-entry (s/keys :req-un [::label ::mood-offset] :opt-un [::duration ::stack-limit]))
+(s/def ::stack-falloff (s/and number? #(<= 0.0 (double %) 1.0)))              ; what each weighs against the one before
+(s/def ::thought-entry (s/keys :req-un [::label ::mood-offset] :opt-un [::duration ::stack-limit ::stack-falloff]))
 
 ;; --- bodies + hediffs (sim.health) ---
 (s/def ::coverage    (s/and number? pos?))

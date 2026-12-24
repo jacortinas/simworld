@@ -66,7 +66,7 @@
                       (concat [(entity/make-built :campfire fire)]
                               (for [x (range 15 19) y (range 16 24)] (entity/make-tree [x y]))
                               (for [i (range 5)] (entity/make-pawn (str i) [(+ 18 i) 27]))
-                              ;; the last is having a breakdown, and does the same
+                              ;; the last is having a breakdown, and strolls from where they are
                               [(assoc (entity/make-pawn "sad" [30 30])
                                       :mental-state {:id :sad-wander :rare-left 1000})]))
         ws    (history w 6000)
@@ -79,7 +79,8 @@
                              butlast)
                     :when (first run)]
                 (count run))]
-    (is (every? (fn [[_ p]] (<= (cell-distance fire (:pos p)) 7)) spots) "never far from the fire")
+    (is (every? (fn [[_ p]] (or (:mental-state p) (<= (cell-distance fire (:pos p)) 7))) spots)
+        "never far from the fire")
     (is (every? (fn [[w p]] (pathgrid/standable? w (:pos p))) spots) "nor stopping in a tree")
     (is (not-any? (fn [[w p]] (= :water (tile/tile-at (:grid w) (first (:pos p)) (second (:pos p))))) spots))
     (is (every? (fn [w] (let [still (map :pos (filter idle? (entity/pawns w)))]
