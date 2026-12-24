@@ -83,6 +83,14 @@
       (is (= :go-to (:type (:job (get-in @world/world [:entities 2]))))
           "pawn receives a go-to job"))))
 
+(deftest somebody-breaking-down-takes-no-orders
+  (setup! [{:id 2 :kind :pawn :name "Dave" :pos [3 3] :job nil
+            :mental-state {:id :sad-wander :age 0}}])
+  (ui/select! 2)
+  (command/right-click! 4 4)
+  (is (nil? (:job (get-in @world/world [:entities 2]))))
+  (is (= 2 (ui/selected)) "but stays selected"))
+
 (deftest right-click-ignores-a-selected-non-pawn
   (testing "right-clicking with a tree selected does NOT stamp a job on the tree"
     (let [tree {:id 1 :kind :tree :pos [3 3]}]

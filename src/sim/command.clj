@@ -89,17 +89,19 @@
   "RimWorld right-click. With a tool armed it only disarms the tool. With a PAWN
    selected it is an order: for now the only verb is 'go here', moving to the
    clicked tile if it's in-bounds and passable (else nothing happens, and the
-   pawn stays selected). With neither, there is nobody to order, so it steps back
-   toward the default view (ui/back-out!): deselect the tree or item, then close
-   the build menu. Context actions (haul item, harvest plant) arrive as we
+   pawn stays selected). Somebody in a mental break takes no orders. With neither,
+   there is nobody to order, so it steps back toward the default view (ui/back-out!):
+   deselect the tree or item, then close the build menu. Context actions (haul item, harvest plant) arrive as we
    add job types and a float-menu; today, move is the universal default."
   [tx ty]
   (let [w    @world/world
         grid (:grid w)
-        sel  (ui/selected)]
+        sel  (ui/selected)
+        ent  (entity/entity w sel)]
     (if (and (= :select (ui/mode))
-             (= :pawn (:kind (entity/entity w sel))))
-      (when (and (in-bounds? grid tx ty)
+             (= :pawn (:kind ent)))
+      (when (and (not (:mental-state ent))
+                 (in-bounds? grid tx ty)
                  (tile/passable? (tile/tile-at grid tx ty)))
         (swap! world/world job/assign sel (job/go-to [tx ty]) job/forced-by-player))
       (ui/back-out!)))
