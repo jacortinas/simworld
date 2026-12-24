@@ -1179,9 +1179,11 @@
   0.10)
 
 (defn- hungry-awake?
-  "Is `pawn` asleep, hungry enough to get up, and is there food to get up for?"
+  "Is `pawn` asleep, hungry enough to get up, and is there food to get up for? Not while
+   they are bleeding to death: then they wait for the doctor."
   [world pawn rest-level]
-  (and (if (rest/bedridden? pawn)
+  (and (not (health/bleeding-out? pawn))
+       (if (rest/bedridden? pawn)
          (<= (food-level pawn) 0.0)
          (< (food-level pawn) (double wake-to-eat-below)))
        (>= (double rest-level) (double too-tired-to-wake))

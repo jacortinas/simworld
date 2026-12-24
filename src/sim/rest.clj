@@ -117,10 +117,17 @@
       (research/count-deed :exhausted id)
       (log/append {:type :rest/ran-out :pawn id})))
 
+(defn- saving-a-life?
+  "Is `pawn` at the side of somebody who would bleed to death?"
+  [world {:keys [job]}]
+  (and (= :tend (:type job))
+       (health/bleeding-out? (entity/entity world (:patient-id job)))))
+
 (defn run-out-system
   "Normal band, each pawn on its rare tick: interrupt whoever has no rest left. Before
    advance-jobs and redeliberate, like a mental break. The downed and the breaking are
-   left alone: they are past working already."
+   left alone: they are past working already. So is a doctor until their patient is out of
+   danger."
   [world _due]
   (let [clock    (long (:clock world))
         interval (long (:rare schedule/bands))]
@@ -130,7 +137,8 @@
                 (if (and (exhausted? pawn)
                          (not (sleep-job? pawn))
                          (not (:mental-state pawn))
-                         (not (health/downed? pawn)))
+                         (not (health/downed? pawn))
+                         (not (saving-a-life? w pawn)))
                   (run-out w pawn)
                   w)
                 w))

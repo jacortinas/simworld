@@ -240,6 +240,40 @@
     (is (not (health/lying? (person w 0))))))
 
 ;; ---------------------------------------------------------------------------
+;; A life at stake.
+;; ---------------------------------------------------------------------------
+
+(def ^:private bleeding-to-death {:def :cut :part :head :severity 24.0 :age 0 :tended? false})
+
+(defn- bandaged-after
+  "Hours until colonist 0, who starts bleeding to death after an hour, is bandaged; nil if
+   nobody has done it in three."
+  [w]
+  (let [w (hours w 1)
+        w (entity/update-entity w (:id (person w 0)) assoc :health [bleeding-to-death])]
+    (some-> (until w #(not (health/needs-tending? (person % 0))) (* 3 calendar/ticks-per-hour))
+            second
+            (/ (double calendar/ticks-per-hour)))))
+
+(deftest a-life-at-stake-comes-before-food-and-sleep
+  (doseq [[doctor needs] {"starving and hardly on their feet" {:food 0.0 :rest 0.03 :recreation 1.0}
+                          "asleep"                             {:food 1.0 :rest 0.2 :recreation 1.0}}]
+    (testing doctor
+      (is (some-> (bandaged-after (ward [{} {:needs needs}] [4 8] [13 8])) (< 1.5)))
+      (testing "but not one who puts other work first"
+        (is (nil? (bandaged-after (ward [{} {:needs needs :work-priorities {:haul 1}}] [4 8] [13 8])))))))
+  (testing "nor does one with no strength left drop what they are doing"
+    (let [w (ward [{:health [bleeding-to-death]} {:needs {:food 1.0 :rest 0.0}}])]
+      (is (some? (until w #(not (health/needs-tending? (person % 0))) 1000)))))
+  (testing "nor do they wait to be carried to a bed first"
+    (let [w (ward [{:health (conj no-legs bleeding-to-death)} {:needs {:food 0.0 :rest 0.5}}] [13 8])]
+      (is (= :tend (:type (decide w 1))))))
+  (testing "and nobody loses sleep over a scratch"
+    (let [w (ward [{:health [(assoc open-wound :severity 3.0)]} {:needs {:food 1.0 :rest 0.2}}] [4 8] [13 8])]
+      (is (every? #(rest/asleep? (person % 1))
+                  (take 1000 (iterate simulation/tick (hours w 1))))))))
+
+;; ---------------------------------------------------------------------------
 ;; The meal.
 ;; ---------------------------------------------------------------------------
 

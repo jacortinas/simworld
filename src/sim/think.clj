@@ -19,6 +19,7 @@
    [sim.rest        :as rest]
    [sim.rng         :as rng]
    [sim.roof-plan   :as roof-plan]
+   [sim.schedule    :as schedule]
    [sim.tile        :as tile]
    [sim.zone        :as zone]))
 
@@ -48,8 +49,20 @@
   [_world pawn]
   (health/downed? pawn))
 
+(declare pawn-priorities)
+
+(defn- most-urgent?
+  "Is work type `id` among those the pawn puts first? Only then does a life at stake in it
+   come before their own food and sleep."
+  [pawn id]
+  (let [on (filter pos? (vals (pawn-priorities pawn)))
+        p  (long (get (pawn-priorities pawn) id 0))]
+    (and (pos? p) (<= p (long (apply min on))))))
+
 (def preds
   {::hungry?          hungry?
+   ::bleeding-out?    (fn [_world pawn] (and (health/bleeding-out? pawn) (most-urgent? pawn :patient)))
+   ::on-call?         (fn [_world pawn] (most-urgent? pawn :doctor))
    ::in-mental-break? in-mental-break?
    ::downed?          downed?
    ::exhausted?       (fn [_world pawn] (rest/exhausted? pawn))
@@ -376,18 +389,18 @@
   [_world _pawn _ctx]
   (job/be-downed nil))
 
-(declare pawn-priorities)
-
 (defn- free-doctor?
-  "Could `d` come and treat `patient`? Somebody asleep, or waiting for a bandage of their
-   own, could not; somebody bandaged and resting gets up for it."
+  "Could `d` come and treat `patient`? Not while waiting for a bandage of their own. Somebody
+   bandaged and resting gets up for it, and somebody asleep only to save a life."
   [world patient d]
   (and (:pos d)
        (not= (:id d) (:id patient))
        (not (health/downed? d))
        (not (:mental-state d))
        (or (not= :sleep (:type (:job d)))
-           (and (:patient? (:job d)) (not (health/needs-tending? d))))
+           (if (:patient? (:job d))
+             (not (health/needs-tending? d))
+             (health/bleeding-out? patient)))
        (pos? (long (:doctor (pawn-priorities d) 0)))
        (regions/reachable? world (:pos d) (:pos patient))))
 
@@ -450,13 +463,19 @@
 (defn- give-tend
   "The nearest patient with a wound to dress. RimWorld's Doctor WorkType: tending stops the
    bleeding and speeds healing; the tend work ticks train Medicine. Somebody downed is
-   carried to a bed first, if there is one."
+   carried to a bed first, if there is one and they have the time."
   [world pawn ctx]
   (some (fn [q]
           (when-let [stand (bedside world pawn q)]
             (job/tend (:id q) stand)))
         (patients-for pawn ctx #(and (health/needs-tending? %)
-                                     (nil? (bed-to-carry-to world % ctx))))))
+                                     (or (health/bleeding-out? %)
+                                         (nil? (bed-to-carry-to world % ctx)))))))
+
+(defn- give-emergency-tend
+  "The nearest patient who will be dead within hours without a bandage."
+  [world pawn ctx]
+  (give-tend world pawn (update ctx :patients #(delay (filterv health/bleeding-out? @%)))))
 
 (defn- give-feed
   "The nearest hungry patient who cannot or should not get up to eat, and the food nearest
@@ -520,6 +539,35 @@
     (when (or bed (rest/exhausted? pawn))
       (job/sleep (:id bed)))))
 
+(defn- doctor-to-wake
+  "The nearest doctor asleep who would get up for `patient`, or nil."
+  [world patient]
+  (->> (entity/pawns world)
+       (filter #(and (rest/asleep? %)
+                     (not (rest/exhausted? %))
+                     (most-urgent? % :doctor)
+                     (free-doctor? world patient %)))
+       (sort-by (juxt #(manhattan (:pos patient) (:pos %)) :id))
+       first))
+
+(defn wake-doctor-system
+  "Normal band, each pawn on its rare tick: somebody lying there bleeding to death, whom
+   nobody is seeing to, wakes the nearest doctor. Looks for one only then."
+  [world _due]
+  (let [clock    (long (:clock world))
+        interval (long (:rare schedule/bands))]
+    (reduce (fn [w id]
+              (let [pawn (when (schedule/due? clock interval id) (entity/entity w id))]
+                (if-let [doctor (and pawn
+                                     (health/bleeding-out? pawn)
+                                     (health/lying? pawn)
+                                     (nil? (reservation/claimant w id))
+                                     (doctor-to-wake w pawn))]
+                  (entity/update-entity w (:id doctor) assoc :job nil)
+                  w)))
+            world
+            (get-in world [:kinds :pawn]))))
+
 (def givers
   {::eat           give-eat
    ::sleep         give-sleep
@@ -536,6 +584,7 @@
    ::be-downed     give-be-downed
    ::patient       give-patient
    ::tend          give-tend
+   ::emergency-tend give-emergency-tend
    ::feed          give-feed
    ::rescue        give-rescue
    ::recover       give-recover})
@@ -555,11 +604,14 @@
    (survival before chores). RimWorld's reflex/constant think nodes. Downed sits
    ABOVE everything (an incapacitated pawn does nothing at all); a mental break
    sits ABOVE hunger: a breaking pawn loiters and refuses even to eat until
-   sim.mental ends the break. Somebody with NO rest left sleeps before they eat (they
-   could not reach the food); somebody merely tired eats first, so that hunger does not
-   get them up again."
+   sim.mental ends the break. A life at stake comes next, before food and sleep:
+   whoever is bleeding to death lies down for the doctor, and a doctor goes to them.
+   Somebody with NO rest left sleeps before they eat (they could not reach the food);
+   somebody merely tired eats first, so that hunger does not get them up again."
   [[::downed?          ::be-downed]
    [::in-mental-break? ::mental-break]
+   [::bleeding-out?    ::patient]
+   [::on-call?         ::emergency-tend]
    [::exhausted?       ::sleep]
    [::hungry?          ::eat]
    [::tired?           ::sleep]])
