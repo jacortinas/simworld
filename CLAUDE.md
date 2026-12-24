@@ -125,23 +125,43 @@ where we differ and why.
   (`sim.reservation`) keep two pawns off the same target. A meal is ONE helping: the
   `:take` op (`entity/pick-up`) splits it off the stack, and the rest is free again at
   once. Eating with no table (there are none yet) costs a little mood.
-- **Two foods.** `:food` is the packaged meal (0.9 of a stomach, keeps for ever), `:berries`
+- **Foods.** `:food` is the packaged meal (0.9 of a stomach, keeps for ever), `:berries`
   are 0.05 each, `:raw?`, and spoil. Food is whatever has `:nutrition` (`job/food?`): never
   test for `:material :food`. `think/food-for` chooses for whoever will EAT it: raw food
   only below `:raw-below` (12%), then the nearest, give or take `:appeal` and what is about
   to spoil. `:keeps-days` dates a new stack (`:spoils-at`, a tick; merged stacks average it),
-  and `simulation/spoil-system` throws it out on the `:long` band. NOT built: farming,
-  cooking, hunting, food poisoning; wild berries feed about three people on a 160x160 map.
+  and `simulation/spoil-system` throws it out on the `:long` band. `:after-eating` is a
+  memory a food leaves: raw crops cost 7 points of mood for a day, berries none. NOT built:
+  cooking, hunting, food poisoning. Wild berries feed about three people on a 160x160 map.
+- **Farming (`sim.farming`, RimWorld's rules).** A growing zone is sown with its `:crop`,
+  harvested when that is full grown, and sown again, without orders: work type `:grow`,
+  harvest before sowing. A crop is any plant def with `:sow-work` (rice, potato, corn,
+  strawberry; also `:sow-min-skill`, `:frost-kills`), so a new one is a def with a graphic,
+  named in some node's `:unlocks`. `:sow` reserves the CELL; the harvest is the `:chop` job
+  with `:unasked? true`, and takes whatever is ripe there, not only the crop. Another plant on
+  the cell, or a `:blocks-sowing?` tree beside it, is cleared first (`:clears? true`), unless
+  the zone says `:cut? false`; anybody may fell the tree, but only the skilled sow. Below
+  Plants 8 a harvest can be lost, above it gives more (`skill/success` goes past 1).
+  OURS, not RimWorld's: crops wait for the node Planting (asked in `sim.command` only, when a
+  zone is painted or its crop chosen), and nothing is sown under a roof (no lamps yet).
+  32 cells of rice feed one colonist; a field sown on day 2 is harvested on day 6.
+  COLD (`sim.weather`): there is no temperature but the cold snap, put in degrees (7.6 mild;
+  at the worst -5 in the afternoon and -19 before dawn). Growth stops from 6 down to 0,
+  nothing is sown at 0 or below, and each crop dies somewhere between -10 and -18
+  (`flora/frost-system`, one letter per snap): a full snap takes the field.
 - **Items lie one stack to a cell**, at most `:stack-limit` units (75 wood or stone, 10
   meals, 1 corpse). The picture says one, some, or full (`:steps` in `graphics.edn`; a test
   keeps it equal to the limit). Put things down ONLY through `entity/place` (ops `place-op`,
   `drop-op`): it joins stacks and spills to the nearest cells with room. A pawn carries 75
   units times the use of their hands. `:haul` claims the item AND the destination cell.
-- **Stockpile zoning + placement mode.** `Z` enters zoning mode; left-DRAG
-  paints a stockpile rectangle, SHIFT+left-DRAG erases cells, `Esc`/right-click
-  exits. Zones are saved world state (`sim.zone`, `:zones`); the live drag
-  rectangle is view state. The drag-rectangle core is reusable for future
-  building placement. Pawns don't USE stockpiles yet (that's the haul leaf).
+- **Zones + placement mode.** `:zones` is saved world state: `:kind :stockpile` (goods are
+  brought there) or `:growing`. Painted by left-DRAG with a tool of the Architect's Zone tab
+  (`Z` for stockpiles), erased with SHIFT, `Esc`/right-click puts the tool away. A stroke
+  extends the selected zone if it touches that, and starts a new one if not. Every zone hangs
+  together: one cut in two becomes two. A thing that `:blocks-path?` takes its cells out of
+  any zone when it is ordered (`command/add-blueprint`). A click selects a zone after whatever stands on the cell
+  (`ui/selected-zone`; an entity or a zone is selected, never both) and opens
+  `sim.ui.zone-pane`.
 - **Buildings + reachability (the spatial spine, Stages 1-2).** Walls are `:building`
   entities (a `:thing` def with `:kind :building`, `:blocks-path? true`), placed
   one at a time in `B` build mode (a hover cursor shows validity; shift-click marks a
@@ -251,8 +271,8 @@ where we differ and why.
   testable. World state: `:storyteller` + `:active-incidents [{:def :since :until}]`.
   Incidents: `:wanderer-joins` (someone ASKS by letter: `welcome` / `turn-away`, or it
   lapses), `:resource-drop` (cargo pods worth 150 to 600 silver, in stacks, near one open
-  spot), `:cold-snap` (1.5 to 3.5 days; `mood/chill` grades it chilly / cold / freezing
-  under the open sky). Every roll derives from `(:rng-seed, clock, salt)`, so same-seed
+  spot), `:cold-snap` (1.5 to 3.5 days; `sim.weather` puts it in degrees, `mood/chill`
+  grades those chilly / cold / freezing under the open sky). Every roll derives from `(:rng-seed, clock, salt)`, so same-seed
   runs replay the same story. A dangling def degrades to a quiet sandbox.
 - **Visual fidelity arc, Phases A-B (kill the grid, add depth).**
   Phase A: `sim.render.ground` (pure, headless-tested) bakes two-octave tint
@@ -446,7 +466,7 @@ where we differ and why.
   `states` (downed, mental break: the first that holds decides ALONE, even when it has
   nothing for them), `reflexes` (bleeding to death, on call for somebody who is, hungry,
   tired), the pawn's work types by priority then column (patient, doctor, bed rest, build,
-  mine, plants, haul, research; within build: roofs, clear, construct, deliver,
+  grow, mine, plants, haul, research; within build: roofs, clear, construct, deliver,
   deconstruct), and a stroll near home. Nodes name predicates and job-givers by KEYWORD
   (`preds`/`givers`), so the order is data and behavior is code. `deliberate` is pure
   `(world,pawn) -> job-or-nil`; `sim.ai/redeliberate` routes the job through
@@ -559,8 +579,8 @@ where we differ and why.
   thought is `{:def :age}` on the pawn's `:thoughts`; the def (`thoughts.edn`) holds
   the `:mood-offset` + `:duration`. ALL writes go through `sim.mood/add-thought`
   (append up to the def's `:stack-limit`, then the oldest starts over), called from BOTH
-  execution models: the delta-shaped `:eat` job emits an `:assoc-in [:thoughts]` op
-  computed from world-so-far, and world-threading `sim.mental` calls it directly.
+  execution models: a job emits a `:think` op, never the whole list, because whoever feeds
+  somebody writes to them too; world-threading `sim.mental` calls it directly.
   Aging is a rare-band system (`age-thoughts`), same cadence as needs decay. State
   is plain, so it saves for free.
 - **Mental breaks are a true interrupt.** `sim.mental` owns WHEN (a rare-band roll while
@@ -814,12 +834,17 @@ old compiled loop body until `start!` respawns it.
   lowest-claimant) and filter with `reservable?`, instead of `can-reserve?` per
   candidate (which re-scans all pawns). `claim` adds one pawn to that map; the
   idle-pawn pass uses it to share ONE map per tick (see `think/context`).
-- `src/sim/zone.clj`: PURE stockpile-zone model + rectangle geometry
-  (`cells-in-rect`, `add-stockpile`, `stockpile-cells`, `cell-zoned?`). `:zones`
-  is plain saved world state. The drag-rect core is reusable for future
-  placement (buildings).
-- `src/sim/render/layers/zones.clj`: stockpile floor overlay + live drag
-  preview (pure rect geometry + untested GL fill); composed just above terrain.
+- `src/sim/zone.clj`: PURE zones + rectangle geometry: `cells-in-rect`, `paint` (the one way
+  to make or extend one), `add-stockpile`, `remove-cells`, `change`, `remove-zone`, `zone-at`,
+  `stockpile-cells`, `label`.
+- `src/sim/farming.clj`: PURE: `crops`, `known-crops`, `first-crop`, `to-harvest`, `to-sow`,
+  `in-the-way`, `wants?` (what a sower asks every tick), `summary` (for the pane).
+- `src/sim/weather.clj`: PURE: `cold-snap`, `degrees`, `growth-factor`.
+- `src/sim/ui/zone_pane.clj`: the pane of the selected zone (crop, sowing, cutting, delete); pure
+  `layout`/`hit`, GL `draw`/`click!`. `build-menu/pane-corner` says where it and the
+  colonist's pane go: beside the Architect menu while that is open.
+- `src/sim/render/layers/zones.clj`: zone floor overlay + live drag preview (pure rect
+  geometry + untested GL fill); composed just above terrain.
 - `src/sim/think.clj`: the DATA think-tree + pure walker (`deliberate`) +
   pred/giver registries + `default-tree`. Idle behavior selection lives here.
   Givers take `(world pawn ctx)`: `ctx` (`think/context`) holds the O(pawns) views
@@ -934,9 +959,9 @@ old compiled loop body until `start!` respawns it.
   `region->color` + untested GL fill
 - `src/sim/fog.clj`: PURE fog of war (`seen`, `fogged?`), one flood from the map centre,
   memoized by grid identity. Depends only on `sim.tile`.
-- `src/sim/flora.clj`: wild plants: `soil`, `wild-plant` (what comes up on a cell), `grown`,
-  `mature?`, `ripe?`, `ripeness`, `stage`, `order`, `grow-system` (rare band) and
-  `refill-system` (hourly).
+- `src/sim/flora.clj`: plants: `plant-at`, `soil`, `wild-plant` (what comes up on a cell),
+  `days-to-grow`, `held-up` (dark, cold), `mature?`, `ripe?`, `ripeness`, `stage`, `crop?`,
+  `order`, `grow-system` and `frost-system` (rare band), `refill-system` (hourly).
 - `src/sim/worldgen.clj`: the pipeline: base, clearing, way-out (one can always walk from the
   start to the map's edge), scatter (stone, plants, `:supplies`), roof, name.
 - `src/sim/render/layers/fog.clj`: opaque-dark overlay over the fogged cells in the
