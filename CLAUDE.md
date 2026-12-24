@@ -92,7 +92,7 @@ where we differ and why.
 - **Tile inspect + entity selection.** A pure, headless-tested `sim.inspect`
   core (`describe-tile`, `selectable-at`) backs two dumb GL views: a bottom-
   right hover panel (`sim.ui.inspect-panel`, UI cam) showing the hovered tile
-  as concept lines (terrain `Grass 100%` / `Stone (impassable)`, then one line
+  as concept lines (terrain `Grass 87%`, the walking speed there, / `Stone (impassable)`, then one line
   per selectable entity), and a world-space selection box
   (`sim.render.layers.selection`, drawn between pawns and the debug overlay).
   Left-click cycles `:selected` through a tile's selectable entities (any kind,
@@ -117,20 +117,17 @@ where we differ and why.
   loop and exits the process, window-life = process-life, under `:run` and
   `:repl` alike. The terminal renderer (`sim.render`) still exists for REPL
   path-viz but no longer runs inside the loop.
-- **Layer 3, autonomy + content (the survival loop).** Pawns now run
-  themselves: a data think-tree (`sim.think`) picks behavior, eat when hungry
-  (walk to nearest reservable food, consume it, refill `:food`), else haul a
-  loose item to a stockpile, else wander.
-  Needs decay on the rare band; the hunger threshold and decay rates are content
-  (`resources/defs/*.edn`, loaded by `sim.defs`). Reservations
+- **Layer 3, autonomy + content (the survival loop).** Pawns run themselves through a
+  data think-tree (`sim.think`): a STATE they cannot help, else a reflex, else work by
+  their priorities, else a stroll near home. Needs are content (`needs.edn`) and fall on
+  the rare band: food 1.6 a day, slower once hungry; rest 0.95 a day. Reservations
   (`sim.reservation`) keep two pawns off the same target. A meal is ONE helping: the
   `:take` op (`entity/pick-up`) splits it off the stack, and the rest is free again at
-  once. Verified end-to-end:
-  a hungry pawn seeks, eats, and goes back to wandering. Job types: `:go-to`,
-  `:haul`, `:eat`. Auto-haul DONE: the `give-haul` think-tree leaf gathers loose
-  items (grounded, not already stockpiled, reservable) into the nearest stockpile
-  cell. NOT yet built: a work-priority matrix (give-haul is forward-compatible,
-  it re-homes into a `:hauling` WorkGiver registry unchanged; see the spec).
+  once. Eating with no table (there are none yet) costs a little mood.
+- **Items lie one stack to a cell**, at most `:stack-limit` units (75 wood or stone, 10
+  meals, 1 corpse). Put things down ONLY through `entity/place` (ops `place-op`,
+  `drop-op`): it joins stacks and spills to the nearest cells with room. A pawn carries 75
+  units times the use of their hands. `:haul` claims the item AND the destination cell.
 - **Stockpile zoning + placement mode.** `Z` enters zoning mode; left-DRAG
   paints a stockpile rectangle, SHIFT+left-DRAG erases cells, `Esc`/right-click
   exits. Zones are saved world state (`sim.zone`, `:zones`); the live drag
@@ -138,10 +135,11 @@ where we differ and why.
   building placement. Pawns don't USE stockpiles yet (that's the haul leaf).
 - **Buildings + reachability (the spatial spine, Stages 1-2).** Walls are `:building`
   entities (a `:thing` def with `:kind :building`, `:blocks-path? true`), placed
-  one at a time in `B` build mode (a hover cursor shows validity; shift-click
-  deconstructs; `Esc`/right-click exits). A derived, memoized PathGrid
-  (`sim.pathgrid`: a per-cell cost `double-array`, terrain move-cost with INFINITY
-  at blockers) is what `sim.pathfinding` and the `sim.regions` reachability cache
+  one at a time in `B` build mode (a hover cursor shows validity; shift-click marks a
+  building to be taken down, which is work and gives back half; a blueprint goes at once;
+  `Esc`/right-click exits). Below Construction 8 a building can be botched: the work and
+  about half the material are lost. A derived, memoized PathGrid
+  (`sim.pathgrid`, INFINITY at blockers; see the movement decision for its two layers) is what `sim.pathfinding` and the `sim.regions` reachability cache
   READ, so a wall built at runtime reroutes pawns and can wall off a goal (O(1)
   `reachable?` rejection). Pawns mid-walk replan via step-validation (`walk-toward`
   nils `:path` when the next cell is now blocked). `F1`/`F2` toggle transparent
@@ -159,28 +157,25 @@ where we differ and why.
   reachability gate digs the reachable rim first, revealing inward. KNOWN LEAK: a
   fully-enclosed pocket of OPEN terrain inside a mountain shows through (the local
   rule only looks one cell out); a region-reachability fog would close it, deferred.
-- **Living Colonists (Phase 1 of the story-generator roadmap, COMPLETE): identity,
-  stats, skill XP, mood, mental breaks.** Pawns are now PEOPLE, not tokens.
+- **Living Colonists: identity, stats, skills, mood, mental breaks.** Pawns are PEOPLE.
   `sim.pawngen` rolls a deterministic identity (name/gender/age/backstory/traits/
-  skills+passions from the `names`/`traits`/`skills`/`backstories` defs).
-  `sim.stats` derives numbers (`:move-speed`, `:work-speed-global`) as pure
-  `base + trait offsets` (movement + construction read them). `sim.skill` closes
-  the loop: every work tick trains the governing skill (skills.edn `:governs`
-  inverted; passion multiplies gain), levels feed work speed back (0.5x..1.5x),
-  and a passion level-up throws the `:passion-leveled` thought. `sim.mood` is a pure 0..1 aggregate (like stats, never
-  stored): `clamp(base + situational offsets + memory-thought offsets + trait
-  shift)`. SITUATIONAL thoughts are code detectors over current state (Hungry/
-  Starving today); MEMORY thoughts are stored, decaying mood memories of past
-  events (`:thoughts [{:def :age}]` on the pawn, resolved against `thoughts.edn`,
-  aged on the rare band, dropped at `:duration`) -- `:ate-food` and `:catharsis`
-  ship. `sim.mental` runs MENTAL BREAKS: a mood at/below threshold risks a seeded
-  rare-band break that interrupts work and makes the pawn wander aimlessly, ending
-  in a `:catharsis` thought. All of it surfaces in the new tabbed **details pane**
-  (`sim.ui.detail-pane` + the pure `sim.detail`): selecting a pawn opens Bio /
-  Needs / Health / Gear / Social tabs; Bio + Needs are live (identity, need bars,
-  mood meter, thought list, break banner), Health/Gear/Social are stub tabs that
-  Phases 2-4 fill. See `.context/specs/2026-06-26-living-colonists.md` and
-  `2026-06-27-pawn-details-pane-design.md`.
+  skills+passions) from the defs. `sim.stats` derives numbers as pure `base + trait
+  offsets`, times the body part capacity that carries them.
+  SKILLS (`sim.skill`, all numbers in `skills.edn`): each has a speed line (1.0 at level 8,
+  Medicine 10), how much of it hangs on hands and eyes, and xp per tick of work. Past
+  4,000 xp in a day a colonist learns a fifth, and skills fade from level 10 up.
+  MOOD is two numbers: `mood/target` (pure: base 0.32 + situational thoughts + memories +
+  traits) and the stored `:mood`, which drifts toward it over hours. SITUATIONAL thoughts
+  are code detectors over current state; MEMORIES are stored (`:thoughts [{:def :age}]`),
+  aged on the rare band, dropped at `:duration`, and add up to `:stack-limit` with a
+  falloff. A new kind of skilled job needs an entry in `skilled-work` (loved work cheers).
+  BREAKS (`sim.mental`): three lines at 1, 4/7 and 1/7 of `:mental-break-threshold` (0.35),
+  each with a mean time to breaking; nobody breaks within 1000 ticks of going under a line,
+  nor in bed, nor again within 7500 waking ticks. It lasts 16 to 24 hours, refuses orders,
+  food and bed, and ends in `:catharsis`. Fed, with beds: about none. Without: about one per
+  colonist in two weeks.
+  All of it shows in the tabbed **details pane** (`sim.ui.detail-pane` + the pure
+  `sim.detail`): Bio / Needs / Health / Gear / Social; Gear and Social are stubs.
 - **Roofs + indoors/outdoors (the shelter layer).** A stored, saved `:roof-grid`
   (`nil`/`:thin`/`:thick`, mirroring the tile grid) is AUTHORITATIVE state, not a
   projection: mining a rock cell leaves its `:thick` roof overhead, so roof DIVERGES
@@ -199,59 +194,46 @@ where we differ and why.
   overlays as RimWorld-style buttons) surface it. See
   `.context/specs/2026-06-27-roofs-and-roofing-design.md`.
 
-- **Health (Phase 2 MVP): body parts, hediffs, capacities, bleeding, downed,
-  dead, tend.** State is two plain pawn fields: `:health [{:def :cut :part
-  :left-leg :severity 7.0 :age 250 :tended? false} ...]` + `:blood` 0..1 (absent =
-  pristine, the fast path every derived read guards on). The part table
-  (`bodies.edn`, a FLAT coverage table) and hediff kinds (`hediffs.edn`,
-  pain/bleed per severity) are content. CAPACITIES are pure derived
-  (`sim.health/capacity`): consciousness = brain less blood loss (in steps; past
-  60% lost everybody is out), moving/manipulation =
-  limbs x consciousness; `sim.stats` MULTIPLIES them into `:move-speed`/
-  `:work-speed-global`, so a shot leg is a slow pawn with zero new movement
-  wiring. Damage enters via `apply-damage` (seeded coverage-weighted part pick;
-  a destroyed vital kills); `health-system` (normal band, per-pawn rare due,
-  impaired-only) runs RimWorld's rules, all per day: a cut bleeds 6% of all blood
-  per point until bandaged or 1.5 to 3 days old; under 10% a day in total, blood
-  comes back instead; 8 points of healing are SHARED by all wounds (one at random
-  each due), +4 lying down, +4 more in a bed, +4 to 12 for one bandaged wound by
-  its `:tend-quality`; the starving heal nothing. Each hit is its own wound. DEATH drops a `:corpse` ITEM (haulable, `:material
-  :corpse` never matches a bill) and ENQUEUES `:pawn-died`; the colony-wide
-  `:colonist-died` grief thought is an event CONSUMER in sim.simulation (keeps
-  health below mood in the require graph; Phase 4 social fallout = another
-  consumer). DOWNED (consciousness < 0.3 or moving < 0.15) is a true interrupt:
-  the `sim.ai` gate drops carried + clears the job any tick it fires, and the
-  think-tree's topmost reflex parks the pawn in a self-completing `:downed` job.
-  TREATMENT is three work types, the first columns: Patient (a wound to dress and a
-  doctor free: lie down and wait, in a bed or right there), Doctor (`give-tend`
-  only takes somebody LYING DOWN; the `:tend` job walks to an adjacent stand and
-  dresses one wound per 300 Medicine-scaled ticks, worst first), Bed rest (stay in a
-  real bed until healed, unless somebody else is waiting for a doctor). Lying up is
-  the `:sleep` job with `:patient? true` (`rest/keeps-to-bed?`). `:tend` reserves the
-  PATIENT (write-disjointness under the parallel reconcile) and trains Medicine.
-  Doctors also FEED the bedridden (`rest/to-feed?`; a patient in bed gets up to eat only
-  once starving) and RESCUE: the downed are carried to the nearest free bed, at 60% speed,
-  before they are treated or fed. Somebody carried keeps a `:pos` (their carrier's, one tick
-  behind) beside `:carried-by`, unlike an item. The `:downed` job holds and reserves their
-  bed. NOT built: medicine, infection, scars. Roof collapse now deals seeded `:crush`
-  damage (the reserved hook). Pain feeds mood (In pain / In severe pain bands);
-  the details pane's Health tab is live (capacities/blood/pain/injury list).
-- **Storyteller spine (the event director).** `sim.storyteller` decides WHEN a
-  story beat fires (content pacing in `storytellers.edn`: grace period, mean-time-
-  between, min-interval; seeded MTB roll per 600-tick check) and WHAT (seeded
-  weighted pick over `incidents.edn`), then ENQUEUES `{:type :incident ...}`;
-  execution is `events/handle :incident` defmethods, so decision and effect are
-  separately testable and every incident logs through the existing event pipeline.
-  The system registers FIRST on the normal band (before `::process-events`), so a
-  beat executes the same tick it fires; self-throttled like roof-collapse. World
-  state: `:storyteller {:def :last-incident}` + `:active-incidents [{:def :until}]`
-  (lingering incidents), plain saved data. Three MVP incidents: `:wanderer-joins`
-  (a `pawngen` colonist walks in at a passable map edge), `:resource-drop` (cargo
-  pods: a material stack on a passable OUTDOOR cell), `:cold-snap` (lingering;
-  sim.mood's Chilled detector docks outdoor pawns -0.10 while active, the first
-  consumer of the roof layer's indoors/outdoors signal). Determinism: every roll
-  derives from `(:rng-seed, clock, salt)`, so same-seed runs replay the same
-  incident timeline. A dangling storyteller def degrades to a quiet sandbox.
+- **Health: body parts, wounds, capacities, bleeding, downed, dead, tend.** Plain pawn
+  fields: `:health [{:def :cut :part :left-leg :severity 7.0 :age 250 :tended? false}
+  ...]` + `:blood` 0..1 (absent = pristine, the fast path every derived read guards on).
+  Parts are `bodies.edn` (`:inside`, `:core?`, `:skin?`, `:top?`, `:vital?`, `:bleed`),
+  kinds of wound `hediffs.edn` (`:overkill`, `:on-skin`, pain and bleeding per point).
+  A part that is gone is ONE `{:def :missing}` entry in place of its wounds and never
+  heals: ask `health/wounded?` or `health/needs-tending?`, never `(seq (:health pawn))`.
+  CAPACITIES are pure (`health/capacity`): consciousness = brain less pain, blood loss, and
+  failing heart or lungs; moving and manipulation = limbs x consciousness. `sim.stats`
+  and `sim.skill` multiply them in, so a shot leg is a slow pawn with zero wiring.
+  Damage enters via `apply-damage` (seeded, by coverage; an optional predicate aims it).
+  DEAD: head, torso, brain, heart or both lungs gone, no consciousness, no blood, or 150
+  points in all. DOWNED: consciousness under 0.3, moving 0.15 or less, or pain 0.8 or more.
+  `health-system` runs RimWorld's rules, all per day: a cut bleeds 6% of all blood per
+  point until bandaged or 1.5 to 3 days old; under 10% a day in total, blood comes back
+  instead; 8 points of healing are SHARED by all wounds (one at random each due), +4 lying
+  down, +4 more in a bed, +4 to 12 for one bandaged wound by its `:tend-quality`; the
+  starving heal nothing. DEATH drops a `:corpse` ITEM and ENQUEUES `:pawn-died`; grief is
+  an event CONSUMER in sim.simulation (keeps health below mood in the require graph).
+  TREATMENT is three work types, the first columns: Patient (a wound to dress and a doctor
+  free: lie down and wait), Doctor (`give-tend` only takes somebody LYING DOWN; one wound
+  per 300 Medicine-scaled ticks, worst first), Bed rest (stay in a real bed until healed,
+  unless somebody else is waiting for a doctor). Lying up is the `:sleep` job with
+  `:patient? true`. `:tend` reserves the PATIENT. Doctors also FEED the bedridden and
+  RESCUE: the downed are carried to the nearest free bed, at 60% speed, before they are
+  treated or fed. BLEEDING TO DEATH comes before food and sleep, for the patient and for a
+  doctor (who is woken for it, `wake-doctor-system`): they are bandaged where they lie and
+  carried afterwards, where RimWorld wants the bed first. Somebody carried keeps a `:pos`
+  beside `:carried-by`, unlike an item. NOT built: medicine, infection, scars, peg legs.
+- **Storyteller spine (the event director).** `sim.storyteller` decides WHEN a beat fires
+  (`storytellers.edn`: one certain event on day 4.4, then seeded mean-time-between rolls
+  every 600 ticks) and WHAT (seeded weights in `incidents.edn`; newcomers as often as the
+  colony's size asks for, through `sim.curve`), then ENQUEUES `{:type :incident ...}`;
+  execution is `events/handle :incident` defmethods, so decision and effect are separately
+  testable. World state: `:storyteller` + `:active-incidents [{:def :since :until}]`.
+  Incidents: `:wanderer-joins` (someone ASKS by letter: `welcome` / `turn-away`, or it
+  lapses), `:resource-drop` (cargo pods worth 150 to 600 silver, in stacks, near one open
+  spot), `:cold-snap` (1.5 to 3.5 days; `mood/chill` grades it chilly / cold / freezing
+  under the open sky). Every roll derives from `(:rng-seed, clock, salt)`, so same-seed
+  runs replay the same story. A dangling def degrades to a quiet sandbox.
 - **Visual fidelity arc, Phases A-B (kill the grid, add depth).**
   Phase A: `sim.render.ground` (pure, headless-tested) bakes two-octave tint
   jitter (sampled at cell CORNERS and blended across, so no cell shows),
@@ -322,18 +304,17 @@ where we differ and why.
   ALERT is a derived condition that clears itself; a LETTER records that
   something HAPPENED and persists until acknowledged, so letters are world
   state (`:letters` + `:next-letter-id`, plain saved data). `sim.letters` has
-  ONE writer (`post`: id mint, tick stamp, 30-cap FIFO drop-oldest, log entry;
-  the job/assign discipline) plus `dismiss`/`by-id` and use-time def reads
+  ONE writer (`post`: id mint, tick stamp, log entry; the job/assign discipline;
+  no cap, the stack folds the oldest into one pill) plus `dismiss`/`by-id` and use-time def reads
   (`title`/`body`/`envelope` from `letters.edn`, the new `:letter` def
   category; dangling def -> neutral envelope, empty body). Producers ride
   existing seams and post through the chokepoint: the storyteller's three
-  incident executors (wanderer targets the new pawn id via mint-at-add
-  recovery), the `:pawn-died` consumer (the event carries `:name` because the
+  incident executors (a wanderer waits INSIDE the letter as `:joiner`, until `:expires`), the `:pawn-died` consumer (the event carries `:name` because the
   pawn entity is gone by then), and `mental/start-break`. UI:
   `sim.ui.letter-stack` (right-edge envelope pills, NEWEST AT BOTTOM stacking
   up from a 35%-height baseline; gold/blue/red accents via `panel/
   envelope-color`) opens `sim.ui.letter-dialog`, a MODAL centered panel
-  (title/wrapped body/Jump-to + Dismiss + Close; dismiss = world write through
+  (title/wrapped body/Jump-to + Dismiss + Close, or Accept + Reject for a question; dismiss = world write through
   `command/dismiss-letter!`; Jump-to reuses `alert-stack/jump-target`). Modal
   means BOTH buttons: the dialog draws last + its `click!` runs first for
   LEFT, and since RIGHT never enters `on-ui-click`, the input proxy closes the
@@ -376,11 +357,13 @@ where we differ and why.
   IDEAS: a deed the colony did or suffered (`research/deeds`, counted by
   `research/deed-op`, never read from `sim.log`) or a backstory's `:ideas` takes 30%
   off one node, once. An idea belongs to a colonist: a letter and a `:had-idea` memory.
-  SLEEP (`sim.rest`): tired by day, or merely not fresh after dark, a colonist takes a
-  free bed; with none they work until rest hits 0 and drop where they stand, which is
-  Carpentry's deed. The place's `:sleep-quality` sets both how fast one rests and how
-  rested one can get (bare ground is `:ground-sleep` in `rules.edn`). Reflex order in
-  `sim.think`: downed, breaking, exhausted, hungry, tired.
+  SLEEP (`sim.rest`): tired under 30% rest, or merely not fresh at night (22:00 to 06:00;
+  tick 0 is 06:00 of day 1), a colonist goes to their OWN bed (`:own-bed`, the one they last
+  lay in), else a free one, else lies down on the ground, which is Carpentry's deed. At no
+  rest at all they may collapse any time (`simulation/collapse-system`). `:sleep-quality`
+  sets how fast one rests and how rested one can get. Asleep (`rest/asleep?`) is not lying
+  down (`health/lying?`): a rested patient lies awake. Memories come of sleeping on the
+  ground or outside and of footsteps in the same room (`:disturbed-sleep`).
   Points and deeds are written with the `:tally-world` op: adding commutes, so many
   pawns may add in one tick with no reservation.
 
@@ -439,45 +422,39 @@ where we differ and why.
 - **Job-as-data with multimethod dispatch.** `(defmulti job/advance ...)`,
   dispatch on `(:type job)`. New job types are pure `defmethod` adds,
   zero touches elsewhere. Job types so far: `:go-to`, `:haul`, `:eat`.
-- **AI is a DATA think-tree, not a cond.** `sim.think` holds a priority tree
-  (`default-tree`) walked depth-first, first valid leaf wins (RimWorld's
-  `ThinkNode_Priority`). Nodes reference predicates/job-givers by KEYWORD,
-  resolved via the `preds`/`givers` registries, so the tree is inert data
-  (EDN-ready, moddable later) while behavior lives in code. `deliberate` is pure
+- **AI is a DATA think-tree, not a cond.** `sim.think` walks, first valid leaf wins:
+  `states` (downed, mental break: the first that holds decides ALONE, even when it has
+  nothing for them), `reflexes` (bleeding to death, on call for somebody who is, hungry,
+  tired), the pawn's work types by priority then column (patient, doctor, bed rest, build,
+  mine, chop, haul, research; within build: roofs, clear, construct, deliver,
+  deconstruct), and a stroll near home. Nodes name predicates and job-givers by KEYWORD
+  (`preds`/`givers`), so the order is data and behavior is code. `deliberate` is pure
   `(world,pawn) -> job-or-nil`; `sim.ai/redeliberate` routes the job through
-  `sim.job/assign` (AUTO, so the reservation gate applies). Adding a behavior =
-  add a node + register one giver; the walker never changes. Current leaves: eat
-  (hungry pawn → nearest reservable food → consume, refill `:food` to 1.0), haul
-  (idle pawn → nearest reservable loose item → nearest stockpile cell, between
-  eat and wander in priority), and wander (go-to a random nearby cell). The
-  hunger threshold is content (`needs.edn :food :seek-below`). The reflex slot now
-  carries `in-mental-break?` ABOVE `hungry?` (mid-job interrupts, via `sim.mental`),
-  and the WorkType priority matrix shipped. NOT yet built: a `PrioritySorter`
-  (float-ranked children).
+  `sim.job/assign` (AUTO, so the reservation gate applies). A pawn without a job
+  deliberates EVERY tick, so the next job starts in the tick the last one ended, unless
+  `:idle-until` lies ahead (a pause between strolls, a wait after a job that failed); an
+  interrupt that clears a job also clears `:idle-until`. So a giver must never scan all
+  pawns, items or trees itself: add a delay to `think/context`.
 - **`advance` returns a *world*, not a pawn.** Pickup/drop need to touch
   both the pawn AND the item; returning a world makes that natural. Don't
   revert this, every job since haul depends on it.
-- **Movement is grid-faithful but glides (RimWorld's model).** Pawns always
-  *logically* occupy an integer cell; the smoothness is a render lie. The
-  movement core lives in `sim.movement` (extracted from `sim.job`; the `advance`
-  defmethods call `movement/walk-toward`). `walk-toward` is a sub-cell progress
-  accumulator: a `:move {:from :to :elapsed
-  :cost}` record in the job tracks the segment in flight, `:elapsed` climbs one
-  tick per `advance`, and the cell completes when `:elapsed >= :cost`. Three
-  load-bearing rules: (1) **`:pos` flips to the destination cell at move START**
-  (the pawn occupies the cell it is ENTERING, reservation/collision honesty;
-  consequence: a mid-move pawn is selectable on its *leading* cell). (2) **Speed
-  is denominated in TICKS, never wall-clock**, `segment-cost = max(1, round(
-  move-ticks × pathfinding/traversal-cost))`, the SAME currency A* minimizes, so
-  the route chosen is the fastest to walk, and a future clock tick-rate
-  multiplier scales speed/needs/bands together for free (the deferred speed-
-  settings seam). (3) **The progress FLOAT lives only in render** (`sim.render.
-  interp/draw-pos` lerps `:from → :pos` by `:elapsed/:cost` with the Y-flip),
-  the sim stays integer-tick, so same-seed runs are bit-identical. There is NO
-  speed gate in `sim.ai/advance-job` (the old 15-tick `moves-this-tick?`
-  complected walk-speed with deliberation cadence, deleted; advance runs every
-  tick). `:move`/`:move-ticks` are plain world state, so they save for free; old
-  saves load settled.
+- **Movement is grid-faithful but glides (RimWorld's model).** Pawns always *logically*
+  occupy an integer cell; the smoothness is a render lie. `sim.movement/walk-toward`
+  advances one tick. The step in flight, `:move {:from :to :elapsed :cost}`, is on the
+  PAWN, not in the job: a step always finishes, whatever becomes of the job. Rules:
+  (1) **`:pos` flips to the destination cell at move START** (the pawn occupies the cell it
+  is ENTERING; so a mid-move pawn is selectable on its *leading* cell). (2) **Speed is in
+  TICKS, never wall-clock**: `movement/step-cost` = the walker's own pace (`:move-ticks` /
+  `:move-speed`, x √2 on a diagonal) + the flat `:path-cost` of the cell entered, which is
+  that of the dearest thing in it, never a sum. The part of a tick left over goes into the
+  next step. (3) **Only render lerps** (`sim.render.interp/draw-pos`). (4) A walker checks
+  20 cells ahead at each step and replans when the way is blocked.
+  THE PATHGRID HAS TWO LAYERS: `for-world` is passability (grid + buildings; regions, rooms
+  and roof support hang on it), `for-walking` adds trees, planning costs and where one may
+  stop. Trees never go into the first, or felling one would rebuild the regions. Planning
+  and walking cost differ on purpose: avoiding water and waiting at doors count only when
+  planning; loose items and half-built sites only when walking. Walls block; campfire,
+  bench and bed are climbed over but nobody stops on them.
 - **Player override pattern.** Player commands set `:priority :forced
   :source :player` on the job (the `job/forced-by-player` override). Auto-
   assignment later will check these.
@@ -552,27 +529,24 @@ where we differ and why.
   live. Two captured-once exceptions: values injected into the input proxy
   (wrap them as `(fn [x y] (hud/click! x y))`), and the `run-loop!` body
   itself (loop edits need `(restart!)`, not just `:reload-all`).
-- **Derived numbers are pure, never stored.** `sim.stats` and `sim.mood` are both
-  `(world/pawn) -> number`, recomputed on read (the `sim.reservation` discipline,
-  one layer up): nothing to keep in sync, nothing to save, can't go stale. A stat
-  is `base + Σ trait offsets`; mood is `clamp(base + situational + memory + trait)`.
-  Grow a registry only when a value gains a real consumer (the value-per-cost rule).
+- **Derived numbers are pure, never stored.** `sim.stats`, `sim.health/capacity` and
+  `mood/target` are `(world/pawn) -> number`, recomputed on read (the `sim.reservation`
+  discipline, one layer up): nothing to keep in sync, nothing to save, can't go stale. The
+  exception is `:mood`, which has to remember where it was to drift. Grow a registry only
+  when a value gains a real consumer (the value-per-cost rule).
 - **Memory thoughts: plain pawn state + one writer + refresh-not-stack.** A memory
   thought is `{:def :age}` on the pawn's `:thoughts`; the def (`thoughts.edn`) holds
   the `:mood-offset` + `:duration`. ALL writes go through `sim.mood/add-thought`
-  (refresh the timer if the def is already present, else append), called from BOTH
+  (append up to the def's `:stack-limit`, then the oldest starts over), called from BOTH
   execution models: the delta-shaped `:eat` job emits an `:assoc-in [:thoughts]` op
   computed from world-so-far, and world-threading `sim.mental` calls it directly.
   Aging is a rare-band system (`age-thoughts`), same cadence as needs decay. State
   is plain, so it saves for free.
-- **Mental breaks are a true interrupt via the reserved reflex slot.** `sim.mental`
-  owns WHEN (a rare-band trigger: seeded roll while mood is low, flips a
-  `:mental-state` flag, drops any carried item, clears the job); the think-tree's
-  reflex slot owns WHAT (`in-mental-break?` above `hungry?` routes a flagged pawn to
-  the wander giver, preempting even eating). The trigger runs BEFORE
-  `advance-jobs`/`redeliberate`, so the cleared job and the reflex reassignment land
-  the same tick (no idle gap). No new job type; the break IS "keep wandering while
-  flagged." Clearing the job auto-releases the reservation (release is a non-event).
+- **Mental breaks are a true interrupt.** `sim.mental` owns WHEN (a rare-band roll while
+  mood is under a line: flips `:mental-state`, drops what is carried, clears the job); the
+  `states` of the think-tree own WHAT (`in-mental-break?` gives strolls and nothing else).
+  The trigger runs BEFORE `advance-jobs`/`redeliberate`, so there is no idle gap. No new job
+  type; clearing the job releases the reservation.
 - **The details pane is a tab registry over a row vocabulary.** `sim.detail` is the
   PURE content core: each tab is a `(world/pawn) -> [row ...]` producer over a tiny
   vocabulary (`:text`/`:header`/`:note`/`:bar`); `sim.ui.detail-pane` is the dumb GL
@@ -792,19 +766,15 @@ old compiled loop body until `start!` respawns it.
   FSM transitions (`mark-state`/`next-phase`/`mark-in-progress`). The gliding
   movement core was extracted OUT to `sim.movement`; the `advance` defmethods call
   `movement/walk-toward`. Keep job to FSM + assignment.
-- `src/sim/movement.clj`: the gliding movement core, shared by every walk-to-target
-  job: `segment-cost` (ticks to cross a cell), `walk-toward` (the sub-cell progress
-  accumulator) + `start-segment`/`step-or-replan`/`next-cell-passable?`, and
-  `set-job` (the shared pawn-job mutation helper job's FSM transitions also call,
-  hence it lives in this lower layer). Depends on entity/pathfinding/pathgrid.
-- `src/sim/pathfinding.clj`: 8-directional A*: `find-path` + `traversal-cost`
-  (the unified terrain×√2-diagonal cost A* and movement share); octile heuristic,
-  corner rule. Internals are primitive-array state (g/came-from/closed) + a
-  `java.util.PriorityQueue` open set ordered by a total `(f, idx)` key; `traversal-
-  cost` stays the public cost currency. octile consistency needs `move-cost ≥ 1.0`
-  (enforced by `defs ::move-cost`). Reads the shared `sim.pathgrid` cost array
-  (terrain + building blockers, no per-search snapshot) and short-circuits to nil
-  via `sim.regions` before A* when start/goal are in different connected components.
+- `src/sim/movement.clj`: the gliding core shared by every walk-to-target job:
+  `step-cost`, `plan` (a route from where a step in flight will end), `glide` (one tick of
+  it), `walk-toward` (glide, start the next step, or replan). Depends on
+  entity/pathfinding/pathgrid.
+- `src/sim/pathfinding.clj`: 8-directional A*: `find-path` over `pathgrid/for-walking`;
+  octile heuristic, no diagonal past a blocked cell or a door (`:no-cut`, one rule for A*,
+  regions and movement). Primitive-array state + a `java.util.PriorityQueue` open set
+  ordered by a total `(f, idx)` key. Returns nil at once via `sim.regions` when start and
+  goal are in different components.
 - `src/sim/regions.clj`: PURE CHUNKED region graph (RimWorld's reachability
   cache): `of-pathgrid` floods 12×12 chunks into per-chunk-canonical region NODES,
   links cross-chunk adjacency (the SAME 8-dir + corner-rule A* uses, read from a
@@ -817,11 +787,10 @@ old compiled loop body until `start!` respawns it.
   (a new PathGrid identity → rebuild; the diff is exhaustive), so no false
   negatives. Depends on `sim.pathgrid` + `sim.tile`; NOT in the world, NOT saved.
   Deferred: border-incremental relink (an O(dirty) `build-graph`) and HPA*.
-- `src/sim/pathgrid.clj`: derived per-cell traversal-cost `double-array`
-  (`build`/`for-world`/`cost`/`passable?`): terrain move-cost with INFINITY at
-  blocking buildings. A MEMOIZED PROJECTION keyed on `[grid, (:kinds :building)]`
-  identity (size-1 `defonce`), so NO save/world/chokepoint wiring; reads the world
-  by raw `get-in`, requires only `sim.tile`. Pathfinding + regions read it.
+- `src/sim/pathgrid.clj`: the derived per-cell arrays, in two layers (see the movement
+  decision): `for-world` (`passable?`/`step-open?`), memoized on `[grid, (:kinds
+  :building)]` identity, and `for-walking` (`plan-cost`/`walk-cost`/`standable?`). Size-1
+  `defonce` memos, so NO save/world/chokepoint wiring; requires only `sim.tile`.
 - `src/sim/reservation.clj`: PURE derived reservation queries
   (`reserved-targets`, `claimant`, `can-reserve?`) over pawns' active jobs; no
   stored state, release is automatic. Depends only on `sim.entity`. For a caller
@@ -841,9 +810,9 @@ old compiled loop body until `start!` respawns it.
   (claims, patients) built ONCE per tick by `simulation/redeliberate-idle-system`
   and advanced with `note-assigned`. A giver must never scan all pawns itself if
   `ctx` can carry the answer: that made the pass quadratic (87% of a 1000-pawn tick).
-- `src/sim/ai.clj`: `advance-job` (job execution, every tick, NO speed gate;
-  speed lives in `movement/segment-cost`) + `redeliberate` (idle choice: walks
-  `sim.think` then `job/assign`s the result; rare-throttled by the caller)
+- `src/sim/ai.clj`: `advance-job-delta` (job execution, every tick; finishes a step in
+  flight, lays down the downed, clears a finished job), `idle?` (is it time to look for
+  something to do) + `redeliberate` (walks `sim.think`, then `job/assign`s the result)
 - `src/sim/log.clj`: debug log helpers (append/recent/of-type/for-pawn)
 - `src/sim/inspect.clj`: PURE tile inspection: `describe-tile` (concept-line
   strings incl. a pawn mood line), `selectable-at` (entities on a tile, sorted by
@@ -851,36 +820,29 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/pawngen.clj`: PURE deterministic colonist generation (`generate`/`pawn`):
   rolls name/gender/age/backstory/traits/skills+passions over a seeded `sim.rng`
   stream, so a same-seed colony reproduces. Draws over SORTED def ids.
-- `src/sim/stats.clj`: PURE derived pawn stats (`stat`): `base + Σ trait offsets`,
-  floored, never stored. `:move-speed` (feeds `sim.movement`) + `:work-speed-global`
-  (feeds construction/mining via `sim.skill/work-speed`) today; grow per consumer.
-- `src/sim/skill.clj`: skill XP + skill-scaled work speed, pure math over the pawn's
-  `:skills` map: `governing` (inverts skills.edn `:governs`, work type -> skill),
-  `level-factor` (0.5..1.5, level 10 = 1.0; NO entry = neutral 1.0, so bare template
-  pawns stay bit-identical), `work-speed` (stat x factor, what the 5 work sites add
-  per tick), `gain-xp` (passion-multiplied, levels at `xp-to-level`, remainder
-  carries, caps at 20). Job sites emit xp via `job/work-xp-delta` every work tick;
-  a level-up logs `:skill/level-up` and a PASSION level-up adds the
-  `:passion-leveled` thought. `:haul` is ungoverned (trains nothing).
-- `src/sim/mood.clj`: PURE derived mood (`mood` -> 0..1) + thought machinery:
-  `situational` (code detectors, Hungry/Starving), `active-thoughts`,
-  `memory-thoughts`/`add-thought`/`age-thoughts` (the stored decaying `:thoughts`).
-  Depends only on `sim.defs`. Never stored.
-- `src/sim/mental.clj`: mental breaks: `mental-break-system` (rare-band trigger +
-  countdown), `should-break?` (seeded roll while mood low), `start-break` (interrupt:
-  drop carried + clear job + flag), `break-label`. Sets `:mental-state` on the pawn;
-  the `sim.think` reflex routes the behavior.
+- `src/sim/stats.clj`: PURE derived pawn stats (`stat`): `base + Σ trait offsets`, times a
+  capacity, floored, never stored: `:move-speed` (sim.movement), `:work-speed-global`
+  (sim.skill/work-speed, which adds hands and eyes per skill), `:mental-break-threshold`.
+- `src/sim/skill.clj`: skill-scaled work, xp and fading, pure math over `:skills` and
+  `skills.edn`: `governing` (work type -> skill), `level-factor`, `work-speed` (what every
+  work site adds per tick), `build-success` (botching), `gain-xp` (passion, the daily cap,
+  levels), `fade`. NO entry = neutral 1.0. Job sites emit xp via `job/work-xp-delta`; a
+  level-up logs `:skill/level-up`. `:haul` is ungoverned.
+- `src/sim/mood.clj`: `target` (pure) and `mood` (the stored one, else the target),
+  `drift` (one rare step between them), `situational` (code detectors),
+  `memory-thoughts`/`add-thought`/`age-thoughts`. Above defs/health/roof/skill.
+- `src/sim/mental.clj`: `mental-break-system`, `depths`/`break-line`/`break-risk` (the
+  three lines, also read by the alerts), `should-break?`, `start-break`, `break-label`.
 - `src/sim/health.clj`: Phase 2 health: derived capacities (`capacity`/`pain`/
   `bleed-rate`/`downed?`/`dead?`, all guarded by the `impaired?` fast path),
   `apply-damage` (seeded part pick + merge + vital-kill), `kill` (corpse +
   `:pawn-died` event), `tend-quality`/`tend-worst`, `lying?`, `health-system` (normal band, rare-due,
   impaired-only). Content: `bodies.edn` (flat coverage table) + `hediffs.edn`.
   Below sim.mood/sim.stats in the require graph (they read it, not vice versa).
-- `src/sim/storyteller.clj`: the event director: `due?` (grace/min-interval/seeded
-  MTB), `pick-incident` (seeded weighted), `storyteller-system` (normal-band,
-  self-throttled to 600 ticks, enqueues), `events/handle :incident` executors
-  (wanderer-joins/resource-drop/cold-snap), `active?` (lingering-incident query).
-  Pacing + pool are content (`storytellers.edn`/`incidents.edn`).
+- `src/sim/storyteller.clj`: the event director: `due?`, `newcomer-chance`,
+  `pick-incident`, `storyteller-system`, the `events/handle :incident` executors,
+  `welcome`/`turn-away` (a wanderer's letter), `active?` (is an incident lingering).
+- `src/sim/curve.clj`: `at`, a value on a line through `[from to]` points; for content curves.
 - `src/sim/letters.clj`: the letter feed: stored event notifications
   (`:letters`, saved), `post` (the one writer) / `dismiss` / `by-id` +
   def-resolving `title`/`body`/`envelope` (letters.edn). GL edges:
@@ -990,11 +952,12 @@ old compiled loop body until `start!` respawns it.
   `locked-by`, and the whole-tree rules. Content: `research.edn` (nodes), `tiers.edn`
   (the question each tier asks), `rules.edn` (single tuning numbers, `defs/rule`).
   `src/sim/ui/research_tab.clj` is the tab: pure `tiers`/`layout`, GL `draw`/`click!`.
-- `src/sim/rest.clj`: who is tired, asleep or spent, what a bed gives, and
-  `run-out-system`; how long the wounded stay down (`keeps-to-bed?`). Choosing a bed is
-  `think/nearest-bed`; sleeping, and lying up wounded, is the `:sleep` job.
-- `src/sim/calendar.clj`: PURE sim-time calendar (30000 ticks/day; `day-fraction`
-  `hour`/`day`/`night?`); consumed by the day/night tint and (Phase C) the HUD.
+- `src/sim/rest.clj`: who is tired, asleep or about to collapse, what a bed gives, what
+  counts as sleeping outside, whom footsteps disturb, how long the wounded stay down
+  (`keeps-to-bed?`). Choosing a bed is `think/bed-for`; sleeping, and lying up wounded, is
+  the `:sleep` job.
+- `src/sim/calendar.clj`: PURE sim-time calendar (30000 ticks/day, tick 0 is 06:00 of day
+  1; `tick-of`, `day-fraction`, `hour`, `day`, `night?`); read by sleep, the tint, the HUD.
 - `src/sim/render/zsort.clj`: PURE y-sort core (`standing?`/`sort-key`/
   `standing-entities`/`shadow-rect`); `layers/standing.clj` is its GL edge.
 - `src/sim/render/{daynight,light}.clj` + `layers/{daynight,glow,shadows}.clj`:
