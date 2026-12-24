@@ -1,29 +1,30 @@
 (ns sim.mood
-  "Derived pawn mood: a PURE 0..1 aggregate, recomputed on read, never stored
-   (the same discipline as sim.stats). Higher is happier.
+  "Pawn mood, 0..1, higher is happier. RimWorld's rules and numbers.
 
-       mood = clamp01(base + Sum(active situational offsets) + trait shift)
+   Two numbers. The TARGET is what a colonist's life is worth right now, pure and
+   recomputed on read:
 
-   SITUATIONAL thoughts are code detectors over (world, pawn) (hungry, tired;
-   bored/in-darkness/cramped-room as their remedies arrive), each a labelled mood
-   nudge. MEMORY thoughts (stored on the pawn as {:def :age}, decaying) come from
-   PAST events (a meal, post-break catharsis), resolved against thoughts.edn, aged
-   on the rare band, dropped at their :duration. Trait shift reuses the `:mood-offset`
-   already on the optimist/pessimist trait defs (resources/defs/traits.edn).
+       target = clamp01(base + situational thoughts + memories + traits)
 
-   Only mental breaks consume mood (next sub-increment); the inspect panel shows it
-   so the player can SEE why a colonist is unhappy (the apophenia hook). Depends on
-   sim.defs (content) and sim.roof (the Chilled detector's shelter signal)."
+   The MOOD is where they are on the way there: stored on the pawn as :mood, one step
+   closer each rare tick (`drift`). So a shock takes hours to sink in and a feast does not
+   cure a bad week at once. Breakdowns and the UI read the mood; a pawn that has none yet
+   is taken to be at its target.
+
+   SITUATIONAL thoughts are code detectors over (world, pawn): hungry, tired, in pain.
+   MEMORIES come from PAST events (a death, the calm after a breakdown): stored on the pawn
+   as {:def :age}, resolved against thoughts.edn, aged on the rare band and dropped after
+   their :duration. A trait's :mood-offset is for life."
   (:require [sim.defs   :as defs]
             [sim.health :as health]
-            [sim.roof   :as roof]))
+            [sim.roof   :as roof]
+            [sim.skill  :as skill]))
 
 (set! *warn-on-reflection* true)
 
 (def ^:private ^:const mood-base
-  "Neutral midpoint a trait-less, well-kept colonist sits at. Situational thoughts
-   and traits nudge around it; tune in play."
-  0.5)
+  "The mood of somebody with no thoughts and no traits."
+  0.32)
 
 (defn- need
   "Pawn's `k` need in 0..1; a missing need reads as full (1.0), so a bare pawn is
@@ -40,26 +41,61 @@
                      (and (= :cold-snap def) (< clock (long until))))
                    (:active-incidents world)))))
 
+(def ^:private skilled-work
+  "Job type -> [the phase in which the hands are at work, the work type it is]. Walking to
+   the work is not doing it. A new kind of job that trains a skill belongs here."
+  {:construct   [:build :build]
+   :build-roof  [:roof :build]
+   :remove-roof [:unroof :build]
+   :chop        [:chop :chop]
+   :mine        [:mine :mine]
+   :tend        [:tend :doctor]
+   :research    [:work :research]})
+
+(defn- passion-at-work
+  "The passion `pawn` has for what their hands are doing right now; nil when idle."
+  [pawn]
+  (let [{:keys [type phase]}   (:job pawn)
+        [work-phase work-type] (skilled-work type)]
+    (when (and work-phase (= phase work-phase))
+      (get-in pawn [:skills (skill/governing work-type) :passion]))))
+
 (def situational
   "Situational thought registry (mirrors sim.stats' code-side bases): each is
-   {:id :label :offset :when (fn [world pawn] -> bool)}. The detector reads the
-   world (forward-compat: most future thoughts need it) and the magnitude is the
-   mood nudge. Bands are exclusive where they stack (Starving vs Hungry) so only one
-   fires. Memory thoughts (thoughts.edn) extend this next. Chilled is the shelter
-   payoff: a cold snap only bites pawns with open sky overhead."
-  [{:id :starving :label "Starving" :offset -0.30 :when (fn [_w p] (< (need p :food) 0.10))}
-   {:id :hungry   :label "Hungry"   :offset -0.12 :when (fn [_w p] (<= 0.10 (need p :food) 0.30))}
+   {:id :label :offset :when (fn [world pawn] -> bool)}. Bands of one need are exclusive,
+   so only one of them fires. People go to eat at 30% food and to bed before 28% rest, so a
+   colony with enough of both never sees those. Chilled is the shelter payoff: a cold snap
+   only bites pawns with open sky overhead."
+  [{:id :starving :label "Starving"          :offset -0.20 :when (fn [_w p] (<= (need p :food) 0.0))}
+   {:id :ravenous :label "Ravenously hungry" :offset -0.12 :when (fn [_w p] (< 0.0 (need p :food) 0.12))}
+   {:id :hungry   :label "Hungry"            :offset -0.06
+    :when (fn [_w p] (let [f (need p :food)] (and (<= 0.12 f) (< f 0.24))))}
    {:id :chilled  :label "Chilled"  :offset -0.10
     :when (fn [w p] (and (cold-snap-active? w)
                          (when-let [[x y] (:pos p)] (roof/outdoors? w x y))))}
-   {:id :exhausted :label "Exhausted" :offset -0.08 :when (fn [_w p] (< (need p :rest) 0.10))}
-   {:id :tired     :label "Tired"     :offset -0.03 :when (fn [_w p] (<= 0.10 (need p :rest) 0.30))}
-   ;; Pain bands (exclusive, like Starving vs Hungry): sim.health/pain is 0 for
-   ;; a pristine pawn, so these cost one keyword lookup on the healthy majority.
-   {:id :severe-pain :label "In severe pain" :offset -0.20
-    :when (fn [_w p] (>= (health/pain p) 0.4))}
-   {:id :in-pain     :label "In pain"        :offset -0.08
-    :when (fn [_w p] (< 0.0 (health/pain p) 0.4))}])
+   {:id :exhausted :label "Exhausted" :offset -0.18 :when (fn [_w p] (< (need p :rest) 0.01))}
+   {:id :tired     :label "Tired"     :offset -0.12
+    :when (fn [_w p] (let [r (need p :rest)] (and (<= 0.01 r) (< r 0.14))))}
+   {:id :drowsy    :label "Drowsy"    :offset -0.06
+    :when (fn [_w p] (let [r (need p :rest)] (and (<= 0.14 r) (< r 0.28))))}
+   ;; sim.health/pain is 0 for a pristine pawn, so these cost one keyword lookup each on
+   ;; the healthy majority.
+   {:id :mind-shattering-pain :label "Mind-shattering pain" :offset -0.20
+    :when (fn [_w p] (<= 0.8 (health/pain p)))}
+   {:id :intense-pain :label "Intense pain" :offset -0.15
+    :when (fn [_w p] (let [x (health/pain p)] (and (<= 0.4 x) (< x 0.8))))}
+   {:id :serious-pain :label "Serious pain" :offset -0.10
+    :when (fn [_w p] (let [x (health/pain p)] (and (<= 0.15 x) (< x 0.4))))}
+   {:id :minor-pain   :label "Minor pain"   :offset -0.05
+    :when (fn [_w p] (< 0.0 (health/pain p) 0.15))}
+   {:id :loved-work :label "Doing work they love" :offset 0.14
+    :when (fn [_w p] (= :major (passion-at-work p)))}
+   {:id :liked-work :label "Doing work they like" :offset 0.08
+    :when (fn [_w p] (= :minor (passion-at-work p)))}
+   ;; What a poor colony expects of life. RimWorld lowers this as the colony gets rich,
+   ;; which needs a measure of wealth.
+   {:id :expectations :label "Extremely low expectations" :offset 0.30
+    :when (constantly true)}])
 
 (defn active-thoughts
   "Situational thoughts currently affecting `pawn`, each {:id :label :offset}.
@@ -78,26 +114,37 @@
 ;; --- memory thoughts (stored on the pawn as {:def :age}, decaying) --------
 
 (defn add-thought
-  "Pure: add memory thought `def-id` to `thoughts` (a vector of {:def :age} maps).
-   If one of the same def is already present, REFRESH its age to 0 (re-triggering a
-   thought renews it rather than stacking unbounded); else append a fresh {:def
-   :age 0}. The single thought-writer helper: sim.job (eating) and sim.mental (post-
-   break catharsis) both call it, so the thought shape lives in one place."
+  "Pure: add memory thought `def-id` to `thoughts` (a vector of {:def :age} maps). Up to
+   the def's :stack-limit (1 unless it says otherwise) each is a memory of its own; at the
+   limit the oldest starts afresh instead. The single thought-writer helper, so the
+   thought shape lives in one place."
   [thoughts def-id]
-  (let [v (vec thoughts)]
-    (if (some #(= def-id (:def %)) v)
-      (mapv (fn [t] (if (= def-id (:def t)) (assoc t :age 0) t)) v)
-      (conj v {:def def-id :age 0}))))
+  (let [v    (vec thoughts)
+        same (filterv #(= def-id (:def (v %))) (range (count v)))]
+    (if (< (count same) (long (:stack-limit (defs/thought def-id) 1)))
+      (conj v {:def def-id :age 0})
+      (assoc-in v [(apply max-key #(long (:age (v %))) same) :age] 0))))
+
+(def ^:const ^:private stack-falloff 0.75)
+
+(defn- stacked
+  "What `n` copies of a memory weigh against one: each counts for 3/4 of the one before."
+  ^double [n]
+  (/ (- 1.0 (Math/pow stack-falloff (double n))) (- 1.0 stack-falloff)))
 
 (defn memory-thoughts
-  "The pawn's active memory thoughts as {:def :age :label :offset}, each stored
-   {:def :age} resolved against thoughts.edn. An unknown def is dropped (graceful).
-   Pure; the inspect pane and the mood aggregate both read it."
+  "The pawn's memories resolved against thoughts.edn, one {:def :label :offset} per kind:
+   several of a kind are one line (\"Colonist died x2\") with their joint offset. An
+   unknown def is dropped (graceful). Pure; the details pane and the mood both read it."
   [pawn]
-  (keep (fn [{:keys [def age]}]
-          (when-let [d (defs/thought def)]
-            {:def def :age age :label (:label d) :offset (double (:mood-offset d 0.0))}))
-        (:thoughts pawn)))
+  (let [copies (frequencies (map :def (:thoughts pawn)))]
+    (keep (fn [id]
+            (when-let [d (defs/thought id)]
+              (let [n (long (copies id))]
+                {:def    id
+                 :label  (cond-> (:label d) (< 1 n) (str " x" n))
+                 :offset (* (double (:mood-offset d 0.0)) (stacked n))})))
+          (distinct (map :def (:thoughts pawn))))))
 
 (defn- memory-offset
   "Summed mood-offset across the pawn's active memory thoughts (0.0 if none)."
@@ -105,7 +152,7 @@
   (reduce (fn [^double a t] (+ a (double (:offset t)))) 0.0 (memory-thoughts pawn)))
 
 (defn age-thoughts
-  "Pure: age `pawn`'s memory thoughts by `by` ticks, dropping any that reached their
+  "Pure: age `pawn`'s memory thoughts by `by` ticks, dropping any now older than their
    def's :duration. Returns the new :thoughts vector (possibly empty). A def without
    a :duration never expires."
   [pawn by]
@@ -113,13 +160,15 @@
        (keep (fn [{:keys [def age] :as t}]
                (let [age' (+ (long age) (long by))
                      dur  (:duration (defs/thought def))]
-                 (when (or (nil? dur) (< age' (long dur)))
+                 (when (or (nil? dur) (<= age' (long dur)))
                    (assoc t :age age')))))
        vec))
 
-(defn mood
-  "Pawn mood in 0..1: clamp(base + situational offsets + memory-thought offsets +
-   trait shift). Pure, derived, never stored. Mental breaks gate on this."
+;; --- the two numbers ------------------------------------------------------
+
+(defn target
+  "The mood `pawn` is heading for, 0..1: base + situational thoughts + memories + traits.
+   Pure, derived, never stored."
   ^double [world pawn]
   (let [offs (reduce (fn [^double a t] (+ a (double (:offset t))))
                      0.0
@@ -127,3 +176,21 @@
     (-> (+ (double mood-base) offs (memory-offset pawn) (trait-shift pawn))
         (max 0.0)
         (min 1.0))))
+
+(defn mood
+  "Pawn mood in 0..1, as it is now: what breakdowns and the UI read."
+  ^double [world pawn]
+  (double (or (:mood pawn) (target world pawn))))
+
+;; Per rare tick, ten of which make an hour: spirits rise 12 points an hour and sink 8.
+(def ^:const ^:private rise 0.012)
+(def ^:const ^:private sink 0.008)
+
+(defn drift
+  "The mood `pawn` has one rare tick from now: a step toward the target, never past it."
+  ^double [world pawn]
+  (let [now  (mood world pawn)
+        goal (target world pawn)]
+    (if (< now goal)
+      (min goal (+ now rise))
+      (max goal (- now sink)))))

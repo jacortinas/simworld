@@ -119,8 +119,8 @@
 
 (defn run-out-system
   "Normal band, each pawn on its rare tick: interrupt whoever has no rest left. Before
-   advance-jobs and redeliberate, like a mental break. The downed and the breaking are
-   left alone: they are past working already."
+   advance-jobs and redeliberate, like a mental break. The downed are left alone: they
+   are past working already."
   [world _due]
   (let [clock    (long (:clock world))
         interval (long (:rare schedule/bands))]
@@ -129,7 +129,6 @@
               (if-let [pawn (when (schedule/due? clock interval id) (entity/entity w id))]
                 (if (and (exhausted? pawn)
                          (not (sleep-job? pawn))
-                         (not (:mental-state pawn))
                          (not (health/downed? pawn)))
                   (run-out w pawn)
                   w)

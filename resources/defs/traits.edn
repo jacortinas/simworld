@@ -1,17 +1,26 @@
-;; Trait defs for pawn generation (sim.pawngen) and, later, the stats + mood
-;; layers. For now each trait is a label + its conflict set (generation rejects a
-;; pick that conflicts with one already chosen). :stat-offsets and :mood-offset
-;; are read by Phase 1 sub-increments 2 (stats) and 4 (mood); harmless content
-;; today. Pure content: edit + (reload-defs!).
-{:optimist    {:label "Optimist"    :conflicts #{:pessimist} :mood-offset 0.06}
- :pessimist   {:label "Pessimist"   :conflicts #{:optimist}  :mood-offset -0.06}
- :hard-worker {:label "Hard Worker" :conflicts #{:lazy}      :stat-offsets {:work-speed-global 0.15}}
- :lazy        {:label "Lazy"        :conflicts #{:hard-worker} :stat-offsets {:work-speed-global -0.15}}
- :tough       {:label "Tough"       :conflicts #{}}
- :nimble      {:label "Nimble"      :conflicts #{}           :stat-offsets {:move-speed 0.12}}
- :slowpoke    {:label "Slowpoke"    :conflicts #{:nimble}    :stat-offsets {:move-speed -0.12}}
- :kind        {:label "Kind"        :conflicts #{:abrasive}}
- :abrasive    {:label "Abrasive"    :conflicts #{:kind}}
- :brave       {:label "Brave"       :conflicts #{:nervous}}
- :nervous     {:label "Nervous"     :conflicts #{:brave}}
- :green-thumb {:label "Green Thumb" :conflicts #{}           :stat-offsets {:work-speed-global 0.05}}}
+;; Trait defs for pawn generation (sim.pawngen). Content: edit + (reload-defs!).
+;; Traits on one :scale are degrees of the same thing, so nobody has two of them.
+;; :weight is how likely one is to be drawn; a scale's weights add up to 2, as in RimWorld.
+;; What a trait does: :mood-offset (sim.mood), :stat-offsets (sim.stats) and :damage-factor,
+;; the share of a blow that gets through (sim.health). Every trait here does something.
+;; :move-speed is a share of a healthy walker's 4.6 cells a second.
+{:sanguine    {:label "Sanguine"    :scale :mood  :weight 0.5  :mood-offset 0.12}
+ :optimist    {:label "Optimist"    :scale :mood  :weight 0.5  :mood-offset 0.06}
+ :pessimist   {:label "Pessimist"   :scale :mood  :weight 0.5  :mood-offset -0.06}
+ :depressive  {:label "Depressive"  :scale :mood  :weight 0.5  :mood-offset -0.12}
+
+ :iron-willed {:label "Iron-willed" :scale :nerves :weight 0.5 :stat-offsets {:mental-break-threshold -0.18}}
+ :steadfast   {:label "Steadfast"   :scale :nerves :weight 0.5 :stat-offsets {:mental-break-threshold -0.09}}
+ :nervous     {:label "Nervous"     :scale :nerves :weight 0.5 :stat-offsets {:mental-break-threshold 0.08}}
+ :volatile    {:label "Volatile"    :scale :nerves :weight 0.5 :stat-offsets {:mental-break-threshold 0.15}}
+
+ :industrious {:label "Industrious" :scale :work  :weight 0.5  :stat-offsets {:work-speed-global 0.35}}
+ :hard-worker {:label "Hard Worker" :scale :work  :weight 0.5  :stat-offsets {:work-speed-global 0.20}}
+ :lazy        {:label "Lazy"        :scale :work  :weight 0.5  :stat-offsets {:work-speed-global -0.20}}
+ :slothful    {:label "Slothful"    :scale :work  :weight 0.5  :stat-offsets {:work-speed-global -0.35}}
+
+ :jogger      {:label "Jogger"      :scale :walk  :weight 0.67 :stat-offsets {:move-speed 0.087}}
+ :fast-walker {:label "Fast Walker" :scale :walk  :weight 0.67 :stat-offsets {:move-speed 0.043}}
+ :slowpoke    {:label "Slowpoke"    :scale :walk  :weight 0.67 :stat-offsets {:move-speed -0.043}}
+
+ :tough       {:label "Tough"       :weight 1.1   :damage-factor 0.5}}

@@ -1,73 +1,90 @@
 (ns sim.mental
-  "Mental breaks (RimWorld's elastic-failure beat): when a pawn's mood sits at or
-   below a threshold it RISKS a break -- a state that interrupts its work and makes
-   it loiter aimlessly until it recovers. A break is a seeded probability roll on
-   the rare band (the 'mood has been low for a while' model), so same-seed runs
-   break identically.
+  "Mental breaks: somebody whose mood stays low long enough stops working and wanders off
+   until they have pulled themselves together. RimWorld's rules and numbers, per day.
 
-   Two halves. This ns owns the TRIGGER + TIMER: a rare-throttled system that starts
-   a break, counts it down, and ends it. The BEHAVIOR rides the think-tree's
-   reserved reflex slot (sim.think): the in-mental-break? reflex routes a breaking
-   pawn to aimless wandering, ABOVE even eating, so the break preempts all work.
+   Every colonist has a LINE (35% before traits); under 4/7 of it they are in deep trouble,
+   under 1/7 in the deepest. A breakdown takes three things: about an hour under a line
+   without a pause, a while since the last one, and bad luck, worse the deeper they are.
 
-   The break state is plain pawn data (:mental-state {:id :rare-left}), so it saves
-   for free and the inspect pane reads it. Release is automatic: clearing the flag
-   ends the break, and the pawn re-deliberates normally."
+   Two halves. This ns owns WHEN: a rare-throttled system that counts, starts a break and
+   ends it. The BEHAVIOR is the in-mental-break? reflex of sim.think, which has a breaking
+   pawn wander, above work and even above eating.
+
+   All of it is plain pawn data, so it saves for free:
+     :mental-state {:id :age}     while it lasts, :age in ticks
+     :low-for      {depth ticks}  how long mood has been under each line it is under now
+     :calm-left    ticks          waking time before the next one can start"
   (:require
+   [sim.calendar :as calendar]
    [sim.entity   :as entity]
    [sim.letters  :as letters]
    [sim.log      :as log]
    [sim.mood     :as mood]
    [sim.health   :as health]
+   [sim.rest     :as rest]
    [sim.rng      :as rng]
-   [sim.schedule :as schedule]))
+   [sim.schedule :as schedule]
+   [sim.stats    :as stats]))
 
 (set! *warn-on-reflection* true)
 
-(def ^:const break-threshold
-  "Mood at/below which a pawn risks a break. With hunger as the only mood driver
-   today this fires for a starving pawn; more drivers (rest, memory thoughts) will
-   make breaks more common and organic without touching this system."
-  0.30)
+(def ^:const ^:private rare (long (:rare schedule/bands)))
 
-(def ^:const break-chance
-  "Per-rare-tick probability a sub-threshold pawn breaks (~one roll / 4.2s), so a
-   sustained low mood breaks after a while, not instantly."
-  0.04)
+(def depths
+  "How deep a mood can sink, deepest first: under which share of the colonist's line it
+   is, and how many days somebody there holds out on average. Each depth is meant to have
+   breakdowns of its own; until there are more kinds, every one gives the same."
+  [{:id :extreme :share (/ 1.0 7.0) :mean-days 0.5}
+   {:id :major   :share (/ 4.0 7.0) :mean-days 0.8}
+   {:id :minor   :share 1.0         :mean-days 4.0}])
+
+(def ^:const ^:private low-before-break 1000)   ; ticks under a line before it can happen
+(def ^:const ^:private calm-after       7500)   ; waking ticks after one before the next
 
 (def breaks
   "Break-state catalog: a code registry (like sim.mood/situational); promote to a
-   mental-breaks.edn def when there are enough to mod. Each {:id :label
-   :duration-rare}, duration in rare ticks (~4.2s each)."
-  [{:id :sad-wander :label "Sad wandering" :duration-rare 6}])
+   mental-breaks.edn def when there are enough to mod. In ticks: a break lasts at least
+   :min-ticks, then :mean-more on average, and never over :max-ticks."
+  [{:id :sad-wander :label "Sad wandering"
+    :min-ticks 20000 :mean-more 5000 :max-ticks 30000}])
 
 (defn break-def
   "The break-state spec for `id`, or nil."
   [id]
   (first (filter #(= id (:id %)) breaks)))
 
-(defn mood-band
-  "Coarse display bucket for a 0..1 mood: :breaking (at or under
-   break-threshold, so a break is possible right now), :low, :content, :happy.
-   The ONE mapping from a mood number to a bucket, so the colonist bar and any
-   future mood UI can never disagree about when a colonist looks to be in
-   trouble.
+(defn break-line
+  "The mood under which `pawn` risks a breakdown. Traits move it."
+  ^double [pawn]
+  (stats/stat pawn :mental-break-threshold))
 
-   It lives HERE rather than in sim.mood because :breaking is keyed off
-   break-threshold, which this ns owns; putting it in sim.mood would need a
-   require back into sim.mental and cycle the graph (sim.mental -> sim.mood is
-   the existing direction)."
-  [m]
-  (let [m (double m)]
+(defn- depths-under
+  "The `depths` that `pawn`'s mood is under now, deepest first."
+  [world pawn]
+  (let [m (mood/mood world pawn) line (break-line pawn)]
+    (filterv #(< m (* line (double (:share %)))) depths)))
+
+(defn break-risk
+  "How deep `pawn` has sunk: :extreme, :major or :minor. Nil above their line, and once
+   they are breaking down already."
+  [world pawn]
+  (when-not (:mental-state pawn)
+    (:id (first (depths-under world pawn)))))
+
+(defn mood-band
+  "Coarse display bucket for `pawn`'s mood `m`: :breaking (under their line, so a break is
+   possible), :low (not far above it), :content, :happy. The ONE mapping from a mood to a
+   bucket, so no two parts of the UI can disagree about who is in trouble."
+  [pawn m]
+  (let [m (double m) line (break-line pawn)]
     (cond
-      (<= m (double break-threshold)) :breaking
-      (< m 0.45)                      :low
-      (< m 0.75)                      :content
-      :else                           :happy)))
+      (< m line)         :breaking
+      (< m (+ line 0.1)) :low
+      (< m 0.75)         :content
+      :else              :happy)))
 
 (defn pick-break
-  "Which break a pawn suffers. MVP: always sad-wander (severity tiers arrive with
-   more break types). Pure; takes the pawn for future trait/severity branching."
+  "Which break a pawn suffers: there is one kind so far."
   [_pawn]
   (first breaks))
 
@@ -77,16 +94,29 @@
   [pawn]
   (some-> (:id (:mental-state pawn)) break-def :label))
 
+(defn- strikes?
+  "Does something that takes `mean-ticks` on average happen in this rare tick? Seeded by
+   the world, the clock, the pawn and a `salt`, so it does not depend on who is asked first."
+  [world pawn mean-ticks salt]
+  (< (double (first (rng/next-double
+                     (rng/derive-seed (:rng-seed world 0) (:clock world 0) (:id pawn) salt))))
+     (/ (double rare) (double mean-ticks))))
+
+(defn- low-long-enough
+  "The deepest of `depths` that `pawn`'s mood has been under for long enough, or nil."
+  [pawn]
+  (first (filter #(< low-before-break (long (get-in pawn [:low-for (:id %)] 0))) depths)))
+
 (defn should-break?
-  "Pure + deterministic: does `pawn` break THIS due tick? True iff its mood is at or
-   below the threshold AND a seeded roll lands under break-chance. The roll is keyed
-   on (world seed, clock, pawn id), so it is reproducible and independent of
-   iteration order (the determinism the parallel path needs; see sim.rng)."
+  "Pure + deterministic: does `pawn` break THIS due tick? Never while calm lasts or they
+   are off their feet or asleep."
   [world pawn]
-  (and (<= (mood/mood world pawn) (double break-threshold))
-       (< (double (first (rng/next-double
-                          (rng/derive-seed (:rng-seed world 0) (:clock world 0) (:id pawn)))))
-          (double break-chance))))
+  (boolean
+   (when-let [depth (and (not (pos? (long (:calm-left pawn 0))))
+                         (not (health/downed? pawn))
+                         (not (rest/asleep? pawn))
+                         (low-long-enough pawn))]
+     (strikes? world pawn (* (double (:mean-days depth)) (double calendar/ticks-per-day)) 0xB4EA))))
 
 (defn start-break
   "Pure: put `pawn` into mental break `break`. Drops any carried item where it
@@ -98,46 +128,68 @@
     (-> world
         (entity/drop-carried pid)
         (entity/update-entity pid assoc
-                              :mental-state {:id (:id break) :rare-left (:duration-rare break)}
+                              :mental-state {:id (:id break) :age 0}
                               :job nil)
         (letters/post {:def :mental-break :subject (:name pawn) :targets [pid]})
         (log/append {:type :mental/break-start :pawn pid :break (:id break)}))))
 
-(defn- tick-break
-  "Pure: count pawn `pid`'s active break down by one due tick; when it expires, clear
-   the flag, leave a `:catharsis` memory thought (a relief that lifts mood for a
-   while, so the pawn does not immediately re-break), and log the recovery. The pawn
-   then re-deliberates normally. Being downed ends a break at once."
-  [world pid]
-  (let [pawn (entity/entity world pid)
-        left (dec (long (:rare-left (:mental-state pawn) 0)))]
-    (if (and (pos? left) (not (health/downed? pawn)))
-      (entity/update-entity world pid assoc-in [:mental-state :rare-left] left)
-      (-> world
-          (entity/update-entity pid (fn [p]
-                                      (-> p
+(defn- end-break
+  "Pure: `pawn` is themselves again, relieved (a `:catharsis` memory) and calm for a while.
+   They stop wandering and choose anew, unless they are lying down: then they stay there."
+  [world pawn]
+  (-> world
+      (entity/update-entity (:id pawn)
+                            (fn [p]
+                              (cond-> (-> p
                                           (dissoc :mental-state)
-                                          (assoc :thoughts (mood/add-thought (:thoughts p) :catharsis)))))
-          (log/append {:type :mental/break-end :pawn pid})))))
+                                          (assoc :calm-left calm-after)
+                                          (update :thoughts mood/add-thought :catharsis))
+                                (not (health/lying? p)) (assoc :job nil))))
+      (log/append {:type :mental/break-end :pawn (:id pawn)})))
+
+(defn- tick-break
+  "Pure: `pawn`'s break is one rare tick older. It ends when they fall or fall asleep, by
+   itself some time after its :min-ticks, or at its :max-ticks."
+  [world pawn]
+  (let [{:keys [id age]} (:mental-state pawn)
+        {:keys [min-ticks mean-more max-ticks]} (break-def id)
+        age (+ (long (or age 0)) rare)]
+    (if (or (health/downed? pawn)
+            (rest/asleep? pawn)
+            (>= age (long max-ticks))
+            (and (>= age (long min-ticks)) (strikes? world pawn mean-more 0xCA1A)))
+      (end-break world pawn)
+      (entity/update-entity world (:id pawn) assoc-in [:mental-state :age] age))))
+
+(defn- wear
+  "`pawn` one rare tick on: longer under each line their mood is below, and less calm left
+   if they are awake to use it up."
+  [world pawn]
+  (let [low  (into {}
+                   (map (fn [{:keys [id]}] [id (+ (long (get-in pawn [:low-for id] 0)) rare)]))
+                   (depths-under world pawn))
+        calm (cond-> (long (:calm-left pawn 0)) (not (rest/asleep? pawn)) (- rare))]
+    (cond-> (dissoc pawn :low-for :calm-left)
+      (seq low)   (assoc :low-for low)
+      (pos? calm) (assoc :calm-left calm))))
 
 (defn mental-break-system
-  "Normal + sub-throttled (rare): per DUE pawn, count down an active break or roll a
-   new one when mood is low. Registered BEFORE advance-jobs/redeliberate so a break
-   started this tick clears the job and the reflex routes the pawn into wandering the
+  "Normal + sub-throttled (rare): per DUE pawn, age an active break, or count how long
+   mood has been low and maybe start one. Registered BEFORE advance-jobs/redeliberate so a
+   break started this tick clears the job and the reflex routes the pawn into wandering the
    SAME tick. Threads world (seeded RNG), like redeliberate-idle-system."
   [world _due]
-  (let [clock    (long (:clock world))
-        interval (long (:rare schedule/bands))]
+  (let [clock (long (:clock world))]
     (reduce (fn [w stale]
-              (let [id (:id stale)]
-                (if (schedule/due? clock interval id)
-                  (let [pawn (entity/entity w id)]
-                    (cond
-                      (nil? pawn)            w
-                      (:mental-state pawn)   (tick-break w id)
-                      (health/lying? pawn)   w          ; nor does anybody off their feet
-                      (should-break? w pawn) (start-break w pawn (pick-break pawn))
-                      :else                  w))
-                  w)))
+              (let [id   (:id stale)
+                    pawn (when (schedule/due? clock rare id) (entity/entity w id))]
+                (cond
+                  (nil? pawn)          w
+                  (:mental-state pawn) (tick-break w pawn)
+                  :else (let [pawn (wear w pawn)
+                              w    (entity/update-entity w id (constantly pawn))]
+                          (if (should-break? w pawn)
+                            (start-break w pawn (pick-break pawn))
+                            w)))))
             world
             (entity/pawns world))))

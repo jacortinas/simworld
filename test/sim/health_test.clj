@@ -321,7 +321,7 @@
 
 (deftest pawn-died-event-gives-every-other-colonist-a-grief-thought
   (testing "the enqueued :pawn-died event, drained through sim.simulation's
-            registered handler, adds :colonist-died to every OTHER pawn"
+            registered handler, leaves every OTHER pawn a memory of it"
     (let [w0         (world/initial-world {:width 12 :height 12})
           [w1 dying] (entity/spawn w0 (assoc (entity/make-pawn "D" [2 2]) :blood 0.0))
           [w2 other] (entity/spawn w1 (entity/make-pawn "O" [5 5]))
@@ -331,7 +331,7 @@
           w4         (simulation/process-events-system w3 nil)
           other'     (entity/entity w4 oid)]
       (is (nil? (entity/entity w4 did)) "the dead pawn stays gone")
-      (is (= :colonist-died (:def (first (:thoughts other')))) "the survivor grieves"))))
+      (is (= :witnessed-death (:def (first (:thoughts other')))) "the survivor saw it"))))
 
 ;; ---------------------------------------------------------------------------
 ;; 4. Stats integration: a shot leg/arm is a slow pawn, no new movement wiring.
@@ -358,13 +358,23 @@
 ;; ---------------------------------------------------------------------------
 
 (deftest mood-pain-bands-are-exclusive
-  (let [mild   {:health [(wound :cut :torso 10)]}    ; pain 0.125
-        severe {:health [(wound :cut :torso 32)]}]   ; pain 0.4
-    (is (contains? (set (mapv :id (mood/active-thoughts nil mild))) :in-pain))
-    (is (not (contains? (set (mapv :id (mood/active-thoughts nil mild))) :severe-pain)))
-    (is (contains? (set (mapv :id (mood/active-thoughts nil severe))) :severe-pain))
-    (is (not (contains? (set (mapv :id (mood/active-thoughts nil severe))) :in-pain))
-        "severe pain (>= 0.4) fires ONLY :severe-pain, not both bands")))
+  (let [hurt (fn [severity]
+               (->> (mood/active-thoughts nil {:health [(wound :cut :torso severity)]})
+                    (filter #(neg? (:offset %)))
+                    (map (juxt :label :offset))))]
+    (is (= [["Minor pain" -0.05]] (hurt 11)))              ; pain 0.1375
+    (is (= [["Serious pain" -0.10]] (hurt 12)))            ; 0.15
+    (is (= [["Intense pain" -0.15]] (hurt 32)))            ; 0.4
+    (is (= [["Mind-shattering pain" -0.20]] (hurt 64)))))  ; 0.8
+
+(deftest the-tough-take-half
+  (let [hit (fn [traits]
+              (let [[w p] (entity/spawn (world/initial-world {:width 12 :height 12})
+                                        (assoc (entity/make-pawn "T" [2 2]) :traits traits))]
+                (:health (entity/entity (health/apply-damage w (:id p) :cut 6.0 7) (:id p)))))]
+    (is (= [6.0] (map :severity (hit #{}))))
+    (is (= [3.0] (map :severity (hit #{:tough}))))
+    (is (= (map :part (hit #{})) (map :part (hit #{:tough}))) "in the same place")))
 
 ;; ---------------------------------------------------------------------------
 ;; 6. Downed flow: the ai interrupt, the think-tree reflex, and recovery.

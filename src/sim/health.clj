@@ -260,6 +260,12 @@
         (events/enqueue (events/event :pawn-died {:pawn-id pid :name (:name pawn) :at pos}))
         (log/append {:type :health/died :pawn pid :name (:name pawn) :at pos}))))
 
+(defn- toughness
+  "The share of a blow that gets through to `pawn`: their traits' :damage-factor."
+  ^double [pawn]
+  (reduce (fn [^double a t] (* a (double (:damage-factor (defs/trait t) 1.0))))
+          1.0 (:traits pawn)))
+
 (defn apply-damage
   "Damage entry point: `amount` severity of hediff `kind` to a seeded
    coverage-weighted body part of pawn `pawn-id`. Kills on the spot if a vital
@@ -270,7 +276,8 @@
   (let [pawn (entity/entity world pawn-id)]
     (if-not (= :pawn (:kind pawn))
       world
-      (let [part   (pick-part seed)
+      (let [amount (* (double amount) (toughness pawn))
+            part   (pick-part seed)
             world' (-> world
                        (entity/update-entity pawn-id update :health
                                              add-wound kind part amount)

@@ -244,5 +244,5 @@
         w   (in-bed (ward [low {:work-priorities {:doctor 0}}] [10 8]) 0.0)]
     (is (empty? (log/of-type (hours w 6) :mental/break-start)))
     (testing "and falling ends a breakdown"
-      (let [w (entity/update-entity w (:id (person w 0)) assoc :mental-state {:id :sad-wander :rare-left 50})]
+      (let [w (entity/update-entity w (:id (person w 0)) assoc :mental-state {:id :sad-wander :age 0})]
         (is (nil? (:mental-state (person (hours w 0.2) 0))))))))

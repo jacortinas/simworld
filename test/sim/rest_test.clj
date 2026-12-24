@@ -120,16 +120,13 @@
 
 (deftest nobody-breaks-down-in-their-sleep
   (let [w (-> (run (colony 0.5 evening [6 6]) 600))
-        w (entity/update-entity w (:id (mira w)) assoc :traits #{:pessimist}
-                                :thoughts (vec (repeat 5 {:def :colonist-died :age 0})))]
-    (is (<= (mood/mood w (mira w)) mental/break-threshold) "miserable enough to break")
+        w (entity/update-entity w (:id (mira w)) assoc :mood 0.01)]
+    (is (= :extreme (mental/break-risk w (mira w))) "miserable enough to break")
     (is (nil? (:mental-state (mira (run w 5000)))))))
 
 (deftest tiredness-shows-in-the-mood
-  (let [ids (fn [r] (set (map :id (mood/active-thoughts nil {:needs {:rest r}}))))]
-    (is (= #{} (ids 0.5)))
-    (is (= #{:tired} (ids 0.2)))
-    (is (= #{:exhausted} (ids 0.05)))))
+  (let [mood (fn [r] (mood/target nil {:needs {:rest r}}))]
+    (is (> (mood 0.5) (mood 0.2) (mood 0.05) (mood 0.0)))))
 
 (deftest a-colony-with-beds-sleeps-at-night
   (testing "three days in, the colonist is asleep at 23:00 and up at noon"

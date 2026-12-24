@@ -553,14 +553,14 @@
 (def reflexes
   "Always-first behaviors, in order: [pred-key giver-key]. They preempt all work
    (survival before chores). RimWorld's reflex/constant think nodes. Downed sits
-   ABOVE everything (an incapacitated pawn does nothing at all); a mental break
-   sits ABOVE hunger: a breaking pawn loiters and refuses even to eat until
-   sim.mental ends the break. Somebody with NO rest left sleeps before they eat (they
-   could not reach the food); somebody merely tired eats first, so that hunger does not
-   get them up again."
+   ABOVE everything (an incapacitated pawn does nothing at all). Somebody with NO rest
+   left sleeps, even in the middle of a breakdown (which sleep ends), and before they eat
+   (they could not reach the food); somebody merely tired eats first, so that hunger does
+   not get them up again. A mental break sits ABOVE hunger: a breaking pawn loiters and
+   refuses even to eat until sim.mental ends the break."
   [[::downed?          ::be-downed]
-   [::in-mental-break? ::mental-break]
    [::exhausted?       ::sleep]
+   [::in-mental-break? ::mental-break]
    [::hungry?          ::eat]
    [::tired?           ::sleep]])
 

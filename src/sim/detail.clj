@@ -77,13 +77,15 @@
   [[:food "Food"] [:rest "Rest"] [:recreation "Recreation"]])
 
 (defn needs-rows
-  "Need meters, then a Mood meter, then one dim note per active situational thought
-   ('Hungry  -12%'); 'Content' when nothing is pressing. The RimWorld Needs tab's
-   mood breakdown, in miniature."
+  "Need meters, then a Mood meter that also says where the mood is heading, then one dim
+   note per thought ('Hungry  -6%'). The RimWorld Needs tab's mood breakdown, in miniature."
   [world pawn]
   (let [thoughts (concat (mood/active-thoughts world pawn)   ; situational (current state)
                          (mood/memory-thoughts pawn))        ; memory (decaying past events)
         m        (mood/mood world pawn)
+        pct      (fn [x] (long (Math/round (* 100.0 (double x)))))
+        now      (pct m)
+        goal     (pct (mood/target world pawn))
         breaking (mental/break-label pawn)]
     (vec
      (concat
@@ -92,10 +94,11 @@
       [(header "Needs")]
       (map (fn [[k label]] (bar label (double (get-in pawn [:needs k] 1.0)))) need-order)
       [(header "Mood")
-       (bar (str "Mood " (long (Math/round (* 100.0 m))) "%") m)]
-      (if (seq thoughts)
-        (map (fn [t] (note (str (:label t) "  " (pct-offset (:offset t))))) thoughts)
-        [(note "Content")])))))
+       (bar (str "Mood " now "%"
+                 (cond (< now goal) (str ", rising to " goal "%")
+                       (> now goal) (str ", falling to " goal "%")))
+            m)]
+      (map (fn [t] (note (str (:label t) "  " (pct-offset (:offset t))))) thoughts)))))
 
 ;; --- Health tab (Phase 2) --------------------------------------------------
 

@@ -132,10 +132,12 @@
 (s/def ::name-pool  (s/keys :req-un [::names]))
 
 ;; (::label is defined with the thing-defs above.)
-(s/def ::conflicts    (s/coll-of keyword? :kind set?))
+(s/def ::scale        keyword?)   ; traits on one scale exclude each other
+(s/def ::damage-factor (s/and number? pos?))   ; the share of a blow that gets through
 (s/def ::mood-offset  (s/and number? #(<= -1.0 (double %) 1.0)))
 (s/def ::stat-offsets (s/map-of keyword? number?))
-(s/def ::trait-entry  (s/keys :req-un [::label] :opt-un [::conflicts ::mood-offset ::stat-offsets]))
+(s/def ::trait-entry  (s/keys :req-un [::label ::weight]
+                              :opt-un [::scale ::mood-offset ::stat-offsets ::damage-factor]))
 
 (s/def ::governs     (s/coll-of keyword? :kind set?))
 (s/def ::skill-entry (s/keys :req-un [::label] :opt-un [::governs]))
@@ -148,7 +150,8 @@
 
 ;; --- memory thoughts: stored, decaying mood memories (sim.mood) ---
 (s/def ::duration (s/and int? pos?))                                   ; thought lifetime in ticks
-(s/def ::thought-entry (s/keys :req-un [::label ::mood-offset] :opt-un [::duration]))
+(s/def ::stack-limit pos-int?)                                          ; how many of it add up (absent: 1)
+(s/def ::thought-entry (s/keys :req-un [::label ::mood-offset] :opt-un [::duration ::stack-limit]))
 
 ;; --- bodies + hediffs (sim.health) ---
 (s/def ::coverage    (s/and number? pos?))

@@ -79,7 +79,7 @@
           pawn {:id 9 :kind :pawn :name "Dave" :pos [3 3]}
           item {:id 4 :kind :item :material :wood :pos [3 3]}
           w    (world-with [] [tree pawn item])]
-      (is (= ["Grass 100%" "  Outdoors" "Wood" "Tree" "Dave" "  Mood 50%"]
+      (is (= ["Grass 100%" "  Outdoors" "Wood" "Tree" "Dave" "  Mood 62%"]
              (inspect/describe-tile w [3 3]))))))
 
 (deftest generated-pawn-shows-identity-sublines
@@ -88,15 +88,15 @@
     (let [pawn {:id 1 :kind :pawn :name "Mira Kade" :pos [2 2]
                 :gender :female :age 43
                 :backstory {:childhood :colony-kid :adulthood :cook}
-                :traits #{:brave :kind}}
+                :traits #{:steadfast :tough}}
           w    (world-with [] [pawn])]
       (is (= ["Grass 100%"
               "  Outdoors"
               "Mira Kade"
               "  female, 43"
               "  Colony Kid / Line Cook"
-              "  Brave, Kind"
-              "  Mood 50%"]
+              "  Steadfast, Tough"
+              "  Mood 62%"]
              (inspect/describe-tile w [2 2]))))))
 
 (deftest bare-pawn-shows-name-and-mood
@@ -104,7 +104,7 @@
             mood line, but no identity sub-lines"
     (let [pawn {:id 1 :kind :pawn :name "Dave" :pos [2 2]}
           w    (world-with [] [pawn])]
-      (is (= ["Grass 100%" "  Outdoors" "Dave" "  Mood 50%"]
+      (is (= ["Grass 100%" "  Outdoors" "Dave" "  Mood 62%"]
              (inspect/describe-tile w [2 2]))))))
 
 (deftest mood-line-reflects-hunger-and-traits
@@ -112,9 +112,9 @@
     (let [pawn {:id 1 :kind :pawn :name "Glum" :pos [2 2]
                 :traits #{:pessimist} :needs {:food 0.2}}      ; hungry band + -0.06 trait
           w    (world-with [] [pawn])]
-      ;; 0.5 base - 0.12 hungry - 0.06 pessimist = 0.32 -> 32%, tagged (Hungry);
+      ;; 0.62 - 0.06 hungry - 0.06 pessimist = 0.50 -> 50%, tagged (Hungry);
       ;; the Pessimist trait still contributes its identity sub-line above mood.
-      (is (= ["Grass 100%" "  Outdoors" "Glum" "  Pessimist" "  Mood 32% (Hungry)"]
+      (is (= ["Grass 100%" "  Outdoors" "Glum" "  Pessimist" "  Mood 50% (Hungry)"]
              (inspect/describe-tile w [2 2]))))))
 
 (deftest tree-shows-growth-and-chop-mark

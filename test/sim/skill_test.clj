@@ -132,14 +132,10 @@
           xp (get-in (entity/entity w1 pid) [:skills :construction :xp])]
       (is (< (Math/abs (- 1.5 xp)) 1e-9) "major passion: 1.5 xp for one work tick"))))
 
-(deftest work-tick-level-up-logs-and-adds-passion-thought
-  (testing "a work tick that crosses the threshold levels the pawn up, logs
-            :skill/level-up, and (since the skill is a passion, not :none)
-            adds a :passion-leveled memory thought"
+(deftest work-tick-level-up-logs
+  (testing "a work tick that crosses the threshold levels the pawn up and logs it"
     (let [[w0 pid _bid] (build-scene {:construction {:level 0 :passion :major :xp 99.0}})
           w1 (step w0 pid)
           pawn' (entity/entity w1 pid)]
       (is (= 1 (get-in pawn' [:skills :construction :level])) "99.0 + 1.5 crosses 100.0")
-      (is (some #(= :passion-leveled (:def %)) (:thoughts pawn'))
-          "leveling a passion skill adds the catharsis-style mood thought")
       (is (seq (log/of-type w1 :skill/level-up)) ":skill/level-up was logged"))))

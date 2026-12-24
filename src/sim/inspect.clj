@@ -107,13 +107,14 @@
       (seq trs)   (conj (str "  " trs)))))
 
 (defn- pawn-mood-line
-  "Mood sub-line for a pawn: 'Mood NN%' plus the top situational thought driving it
+  "Mood sub-line for a pawn: 'Mood NN%' plus the worst that weighs on them right now
    (e.g. 'Mood 38% (Hungry)'), indented like the identity lines. Shows for every
-   pawn (mood is a pure read; mood/mood handles a bare pawn)."
+   pawn (mood/mood handles a bare one)."
   [world ent]
   (let [pct (long (Math/round (* 100.0 (mood/mood world ent))))
-        top (first (mood/active-thoughts world ent))]
-    (str "  Mood " pct "%" (when top (str " (" (:label top) ")")))))
+        bad (filter #(neg? (double (:offset %))) (mood/active-thoughts world ent))]
+    (str "  Mood " pct "%" (when (seq bad)
+                             (str " (" (:label (apply min-key :offset bad)) ")")))))
 
 (defn- tree-info-lines
   "Sub-line(s) for a tree: its growth ('Mature' or 'Growing N%') when it carries a

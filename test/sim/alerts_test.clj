@@ -99,10 +99,10 @@
 ;; --- starving --------------------------------------------------------------
 
 (deftest starving-uses-the-mood-systems-definition
-  (let [starving (with-entities [(pawn "Ana" {:needs {:food 0.05}}) (food 40)])
-        hungry   (with-entities [(pawn "Ana" {:needs {:food 0.20}}) (food 40)])]
-    (is (some? (alert-by starving :starving)) "food 0.05 is :starving")
-    (is (nil? (alert-by hungry :starving))    "food 0.20 is only :hungry, not an alert")))
+  (let [starving (with-entities [(pawn "Ana" {:needs {:food 0.0}}) (food 40)])
+        hungry   (with-entities [(pawn "Ana" {:needs {:food 0.05}}) (food 40)])]
+    (is (some? (alert-by starving :starving)) "nothing left in them")
+    (is (nil? (alert-by hungry :starving))    "ravenous is bad, but not an alert")))
 
 ;; --- no doctor -------------------------------------------------------------
 
@@ -132,13 +132,30 @@
 ;; --- mental break ----------------------------------------------------------
 
 (deftest mental-break-alert-carries-the-break-label
-  (let [w (with-entities [(pawn "Ana" {:mental-state {:id :sad-wander :rare-left 6}})
+  (let [w (with-entities [(pawn "Ana" {:mental-state {:id :sad-wander :age 0}})
                           (food 40)])
         a (alert-by w :mental-break)]
     (is (some? a))
     (is (= :warn (:severity a)))
     (is (re-find #"Ana" (:label a)))
     (is (re-find #"Sad wandering" (:label a)) "the label comes from mental/breaks")))
+
+;; --- break risk ------------------------------------------------------------
+
+(deftest a-low-mood-warns-before-the-breakdown
+  (let [risk (fn [& moods]
+               (->> (with-entities (conj (map-indexed #(pawn (str "P" %1) {:mood %2}) moods) (food 40)))
+                    alerts/alerts
+                    (mapv (juxt :severity :label :pawn-id))))]
+    (is (= [] (risk 0.35 0.6)))
+    (is (= [:warn "Minor break risk: P1"] (take 2 (first (risk 0.6 0.3)))))
+    (is (= [[:critical "Major break risk: 2 colonists"]] (map #(take 2 %) (risk 0.3 0.1 0.1)))
+        "the worse alert speaks for both")
+    (is (= [[:critical "Extreme break risk: P0"]] (map #(take 2 %) (risk 0.01))))
+    (testing "not once they are breaking down"
+      (is (= [:mental-break]
+             (map :id (alerts/alerts (with-entities [(pawn "Ana" {:mood 0.01 :mental-state {:id :sad-wander :age 0}})
+                                                     (food 40)]))))))))
 
 ;; --- low food --------------------------------------------------------------
 

@@ -27,7 +27,7 @@
      incident that exists.
 
    The registry order IS the display order and is already severity-descending by
-   construction, so there is no sort. Cost is O(pawns) x 7 per frame with the
+   construction, so there is no sort. Cost is O(pawns) x 9 per frame with the
    health fns' pristine fast paths; low-food is the one detector that walks all
    items, and if item counts ever reach the thousands it memoizes on
    (:kinds :item) identity the way sim.pathgrid memoizes on grid identity. Not
@@ -143,6 +143,27 @@
              #(str (pawn-name %) ": " (mental/break-label %))
              #(str % " colonists are breaking")))
 
+(defn major-break-risk-alert
+  "Somebody's mood is far under their line: a breakdown is a matter of hours. The label
+   says how deep the worst of them is."
+  [world pawns]
+  (let [risk  #(mental/break-risk world %)
+        pawns (living pawns)
+        level (if (some #(= :extreme (risk %)) pawns) "Extreme" "Major")]
+    (aggregate pawns
+               (comp #{:extreme :major} risk)
+               #(str level " break risk: " (pawn-name %))
+               #(str level " break risk: " % " colonists"))))
+
+(defn minor-break-risk-alert
+  "Somebody's mood is under their line. Quiet while the worse alert is up."
+  [world pawns]
+  (when-not (major-break-risk-alert world pawns)
+    (aggregate (living pawns)
+               #(= :minor (mental/break-risk world %))
+               #(str "Minor break risk: " (pawn-name %))
+               #(str "Minor break risk: " % " colonists"))))
+
 (defn food-stock
   "Total GROUNDED food units in the colony. Counts a stack's :count (not one per
    entity), and skips carried food (:pos nil), which is about to be eaten rather
@@ -176,8 +197,10 @@
   [{:id :pawn-downed   :severity :critical :tab :health :detect downed-alert}
    {:id :needs-tending :severity :critical :tab :health :detect tending-alert}
    {:id :starving      :severity :critical :tab :needs  :detect starving-alert}
+   {:id :break-risk-major :severity :critical :tab :needs :detect major-break-risk-alert}
    {:id :no-doctor     :severity :warn     :tab :health :detect no-doctor-alert}
    {:id :mental-break  :severity :warn     :tab :needs  :detect break-alert}
+   {:id :break-risk-minor :severity :warn :tab :needs :detect minor-break-risk-alert}
    {:id :exhausted     :severity :warn     :tab :needs  :detect exhausted-alert}
    {:id :low-food      :severity :warn     :tab :needs  :detect low-food-alert}
    ;; not about a colonist: a click opens the Research tab instead (:pane)

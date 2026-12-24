@@ -87,6 +87,20 @@
             world
             (entity/pawns world))))
 
+(defn mood-system
+  "Normal + sub-throttled (rare): each due pawn's mood takes a step toward what their life
+   is worth to them now (sim.mood/drift). In sleep it stays as it is."
+  [world _due]
+  (let [clock    (long (:clock world))
+        interval (long (:rare schedule/bands))]
+    (reduce (fn [w id]
+              (if-let [pawn (when (schedule/due? clock interval id) (entity/entity w id))]
+                (entity/update-entity w id assoc :mood
+                                      (if (rest/asleep? pawn) (mood/mood w pawn) (mood/drift w pawn)))
+                w))
+            world
+            (get-in world [:kinds :pawn]))))
+
 (defn advance-jobs-system
   "Normal: every pawn advances its job for one tick. Each pawn's advance PROPOSES
    a delta (sim.tick-delta); reconcile applies them ascending-by-id into the
@@ -125,16 +139,28 @@
              [world nil]
              (entity/pawns world)))))
 
+(def ^:const ^:private sees-to 12)   ; cells
+
+(defn- witnessed?
+  "Did `pawn` see what happened at `at`: awake, and near enough? Walls are not considered."
+  [pawn at]
+  (let [[x y] (:pos pawn) [ax ay] at]
+    (boolean (and x ax
+                  (not (rest/asleep? pawn))
+                  (let [dx (- (long x) (long ax)) dy (- (long y) (long ay))]
+                    (<= (+ (* dx dx) (* dy dy)) (* sees-to sees-to)))))))
+
 (defmethod events/handle :pawn-died
-  [world {:keys [pawn-id name]}]
-  ;; Colony-wide grief: every remaining colonist takes the :colonist-died memory
-  ;; thought. Registered HERE (not in sim.health) so health stays below sim.mood
+  [world {:keys [pawn-id name at]}]
+  ;; Colony-wide grief: every remaining colonist remembers it, those who saw it worse
+  ;; than those who heard. Registered HERE (not in sim.health) so health stays below sim.mood
   ;; in the require graph; Phase 4's social fallout becomes another consumer of
   ;; the same event. The death letter posts here too, same reasoning: the event
   ;; already carries the name (the pawn entity is gone, only its corpse item
   ;; remains), and letters stay a consumer, not a health dependency.
   (-> (reduce (fn [w p]
-                (entity/update-entity w (:id p) update :thoughts mood/add-thought :colonist-died))
+                (entity/update-entity w (:id p) update :thoughts mood/add-thought
+                                      (if (witnessed? p at) :witnessed-death :colonist-died)))
               world
               (entity/pawns world))
       (letters/post {:def :colonist-died :subject name})))
@@ -152,9 +178,9 @@
 
 ;; ---------------------------------------------------------------------------
 ;; Registration. Idempotent across reloads (register-system! replaces by name).
-;; Order within :normal: events -> decay -> age-thoughts -> mental-break -> run-out ->
-;; advance-jobs -> research -> tick-doors -> roof-collapse -> redeliberate, so needs decay and memory thoughts age
-;; before any decision, matching the old step-pawns ordering. mental-break runs
+;; Order within :normal: events -> decay -> age-thoughts -> mood -> mental-break -> run-out ->
+;; advance-jobs -> research -> tick-doors -> roof-collapse -> redeliberate, so needs decay, memory
+;; thoughts age and mood drifts before any decision. mental-break runs
 ;; BEFORE advance-jobs/redeliberate so a break
 ;; started this tick clears the pawn's job and the in-mental-break? reflex routes it
 ;; into wandering the SAME tick (no idle gap); run-out (rest is gone) does the same with
@@ -181,6 +207,7 @@
 (schedule/register-system! :normal ::process-events process-events-system)
 (schedule/register-system! :normal ::decay-needs    decay-needs-system)
 (schedule/register-system! :normal ::age-thoughts   age-thoughts-system)
+(schedule/register-system! :normal ::mood           mood-system)
 (schedule/register-system! :normal ::mental-break   mental/mental-break-system)
 (schedule/register-system! :normal ::run-out        rest/run-out-system)
 ;; health runs BEFORE advance-jobs: a pawn that bleeds out or goes down this

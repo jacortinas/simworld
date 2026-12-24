@@ -737,22 +737,18 @@
 (defn- work-xp-delta
   "Delta for one work tick of skill xp in the skill governing `work-type` (empty
    when the work is ungoverned or the pawn carries no entry for the skill, e.g. a
-   bare template pawn). A level-up logs :skill/level-up, and leveling a PASSION
-   skill adds the :passion-leveled mood thought: doing what you love feels good.
+   bare template pawn). A level-up logs :skill/level-up.
    Self-writes only (the working pawn), so the parallel disjoint-write invariant
    holds."
   [pawn work-type]
   (let [sk (skill/governing work-type)
-        {:keys [skills leveled? passion]} (when sk (skill/gain-xp (:skills pawn) sk))
+        {:keys [skills leveled?]} (when sk (skill/gain-xp (:skills pawn) sk))
         pid (:id pawn)]
     (cond
       (nil? skills) td/empty-delta
 
       leveled?
-      {:ops (cond-> [(td/assoc-in-op pid [:skills] skills)]
-              (not= :none passion)
-              (conj (td/assoc-in-op pid [:thoughts]
-                                    (mood/add-thought (:thoughts pawn) :passion-leveled))))
+      {:ops [(td/assoc-in-op pid [:skills] skills)]
        :log [{:type  :skill/level-up
               :pawn  pid
               :skill sk

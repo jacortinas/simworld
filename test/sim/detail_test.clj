@@ -14,14 +14,14 @@
   (testing "a generated pawn yields name, gender/age, backstories, traits, skills"
     (let [pawn {:kind :pawn :name "Mira Kade" :gender :female :age 43
                 :backstory {:childhood :colony-kid :adulthood :cook}
-                :traits #{:brave}
+                :traits #{:steadfast}
                 :skills {:shooting {:level 6 :passion :minor :xp 0.0}}}]
       (is (= [{:type :text   :s "Mira Kade"}
               {:type :text   :s "female, 43"}
               {:type :text   :s "Childhood: Colony Kid"}
               {:type :text   :s "Adulthood: Line Cook"}
               {:type :header :s "Traits"}
-              {:type :text   :s "Brave"}
+              {:type :text   :s "Steadfast"}
               {:type :header :s "Skills"}
               {:type :text   :s "Shooting 6 *"}]            ; minor passion -> " *"
              (detail/bio-rows nil pawn))))))
@@ -35,29 +35,29 @@
   (testing "a need bar each, then a Mood bar, then a note per active thought"
     (let [pawn {:kind :pawn :needs {:food 0.2 :rest 0.8 :recreation 0.5}}
           rows (detail/needs-rows nil pawn)]
-      (is (= [:header :bar :bar :bar :header :bar :note] (mapv :type rows)))
+      (is (= [:header :bar :bar :bar :header :bar :note :note] (mapv :type rows)))
       (is (= ["Food" "Rest" "Recreation"]
              (->> rows (filter #(= :bar (:type %))) (map :label) butlast)))
       (is (== 0.2 (:frac (nth rows 1))) "Food bar reads the need value")
-      ;; food 0.2 -> Hungry -0.12 -> mood 0.38
-      (is (= "Mood 38%" (:label (nth rows 5))))
-      (is (= {:type :note :s "Hungry  -12%"} (last rows))))))
+      (is (= "Mood 56%" (:label (nth rows 5))))
+      (is (= ["Hungry  -6%" "Extremely low expectations  +30%"] (map :s (drop 6 rows)))))))
 
-(deftest needs-rows-content-when-nothing-presses
-  (testing "a fed pawn shows a 'Content' note instead of a thought"
-    (let [rows (detail/needs-rows nil {:kind :pawn :needs {:food 0.9}})]
-      (is (= {:type :note :s "Content"} (last rows))))))
+(deftest the-mood-meter-says-where-mood-is-heading
+  (let [meter (fn [mood] (nth (detail/needs-rows nil {:kind :pawn :mood mood}) 5))]
+    (is (= ["Mood 40%, rising to 62%" 0.4] ((juxt :label :frac) (meter 0.4))))
+    (is (= "Mood 70%, falling to 62%" (:label (meter 0.7))))
+    (is (= "Mood 62%" (:label (meter 0.62))))))
 
 (deftest needs-rows-show-memory-thoughts
   (testing "a stored memory thought appears as a note alongside situational ones"
-    (let [pawn {:kind :pawn :needs {:food 0.9} :thoughts [{:def :ate-food :age 0}]}
+    (let [pawn {:kind :pawn :needs {:food 0.9} :thoughts [{:def :had-idea :age 0}]}
           rows (detail/needs-rows nil pawn)]
-      (is (some #(= {:type :note :s "Ate food  +4%"} %) rows)))))
+      (is (some #(= {:type :note :s "Had a bright idea  +8%"} %) rows)))))
 
 (deftest needs-rows-headlines-a-mental-break
   (testing "a breaking pawn's Needs tab leads with the break (the most urgent thing)"
     (let [pawn {:kind :pawn :needs {:food 0.05}
-                :mental-state {:id :sad-wander :rare-left 3}}
+                :mental-state {:id :sad-wander :age 0}}
           rows (detail/needs-rows nil pawn)]
       (is (= {:type :header :s "! Mental break: Sad wandering"} (first rows))))))
 
