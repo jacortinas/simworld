@@ -58,7 +58,7 @@
    bed should not."
   [pawn]
   (or (health/downed? pawn)
-      (boolean (and (bed-of pawn) (seq (:health pawn))))))
+      (boolean (and (bed-of pawn) (health/wounded? pawn)))))
 
 (defn bed?
   "Is `e` a finished building one can sleep in?"
@@ -105,7 +105,7 @@
    somebody else needs care: that may have to be them."
   [world pawn bed]
   (or (health/needs-tending? pawn)
-      (boolean (and bed (seq (:health pawn)) (not (others-need-care? world pawn))))))
+      (boolean (and bed (health/wounded? pawn) (not (others-need-care? world pawn))))))
 
 (defn- run-out
   "`pawn` drops what they were doing. The think-tree's exhausted reflex puts them to

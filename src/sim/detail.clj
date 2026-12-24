@@ -105,12 +105,15 @@
    [:manipulation "Manipulation"] [:sight "Sight"]])
 
 (defn- hediff-line
-  "'Cut, left leg (7)' with a trailing '(tended)' once dressed."
-  [{:keys [def part severity tended?]}]
-  (str (:label (defs/hediff def) (name def)) ", "
-       (str/lower-case (:label (get-in (defs/body :humanlike) [:parts part]) (name part)))
-       " (" (long (Math/ceil (double severity))) ")"
-       (when tended? " (tended)")))
+  "'Cut, left leg (7)' with a trailing '(tended)' once dressed. A part that is gone reads
+   'Missing left leg', and '(fresh)' while the stump still wants a bandage."
+  [{:keys [def part severity tended?] :as hediff}]
+  (let [label (:label (defs/hediff def) (name def))
+        part  (str/lower-case (:label (get-in (defs/body :humanlike) [:parts part]) (name part)))]
+    (if (health/missing? hediff)
+      (str label " " part (when (health/needs-tending? {:health [hediff]}) " (fresh)"))
+      (str label ", " part " (" (long (Math/ceil (double severity))) ")"
+           (when tended? " (tended)")))))
 
 (defn health-rows
   "Capacity meters + blood + pain, then one line per hediff. A pristine pawn

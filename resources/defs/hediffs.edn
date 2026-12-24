@@ -6,8 +6,16 @@
 ;; The numbers are RimWorld's own, per point of severity:
 ;;   :pain-per-sev   adds to the pain total (sim.mood's In-pain thoughts)
 ;;   :bleed-per-day  share of all blood lost in a day while the wound is untended
+;; and, for a blow of this kind:
+;;   :on-skin        the wound it leaves where there is skin, if not its own kind
+;;   :overkill       how far past the end of a limb it has to go, as a share of the whole
+;;                   limb, to have [no chance, every chance] of taking it off
 ;; How fast wounds close is one rule for every kind, in sim.health.
+;;
+;; :missing stands for a part that is gone, in place of its wounds. Its :severity is all the
+;; part had, and what it does is the stump, while that is fresh.
 ;; Pure content: edit + (reload-defs!).
-{:cut    {:label "Cut"    :pain-per-sev 0.0125 :bleed-per-day 0.06}
- :bruise {:label "Bruise" :pain-per-sev 0.0125 :bleed-per-day 0}
- :crush  {:label "Crush"  :pain-per-sev 0.0125 :bleed-per-day 0.03}}
+{:cut     {:label "Cut"     :pain-per-sev 0.0125 :bleed-per-day 0.06 :overkill [0.0 0.1]}
+ :bruise  {:label "Bruise"  :pain-per-sev 0.0125 :bleed-per-day 0    :overkill [0.4 1.0]}
+ :crush   {:label "Crush"   :pain-per-sev 0.0125 :bleed-per-day 0.01 :overkill [0.4 1.0] :on-skin :cut}
+ :missing {:label "Missing" :pain-per-sev 0.0125 :bleed-per-day 0.12}}

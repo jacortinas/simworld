@@ -155,16 +155,21 @@
 (s/def ::hp          pos-int?)
 (s/def ::tags        (s/coll-of keyword? :kind set?))
 (s/def ::part-entry  (s/keys :req-un [::label ::coverage ::hp]
-                             :opt-un [::tags ::vital? ::internal? ::bleed]))
+                             :opt-un [::tags ::vital? ::inside ::core? ::skin? ::top? ::bleed]))
 (s/def ::bleed       (s/and number? #(not (neg? (double %)))))   ; how much faster a wound here bleeds
 (s/def ::vital?      boolean?)
-(s/def ::internal?   boolean?)
+(s/def ::inside      keyword?)                                   ; an organ: the part around it
+(s/def ::core?       boolean?)
+(s/def ::skin?       boolean?)
+(s/def ::top?        boolean?)
 (s/def ::parts       (s/map-of keyword? ::part-entry))
 (s/def ::body-entry  (s/keys :req-un [::parts]))
 (s/def ::pain-per-sev  (s/and number? #(not (neg? (double %)))))
 (s/def ::bleed-per-day (s/and number? #(not (neg? (double %)))))
+(s/def ::on-skin       keyword?)
+(s/def ::overkill      (s/tuple number? number?))
 (s/def ::hediff-entry  (s/keys :req-un [::label]
-                               :opt-un [::pain-per-sev ::bleed-per-day]))
+                               :opt-un [::pain-per-sev ::bleed-per-day ::on-skin ::overkill]))
 
 ;; --- letters: stored event notifications (sim.letters) ---
 (s/def ::body     string?)

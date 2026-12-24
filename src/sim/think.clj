@@ -414,7 +414,7 @@
   "The wounded stay in bed until they have healed, where it goes twice as fast. Only in a
    real bed, and only while nobody else needs care."
   [world pawn ctx]
-  (when (and (seq (:health pawn)) (not (rest/others-need-care? world pawn)))
+  (when (and (health/wounded? pawn) (not (rest/others-need-care? world pawn)))
     (when-let [bed (nearest-bed world pawn ctx)]
       (job/lie-up (:id bed)))))
 

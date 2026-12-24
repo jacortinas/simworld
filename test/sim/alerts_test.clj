@@ -69,6 +69,12 @@
     (is (= (:id (first (entity/pawns w))) (:pawn-id a)))
     (is (re-find #"Ana" (:label a)))))
 
+(deftest nobody-needs-to-hear-of-the-downed-who-are-in-bed
+  (let [lying (fn [fields] (with-entities [(pawn "Ana" (merge {:health [crippling]} fields)) (food 40)]))]
+    (is (nil? (alert-by (lying {:job {:type :downed :bed-id 9}}) :pawn-downed)))
+    (is (nil? (alert-by (lying {:carried-by 9}) :pawn-downed)) "or on the way there")
+    (is (some? (alert-by (lying {:job {:type :downed}}) :pawn-downed)) "on the ground they do")))
+
 (deftest two-downed-pawns-aggregate-with-the-lower-id
   (let [w   (with-entities [(pawn "Ana" {:health [crippling]})
                             (pawn "Bo"  {:health [crippling]})

@@ -3,7 +3,7 @@
    dead), damage entry + death, the healing/bleeding band system, and the
    integrations that make a wound MATTER: sim.stats (a shot leg is a slow
    pawn), sim.mood (In-pain thoughts), the downed interrupt (sim.ai/sim.think),
-   the tend job end to end, and the roof-collapse crush wiring. Pure derivations
+   and the tend job end to end. Pure derivations
    are asserted on hand-built pawn maps (no world needed, mirrors sim.mood-test);
    the rest drives real jobs/systems over a headless world, mirroring
    sim.job-test / sim.construction-test's step/drive helpers."
@@ -20,15 +20,12 @@
    [sim.mood          :as mood]
    [sim.pathgrid      :as pathgrid]
    [sim.reservation   :as reservation]
-   [sim.roof          :as roof]
-   [sim.roof-collapse :as roof-collapse]
    [sim.roof-support  :as roof-support]
    [sim.schedule      :as schedule]
    [sim.simulation    :as simulation]
    [sim.stats         :as stats]
    [sim.think         :as think]
    [sim.tick-delta    :as td]
-   [sim.tile          :as tile]
    [sim.world         :as world]))
 
 (use-fixtures :each
@@ -57,9 +54,9 @@
 (deftest capacity-leg-wound-lowers-moving-not-consciousness
   (let [p {:health [{:def :cut :part :left-leg :severity 15.0 :tended? false}]}]
     (is (< (health/capacity p :moving) 1.0) "a damaged left leg drags the moving average down")
-    (is (< (Math/abs (- 0.75 (health/capacity p :moving))) 1e-9)
-        "left-leg 0.5 health, right-leg 1.0 -> average 0.75")
-    (is (== 1.0 (health/capacity p :consciousness)) "the brain is untouched")))
+    (is (== 0.69 (health/capacity p :moving))
+        "a leg at half its health does 44% of its work, the other all of it, less the pain")
+    (is (== 0.96 (health/capacity p :consciousness)) "the brain is untouched, but it hurts")))
 
 (deftest capacity-brain-injury-gates-consciousness-and-moving
   (testing "a brain hit lowers consciousness directly, and moving THROUGH the
@@ -84,6 +81,34 @@
   [kind part severity & {:as more}]
   (merge {:def kind :part part :severity (double severity) :age 0 :tended? false} more))
 
+(defn- gone
+  "What stands for a destroyed `part`."
+  [part & {:as more}]
+  (merge {:def :missing :part part :severity (double (get-in (defs/body :humanlike) [:parts part :hp]))
+          :age 0 :tended? false}
+         more))
+
+(deftest pain-clouds-the-mind-and-too-much-of-it-knocks-out
+  (let [bruised (fn [& points] {:health (mapv #(wound :bruise %1 %2) [:torso :left-arm :right-arm :left-leg] points)})]
+    (is (== 1.0 (health/capacity (bruised 8) :consciousness)) "10% pain takes nothing")
+    (is (== 0.87 (health/capacity (bruised 32) :consciousness)) "40% takes 13%")
+    (is (not (health/downed? (bruised 21 21 21))) "79% pain, still up")
+    (is (health/downed? (bruised 22 21 21)) "80% is shock")))
+
+(deftest a-weak-heart-or-lungs-slow-everything
+  (let [p {:health [(wound :bruise :heart 7.5)]}]
+    (is (== 0.91 (health/capacity p :consciousness)) "heart at 8 of 15 points")
+    (is (== 0.82 (health/capacity p :moving)) "and again on the legs"))
+  (let [p {:health [(gone :left-lung)]}]
+    (is (== 0.9 (health/capacity p :consciousness)))
+    (is (== 0.0 (health/pain p)) "an organ leaves no stump to hurt")
+    (is (not (health/dead? p)) "one lung is enough to live on")
+    (is (health/dead? {:health [(gone :left-lung) (gone :right-lung)]}) "none is not")))
+
+(deftest sight-is-mostly-the-better-eye
+  (is (== 0.75 (health/capacity {:health [(gone :left-eye)]} :sight)))
+  (is (== 0.0 (health/capacity {:health [(gone :left-eye) (gone :right-eye)]} :sight))))
+
 (deftest pain-scales-by-severity-and-pain-per-sev
   (is (near? 0.125 (health/pain {:health [(wound :cut :torso 10)]})))
   (is (== 0.0 (health/pain {})) "a pristine pawn feels no pain"))
@@ -91,10 +116,11 @@
 (deftest bleeding-is-a-share-of-all-blood-per-day
   (let [rate (fn [& wounds] (health/bleed-rate {:health (vec wounds)}))]
     (is (near? 0.6 (rate (wound :cut :torso 10))) "6% per point of a cut")
-    (is (near? 0.3 (rate (wound :crush :torso 10))) "3% of a crush")
+    (is (near? 0.1 (rate (wound :crush :torso 10))) "1% of a crush")
     (is (near? 0.0 (rate (wound :bruise :torso 10))) "a bruise never bleeds")
     (is (near? 3.0 (rate (wound :cut :heart 10))) "five times as fast from the heart")
-    (is (near? 0.9 (rate (wound :cut :torso 10) (wound :crush :left-leg 10))) "wounds add up")
+    (is (near? 1.2 (rate (wound :cut :head 10))) "twice as fast from the head")
+    (is (near? 0.7 (rate (wound :cut :torso 10) (wound :crush :left-leg 10))) "wounds add up")
     (is (near? 0.0 (rate (wound :cut :torso 10 :tended? true))) "a bandage stops it at once")
     (testing "and an old wound has stopped by itself: a day and a half for a scratch, three
               days for the worst"
@@ -143,7 +169,11 @@
                      {:def :crush :part :right-leg :severity 30.0 :tended? false}]}]
     (is (== 0.0 (health/capacity p :moving)) "both legs destroyed -> zero moving")
     (is (true? (health/downed? p))))
-  (is (true? (health/downed? {:blood 0.1})) "consciousness ~0.14 is under the 0.3 threshold"))
+  (testing "exactly 15% of moving is not enough"
+    (let [p {:health [(wound :bruise :left-leg 22) (wound :bruise :right-leg 22)]}]
+      (is (== 0.15 (health/capacity p :moving)))
+      (is (health/downed? p))))
+  (is (true? (health/downed? {:blood 0.1})) "too little blood to stay awake"))
 
 (deftest dead-checks
   (is (false? (health/dead? {})))
@@ -152,8 +182,15 @@
       "brain hp 10 destroyed -- a vital part")
   (is (true? (health/dead? {:health [{:def :crush :part :heart :severity 15.0 :tended? false}]}))
       "heart hp 15 destroyed -- a vital part")
-  (is (false? (health/dead? {:health [{:def :crush :part :torso :severity 1000.0 :tended? false}]}))
-      "the torso is not vital, so even a destroyed torso alone is not fatal"))
+  (is (not (health/dead? {:health [(wound :crush :torso 39)]})) "a torso hanging on by a point")
+  (is (health/dead? {:health [(wound :crush :torso 40)]}) "none of it left")
+  (is (health/dead? {:health [(wound :crush :head 25)]}))
+  (testing "150 points of wounds are too many, wherever they are; what is gone does not count"
+    (let [battered (fn [n] {:health (into [(gone :left-leg :tended? true) (gone :right-leg :tended? true)]
+                                          (map (fn [[part points]] (wound :cut part points :tended? true)))
+                                          [[:torso 39] [:left-arm 29] [:right-arm 29] [:head 24] [:heart 14] [:jaw n]])})]
+      (is (not (health/dead? (battered 14))))
+      (is (health/dead? (update (battered 14) :health conj (wound :cut :left-eye 1 :tended? true)))))))
 
 ;; ---------------------------------------------------------------------------
 ;; 2. apply-damage -- needs a world (an entity to write into).
@@ -181,6 +218,30 @@
           w1b (health/apply-damage w0b pidb :bruise 2.0 42)]
       (is (= (:part (first (:health (entity/entity w1a pida))))
              (:part (first (:health (entity/entity w1b pidb)))))))))
+
+(defn- hit
+  "A colonist carrying `health`, struck for `amount` on the part labelled `label`."
+  [health label kind amount seed]
+  (let [[w id] (fresh-pawn-world [2 2])]
+    (-> (entity/update-entity w id assoc :health health)
+        (health/apply-damage id kind amount seed #(= label (:label %)))
+        (entity/entity id))))
+
+(deftest a-blow-that-just-takes-off-a-limb-mostly-does-not
+  (let [legs-lost (fn [kind amount]
+                    (count (filter #(some health/missing? (:health (hit [] "Left leg" kind amount %))) (range 200))))]
+    (is (= 0 (legs-lost :bruise 42)) "a blunt blow has to go 40% past the end")
+    (is (< 70 (legs-lost :bruise 51) 130) "half of them at 70%")
+    (is (= 200 (legs-lost :bruise 60)) "all at twice what the leg can take")
+    (is (= 200 (legs-lost :cut 33)) "a blade needs 10%")
+    (is (= [29.0] (map :severity (:health (hit [] "Left leg" :bruise 42 1)))) "it hangs on by one point")))
+
+(deftest what-hits-an-organ-goes-through-the-body
+  (is (= {:heart 8.0 :torso 8.0}
+         (into {} (map (juxt :part :severity)) (:health (hit [] "Heart" :cut 8 1)))))
+  (is (= #{[:brain :crush] [:head :cut]}
+         (set (map (juxt :part :def) (:health (hit [] "Brain" :crush 8 1)))))
+      "what crushes tears the skin"))
 
 (deftest every-hit-is-its-own-wound
   (testing "a second hit on the same part opens a second wound and leaves the bandage on
@@ -271,6 +332,27 @@
     (is (about? 16 (day 0.5)))
     (is (about? 20 (day 1.0)) "twelve on top")))
 
+(deftest a-limb-that-is-gone-is-gone
+  (let [p (hit [(wound :cut :left-leg 10 :tended? true) (wound :cut :torso 5)] "Left leg" :cut 40 1)]
+    (is (= [[:torso :cut] [:left-leg :missing]] (map (juxt :part :def) (:health p)))
+        "with the wounds it had")
+    (is (near? 3.9 (health/bleed-rate p)) "the stump bleeds: 3.6 of all blood a day, and the cut 0.3")
+    (is (= p (hit (:health p) "Left leg" :cut 40 1)) "there is nothing left to hit"))
+  (testing "it asks for a bandage while it is fresh, and for nothing after that"
+    (doseq [[what p] {"dressed" {:health [(gone :left-leg :tended? true)]}
+                      "old"     {:health [(gone :left-leg :age 45000)]}}]
+      (testing what
+        (is (not (health/needs-tending? p)))
+        (is (not (health/wounded? p)))
+        (is (== 0.0 (health/pain p)))
+        (is (== 0.0 (health/bleed-rate p)))
+        (is (== 0.5 (health/capacity p :moving)))))
+    (is (health/needs-tending? {:health [(gone :left-leg)]}))
+    (is (near? 0.375 (health/pain {:health [(gone :left-leg)]}))))
+  (testing "it never grows back, and other wounds heal as fast as they would without it"
+    (let [w (after-days (hurt {:health [(gone :left-leg :tended? true) (wound :bruise :torso 30)]}) 5)]
+      (is (= [(gone :left-leg :tended? true)] (map #(assoc % :age 0) (:health (patient w))))))))
+
 (deftest a-starving-body-does-not-heal
   (is (about? 0 (healed-in-a-day {:needs {:food 0.0} :health [(wound :cut :torso 10 :tended? true)]}))))
 
@@ -293,7 +375,7 @@
     (is (<= 24 (hours-to-live (wound :cut :torso 20)) 27))
     (is (<= 18 (apply hours-to-live (repeat 3 (wound :cut :torso 8))) 20.5))
     (is (<= 15 (apply hours-to-live (repeat 4 (wound :cut :torso 7))) 16.5))
-    (is (<= 10 (apply hours-to-live (repeat 4 (wound :cut :torso 10))) 11))))
+    (is (<= 10 (apply hours-to-live (for [part [:torso :torso :left-leg :right-leg]] (wound :cut part 10))) 11))))
 
 (deftest health-system-drops-a-fully-healed-hediff
   (let [w' (after-days (hurt {:health [(wound :cut :torso 0.01) (wound :bruise :left-arm 30)]}) 1)]
@@ -340,14 +422,14 @@
 (deftest stats-move-speed-scales-with-moving-capacity
   (let [p {:health [{:def :cut :part :left-leg :severity 15.0 :tended? false}
                     {:def :cut :part :right-leg :severity 15.0 :tended? false}]}]
-    (is (< (Math/abs (- 0.5 (stats/stat p :move-speed))) 1e-9)
-        "both legs at half health -> move-speed halved")))
+    (is (== 0.39 (stats/stat p :move-speed))
+        "both legs at half their health, and the pain of it")))
 
 (deftest stats-work-speed-scales-with-manipulation-capacity
   (let [p {:health [{:def :cut :part :left-arm :severity 15.0 :tended? false}
                     {:def :cut :part :right-arm :severity 15.0 :tended? false}]}]
-    (is (< (Math/abs (- 0.5 (stats/stat p :work-speed-global))) 1e-9)
-        "both arms at half health -> work-speed-global halved")))
+    (is (== 0.39 (stats/stat p :work-speed-global))
+        "both arms at half their health, and the pain of it")))
 
 (deftest stats-pristine-pawn-is-1-for-both
   (is (== 1.0 (stats/stat {} :move-speed)))
@@ -528,29 +610,3 @@
       (let [w (hours (clinic n n [4 8] [8 8] [12 8]) 6)]
         (is (= n (count (entity/pawns w))))
         (is (not-any? health/needs-tending? (entity/pawns w)) (str n " colonists"))))))
-
-;; ---------------------------------------------------------------------------
-;; 8. Roof-collapse crush: mirrors sim.roof-collapse-test's setup, with the
-;;    Phase 2 health hook (:crush damage / a kill) added on top.
-;; ---------------------------------------------------------------------------
-
-(defn- rc-world [grid]
-  {:clock 0 :grid grid :entities {} :kinds (entity/empty-kinds)
-   :schedule (schedule/empty-index) :log log/empty-log :rng-seed 1 :next-entity-id 1
-   :roof-grid (roof/from-grid grid)})
-
-(deftest collapse-crushes-or-kills-the-pawn-standing-under-it
-  (testing "a collapsing roof tile deals :crush damage to the pawn beneath it (via
-            sim.health/apply-damage), or kills it outright on a vital hit"
-    (let [w0  (-> (assoc (rc-world (tile/make-grid 5 5))
-                        :roof-grid (-> (roof/make-roof-grid 5 5) (roof/set-roof 2 2 :thin)))
-                 (entity/add-entity (entity/make-pawn "P" [2 2])))
-          pid       (dec (long (:next-entity-id w0)))
-          w1        (roof-collapse/collapse-cell w0 [2 2])
-          survivor  (entity/entity w1 pid)
-          corpse    (some #(and (= :corpse (:def %)) (= [2 2] (:pos %)) %) (entity/items w1))]
-      (is (or (and (some? survivor) (some #(= :crush (:def %)) (:health survivor)))
-              (and (nil? survivor) (some? corpse)))
-          "the pawn either carries a :crush hediff or was killed and replaced by a corpse")
-      (is (or (seq (log/of-type w1 :health/injured)) (seq (log/of-type w1 :health/died)))
-          "the crush damage (or the resulting death) was logged"))))

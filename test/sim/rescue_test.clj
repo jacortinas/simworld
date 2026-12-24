@@ -4,6 +4,7 @@
    share: one helping out of a stack, eaten over the time a meal takes."
   (:require
    [clojure.test    :refer [deftest is testing]]
+   [sim.alerts      :as alerts]
    [sim.calendar    :as calendar]
    [sim.entity      :as entity]
    [sim.health      :as health]
@@ -19,7 +20,7 @@
 (def ^:private no-legs
   "Bandaged, so in no danger, but it will be days before these carry anybody."
   (vec (for [leg [:left-leg :right-leg]]
-         {:def :cut :part leg :severity 36.0 :age 0 :tended? true :tend-quality 0.5})))
+         {:def :cut :part leg :severity 29.0 :age 0 :tended? true :tend-quality 0.5})))
 
 (def ^:private open-wound {:def :cut :part :torso :severity 8.0 :age 0 :tended? false})
 
@@ -216,6 +217,27 @@
   (testing "where nobody does Doctor work, they stay down"
     (let [w (ward [{:health no-legs} {:work-priorities {:doctor 0}}] [10 8])]
       (is (nil? (until w #(not (health/downed? (person % 0))) (* 2 calendar/ticks-per-day)))))))
+
+(deftest somebody-without-legs-lives-on-in-bed
+  (testing "they never walk again, and the colony looks after them without fussing"
+    (let [stumps (vec (for [leg [:left-leg :right-leg]]
+                        {:def :missing :part leg :severity 30.0 :age 0 :tended? false}))
+          w      (-> (ward [{:health stumps} {}] [10 8] [13 8])
+                     (assoc :storyteller {:def :none})
+                     (entity/add-entity (entity/make-item :food [15 11] 60)))
+          days   (partition 24 (take (* 6 24) (iterate #(hours % 1) (hours w 1))))]
+      (doseq [day days
+              :let [w (last day), p (person w 0)]]
+        (is (= "P0" (:name p)) "alive")
+        (is (= [10 8] (:pos p)))
+        (is (= #{:missing} (set (map :def (:health p)))))
+        (is (empty? (filter #{:pawn-downed :needs-tending} (map :id (alerts/alerts w)))))
+        (is (< 0.7 (apply max (map #(food (person % 0)) day))) "fed every day")))))
+
+(deftest somebody-with-one-leg-gets-up-again
+  (let [stump {:def :missing :part :left-leg :severity 30.0 :age 0 :tended? true}
+        w     (hours (ward [{:health [stump]} {}] [10 8]) 2)]
+    (is (not (health/lying? (person w 0))))))
 
 ;; ---------------------------------------------------------------------------
 ;; The meal.
