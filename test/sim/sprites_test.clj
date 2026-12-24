@@ -23,7 +23,9 @@
 
 (deftest every-reference-in-content-resolves
   (doseq [k (defs/ids :terrain)
-          id (cons (:graphic (defs/terrain k)) (get-in (defs/terrain k) [:clutter :graphics]))]
+          ;; rock has no image: sim.render.rock shapes it from the map
+          id (concat (when-not (:opaque? (defs/terrain k)) [(:graphic (defs/terrain k))])
+                     (get-in (defs/terrain k) [:clutter :graphics]))]
     (is (some? (defs/graphic id)) (str "terrain " k " -> " id)))
   (doseq [k (defs/ids :thing) :when (not (#{:colonist :corpse} k))]   ; drawn from their look
     (is (some? (defs/graphic (:graphic (defs/thing k)))) (str "thing " k))))

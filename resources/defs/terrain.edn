@@ -11,8 +11,8 @@
 ;; reads as living growth (lush vs dry patches) rather than merely lighter vs
 ;; darker ground. :blend-priority (long) drives edge blending: where two terrains
 ;; meet, the HIGHER-priority one paints a soft fringe over the lower, erasing the
-;; hard seam. ABSENT means "never blends, never receives", so rock faces and built
-;; walls stay crisp (which also keeps the fog silhouette clean).
+;; hard seam. ABSENT means "never blends, never receives", so built walls stay
+;; crisp. Rock is drawn over the ground beside it (sim.render.rock).
 ;; Retune any of it and (reload-defs!), which also re-bakes the terrain texture.
 ;; :clutter scatters tiny decals over the ground: :density is the EXPECTED number
 ;; per cell (a per-cell roll yields 0, 1 or 2), :graphics is the pool drawn from
@@ -36,7 +36,7 @@
  ;; until mining exposes it. Distinct from :passable? false (a player :wall is
  ;; impassable but NOT opaque). These are read at job time (sim.job :mine), like a
  ;; thing-def's :cost/:work-to-build.
- :stone  {:char \# :move-cost 1.0  :passable? false :opaque? true :color [0.42 0.40 0.40] :graphic :stone
+ :stone  {:char \# :move-cost 1.0  :passable? false :opaque? true :color [0.42 0.40 0.40]
           :mine-work 100 :yield {:stone 10} :mine-floor :gravel}
  :water  {:char \~ :move-cost 2.5  :passable? true  :color [0.25 0.43 0.56] :graphic :water
           :blend-priority 0}

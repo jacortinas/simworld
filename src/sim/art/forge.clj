@@ -8,7 +8,8 @@
 
    An image is a grid of equal cells, laid out left to right, top to bottom; the
    graphic def says how a cell is chosen. Colonists are not here: their combinations
-   are endless, so sim.render.people composes them while the game runs."
+   are endless, so sim.render.people composes them while the game runs. Nor is mountain
+   rock, whose outline follows the map (sim.render.rock)."
   (:require
    [clojure.java.io :as io]
    [clojure.string  :as str]
@@ -34,7 +35,6 @@
     :ground-edge   {:draw t/edge!   :grid [4 4] :fills? true}
     :ground-corner {:draw t/corner! :grid [4 4] :fills? true}
     :ground-fillet {:draw t/fillet! :grid [4 4] :fills? true}
-    :rock-face  {:draw t/rock!       :grid [4 4] :fills? true}
     :wall-stone {:draw t/stone-wall! :grid [4 4] :fills? true}
     :wall-wood  {:draw t/wood-wall!  :grid [4 4] :fills? true}
     :door       {:draw t/door!      :fills? true}

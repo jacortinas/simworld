@@ -92,11 +92,13 @@
 (deftest blend-edges-is-empty-without-a-priority-difference
   (testing "uniform field, no seam"
     (is (= [] (ground/blend-edges (grid-of :grass) 1 1))))
-  (testing "stone has NO :blend-priority, so it neither receives nor paints"
-    (is (= [] (ground/blend-edges (grid-of :stone [1 0 :grass]) 1 1))
-        "stone receives nothing")
-    (is (= [] (ground/blend-edges (grid-of :grass [1 0 :stone]) 1 1))
-        "and nothing receives from stone"))
+  (testing "rock stands on the ground beside it, so the two have no edge"
+    (is (= :grass (ground/surface (grid-of :stone [1 0 :grass]) 1 1)))
+    (is (= [] (ground/blend-edges (grid-of :stone [1 0 :grass]) 1 1)))
+    (is (= [] (ground/blend-edges (grid-of :grass [1 0 :stone]) 1 1))))
+  (testing "buried rock, and off the map"
+    (is (= :stone (ground/surface (grid-of :stone) 1 1)))
+    (is (nil? (ground/surface (grid-of :stone) -1 1))))
   (testing "the same holds for built walls, which keep a crisp silhouette"
     (is (= [] (ground/blend-edges (grid-of :wall [1 0 :grass]) 1 1)))
     (is (= [] (ground/blend-edges (grid-of :grass [1 0 :wall]) 1 1)))))

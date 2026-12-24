@@ -2,7 +2,7 @@
   "Every world object and icon, as drawing functions over sim.art.ink. Each takes
    [g i]: a Graphics2D whose origin is the cell's top-left, and the cell's index.
    What an index MEANS is the graphic def's :pick (sim.render.graphic/cell-index):
-   a seed for trees and ground, a neighbour mask for walls and rock, a stack-size
+   a seed for trees and ground, a neighbour mask for walls, a stack-size
    step for items, a moment for fire.
 
    Units are 128 per tile, y down. All randomness is seeded by the index."
@@ -92,42 +92,6 @@
                               (line! g (p "M%.1f %.1f Q%.1f %.1f %.1f %.1f" x yy (+ x 18) (- yy 3) (+ x 38) yy) (dark timber 0.24) 2)))))
                       (doseq [y [16 48 80 112] x [8 120]] (fill! g (oval x y 2.6 2.6) (dark timber 0.55)))))))))
 
-(def ^:private rock-rgb [112 107 108])
-
-(defn rock!
-  "Living mountain rock. Joined like a wall but rough: boulders pressed together, a
-   broken edge where the mountain ends. The corners outside the edge are rubble."
-  [g i]
-  (let [r    (rnd 13 i)
-        in   (fn [side] (if (open? i side) 9.0 -12.0))
-        [l t rr b] [(in :w) (in :n) (- 128.0 (double (in :e))) (- 128.0 (double (in :s)))]
-        w    (fn [v] (+ (double v) (between r -4 4)))
-        ;; the wobble runs only along open sides, so joined ones meet exactly
-        body (poly [[(+ l 10) (w t)] [(w 40) (w t)] [(w 84) (w t)] [(- rr 12) (w t)]
-                    [(w rr) (+ t 12)] [(w rr) (w 44)] [(w rr) (w 88)] [(w rr) (- b 12)]
-                    [(- rr 10) (w b)] [(w 86) (w b)] [(w 42) (w b)] [(+ l 12) (w b)]
-                    [(w l) (- b 10)] [(w l) (w 86)] [(w l) (w 42)] [(w l) (+ t 10)]])
-        body (cond-> body ; close the notches on joined sides
-               (not (open? i :n)) (plus (box (max 0 l) -2 (- (min 128 rr) (max 0 l)) 26))
-               (not (open? i :s)) (plus (box (max 0 l) 102 (- (min 128 rr) (max 0 l)) 28))
-               (not (open? i :w)) (plus (box -2 (max 0 t) 26 (- (min 128 b) (max 0 t))))
-               (not (open? i :e)) (plus (box 102 (max 0 t) 28 (- (min 128 b) (max 0 t)))))]
-    (fill! g (box 0 0 128 128) [92 88 86])
-    (part! g body rock-rgb {:line 5 :depth 9 :dark 0.34})
-    (clipped g body
-             (fn []
-               (dotimes [_ 4]
-                 (let [x (between r 26 102) y (between r 22 (if (open? i :s) 66 102)) s (between r 22 38)
-                       slab (poly (for [k (range 6)] (pt x y (* s (between r 0.75 1.1)) (+ (* 60 (long k)) (between r -14 14)))))]
-                   (fill! g slab (light rock-rgb (between r 0.03 0.09)))
-                   (fill! g (minus slab (ink/moved slab -5 -5)) (dark rock-rgb 0.16))))
-               (when (open? i :s)
-                 (fill! g (box -4 82 136 50) (dark rock-rgb 0.44))
-                 (line! g "M-4 82 L132 82" (light rock-rgb 0.22) 4)
-                 (dotimes [k 3]
-                   (let [x (+ 22 (* 40 k) (between r -9 9))]
-                     (line! g (p "M%.1f 86 L%.1f 104 L%.1f 126" x (+ x (between r -7 7)) (+ x (between r -5 5))) (dark rock-rgb 0.62) 3))))))))
-
 ;; --- ground: sparse marks over the terrain's own color ----------------------
 
 (defn grass! [g i]
@@ -158,8 +122,7 @@
         (line! g (p "M%.1f %.1f Q%.1f %.1f %.1f %.1f Q%.1f %.1f %.1f %.1f" x y (+ x (* 0.25 w)) (- y 5) (+ x (* 0.5 w)) y
                     (+ x (* 0.75 w)) (+ y 5) (+ x w) y)
                (if (.nextBoolean r) [186 214 226] [38 78 122]) 3.0 0.34)))))
-;; Edge masks: white, tinted when drawn. One terrain creeping over the next, or fog
-;; over rock. Every edge starts and ends at the same depth, so neighbouring cells meet.
+;; Edge masks: white, tinted when drawn. One terrain creeping over the next. Every edge starts and ends at the same depth, so neighbouring cells meet.
 (def ^:private ^:const creep 40.0)
 
 (defn- wobble "Noise over t 0..1 that is 0 at both ends." [^Random r]

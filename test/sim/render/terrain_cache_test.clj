@@ -6,6 +6,7 @@
    [clojure.test             :refer [deftest is testing]]
    [sim.fog                  :as fog]
    [sim.render.ground        :as ground]
+   [sim.render.rock          :as rock]
    [sim.render.terrain-cache :as cache]
    [sim.render.walls         :as walls]
    [sim.tile                 :as tile]))
@@ -25,7 +26,7 @@
    (ground/clutter-at 7 grid x y)
    (walls/ground-links grid x y)
    (fog/fogged? grid x y)
-   (ground/incoming (fn [nx ny] (when (fog/fogged? grid nx ny) true)) x y)])
+   (when (rock/shows? grid x y) (vec (rock/cell-pixels grid 7 x y 8)))])
 
 (deftest dirty-rects-cover-every-cell-that-looks-different
   (let [g (rock-grid)]

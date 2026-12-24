@@ -59,11 +59,14 @@ namespaces (the directory rename happened early, never use `colony.*`).
   clicks hit the right tile. Dual `OrthographicCamera`, world cam pans/zooms,
   fixed UI cam for the HUD.
 - **Art is code and data, never a hand-edited PNG** (`art` skill: style, kit, loop).
-  Shapes are vectors shaded by ONE rule (`sim.art.ink/part!`). Two paths:
+  Shapes are vectors shaded by ONE rule (`sim.art.ink/part!`). Three paths:
   (a) OBJECTS: `sim.art.things` draws, `sim.art.forge` builds `graphics/*.png`
   (committed; a test fails when they are stale). A graphic def's `:grid` + `:pick`
   chooses the cell: `:seed` by position, `:links` by joined neighbours
   (`sim.render.walls`), `:stack` by count, `:time` for animation.
+  (c) MOUNTAINS: `sim.render.rock` computes rock pixels from the map itself (blur
+  the rock cells, cut at a threshold), so staircases of cells become slopes and no
+  stretch repeats. Baked with the ground; `ground/surface` paints open ground under it.
   (b) COLONISTS: `sim.look` rolls a look (a map of `looks.edn` ids, STORED on the
   pawn as `:look`, seeded from identity and never from the pawngen stream);
   `sim.art.person` composes it; `sim.render.people` caches it in atlas pages at a
@@ -137,7 +140,8 @@ namespaces (the directory rename happened early, never use `colony.*`).
   `:opaque? true` in `terrain.edn`) hides its buried interior: `sim.fog/fogged?` is
   true for an opaque cell with NO open 8-neighbor, so the exposed rock FACE stays
   visible and the interior reads as solid black (`render.layers.fog`, drawn just
-  above terrain, culled to the same visible bounds). It is a PURE function of the
+  above the rock, whose pixels carry the dark on raggedly over the face). It is a
+  PURE function of the
   grid (no stored fog, no flood fill): mining a face to open floor reveals the next
   layer on the very next frame, because `tile/set-tile` returns a fresh grid.
   Mining is permissive (you may paint a dig plan over fog); the give-mine
@@ -879,7 +883,9 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/graphic.clj`: PURE: `cell-index`, `cell-seed`, `links`, `draw-rect`,
   `facing-for`
 - `src/sim/render/{people,walls}.clj`: composed colonists (atlas pages; `tidy!` frees
-  textures BEFORE any batch begins); what a wall or rock cell joins to
+  textures BEFORE any batch begins); what a wall cell joins to
+- `src/sim/render/rock.clj` + `layers/rock.clj`: PURE mountain pixels (outline, front
+  face, slabs, fog edge) as a function of map position; the layer uploads them, bake only
 - `src/sim/look.clj` + `resources/defs/looks.edn`: what a colonist looks like
 - `src/sim/art/{ink,person,things,forge}.clj`: the drawing side, Java2D, no GL
 - `src/sim/render/terrain_cache.clj`: the FBO terrain cache: `ensure!` (alloc/
