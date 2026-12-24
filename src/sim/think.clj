@@ -177,10 +177,38 @@
                      c)))
          distinct)))
 
+(def ^:const ^:private round-radius
+  "How far from the first site a delivery looks for others to serve."
+  8)
+
+(defn- delivery-round
+  "The stops of one delivery of `item`: the wanting site nearest to it that this pawn can
+   reach, then the others around that one, each with its share, until the load is used up.
+   `sites` are [blueprint units-wanted]. Nil when none can be reached: a load for such a
+   site would be put down and picked up again forever."
+  [world pawn ctx item sites]
+  (let [there  (assoc pawn :pos (:pos item))              ; they come from the stack
+        stand  (fn [[b _]] (nearest-stand world there ctx (adjacent-stand-cells world b)))
+        by     (fn [pos] (fn [[b _]] [(manhattan pos (:pos b)) (:id b)]))
+        [b _]  (first (filter stand (sort-by (by (:pos item)) sites)))]
+    (when b
+      (loop [left  (min (long (:count item 1)) (job/carry-limit pawn item))
+             stops []
+             [[b' units :as site] & more]
+             (->> sites
+                  (filter (fn [[b' _]] (<= (manhattan (:pos b) (:pos b')) (long round-radius))))
+                  (sort-by (by (:pos b))))]
+        (if (or (nil? site) (zero? left))
+          stops
+          (if-let [cell (stand site)]
+            (let [n (min left (long units))]
+              (recur (- left n) (conj stops {:id (:id b') :count n :stand cell}) more))
+            (recur left stops more)))))))
+
 (defn- give-deliver
   "The nearest stack of a material that some blueprint still wants, beyond what is already
-   on its way, for the wanting site nearest to that stack. In RimWorld terms this is the
-   Construction WorkType's haul-to-blueprint WorkGiver."
+   on its way, brought to the sites that want it (see delivery-round). In RimWorld terms
+   this is the Construction and the Hauling WorkType's haul-to-blueprint WorkGiver."
   [world pawn ctx]
   (let [{:keys [claims deliveries]} ctx
         pos   (:pos pawn)
@@ -204,15 +232,8 @@
            (map #(first (sort-by near %)))            ; the nearest stack of each material
            (sort-by near)
            (some (fn [item]
-                   ;; only a site this pawn can reach: a load for any other would be put
-                   ;; down and picked up again forever
-                   (some (fn [[b units]]
-                           (when-let [stand (nearest-stand world pawn ctx (adjacent-stand-cells world b))]
-                             (job/deliver item [{:id    (:id b)
-                                                 :count (min (long units) (job/carry-limit pawn item))
-                                                 :stand stand}])))
-                         (sort-by (fn [[b _]] [(manhattan (:pos item) (:pos b)) (:id b)])
-                                  (wants (:material item))))))))))
+                   (some->> (delivery-round world pawn ctx item (wants (:material item)))
+                            (job/deliver item))))))))
 
 (defn- give-construct
   "Among READY blueprints (material bill fully delivered) this pawn can reserve,
@@ -646,24 +667,25 @@
    WITHIN a priority level. Each work type is a group of givers tried top-to-bottom
    (RimWorld's WorkType -> WorkGivers). Add a work type here (then add its giver):
    Grow/Cook slot in unchanged. All of it takes hands but what is marked :handless?.
-   The first three are RimWorld's, in its order: be treated,
-   treat others, then stay in bed until healed, all before building. Research sits above
-   hauling, which never runs out: the bench seats one, so it costs the haulers one pair
-   of hands and only while the player has chosen something to learn."
+   The order is RimWorld's, between the types and within them. First be treated,
+   treat others, then stay in bed until healed, all before building. Haulers bring
+   material to building sites too, once nothing is left lying about. Research is what is
+   left to do when all else is done, so a colony that wants to learn faster gives somebody
+   a better priority for it."
   [{:id :patient  :label "Patient"  :givers [::patient] :handless? true}
    {:id :doctor   :label "Doctor"   :givers [::tend ::feed ::rescue]}
    {:id :bed-rest :label "Bed rest" :givers [::recover] :handless? true}
-   {:id :build  :label "Build"  :givers [::clear ::construct ::deliver ::roof ::unroof ::deconstruct]}
+   {:id :build  :label "Build"  :givers [::roof ::unroof ::clear ::construct ::deliver ::deconstruct]}
    {:id :mine   :label "Mine"   :givers [::mine]}
    {:id :chop   :label "Chop"   :givers [::chop]}
-   {:id :research :label "Research" :givers [::research]}
-   {:id :haul   :label "Haul"   :givers [::haul ::merge]}])
+   {:id :haul   :label "Haul"   :givers [::haul ::clear ::deliver ::merge]}
+   {:id :research :label "Research" :givers [::research]}])
 
 (def ^:const default-priority 3)   ; 1 = highest .. 4 = lowest; 0 / absent = disabled
 
 (def default-priorities
   "Default per-pawn priorities: every work type enabled at the middle level, so an
-   un-customized pawn reproduces the previous fixed Build-then-Haul order."
+   un-customized pawn works in the order of `work-types`."
   (zipmap (map :id work-types) (repeat default-priority)))
 
 (def priority-cycle

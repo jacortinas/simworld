@@ -205,6 +205,23 @@
       (is (= (:id stone) (:item-id j))      "carries the matching material")
       (is (= [(:id bp)]  (map :id (:sites j))) "targets the blueprint"))))
 
+(deftest one-delivery-serves-the-sites-around-the-first
+  (let [round (fn [units & bps]
+                (let [[w0 pid] (world+pawn {:food 1.0} [0 5])
+                      w (reduce entity/add-entity w0 (cons (entity/make-item :wood [1 5] units) bps))
+                      j (think/deliberate w (entity/entity w pid))]
+                  (for [{:keys [id count stand]} (:sites j)]
+                    [(:pos (entity/entity w id)) count stand])))
+        wall  #(entity/make-blueprint :wood-wall %)]
+    (is (= [[[4 5] 5 [3 5]] [[5 5] 5 [4 4]] [[6 5] 2 [5 4]]]
+           (round 12 (wall [6 5]) (wall [5 5]) (wall [4 5]) (wall [7 5])))
+        "as far as the load goes, nearest first, from beside each and off the others")
+    (is (= [[[4 5] 5 [3 5]]] (round 75 (wall [4 5]) (wall [11 7])))
+        "but not to a site far from the first")
+    (is (= [[[4 5] 3 [3 5]] [[5 5] 5 [4 4]]]
+           (round 75 (assoc (wall [4 5]) :delivered {:wood 2}) (wall [5 5])))
+        "each gets what it still wants")))
+
 (deftest deliver-giver-needs-a-matching-material
   (testing "a wall wants stone; a lone wood item never becomes a delivery"
     (let [[w0 pid] (world+pawn {:food 1.0} [0 0])
@@ -442,6 +459,16 @@
           [w p] (add w0 (assoc (entity/make-pawn "P" [0 0]) :work-priorities {:build 0 :haul 0}))
           j  (think/deliberate w (entity/entity w (:id p)))]
       (is (= :go-to (:type j)) "no enabled work -> wander"))))
+
+(deftest haulers-supply-sites-and-research-comes-last
+  (let [[w0 add] (build-and-haul-world)
+        [w1 p]   (add w0 (assoc (entity/make-pawn "P" [0 0]) :work-priorities {:build 0}))
+        needy    (entity/add-entity w1 (entity/make-blueprint :wood-wall [8 2]))
+        job-type #(:type (think/deliberate % (entity/entity % (:id p))))]
+    (is (= :haul (job-type needy)) "first what lies about")
+    (is (= :deliver (job-type (assoc needy :zones []))) "then building sites")
+    (is (= [:patient :doctor :bed-rest :build :mine :chop :haul :research]
+           (map :id think/work-types)))))
 
 (deftest without-hands-there-is-no-work
   (let [[w0 add] (build-and-haul-world)
