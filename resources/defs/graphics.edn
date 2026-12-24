@@ -48,6 +48,9 @@
  :rock     {:image "graphics/stone.png" :grid [3 1] :pick :stack :steps [2 75]}
  :meal     {:image "graphics/food.png"  :grid [3 1] :pick :stack :steps [2 10]}
  :berries  {:image "graphics/berries.png" :grid [3 1] :pick :stack :steps [11 75]}
+ :rice     {:image "graphics/rice.png"     :grid [3 1] :pick :stack :steps [2 75]}
+ :potatoes {:image "graphics/potatoes.png" :grid [3 1] :pick :stack :steps [2 75]}
+ :corn     {:image "graphics/corn.png"     :grid [3 1] :pick :stack :steps [2 75]}
 
  ;; Ground decals, a quarter tile each, scattered by the terrain :clutter tables.
  ;; :nectar? marks the ones butterflies visit (sim.render.ground/flower?).

@@ -634,6 +634,36 @@
       (berry! g (+ (long x) (between r -2 2)) (+ (long y) (between r -2 2)) 10.5))
     (leaf! g (nth [76 88 78] i) (nth [72 58 40] i) 24 -24 [104 142 74])))
 
+(defn- sack! "An open cloth sack of rice, `k` times its full size." [g x y k]
+  (let [c [208 184 142] k (double k)
+        at (fn [s & xs]                                             ; a path around the middle of the sack
+             (apply p s (map (fn [[a b]] (+ (* k (double a)) (double b))) (partition 2 (interleave xs (cycle [x y]))))))
+        body (at "M%.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f Q%.1f %.1f %.1f %.1f L%.1f %.1f Q%.1f %.1f %.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f Z"
+                 -16 -10, -24 2 -27 12 -29 26, -26 30 -20 27, 20 27, 26 30 29 26, 27 12 24 2 16 -10)]
+    (part! g body c {:line 4 :depth (* 7 k)})
+    (clipped g body #(do (line! g (at "M%.1f %.1f Q%.1f %.1f %.1f %.1f" -34 13 0 20 34 13) [168 82 66] (* 6 k))
+                         (line! g (at "M%.1f %.1f L%.1f %.1f M%.1f %.1f L%.1f %.1f" -9 -6 -12 6 8 -6 11 7) (dark c 0.34) 2.4)))
+    (part! g (at "M%.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f Z" -17 -9 -12 -30 12 -30 17 -9)
+           [248 244 232] {:line 4 :depth (* 5 k)})
+    (doseq [[a b] [[-7 -15] [1 -19] [6 -14]]] (line! g (at "M%.1f %.1f L%.1f %.1f" a b (+ (long a) 3) (- (long b) 1.5)) [168 156 134] 2.4))
+    (part! g (at "M%.1f %.1f Q%.1f %.1f %.1f %.1f Q%.1f %.1f %.1f %.1f Q%.1f %.1f %.1f %.1f Q%.1f %.1f %.1f %.1f Z"
+                 -21 -13, 0 -5 21 -13, 25 -7 19 -4, 0 4 -19 -4, -25 -7 -21 -13) (light c 0.22) {:line 3.6 :depth 3})))
+(defn rice! [g i]
+  (each-of i [[[64 74 1.0]] [[64 50 0.9] [36 90 0.9] [92 91 0.9]]
+              [[64 34 0.78] [43 64 0.78] [85 65 0.78] [27 96 0.78] [64 98 0.78] [101 96 0.78]]]
+           (fn [x y k] (sack! g x y k))))
+
+(defn potatoes! [g i]
+  (each-of i [[[1 64 80 23]] [[2 48 70 16] [3 78 72 16] [4 34 92 16] [5 64 94 17] [6 94 94 16]]
+              [[7 64 34 15] [8 50 50 16] [9 78 52 16] [10 38 70 16] [11 65 72 16] [12 92 70 16]
+               [13 26 94 16] [14 53 96 17] [15 80 95 16] [16 104 96 15]]]
+           (fn [seed x y s] (tuber! g seed x y s))))
+
+(defn corn! "One ear lying down, then ears leaning together." [g i]
+  (each-of i [[[40 90 58 -20]] [[64 80 50 -92] [42 98 50 -112] [84 98 50 -70]]
+              [[42 66 46 -104] [86 66 46 -76] [64 62 48 -90] [29 102 46 -106] [99 102 46 -74] [50 108 48 -97] [78 108 48 -83]]]
+           (fn [x y len deg] (cob! g x y len deg))))
+
 ;; --- decals: 32 x 32 units, drawn at a quarter tile ---------------------------
 
 (defn tuft! [g i]

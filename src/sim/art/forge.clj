@@ -54,6 +54,9 @@
     :stone      {:draw t/stone-chunks!  :grid [3 1]}
     :food       {:draw t/meals!         :grid [3 1]}
     :berries    {:draw t/berries!       :grid [3 1]}
+    :rice       {:draw t/rice!          :grid [3 1]}
+    :potatoes   {:draw t/potatoes!      :grid [3 1]}
+    :corn       {:draw t/corn!          :grid [3 1]}
     :clutter-tuft         {:draw t/tuft!   :grid [4 1] :cell [32 32]}
     :clutter-bloom-white  {:draw (t/bloom! [238 234 222]) :grid [3 1] :cell [32 32]}
     :clutter-bloom-yellow {:draw (t/bloom! [236 200 92])  :grid [3 1] :cell [32 32]}
