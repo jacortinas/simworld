@@ -52,7 +52,7 @@
 
 (deftest world-helpers-read-sim-time
   (testing "keyed to the sim clock, which is why the sky freezes while paused"
-    (is (= (daynight/tint-at 0.0) (daynight/world-tint {:clock 0})))
+    (is (= (daynight/tint-at 0.0) (daynight/world-tint {:clock (calendar/tick-of 1 0)})))
     (is (= (daynight/tint-at 0.5)
-           (daynight/world-tint {:clock (/ calendar/ticks-per-day 2)})))
-    (is (= 1.0 (daynight/world-glow-scale {:clock 0})))))
+           (daynight/world-tint {:clock (calendar/tick-of 0 12)})))
+    (is (= 1.0 (daynight/world-glow-scale {:clock (calendar/tick-of 1 0)})))))
