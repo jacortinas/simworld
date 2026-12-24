@@ -157,6 +157,17 @@
            clojure.lang.ExceptionInfo #"(?i)graphic"
            (defs/load-sources! {:graphic [{:bad bad}]}))))))
 
+(deftest load-rejects-malformed-faction-entry
+  (let [people {:label "Islander" :plural "Islanders" :dress {:hat :hat/beanie} :goods {:wood 1.2}}
+        try-it (fn [people] (:label (get-in (defs/load-sources! {:faction [{:islanders people}]})
+                                            [:faction :islanders])))]
+    (try
+      (is (= "Islander" (try-it people)))
+      (is (thrown? clojure.lang.ExceptionInfo (try-it (dissoc people :label))))
+      (is (thrown? clojure.lang.ExceptionInfo (try-it (assoc people :dress :hat/beanie))))
+      (is (thrown? clojure.lang.ExceptionInfo (try-it (assoc people :goods {:wood 0}))))
+      (finally (defs/load!)))))
+
 (deftest load-rejects-malformed-look-entry
   (doseq [bad [{:rgb [1 2 3]} {:layer :skin :rgb [1 2 300]} {:layer :hair :gender :robot}]]
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"(?i)look"

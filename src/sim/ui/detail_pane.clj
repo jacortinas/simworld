@@ -49,26 +49,27 @@
       (concat (take kept rows) [{:type :note :s (str "+" (- n kept) " more")}]))))
 
 (defn layout
-  "Pure geometry for the pane given the active tab's `rows` and `active-id`. Returns
+  "Pure geometry for the pane given the `tabs` of whoever is selected (sim.detail/tabs), the
+   active one's `rows` and its `active-id`. Returns
    {:pane [x y w h] :tabs [{:id :label :active? :rect}] :rows [{:row :rect}]} in
    UI-cam space (Y-up, origin bottom-left). The pane sits at the bottom left, beside the
    build menu while that is open (`menu?`); tabs sit along its top edge and rows fill it
    from there down. Only :rows depends on `rows`."
-  ([rows active-id] (layout rows active-id false))
-  ([rows active-id menu?]
+  ([tabs rows active-id] (layout tabs rows active-id false))
+  ([tabs rows active-id menu?]
    (let [pane-h (+ tab-h (* row-h max-rows) (* 2 ipad))
          [x y]  (build-menu/pane-corner menu?)
          x      (long x)
          y      (long y)
          top    (+ y pane-h)
-         ntabs  (count (detail/tabs))
+         ntabs  (count tabs)
          tab-w  (long (quot (long pane-w) ntabs))]
      {:pane [x y pane-w pane-h]
       :tabs (map-indexed
              (fn [i t]
                {:id (:id t) :label (:label t) :active? (= (:id t) active-id)
                 :rect [(+ x (* i tab-w)) (- top tab-h) tab-w tab-h]})
-             (detail/tabs))
+             tabs)
       :rows (map-indexed
              (fn [i r]
                {:row r :rect [(+ x ipad)
@@ -85,12 +86,12 @@
          (<= top (double sy) (+ top (double h))))))
 
 (defn hit-tab
-  "Pure: the tab id under screen click (sx,sy), or nil. The tabs are in the same place
-   whatever the pane shows, so it need not be told what that is."
-  ([vh sx sy] (hit-tab vh sx sy false))
-  ([vh sx sy menu?]
+  "Pure: which of `tabs` is under screen click (sx,sy), its id or nil. They are in the same
+   place whichever is open, so it need not be told that."
+  ([tabs vh sx sy] (hit-tab tabs vh sx sy false))
+  ([tabs vh sx sy menu?]
    (some (fn [{:keys [id rect]}] (when (rect-hit? vh rect sx sy) id))
-         (:tabs (layout [] nil menu?)))))
+         (:tabs (layout tabs [] nil menu?)))))
 
 ;; --- GL drawing (untested edge) -------------------------------------------
 
@@ -100,9 +101,9 @@
    the environment cluster use."
   [^SpriteBatch batch ^BitmapFont font ^Texture pixel world]
   (when-let [pawn (selected-pawn world)]
-    (let [active (ui/detail-tab)
+    (let [active (:id (detail/tab world pawn (ui/detail-tab)))
           rows   (detail/rows world pawn active)
-          lay    (layout rows active (ui/architect-open?))]
+          lay    (layout (detail/tabs world pawn) rows active (ui/architect-open?))]
       (panel/draw! batch pixel (:pane lay))
       (doseq [{:keys [label active? rect]} (:tabs lay)]
         (panel/button! batch font pixel rect label (if active? :strong :idle)))
@@ -116,9 +117,10 @@
    behind the panel). Returns true if consumed, nil/false to fall through. No-op
    (falls through) when no pawn is selected."
   [sx sy]
-  (when (selected-pawn @world/world)
+  (when-let [pawn (selected-pawn @world/world)]
     (let [vh    (.getHeight Gdx/graphics)
+          tabs  (detail/tabs @world/world pawn)
           menu? (ui/architect-open?)]
-      (if-let [id (hit-tab vh sx sy menu?)]
+      (if-let [id (hit-tab tabs vh sx sy menu?)]
         (do (ui/set-detail-tab! id) true)
-        (when (rect-hit? vh (:pane (layout [] nil menu?)) sx sy) true)))))
+        (when (rect-hit? vh (:pane (layout tabs [] nil menu?)) sx sy) true)))))

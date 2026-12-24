@@ -83,6 +83,14 @@
     (is (every? #(not (rest/asleep? (mira %))) (take 2000 (iterate simulation/tick woke)))
         "and they do not lie straight down again")))
 
+(deftest a-stranger-asleep-on-the-ground-teaches-us-nothing
+  (let [w    (colony 0.5 evening)
+        w    (entity/update-entity w (:id (mira w)) assoc
+                                   :faction :elsewhere :job (assoc (job/sleep nil) :state :in-progress))
+        woke (run-until w 20000 #(not (rest/asleep? (mira %))))]
+    (is (< 0.99 (rest/level (mira woke))))
+    (is (zero? (research/deed-count woke :slept-on-ground)))))
+
 (deftest a-nap-is-not-a-night
   (let [w (run-until (run (colony 0.95 evening [2 2]) 1) 2000 (comp nil? :job mira))
         w (entity/update-entity w (:id (mira w)) assoc :job (assoc (job/sleep nil) :state :in-progress))

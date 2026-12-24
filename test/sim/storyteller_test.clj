@@ -12,6 +12,7 @@
    [sim.letters     :as letters]
    [sim.log         :as log]
    [sim.mood        :as mood]
+   [sim.plug        :as plug]
    [sim.regions     :as regions]
    [sim.roof        :as roof]
    [sim.storyteller :as storyteller]
@@ -49,23 +50,49 @@
                (+ clock (long storyteller/check-interval))
                (into out (map (fn [e] [clock (:incident e)])) evs))))))
 
+(defn- drawn
+  "What of a `timeline` came out of the common draw."
+  [timeline]
+  (remove (comp :own-rate defs/incident second) timeline))
+
 ;; --- when ------------------------------------------------------------------
 
 (deftest the-first-days-are-quiet-and-then-one-incident-is-certain
   (doseq [seed (range 12)]
-    (let [ticks (map first (timeline (colony seed 3) 15))]
+    (let [ticks (map first (drawn (timeline (colony seed 3) 15)))]
       (is (= 132000 (first ticks)) "day 4.4, whatever the seed")
       (is (every? #(<= 150000 %) (rest ticks)) "and no other before day 5"))))
 
 (deftest incidents-come-about-every-five-days
   (let [runs (mapv #(timeline (colony % 3) 60) (range 60))]
-    (is (< 11.0 (/ (count (mapcat identity runs)) 60.0) 14.0)
+    (is (< 11.0 (/ (count (mapcat drawn runs)) 60.0) 14.0)
         "one opener and 55 days at one per 4.8: 12.5 in 60 days")
     (is (= (first runs) (timeline (colony 0 3) 60)) "same seed, same story")))
 
 (deftest the-system-only-looks-on-its-check-ticks
   (let [w (assoc (colony 1 3) :clock 601)]
     (is (identical? w (storyteller/storyteller-system w nil)))))
+
+(deftest an-incident-with-a-rate-of-its-own-takes-nobodys-place
+  (let [colonies (mapv #(colony % 3) (range 30))
+        before   (mapv #(timeline % 60) colonies)
+        comet?   (fn [[_ incident]] (= :pretend/comet incident))]
+    (try
+      (defs/add-content! "defs/comet.edn")
+      (plug/add! :incident {:id :pretend/comet :happen identity})
+      (let [after  (mapv #(timeline % 60) colonies)
+            comets (mapv #(map first (filter comet? %)) after)
+            apart  (mapcat #(map - (rest %) %) comets)]
+        (is (= before (mapv #(remove comet? %) after)) "all the rest comes when it would have come")
+        (is (< 13.0 (/ (count (mapcat identity comets)) 30.0) 16.0)
+            "58 days, and 4 between two: 3 on average after the one in which none can come")
+        (is (<= 60000 (apply min (mapcat identity comets))) "not before its day")
+        (is (<= 30000 (apply min apart)) "nor again too soon")
+        (is (empty? (filter comet? (timeline (assoc-in (colony 1 3) [:storyteller :def] :nobody) 30)))
+            "and nothing without a storyteller"))
+      (finally
+        (plug/remove! :incident :pretend/comet)
+        (defs/remove-content! "defs/comet.edn")))))
 
 ;; --- which -----------------------------------------------------------------
 

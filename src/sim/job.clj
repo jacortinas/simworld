@@ -1479,7 +1479,7 @@
              (lie-delta world pawn bed lain)
              (if (or enough? (gets-up-to-eat? world pawn (:rest lain)))
                (td/cat-delta
-                (if (or bed (:patient? job))
+                (if (or bed (:patient? job) (not (entity/ours? pawn)))   ; a stranger teaches us nothing
                   td/empty-delta
                   (td/delta [(research/deed-op :slept-on-ground pid)]))
                 (mark-state-delta pawn :complete))

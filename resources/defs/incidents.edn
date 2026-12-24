@@ -1,7 +1,9 @@
 ;; Incident defs: the pool the storyteller draws from when a beat is due.
 ;; :weight biases the seeded pick; :newcomer? sets an incident apart, to be drawn as often
 ;; as the colony's size asks for (storytellers.edn); :min-refire is how long after it
-;; came it cannot come again. The rest is one incident's own:
+;; came it cannot come again. Instead of a :weight an incident can have an :own-rate, {:from
+;; tick :mtb-ticks n}: then it is not in the draw but comes by itself, from that tick on and
+;; every so many ticks on average, and takes nobody's place. The rest is one incident's own:
 ;;   :answer-within  how long a wanderer waits for a yes or a no
 ;;   :contents       what cargo pods can hold, with the worth of one unit in silver. A drop
 ;;                   is one of these: stacks of :stack units until a worth between the two of
