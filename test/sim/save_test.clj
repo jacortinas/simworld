@@ -1,6 +1,6 @@
 (ns sim.save-test
-  "sim.save freezes the world to nippy and thaws it back. The DERIVED :schedule
-   and :kinds indexes are stripped on save and rebuilt on load; everything else
+  "sim.save freezes the world to nippy and thaws it back. The DERIVED :schedule,
+   :kinds and :item-cells indexes are stripped on save and rebuilt on load; everything else
    round-trips, INCLUDING the :next-entity-id counter, which is now plain world
    state (mint-at-add) rather than a process-global atom. These tests assert data
    fidelity, that the derived indexes rebuild, and that the id counter round-trips
@@ -36,7 +36,9 @@
           (is (some? (:kinds loaded))
               "the derived kinds index is rebuilt on load, not read from disk")
           (is (= (:kinds w) (:kinds loaded))
-              "the rebuilt kinds index matches the incrementally-maintained one"))))))
+              "the rebuilt kinds index matches the incrementally-maintained one")
+          (is (= {[2 2] #{2}} (:item-cells w) (:item-cells loaded))
+              "and so does the index of what lies where"))))))
 
 (deftest id-counter-round-trips
   (testing "the entity id counter rides the save; no process-global atom to reseed"

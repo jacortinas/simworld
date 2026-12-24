@@ -7,14 +7,16 @@
    need 10k+ entities we'll move to column-store, but the public API in this
    namespace is what callers depend on, so it stays stable.
 
-   Two DERIVED indexes ride alongside `(:entities world)`, both rebuilt on load
+   Three DERIVED indexes ride alongside `(:entities world)`, all rebuilt on load
    and stripped on save (the map of entities is the only source of truth):
    `:ticker-type` (:never/:rare/:long) places an entity in the scheduler's
    rare/long bucket index (see sim.schedule); `:kind` (:pawn/:item/:tree) places
-   it in the `:kinds` index — a per-kind sorted set of ids that pawns/items/trees
-   read, turning their O(all-entities) filter into an O(of-that-kind) lookup.
-   add-entity/remove-entity are the lifecycle chokepoint that keeps BOTH in sync;
-   reindex/`reindex-kinds` rebuild them."
+   it in the `:kinds` index, a per-kind sorted set of ids that pawns/items/trees
+   read, turning their O(all-entities) filter into an O(of-that-kind) lookup; and
+   `:item-cells` maps a cell to the ids of the items lying in it, which is asked at
+   every step anybody takes.
+   add-entity/remove-entity are the lifecycle chokepoint that keeps them in sync
+   (update-entity too, for items that move); reindex/`reindex-kinds` rebuild them."
   (:require
    [sim.defs     :as defs]
    [sim.schedule :as schedule]))
@@ -80,8 +82,8 @@
   ([def-id pos count]
    (assoc (make-thing def-id pos) :carried-by nil :count (long count))))
 
-;; Trees are passable flora: A* reads only terrain, so they never affect
-;; pathfinding (RimWorld's model: walk through, chop later). They GROW and
+;; Trees are passable flora: one can push through, at a price (sim.pathgrid), but not
+;; stop there (RimWorld's model: walk through, chop later). They GROW and
 ;; self-seed (sim.flora) and can be felled for wood (sim.job :chop).
 (defn make-flora
   "Construct flora of thing-def `def-id` (any :kind :tree def: an oak, a
@@ -258,10 +260,9 @@
   (first (filter #(building-covers? % [x y]) (buildings world))))
 
 (defn items-at
-  "Sequence of all items currently at [x y]."
+  "Sequence of all items currently at [x y], ascending by id."
   [world pos]
-  (->> (items world)
-       (filter #(= pos (:pos %)))))
+  (keep #(entity world %) (get-in world [:item-cells pos])))
 
 (defn entity-at
   "Return the first entity at [x y], or nil. Linear scan — fine at toy scale,
@@ -286,24 +287,38 @@
   []
   (zipmap known-kinds (repeat (sorted-set))))
 
+(defn- lay
+  "Note in :item-cells that item `id` lies at `pos` (nil when it is being carried)."
+  [world id pos]
+  (cond-> world pos (update-in [:item-cells pos] (fnil conj (sorted-set)) id)))
+
+(defn- lift
+  "Undo `lay`; an emptied cell leaves the map."
+  [world id pos]
+  (let [left (disj (get-in world [:item-cells pos] #{}) id)]
+    (if (seq left)
+      (assoc-in world [:item-cells pos] left)
+      (update world :item-cells dissoc pos))))
+
 (defn- index-kind
   "Add an entity's id to its kind's set, creating the set if absent."
-  [world entity]
-  (update-in world [:kinds (:kind entity)] (fnil conj (sorted-set)) (:id entity)))
+  [world {:keys [id kind pos]}]
+  (cond-> (update-in world [:kinds kind] (fnil conj (sorted-set)) id)
+    (= :item kind) (lay id pos)))
 
 (defn- unindex-kind
   "Remove an entity's id from its kind's set. No-op on a world without :kinds."
-  [world entity]
-  (if (get-in world [:kinds (:kind entity)])
-    (update-in world [:kinds (:kind entity)] disj (:id entity))
-    world))
+  [world {:keys [id kind pos]}]
+  (cond-> world
+    (get-in world [:kinds kind]) (update-in [:kinds kind] disj id)
+    (= :item kind)               (lift id pos)))
 
 (defn reindex-kinds
-  "Rebuild :kinds from scratch from (:entities world). Idempotent. Used on load
-   and as a repair when the index might be stale or absent."
+  "Rebuild :kinds and :item-cells from scratch from (:entities world). Idempotent. Used
+   on load and as a repair when the index might be stale or absent."
   [world]
   (reduce index-kind
-          (assoc world :kinds (empty-kinds))
+          (assoc world :kinds (empty-kinds) :item-cells {})
           (vals (:entities world))))
 
 ;; max-entity-id is defined BEFORE its caller add-entity so a cold-start compile
@@ -362,8 +377,12 @@
 (defn update-entity
   "Apply f to the entity with the given id; (f entity & args) -> new-entity."
   [world id f & args]
-  (if (get-in world [:entities id])
-    (apply update-in world [:entities id] f args)
+  (if-let [e (get-in world [:entities id])]
+    (let [e' (apply f e args)
+          w  (assoc-in world [:entities id] e')]
+      (if (and (= :item (:kind e)) (not= (:pos e) (:pos e')))
+        (-> w (lift id (:pos e)) (lay id (:pos e')))
+        w))
     world))
 
 (defn drop-carried
