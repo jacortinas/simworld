@@ -216,8 +216,10 @@ where we differ and why.
   down, +4 more in a bed, +4 to 12 for one bandaged wound by its `:tend-quality`; the
   starving heal nothing. DEATH drops a `:corpse` ITEM and ENQUEUES `:pawn-died`; grief is
   an event CONSUMER in sim.simulation (keeps health below mood in the require graph).
+  The body keeps its cell, and a stack that lay there moves beside it.
   TREATMENT is three work types, the first columns: Patient (a wound to dress and a doctor
-  free: lie down and wait), Doctor (`give-tend` only takes somebody LYING DOWN; one wound
+  free: lie down and wait; on the bare ground only for as long as one can still come,
+  `think/give-up-waiting-system`), Doctor (`give-tend` only takes somebody LYING DOWN; one wound
   per 300 Medicine-scaled ticks, worst first), Bed rest (stay in a real bed until healed,
   unless somebody else is waiting for a doctor). Lying up is the `:sleep` job with
   `:patient? true`. `:tend` reserves the PATIENT. Doctors also FEED the bedridden and
@@ -489,7 +491,8 @@ where we differ and why.
   `sim.job/assign` (pure `world → world`: sets the job + logs `:job/assigned`).
   Player clicks, REPL helpers, and future auto-assignment all call it, so the
   set-job/log side effects can't drift between callers. The log entry is
-  derived from the job map, so new job types log for free.
+  derived from the job map, so new job types log for free. An order may cut into another
+  job, so a forced `assign` first puts down what the pawn carries, goods or a patient.
 - **Reservations are a DERIVED query, not stored state.** `sim.reservation`
   answers "who claims target X" purely from the pawns' active jobs, each job
   encodes its target (`reserved-targets`: `:haul` → `[item-id]`; `:go-to` →
@@ -934,7 +937,9 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/roof_support.clj`: PURE support field: `holds?`, `in-reach?`, `supported?`,
   `unsupported-roof-cells`; two memos, on grid + buildings and on the roof grid.
 - `src/sim/roof_collapse.clj`: the cave-in (normal-band system, self-throttled): what falls,
-  whom it hits, and the one letter that names them.
+  whom it hits, and the one letter that names them and what is buried. Whoever bleeds to
+  death from the blow thinks again ONCE, there (`think-again`), never per tick: a job
+  cleared on every tick freezes anybody the bleeding reflex has no place for.
 - `src/sim/render/layers/roof.clj`: `F4` roof overlay (thick = slate, thin = tan);
   `src/sim/render/layers/roof_designation.clj`: roof-area (tan) / no-roof (red) tints.
 - `src/sim/ui/overlay_toggles.clj`: top-right overlay toggle-button row
