@@ -9,7 +9,9 @@
    possibly off-map coords without taking a sim.tile dependency."
   (:require
    [clojure.string :as str]
+   [sim.calendar :as calendar]
    [sim.defs   :as defs]
+   [sim.flora  :as flora]
    [sim.mood   :as mood]
    [sim.fog    :as fog]
    [sim.rooms  :as rooms]
@@ -68,10 +70,10 @@
   [ent]
   (case (:kind ent)
     :pawn (:name ent)
-    :item (let [nm (str/capitalize (name (:material ent)))
+    :item (let [nm (defs/thing-label (:def ent (:material ent)))
                 c  (long (:count ent 1))]
             (if (> c 1) (str nm " x" c) nm))   ; show the stack size
-    :tree "Tree"
+    :tree (defs/thing-label (:def ent :tree))
     :building (let [base (defs/thing-label (:def ent :building))]   ; "Stone wall" / "Research bench"
                 (if (entity/blueprint? ent) (str base " (blueprint)") base))
     (str/capitalize (name (:kind ent)))))
@@ -118,23 +120,35 @@
                              (str " (" (:label (apply min-key :offset bad)) ")")))))
 
 (defn- tree-info-lines
-  "Sub-line(s) for a tree: its growth ('Mature' or 'Growing N%') when it carries a
-   :growth, then 'Marked: chop' when designated for felling. Indented two spaces
-   like the pawn/blueprint sub-lines; a bare (growth-less) tree yields neither, so
-   only real trees show the status."
+  "Sub-line(s) for a plant: its growth ('Mature' or 'Growing N%') when it carries a
+   :growth, whether there is anything to pick, then 'Marked: chop' or 'Marked: harvest'.
+   Indented two spaces like the pawn/blueprint sub-lines; a bare (growth-less) tree yields
+   none, so only real plants show the status."
   [ent]
   (let [g (:growth ent)]
     (cond-> []
       (some? g)    (conj (str "  " (if (>= (double g) 1.0)
                                      "Mature"
                                      (str "Growing " (long (Math/round (* 100.0 (double g)))) "%"))))
-      (:chop? ent) (conj "  Marked: chop"))))
+      (and (= :harvest (flora/order ent)) (flora/ripe? ent)) (conj "  Ready to harvest")
+      (:chop? ent) (conj (str "  Marked: " (name (flora/order ent)))))))
+
+(defn- spoil-line
+  "How long `item` keeps, 'Spoils in 3 days'; nil for what never spoils."
+  [world item]
+  (when-let [left (some-> (:spoils-at item) (- (long (:clock world 0))) (max 0))]
+    (let [n (fn [per unit]
+              (let [k (max 1 (quot (long left) (long per)))]
+                (str "  Spoils in " k " " unit (when (< 1 k) "s"))))]
+      (if (< (long left) (long calendar/ticks-per-day))
+        (n calendar/ticks-per-hour "hour")
+        (n calendar/ticks-per-day "day")))))
 
 (defn- entity-lines
   "Concept line(s) for one selectable entity: its label, plus sub-lines for a
    blueprint (build progress), a building to be taken down, a pawn (its generated
-   identity + mood), a tree (growth + chop mark), or a bed (its owner). Most other
-   entities yield one line. Takes `world`
+   identity + mood), a plant (growth + mark), a bed (its owner), or food that spoils. Most
+   other entities yield one line. Takes `world`
    because a pawn's mood line is a pure read over (world, pawn)."
   [world ent]
   (let [label (truncate (entity-label ent))]
@@ -151,6 +165,9 @@
 
       (= :tree (:kind ent))
       (into [label] (map truncate) (tree-info-lines ent))
+
+      (:spoils-at ent)
+      [label (spoil-line world ent)]
 
       ;; a bed belongs to whoever lay down in it
       (= :building (:kind ent))

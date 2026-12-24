@@ -314,6 +314,19 @@
     (command/cancel-chop! [2 2] [5 5])
     (is (not-any? :chop? (entity/trees @world/world)) "shift-cancel clears the marks")))
 
+(deftest painting-a-harvest-leaves-the-trees-alone
+  (let [w      (reduce entity/add-entity (world/initial-world {:width 12 :height 12})
+                       [(entity/make-tree [3 3])
+                        (entity/make-flora :berry-bush [4 3] 0.7)
+                        (entity/make-flora :berry-bush [5 3] 0.6)     ; nothing on it yet
+                        (entity/make-flora :sunflower [6 3])])
+        marked (fn [w] (set (map :pos (filter :chop? (entity/trees w)))))
+        paint  (fn [w order on?] (command/mark-plants w order [0 0] [9 9] on?))]
+    (is (= #{[4 3]} (marked (paint w :harvest true))))
+    (is (= #{[3 3]} (marked (paint w :chop true))) "and chopping leaves the bushes")
+    (is (= #{[3 3]} (marked (-> w (paint :harvest true) (paint :chop true) (paint :harvest false))))
+        "each is called off on its own")))
+
 (deftest designate-mine-marks-only-rock-cells
   (testing "the mine marquee marks ROCK cells inside it, ignores non-rock, and the
             shift-cancel twin clears them"

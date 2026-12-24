@@ -206,6 +206,14 @@
   (let [w (in-bed (ward [{:health no-legs} {:work-priorities {:doctor 0}}] [10 8]) 0.2)]
     (is (not= :feed (:type (decide w 1))) "feeding is Doctor work")))
 
+(deftest a-patient-gets-berries-only-when-very-hungry
+  (let [w    (in-bed (ward [{:health no-legs} {}] [10 8]) 0.2)
+        w    (-> (entity/remove-entity w (:id (first (entity/items w))))
+                 (entity/add-entity (entity/make-item :berries [15 12] 60)))
+        feed (fn [level] (:type (decide (entity/update-entity w (:id (person w 0)) assoc-in [:needs :food] level) 1)))]
+    (is (not= :feed (feed 0.2)))
+    (is (= :feed (feed 0.1)) "however well fed the helper is")))
+
 (deftest the-wounded-get-up-to-eat-only-when-nobody-comes
   (testing "alone, at the last moment, and then back to bed"
     (let [cut    [(assoc open-wound :severity 25.0 :tended? true :tend-quality 0.0)]

@@ -96,6 +96,12 @@
         "nothing where nobody can see it")
     (is (apply distinct? (map :pos (entity/all-entities w))) "one thing to a cell")))
 
+(deftest a-new-map-has-berries-to-pick
+  (let [w      (gen {:seed 5})
+        bushes (filter #(= :berry-bush (:def %)) (entity/trees w))]
+    (is (< 45 (count bushes) 80) "one wild plant in two hundred")
+    (is (< 1/3 (/ (count (filter flora/ripe? bushes)) (count bushes)) 5/6) "a good part of them on day one")))
+
 (deftest the-colony-starts-with-its-supplies-around-it
   (let [near  (filter (fn [{[x y] :pos}] (<= (+ (* (- x 80) (- x 80)) (* (- y 80) (- y 80))) 36))
                       (entity/items (gen {:seed 7})))

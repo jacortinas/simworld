@@ -9,6 +9,7 @@
    job (pure data); `sim.ai/redeliberate` routes it through `sim.job/assign`.
    Adding a behavior = add a node + register one giver; the walker never changes."
   (:require
+   [sim.calendar    :as calendar]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
    [sim.health      :as health]
@@ -112,7 +113,7 @@
      :loose      delay of the items to be brought to a stockpile, ascending by id
      :obstacles  delay of blueprint-id -> the trees and items on its site
      :lain-on    delay of the cells somebody lies on
-     :marked     delay of the trees to fell, ascending by id
+     :marked     delay of the trees to fell and the bushes to pick, ascending by id
      :to-roof    delay of the cells to roof (sim.roof-plan/ready-cells)
      :no-roof    delay of cell -> the tree to fell before it can be roofed
      :taken      delay of cell -> how many pawns stand there or are on their way to it
@@ -133,7 +134,9 @@
      :bed-owners (delay (into {} (keep (fn [p] (when (:own-bed p) [(:own-bed p) (:id p)]))) pawns))
      :ground     ground
      :storage    (delay (reduce disj (zone/stockpile-cells world)
-                                (concat (:sites @ground) (map :pos (entity/trees world)))))
+                                (concat (:sites @ground)
+                                        (map :pos (remove #(:standable? (defs/thing (:def %)))
+                                                          (entity/trees world))))))
      ;; the dead are left where they fell until there is a grave to bring them to
      :loose      (delay (let [stored (zone/stockpile-cells world)]
                           (filterv #(and (:pos %) (not (stored (:pos %))) (not= :corpse (:def %)))
@@ -179,24 +182,37 @@
           (sort-by (juxt #(if (clear? %) 0 1) rank #(manhattan pos %) identity))
           first))))
 
-(defn- nearest-food
-  "Among ground food items this pawn can reserve AND reach, the nearest by Manhattan
-   distance (ties broken by id for determinism), or nil.
+(def ^:const ^:private use-it-up
+  "How many cells further somebody goes for food that will spoil within half a day."
+  12)
+
+(defn- food-for
+  "The food that `pawn` fetches for `eater`, who may be themself, or nil: of all they can
+   reserve AND reach, the nearest by Manhattan distance, give or take the def's :appeal
+   (ties broken by id for determinism). Nobody eats :raw? food before they are very hungry.
    Without the reach check, walled-off food nearer than the rest is picked, fails,
    and is picked again until the pawn starves. Pathing is deferred to job
    execution, so this stays cheap (reachable? is O(1), no per-candidate A*)."
-  [world pawn ctx]
+  [world pawn eater ctx]
   (let [pos    (:pos pawn)
-        claims (:claims ctx)]
+        claims (:claims ctx)
+        soon   (+ (long (:clock world 0)) (quot (long calendar/ticks-per-day) 2))
+        raw?   (< (double (get-in eater [:needs :food] 1.0))
+                  (double (:raw-below (defs/need :food) 0.0)))
+        walk   (fn [item]
+                 (- (long (manhattan pos (:pos item)))
+                    (long (:appeal (defs/thing (:def item)) 0))
+                    (if (< (long (:spoils-at item soon)) soon) (long use-it-up) 0)))]
     (->> (entity/items world)
-         (filter #(job/edible? world claims pawn %))
-         (sort-by (juxt #(manhattan pos (:pos %)) :id))
+         (filter #(and (or raw? (not (:raw? (defs/thing (:def %)))))
+                       (job/edible? world claims pawn %)))
+         (sort-by (juxt walk :id))
          first)))
 
 (defn- give-eat
-  "Go and eat the nearest food."
+  "Go and eat."
   [world pawn ctx]
-  (some-> (nearest-food world pawn ctx) :id job/eat))
+  (some-> (food-for world pawn pawn ctx) :id job/eat))
 
 (defn- adjacent-stand-cells
   "Passable cells 8-adjacent to building b's footprint (but not on it) where a
@@ -331,11 +347,11 @@
     (job/chop (:id tree) stand)))
 
 (defn- give-chop
-  "Among chop-DESIGNATED trees (:chop? set by the player's chop designator) this
+  "Among the MARKED plants (:chop? set by the player's chop and harvest orders) this
    pawn can reserve and get beside, pick the nearest (Manhattan, ties by :id) and mint
    a :chop job. Nil when nothing is marked or reachable, so the tree falls through.
-   The :chop reservation then keeps two pawns off one tree. RimWorld's PlantCut/
-   Fell WorkGiver, the SUPPLY side of the wood loop."
+   The :chop reservation then keeps two pawns off one plant. RimWorld's PlantCut
+   WorkGiver, the SUPPLY side of the wood loop, and of berries."
   [world pawn ctx]
   (let [pos    (:pos pawn)
         claims (:claims ctx)
@@ -668,16 +684,15 @@
   (give-tend world pawn (update ctx :patients #(delay (filterv health/bleeding-out? @%)))))
 
 (defn- give-feed
-  "The nearest hungry patient who cannot or should not get up to eat, and the food nearest
-   to this pawn. Like treatment, it comes after a bed."
+  "The nearest hungry patient who cannot or should not get up to eat, and food for them. Like
+   treatment, it comes after a bed."
   [world pawn ctx]
-  (when-let [patients (seq (patients-for pawn ctx #(and (rest/to-feed? %)
-                                                        (nil? (bed-to-carry-to world % ctx)))))]
-    (when-let [food (nearest-food world pawn ctx)]
-      (some (fn [q]
-              (when-let [stand (nearest-stand world pawn ctx (adjacent-passable world (:pos q)))]
-                (job/feed (:id q) (:id food) stand)))
-            patients))))
+  (some (fn [q]
+          (when-let [food (food-for world pawn q ctx)]
+            (when-let [stand (nearest-stand world pawn ctx (adjacent-passable world (:pos q)))]
+              (job/feed (:id q) (:id food) stand))))
+        (patients-for pawn ctx #(and (rest/to-feed? %)
+                                     (nil? (bed-to-carry-to world % ctx))))))
 
 (defn- give-rescue
   "The nearest colonist lying where they fell, to carry to a bed."
@@ -811,7 +826,7 @@
    {:id :bed-rest :label "Bed rest" :givers [::recover] :handless? true}
    {:id :build  :label "Build"  :givers [::roof ::unroof ::clear ::construct ::deliver ::deconstruct]}
    {:id :mine   :label "Mine"   :givers [::mine]}
-   {:id :chop   :label "Chop"   :givers [::chop]}
+   {:id :chop   :label "Plants" :givers [::chop]}
    {:id :haul   :label "Haul"   :givers [::haul ::clear ::deliver ::merge]}
    {:id :research :label "Research" :givers [::research]}])
 

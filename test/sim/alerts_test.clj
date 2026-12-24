@@ -31,9 +31,9 @@
           extra)))
 
 (defn- food
-  "A grounded food stack of `n` units."
+  "A stack of `n` meals on the ground."
   [n]
-  {:kind :item :material :food :count n :pos [1 1]})
+  {:kind :item :def :food :material :food :count n :pos [1 1]})
 
 (def ^:private cut          {:def :cut :part :left-leg :severity 7.0 :tended? false})
 (def ^:private tended-cut   (assoc cut :tended? true))
@@ -189,8 +189,13 @@
 
 (deftest low-food-counts-what-fills-a-stomach
   (testing "one stack of 5 is 5 meals, and a meal fills 0.9 of a stomach"
-    (is (nil? (alert-by (settled [(pawn "Ana") (assoc (food 5) :def :food)]) :low-food)))
-    (is (some? (alert-by (settled [(pawn "Ana") (assoc (food 4) :def :food)]) :low-food)))))
+    (is (nil? (alert-by (settled [(pawn "Ana") (food 5)]) :low-food)))
+    (is (some? (alert-by (settled [(pawn "Ana") (food 4)]) :low-food))))
+  (testing "berries count for what is in them: 18 to a meal"
+    (let [berries (fn [n] (assoc (food n) :def :berries :material :berries))]
+      (is (= "Low food (3 meals stored)"
+             (:label (alert-by (settled [(pawn "Ana") (food 1) (berries 45)]) :low-food))))
+      (is (nil? (alert-by (settled [(pawn "Ana") (food 1) (berries 70)]) :low-food))))))
 
 (deftest food-lying-about-is-not-in-storage
   (doseq [pos [nil [2 2]]]

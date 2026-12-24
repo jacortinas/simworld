@@ -22,6 +22,7 @@
    [sim.calendar    :as calendar]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
+   [sim.flora       :as flora]
    [sim.health      :as health]
    [sim.log         :as log]
    [sim.mood        :as mood]
@@ -236,10 +237,10 @@
   (assoc (sleep bed-id) :patient? true :awake? true))
 
 (defn chop
-  "A job to FELL tree `tree-id` from the cell `stand` beside it. The work done banks on
-   the JOB, as in RimWorld: somebody called away starts over. It stops when the tree is
-   no longer marked, unless the job is `:clears?`, for a tree in the way of a building.
-   Reserves the tree, so one chopper per tree."
+  "A job to FELL tree `tree-id`, or to PICK a bush, from the cell `stand` beside it. The work
+   done banks on the JOB, as in RimWorld: somebody called away starts over. It stops when the
+   plant is no longer marked, unless the job is `:clears?`, for one in the way of a building:
+   that takes a bush away too. Reserves the plant, so one worker each."
   [tree-id stand]
   {:type       :chop
    :state      :pending
@@ -471,26 +472,22 @@
   ^long [^double x ^double luck]
   (long (Math/floor (+ x luck))))
 
-(defn- ripeness
-  "How far `tree` is past the :growth from which it gives anything, 0..1."
-  ^double [tree]
-  (let [from (double (:harvest-from (defs/thing (:def tree)) 0.0))]
-    (max 0.0 (/ (- (double (:growth tree 1.0)) from) (- 1.0 from)))))
-
-(defn ripe?
-  "Would `tree` give anything if it were felled now?"
-  [tree]
-  (boolean (and (:yield (defs/thing (:def tree))) (pos? (ripeness tree)))))
-
 (defn- harvest
-  "What felling `tree` gives, material -> units: all of its :yield when full grown, down to
-   half of it when only just ripe, and nothing before."
-  [tree luck]
-  (into {}
-        (keep (fn [[material base]]
-                (let [n (whole (* (double base) (+ 0.5 (* 0.5 (ripeness tree)))) (double luck))]
-                  (when (and (ripe? tree) (pos? n)) [material n]))))
-        (:yield (defs/thing (:def tree)) {})))
+  "What `pawn` gets from `plant` this tick, material -> units: all of its :yield when full
+   grown, down to half of it when only just ripe, and nothing before. Clumsy hands can
+   spoil all there is on a :delicate? one."
+  [world pawn plant]
+  (let [{:keys [yield delicate?]} (defs/thing (:def plant))
+        share (+ 0.5 (* 0.5 (flora/ripeness plant)))
+        luck  (double (roll world pawn (:id plant)))]
+    (if (or (not (flora/ripe? plant))
+            (and delicate? (<= (skill/success pawn :plants) (double (roll world pawn (:id plant) 1)))))
+      {}
+      (into {}
+            (keep (fn [[material base]]
+                    (let [n (whole (* (double base) share) luck)]
+                      (when (pos? n) [material n]))))
+            yield))))
 
 (defn- place-ops
   "Ops putting `units` (material -> how many) on the ground at `cell`."
@@ -609,11 +606,16 @@
 (defn- food-level ^double [pawn]
   (double (get-in pawn [:needs :food] 1.0)))
 
+(defn food?
+  "Can one eat `item`?"
+  [item]
+  (some? (:nutrition (defs/thing (:def item)))))
+
 (defn edible?
   "Is `item` food on the ground that `pawn` can reach, and that nobody else is after?
    `claims` is `reservation/claims`."
   [world claims pawn item]
-  (and (= :food (:material item))
+  (and (food? item)
        (:pos item)
        (reservation/reservable? claims (:id item) (:id pawn))
        (regions/reachable? world (:pos pawn) (:pos item))))
@@ -856,7 +858,7 @@
               before  (double (:work-done bp 0))
               done    (+ before speed)
               ;; the chance to finish, spread evenly over the work
-              safe    (Math/pow (skill/build-success pawn) (/ speed (double work-to)))]
+              safe    (Math/pow (skill/success pawn :construction) (/ speed (double work-to)))]
           (td/cat-delta
            (work-xp-delta pawn :build)
            (cond
@@ -964,25 +966,31 @@
             :walking (td/cat-delta d (mark-in-progress-delta pawn))))
 
         ;; One tick of chop labor, scaled by the pawn's work speed. A thin young stem goes
-        ;; quicker, up to 3.3 times for a sprout. At :work-to-chop the tree is gone and its
-        ;; wood lies where the chopper stands. One too young for wood teaches nothing.
+        ;; quicker, up to 3.3 times for a sprout. At :work-to-chop what the plant gives lies
+        ;; where the worker stands, and the plant is gone, or, if it was only picked, has some
+        ;; growing to do. One too young to give anything teaches nothing.
         :chop
-        (let [work-to (long (:work-to-chop (defs/thing (:def tree)) 1))
+        (let [{:keys [work-to-chop regrows-from]} (defs/thing (:def tree))
+              work-to (long (or work-to-chop 1))
+              picked? (and regrows-from (not (:clears? job)))
               done    (+ (double (:chop-progress job 0))
                          (* (skill/work-speed pawn :chop)
                             (- 3.3 (* 2.3 (double (:growth tree 1.0))))))]
           (td/cat-delta
-           (if (ripe? tree) (work-xp-delta pawn :chop) td/empty-delta)
+           (if (flora/ripe? tree) (work-xp-delta pawn :chop) td/empty-delta)
            (if (< done work-to)
              (td/delta [(td/assoc-in-op pid [:job :chop-progress] done)])
-             (let [wood (harvest tree (roll world pawn tree-id))]
+             (let [units (harvest world pawn tree)]
                (td/cat-delta
-                {:ops (into [(td/remove-op tree-id)] (place-ops wood (:pos pawn)))
-                 :log [{:type  :job/chopped
+                {:ops (into [(if picked?
+                               (td/update-op tree-id {:growth regrows-from :chop? false})
+                               (td/remove-op tree-id))]
+                            (place-ops units (:pos pawn)))
+                 :log [{:type  (if picked? :job/picked :job/chopped)
                         :pawn  pid
                         :tree  tree-id
                         :at    (:pos tree)
-                        :yield wood}]}
+                        :yield units}]}
                 (mark-state-delta pawn :complete))))))))))
 
 (defmethod advance-delta :mine

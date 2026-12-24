@@ -471,6 +471,48 @@
     (is (job/failed? (:job (entity/entity w3 pid))))))
 
 ;; ---------------------------------------------------------------------------
+;; Picking: the same job on a bush, which stays
+;; ---------------------------------------------------------------------------
+
+(defn- pick
+  "Work at a berry bush of `growth` until done. Returns [berries bush ticks]."
+  [growth & {:keys [seed clears? pawn]}]
+  (let [w0       (cond-> (world/initial-world {:width 12 :height 12}) seed (assoc :rng-seed seed))
+        [w1 p]   (entity/spawn w0 (merge (entity/make-pawn "picker" [4 5]) pawn))
+        [w2 b]   (entity/spawn w1 (assoc (entity/make-flora :berry-bush [5 5] growth) :chop? true))
+        job      (cond-> (assoc (job/chop (:id b) [4 5]) :phase :chop) clears? (assoc :clears? true))]
+    (loop [w (entity/update-entity w2 (:id p) assoc :job job) n 0]
+      (let [p (entity/entity w (:id p))]
+        (if (or (job/done? (:job p)) (> n 2000))
+          [(reduce + (map :count (filter #(= :berries (:def %)) (entity/items w)))) (entity/entity w (:id b)) n]
+          (recur (step w p) (inc n)))))))
+
+(deftest a-bush-is-picked-and-grows-again
+  (let [[berries bush ticks] (pick 1.0)]
+    (is (= 10 berries))
+    (is (= 0.3 (:growth bush)))
+    (is (not (:chop? bush)) "one order is one picking")
+    (is (<= 125 ticks 126)))
+  (is (<= 5 (first (pick 0.66)) 6) "half as many when only just ripe")
+  (is (= 0 (first (pick 0.65)))))
+
+(deftest a-bush-in-the-way-of-a-building-goes-for-good
+  (let [[berries bush _] (pick 1.0 :clears? true)]
+    (is (nil? bush))
+    (is (= 10 berries) "but what was on it is not lost"))
+  (is (= [0 nil] (take 2 (pick 0.5 :clears? true)))))
+
+(deftest the-unskilled-spoil-some-of-the-berries
+  (let [spoilt (fn [level]
+                 (count (filter #(zero? (long (first (pick 1.0 :seed % :pawn {:skills {:plants {:level level :xp 0.0}}}))))
+                                (range 200))))]
+    (is (<= 60 (spoilt 0) 100) "four in ten")
+    (is (<= 8 (spoilt 5) 34) "one in ten")
+    (is (= 0 (spoilt 8)))
+    (is (= 0.3 (:growth (second (pick 1.0 :seed 1 :pawn {:skills {:plants {:level 0 :xp 0.0}}}))))
+        "and the bush is bare either way")))
+
+;; ---------------------------------------------------------------------------
 ;; Mine: break a designated rock cell into floor + stone
 ;; ---------------------------------------------------------------------------
 
