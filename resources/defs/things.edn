@@ -93,9 +93,9 @@
  ;; A bed, headboard at the top cell. Any building with a :sleep-quality is a bed.
  ;; The number is both how fast a sleeper rests and how rested they can get; the
  ;; bare ground is :ground-sleep in rules.edn. It must not block paths: the sleeper
- ;; lies on it.
+ ;; lies on it. :heal-per-day is what lying in it adds to healing (sim.health).
  :bed      {:kind :building :ticker-type :long :material :wood
             :label "Bed"
             :graphic :bed :blocks-path? false :size [1 2]
-            :sleep-quality 1.0
+            :sleep-quality 1.0 :heal-per-day 4
             :cost {:wood 8} :work-to-build 150}}

@@ -64,14 +64,14 @@
 (defn context
   "The view of `world` shared by every giver across one deliberation PASS:
      :claims    target -> claiming pawn-id (sim.reservation/claims)
-     :patients  delay of the placed pawns that need tending, ascending by id
+     :patients  delay of the pawns lying down with a wound to dress, ascending by id
    Both cost O(pawns) to build, so a pass over many idle pawns builds ONE context
    and calls `note-assigned` after each assignment. Assignment writes only a pawn's
    :job (and the log), so :claims is the only part it can change; :patients holds
    for the whole pass."
   [world]
   {:claims   (reservation/claims world)
-   :patients (delay (filterv #(and (:pos %) (health/needs-tending? %))
+   :patients (delay (filterv #(and (:pos %) (health/needs-tending? %) (health/lying? %))
                              (entity/pawns world)))})
 
 (defn note-assigned
@@ -372,8 +372,50 @@
   [_world _pawn _ctx]
   (job/be-downed))
 
+(declare pawn-priorities)
+
+(defn- free-doctor?
+  "Could `d` come and treat `patient`? Somebody asleep, or waiting for a bandage of their
+   own, could not; somebody bandaged and resting gets up for it."
+  [world patient d]
+  (and (:pos d)
+       (not= (:id d) (:id patient))
+       (not (health/downed? d))
+       (not (:mental-state d))
+       (or (not= :sleep (:type (:job d)))
+           (and (:patient? (:job d)) (not (health/needs-tending? d))))
+       (pos? (long (:doctor (pawn-priorities d) 0)))
+       (regions/reachable? world (:pos d) (:pos patient))))
+
+(defn- nearest-bed
+  "The nearest free bed this pawn can reach, or nil."
+  [world pawn ctx]
+  (let [pos (:pos pawn)]
+    (->> (entity/buildings world)
+         (filter #(and (rest/bed? %)
+                       (reservation/reservable? (:claims ctx) (:id %) (:id pawn))
+                       (regions/reachable? world pos (:pos %))))
+         (sort-by (juxt #(manhattan pos (:pos %)) :id))
+         first)))
+
+(defn- give-patient
+  "With a wound to dress and somebody to dress it, lie down and wait: a doctor cannot work
+   on a patient who walks about. In the nearest free bed, or with none, right here."
+  [world pawn ctx]
+  (when (and (health/needs-tending? pawn)
+             (some #(free-doctor? world pawn %) (entity/pawns world)))
+    (job/lie-up (:id (nearest-bed world pawn ctx)))))
+
+(defn- give-recover
+  "The wounded stay in bed until they have healed, where it goes twice as fast. Only in a
+   real bed, and only while nobody else is waiting for a doctor."
+  [world pawn ctx]
+  (when (and (seq (:health pawn)) (not (rest/others-hurt? world pawn)))
+    (when-let [bed (nearest-bed world pawn ctx)]
+      (job/lie-up (:id bed)))))
+
 (defn- give-tend
-  "Among OTHER pawns needing tending (an untended bleeding hediff) that this
+  "Among OTHER pawns lying down with an undressed wound that this
    pawn can reserve and REACH via a passable adjacent stand cell, pick the
    nearest and mint a :tend job. RimWorld's Doctor WorkType: tending stops the
    bleeding and speeds healing; the tend work ticks train Medicine."
@@ -433,16 +475,9 @@
   "The nearest free bed this pawn can reach. With none, nil while there is any rest left
    (they work on, tired), and the bare ground once it has run out."
   [world pawn ctx]
-  (let [pos    (:pos pawn)
-        claims (:claims ctx)
-        beds   (filter #(and (rest/bed? %)
-                             (reservation/reservable? claims (:id %) (:id pawn))
-                             (regions/reachable? world pos (:pos %)))
-                       (entity/buildings world))]
-    (cond
-      (seq beds)              (job/sleep (:id (first (sort-by (juxt #(manhattan pos (:pos %)) :id)
-                                                              beds))))
-      (rest/exhausted? pawn)  (job/sleep nil))))
+  (let [bed (nearest-bed world pawn ctx)]
+    (when (or bed (rest/exhausted? pawn))
+      (job/sleep (:id bed)))))
 
 (def givers
   {::eat           give-eat
@@ -458,7 +493,9 @@
    ::wander        give-wander
    ::mental-break  give-mental-break
    ::be-downed     give-be-downed
-   ::tend          give-tend})
+   ::patient       give-patient
+   ::tend          give-tend
+   ::recover       give-recover})
 
 ;; ---------------------------------------------------------------------------
 ;; Reflexes + the work-priority matrix (RimWorld's Work tab).
@@ -488,11 +525,13 @@
   "Ordered work types. The order is the COLUMN order, which is also the tiebreak
    WITHIN a priority level. Each work type is a group of givers tried top-to-bottom
    (RimWorld's WorkType -> WorkGivers). Add a work type here (then add its giver):
-   Grow/Cook slot in unchanged. Doctor is FIRST (RimWorld's default column order):
-   at equal priority a colonist tends the wounded before building. Research sits above
+   Grow/Cook slot in unchanged. The first three are RimWorld's, in its order: be treated,
+   treat others, then stay in bed until healed, all before building. Research sits above
    hauling, which never runs out: the bench seats one, so it costs the haulers one pair
    of hands and only while the player has chosen something to learn."
-  [{:id :doctor :label "Doctor" :givers [::tend]}
+  [{:id :patient  :label "Patient"  :givers [::patient]}
+   {:id :doctor   :label "Doctor"   :givers [::tend]}
+   {:id :bed-rest :label "Bed rest" :givers [::recover]}
    {:id :build  :label "Build"  :givers [::construct ::deliver ::roof ::unroof]}
    {:id :mine   :label "Mine"   :givers [::mine]}
    {:id :chop   :label "Chop"   :givers [::chop]}

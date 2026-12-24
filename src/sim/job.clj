@@ -29,6 +29,7 @@
    [sim.research    :as research]
    [sim.reservation :as reservation]
    [sim.rest        :as rest]
+   [sim.rng         :as rng]
    [sim.roof        :as roof]
    [sim.schedule    :as schedule]
    [sim.skill       :as skill]
@@ -123,9 +124,9 @@
 
 (defn tend
   "A job to TEND wounded pawn `patient-id`: walk to adjacent passable `stand`,
-   accumulate tend work (Medicine-scaled, and it trains Medicine), then mark all
-   the patient's hediffs tended: bleeding stops, healing speeds up. Reserves the
-   PATIENT (one doctor per patient; the write to :health stays disjoint)."
+   accumulate tend work (Medicine-scaled, and it trains Medicine) and dress the
+   patient's wounds one at a time, worst first: bleeding stops, healing speeds up.
+   Reserves the PATIENT (one doctor per patient; the write to :health stays disjoint)."
   [patient-id stand]
   {:type          :tend
    :state         :pending
@@ -166,6 +167,12 @@
    :phase      (if bed-id :go-to-bed :asleep)    ; :go-to-bed | :asleep
    :path       nil
    :path-index 0})
+
+(defn lie-up
+  "A job for the wounded: lie down as a sleeper does, but stay down for as long as
+   `rest/keeps-to-bed?` says, rested or not."
+  [bed-id]
+  (assoc (sleep bed-id) :patient? true))
 
 (defn chop
   "A job to FELL tree `tree-id`: walk onto its cell (a tree is passable, so the
@@ -876,12 +883,27 @@
     :else                  (mark-state-delta pawn :complete)))
 
 (def ^:const tend-work-ticks
-  "Ticks of tend labor (Medicine work-speed scaled) to dress a patient's wounds."
-  90)
+  "Ticks of tend labor (Medicine work-speed scaled) to dress ONE wound: about a quarter of
+   an hour on the colony's clock, as in RimWorld."
+  300)
+
+(def ^:const tend-xp-every
+  "Dressing a wound trains Medicine once per this many ticks of labor, so 25 times: what
+   RimWorld gives for a treatment without medicine."
+  12)
 
 (defn- chebyshev ^long [[ax ay] [bx by]]
   (max (Math/abs (- (long ax) (long bx)))
        (Math/abs (- (long ay) (long by)))))
+
+(defn- tend-quality
+  "This treatment's quality, its luck seeded by who treats whom and when."
+  [world doctor patient]
+  (let [[roll _] (rng/next-double (rng/derive-seed (:rng-seed world 0) (:clock world 0)
+                                                   (:id doctor) (:id patient)))]
+    (health/tend-quality doctor
+                         (get-in doctor [:skills (skill/governing :doctor) :level])
+                         roll)))
 
 (defmethod advance-delta :tend
   [world pawn]
@@ -909,16 +931,21 @@
         ;; fail; the giver re-issues with a fresh stand cell.
         (if (> (chebyshev (:pos pawn) (:pos patient)) 1)
           (mark-state-delta pawn :failed)
-          (let [done (+ (double (:tend-progress job 0)) (skill/work-speed pawn :doctor))]
+          (let [before (double (:tend-progress job 0))
+                done   (+ before (skill/work-speed pawn :doctor))]
             (td/cat-delta
-             (work-xp-delta pawn :doctor)
+             (if (> (quot done tend-xp-every) (quot before tend-xp-every))
+               (work-xp-delta pawn :doctor)
+               td/empty-delta)
              (if (< done tend-work-ticks)
                (td/delta [(td/assoc-in-op pid [:job :tend-progress] done)])
-               (td/cat-delta
-                {:ops [(td/assoc-in-op (:patient-id job) [:health]
-                                       (health/tend-all (:health patient)))]
-                 :log [{:type :job/tended :pawn pid :patient (:patient-id job)}]}
-                (mark-state-delta pawn :complete))))))))))
+               ;; One wound dressed. Start on the next: with none left, the check above
+               ;; ends the job.
+               {:ops [(td/assoc-in-op (:patient-id job) [:health]
+                                      (health/tend-worst (:health patient)
+                                                         (tend-quality world pawn patient)))
+                      (td/assoc-in-op pid [:job :tend-progress] 0.0)]
+                :log [{:type :job/tended :pawn pid :patient (:patient-id job)}]}))))))))
 
 (def ^:const research-session-ticks
   "How long one sitting at the bench lasts, about 50 minutes on the colony's clock."
@@ -1008,14 +1035,21 @@
         :asleep
         (if-not (schedule/due? (long (:clock world)) (long (:rare schedule/bands)) pid)
           td/empty-delta
-          (let [q     (rest/quality bed)
-                level (rest/after-rare-tick pawn q)
-                rest! (td/delta [(td/assoc-in-op pid [:needs :rest] level)])]
-            (if (or (rest/rested? level q) (hungry-awake? world pawn level))
+          (let [q       (rest/quality bed)
+                level   (rest/level pawn)
+                level   (if (rest/rested? level q) level (rest/after-rare-tick pawn q))
+                rest!   (td/delta [(td/assoc-in-op pid [:needs :rest] level)])
+                enough? (if (:patient? job)
+                          (not (rest/keeps-to-bed? world pawn bed))
+                          (rest/rested? level q))]
+            (if (or enough? (hungry-awake? world pawn level))
               (td/cat-delta
                rest!
-               (td/delta [(td/assoc-in-op pid [:thoughts]
-                                          (mood/add-thought (:thoughts pawn)
-                                                            (if bed :slept-in-bed :slept-on-ground)))])
+               ;; Waiting for a bandage is not a night's sleep, so it leaves no memory of one.
+               (if (:patient? job)
+                 td/empty-delta
+                 (td/delta [(td/assoc-in-op pid [:thoughts]
+                                            (mood/add-thought (:thoughts pawn)
+                                                              (if bed :slept-in-bed :slept-on-ground)))]))
                (mark-state-delta pawn :complete))
               (td/cat-delta rest! (mark-in-progress-delta pawn)))))))))

@@ -83,9 +83,7 @@
              #(str % " colonists downed")))
 
 (defn tending-alert
-  "Untended bleeding wounds. Goes through health/needs-tending? rather than
-   re-deriving it from the hediff vector, so a non-bleeding hediff (a bruise)
-   correctly raises nothing."
+  "Undressed wounds, defined by health/needs-tending? and nowhere else."
   [_world pawns]
   (aggregate (living pawns)
              health/needs-tending?

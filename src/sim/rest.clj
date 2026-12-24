@@ -8,6 +8,8 @@
      - The place decides the sleep. A bed's :sleep-quality is both how fast one rests
        and how rested one can get; the bare ground is worse at both.
 
+   The wounded lie down too, to be treated and then to heal (`keeps-to-bed?`).
+
    This ns answers questions and owns the moment rest runs out. Choosing a bed is
    sim.think's, sleeping is sim.job's :sleep."
   (:require
@@ -68,6 +70,20 @@
   "Has a sleeper at quality `q` had all the rest that place can give?"
   [rest-level q]
   (>= (double rest-level) (min 1.0 (double q))))
+
+(defn others-hurt?
+  "Does anybody but `pawn` have a wound to dress?"
+  [world pawn]
+  (boolean (some #(and (not= (:id %) (:id pawn)) (health/needs-tending? %))
+                 (entity/pawns world))))
+
+(defn keeps-to-bed?
+  "Should the wounded `pawn`, lying in `bed` (nil: on the ground), stay down? Yes until
+   every wound is dressed. Then, if this is a real bed, until they have healed, unless
+   somebody else still needs a doctor: that may have to be them."
+  [world pawn bed]
+  (or (health/needs-tending? pawn)
+      (boolean (and bed (seq (:health pawn)) (not (others-hurt? world pawn))))))
 
 (defn- run-out
   "`pawn` drops what they were doing. The think-tree's exhausted reflex puts them to

@@ -88,6 +88,7 @@
 (s/def ::from-start?   boolean?)                                       ; buildable with no research (sim.research)
 (s/def ::bench-for     keyword?)                                       ; the work type done at it
 (s/def ::sleep-quality (s/and number? pos?))                           ; a bed: how fast, and how fully, one rests in it
+(s/def ::heal-per-day  (s/and number? pos?))                           ; a bed: extra wound points healed a day lying in it
 
 ;; --- light emission: content read at USE time by the render glow pass, and by
 ;; Phase D's smoke emitter, never copied onto an instance (nothing about a lit
@@ -97,7 +98,7 @@
 (s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity]))
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
-                             :opt-un [::label ::from-start? ::bench-for ::sleep-quality
+                             :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day
                                       ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::category
                                       ::growth-rate ::reproduce-chance ::reproduce-radius ::crowd-limit ::sprout-growth ::yield ::work-to-chop]))
 
@@ -152,15 +153,16 @@
 (s/def ::hp          pos-int?)
 (s/def ::tags        (s/coll-of keyword? :kind set?))
 (s/def ::part-entry  (s/keys :req-un [::label ::coverage ::hp]
-                             :opt-un [::tags ::vital? ::internal?]))
+                             :opt-un [::tags ::vital? ::internal? ::bleed]))
+(s/def ::bleed       (s/and number? #(not (neg? (double %)))))   ; how much faster a wound here bleeds
 (s/def ::vital?      boolean?)
 (s/def ::internal?   boolean?)
 (s/def ::parts       (s/map-of keyword? ::part-entry))
 (s/def ::body-entry  (s/keys :req-un [::parts]))
 (s/def ::pain-per-sev  (s/and number? #(not (neg? (double %)))))
-(s/def ::bleed-per-sev (s/and number? #(not (neg? (double %)))))
+(s/def ::bleed-per-day (s/and number? #(not (neg? (double %)))))
 (s/def ::hediff-entry  (s/keys :req-un [::label]
-                               :opt-un [::pain-per-sev ::bleed-per-sev]))
+                               :opt-un [::pain-per-sev ::bleed-per-day]))
 
 ;; --- letters: stored event notifications (sim.letters) ---
 (s/def ::body     string?)

@@ -3,6 +3,13 @@
 Clojure 1.12 on JVM. Desktop-only. The project lives in `sim/` with `sim.*`
 namespaces (the directory rename happened early, never use `colony.*`).
 
+## Core rules follow RimWorld
+
+For any core rule or behavior (healing, needs, mood, work, combat...) RimWorld's own is
+the default. Look the real one up before writing or tuning a number, and keep rates per
+DAY: its day is 60,000 ticks and ours 30,000, and both last about 1000 real seconds. Say
+where we differ and why.
+
 ## Loop & timing model (vocabulary, use these terms)
 
 - **Game loop**: the textbook per-frame cycle `input → update → render`. We
@@ -192,27 +199,35 @@ namespaces (the directory rename happened early, never use `colony.*`).
 
 - **Health (Phase 2 MVP): body parts, hediffs, capacities, bleeding, downed,
   dead, tend.** State is two plain pawn fields: `:health [{:def :cut :part
-  :left-leg :severity 7.0 :tended? false} ...]` + `:blood` 0..1 (absent =
+  :left-leg :severity 7.0 :age 250 :tended? false} ...]` + `:blood` 0..1 (absent =
   pristine, the fast path every derived read guards on). The part table
   (`bodies.edn`, a FLAT coverage table) and hediff kinds (`hediffs.edn`,
   pain/bleed per severity) are content. CAPACITIES are pure derived
-  (`sim.health/capacity`): consciousness = brain x blood, moving/manipulation =
+  (`sim.health/capacity`): consciousness = brain less blood loss (in steps; past
+  60% lost everybody is out), moving/manipulation =
   limbs x consciousness; `sim.stats` MULTIPLIES them into `:move-speed`/
   `:work-speed-global`, so a shot leg is a slow pawn with zero new movement
   wiring. Damage enters via `apply-damage` (seeded coverage-weighted part pick;
   a destroyed vital kills); `health-system` (normal band, per-pawn rare due,
-  impaired-only) bleeds untended wounds, heals (tended 5x faster), regenerates
-  blood, kills at 0 blood. DEATH drops a `:corpse` ITEM (haulable, `:material
+  impaired-only) runs RimWorld's rules, all per day: a cut bleeds 6% of all blood
+  per point until bandaged or 1.5 to 3 days old; under 10% a day in total, blood
+  comes back instead; 8 points of healing are SHARED by all wounds (one at random
+  each due), +4 lying down, +4 more in a bed, +4 to 12 for one bandaged wound by
+  its `:tend-quality`; the starving heal nothing. Each hit is its own wound. DEATH drops a `:corpse` ITEM (haulable, `:material
   :corpse` never matches a bill) and ENQUEUES `:pawn-died`; the colony-wide
   `:colonist-died` grief thought is an event CONSUMER in sim.simulation (keeps
   health below mood in the require graph; Phase 4 social fallout = another
   consumer). DOWNED (consciousness < 0.3 or moving < 0.15) is a true interrupt:
   the `sim.ai` gate drops carried + clears the job any tick it fires, and the
   think-tree's topmost reflex parks the pawn in a self-completing `:downed` job.
-  TEND: the Doctor work type (FIRST column) + `give-tend` + a `:tend` job (walk
-  to an adjacent stand, 90 Medicine-scaled work ticks, marks all hediffs tended);
-  it reserves the PATIENT (write-disjointness under the parallel reconcile) and
-  trains Medicine via the skill-XP seam. Roof collapse now deals seeded `:crush`
+  TREATMENT is three work types, the first columns: Patient (a wound to dress and a
+  doctor free: lie down and wait, in a bed or right there), Doctor (`give-tend`
+  only takes somebody LYING DOWN; the `:tend` job walks to an adjacent stand and
+  dresses one wound per 300 Medicine-scaled ticks, worst first), Bed rest (stay in a
+  real bed until healed, unless somebody else is waiting for a doctor). Lying up is
+  the `:sleep` job with `:patient? true` (`rest/keeps-to-bed?`). `:tend` reserves the
+  PATIENT (write-disjointness under the parallel reconcile) and trains Medicine.
+  NOT built: carrying the downed to bed, feeding them, medicine, infection, scars. Roof collapse now deals seeded `:crush`
   damage (the reserved hook). Pain feeds mood (In pain / In severe pain bands);
   the details pane's Health tab is live (capacities/blood/pain/injury list).
 - **Storyteller spine (the event director).** `sim.storyteller` decides WHEN a
@@ -852,7 +867,7 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/health.clj`: Phase 2 health: derived capacities (`capacity`/`pain`/
   `bleed-rate`/`downed?`/`dead?`, all guarded by the `impaired?` fast path),
   `apply-damage` (seeded part pick + merge + vital-kill), `kill` (corpse +
-  `:pawn-died` event), `tend-all`, `health-system` (normal band, rare-due,
+  `:pawn-died` event), `tend-quality`/`tend-worst`, `lying?`, `health-system` (normal band, rare-due,
   impaired-only). Content: `bodies.edn` (flat coverage table) + `hediffs.edn`.
   Below sim.mood/sim.stats in the require graph (they read it, not vice versa).
 - `src/sim/storyteller.clj`: the event director: `due?` (grace/min-interval/seeded
@@ -970,7 +985,8 @@ old compiled loop body until `start!` respawns it.
   (the question each tier asks), `rules.edn` (single tuning numbers, `defs/rule`).
   `src/sim/ui/research_tab.clj` is the tab: pure `tiers`/`layout`, GL `draw`/`click!`.
 - `src/sim/rest.clj`: who is tired, asleep or spent, what a bed gives, and
-  `run-out-system`. Choosing a bed is `think/give-sleep`; sleeping is the `:sleep` job.
+  `run-out-system`; how long the wounded stay down (`keeps-to-bed?`). Choosing a bed is
+  `think/nearest-bed`; sleeping, and lying up wounded, is the `:sleep` job.
 - `src/sim/calendar.clj`: PURE sim-time calendar (30000 ticks/day; `day-fraction`
   `hour`/`day`/`night?`); consumed by the day/night tint and (Phase C) the HUD.
 - `src/sim/render/zsort.clj`: PURE y-sort core (`standing?`/`sort-key`/

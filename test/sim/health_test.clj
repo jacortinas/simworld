@@ -11,6 +11,7 @@
    [clojure.string    :as str]
    [clojure.test      :refer [deftest is testing use-fixtures]]
    [sim.ai            :as ai]
+   [sim.calendar      :as calendar]
    [sim.defs          :as defs]
    [sim.entity        :as entity]
    [sim.health        :as health]
@@ -69,32 +70,72 @@
           "legs are pristine (1.0), gated by consciousness 0.5 -> moving 0.5"))))
 
 (deftest capacity-blood-loss-lowers-consciousness
-  (testing "blood-factor: full above 0.7, scaling to 0 below"
-    (is (< (Math/abs (- 0.5 (health/capacity {:blood 0.35} :consciousness))) 1e-9)
-        "0.35 / 0.7 = 0.5")))
+  (testing "in steps, and past 60% lost nobody stays awake"
+    (doseq [[blood expected] [[0.90 1.0] [0.80 0.9] [0.65 0.8] [0.50 0.6] [0.35 0.1]]]
+      (is (< (Math/abs (- expected (health/capacity {:blood blood} :consciousness))) 1e-9)
+          (str "with " blood " of their blood left")))
+    (is (not (health/downed? {:blood 0.45})))
+    (is (health/downed? {:blood 0.39}))))
+
+(defn- near? [expected actual] (< (Math/abs (- (double expected) (double actual))) 1e-9))
+
+(defn- wound
+  "One wound, as sim.health stores it."
+  [kind part severity & {:as more}]
+  (merge {:def kind :part part :severity (double severity) :age 0 :tended? false} more))
 
 (deftest pain-scales-by-severity-and-pain-per-sev
-  (is (< (Math/abs (- 0.2 (health/pain {:health [{:def :cut :part :torso :severity 10.0 :tended? false}]})))
-         1e-9)
-      "10 x 0.02 pain-per-sev = 0.2")
+  (is (near? 0.125 (health/pain {:health [(wound :cut :torso 10)]})))
   (is (== 0.0 (health/pain {})) "a pristine pawn feels no pain"))
 
-(deftest bleed-rate-untended-vs-tended-vs-non-bleeding
-  (is (< (Math/abs (- 0.01 (health/bleed-rate {:health [{:def :cut :part :torso :severity 10.0 :tended? false}]})))
-         1e-9)
-      "10 x 0.001 bleed-per-sev = 0.01")
-  (is (== 0.0 (health/bleed-rate {:health [{:def :cut :part :torso :severity 10.0 :tended? true}]}))
-      "tending zeroes bleeding")
-  (is (== 0.0 (health/bleed-rate {:health [{:def :bruise :part :torso :severity 10.0 :tended? false}]}))
-      "a bruise never bleeds (bleed-per-sev 0)"))
+(deftest bleeding-is-a-share-of-all-blood-per-day
+  (let [rate (fn [& wounds] (health/bleed-rate {:health (vec wounds)}))]
+    (is (near? 0.6 (rate (wound :cut :torso 10))) "6% per point of a cut")
+    (is (near? 0.3 (rate (wound :crush :torso 10))) "3% of a crush")
+    (is (near? 0.0 (rate (wound :bruise :torso 10))) "a bruise never bleeds")
+    (is (near? 3.0 (rate (wound :cut :heart 10))) "five times as fast from the heart")
+    (is (near? 0.9 (rate (wound :cut :torso 10) (wound :crush :left-leg 10))) "wounds add up")
+    (is (near? 0.0 (rate (wound :cut :torso 10 :tended? true))) "a bandage stops it at once")
+    (testing "and an old wound has stopped by itself: a day and a half for a scratch, three
+              days for the worst"
+      (let [days (fn [d] (long (* d calendar/ticks-per-day)))]
+        (is (pos? (rate (wound :cut :torso 1 :age (days 1.4)))))
+        (is (near? 0.0 (rate (wound :cut :torso 1 :age (days 1.5)))))
+        (is (pos? (rate (wound :cut :torso 30 :age (days 2.9)))))
+        (is (near? 0.0 (rate (wound :cut :torso 30 :age (days 3)))))))))
 
 (deftest needs-tending-checks
-  (is (true? (health/needs-tending? {:health [{:def :cut :part :torso :severity 5.0 :tended? false}]})))
-  (is (false? (health/needs-tending? {:health [{:def :cut :part :torso :severity 5.0 :tended? true}]}))
-      "already tended")
-  (is (false? (health/needs-tending? {:health [{:def :bruise :part :torso :severity 5.0 :tended? false}]}))
-      "bruises don't bleed, so no one bandages them")
-  (is (false? (health/needs-tending? {}))))
+  (is (health/needs-tending? {:health [(wound :cut :torso 5)]}))
+  (is (health/needs-tending? {:health [(wound :bruise :torso 5)]}) "a bandaged bruise heals faster")
+  (is (health/needs-tending? {:health [(wound :cut :torso 5 :tended? true) (wound :cut :torso 5)]}))
+  (is (not (health/needs-tending? {:health [(wound :cut :torso 5 :tended? true)]})))
+  (is (not (health/needs-tending? {}))))
+
+(deftest tending-dresses-the-worst-wound-first
+  (let [w [(wound :bruise :torso 12) (wound :cut :left-leg 4) (wound :cut :left-arm 6) (wound :cut :heart 2)]
+        order (->> (iterate #(health/tend-worst % 0.3) w)
+                   (take 5)
+                   (map #(mapv (comp boolean :tended?) %)))]
+    (is (= [[false false false false]
+            [false false false true]      ; the heart, bleeding five times as fast
+            [false false true  true]      ; then the deeper cut
+            [false true  true  true]
+            [true  true  true  true]]     ; a bruise can wait
+           order))
+    (is (= 0.3 (:tend-quality (last (health/tend-worst w 0.3)))))
+    (is (= [] (health/tend-worst [] 0.3)))))
+
+(deftest tend-quality-is-skill-hands-and-luck
+  (let [q (fn [level roll] (health/tend-quality {} level roll))]
+    (is (near? 0.06 (q 0 0.5)) "20% of a doctor, 30% as good without medicine")
+    (is (near? 0.30 (q 8 0.5)))
+    (is (near? 0.33 (q 10 0.5)) "above 100%, skill counts half")
+    (is (near? 0.225 (q nil 0.5)) "no such skill at all")
+    (is (near? 0.0 (q 0 0.0)) "never under nothing")
+    (is (near? 0.55 (q 8 1.0)) "luck is worth a quarter")
+    (is (near? 0.7 (q 20 1.0)) "bare hands never beat 70%")
+    (is (< (health/tend-quality {:health [(wound :cut :right-arm 20)]} 8 0.5) (q 8 0.5))
+        "a doctor with a bad arm does worse")))
 
 (deftest downed-checks
   (is (false? (health/downed? {})))
@@ -141,17 +182,16 @@
       (is (= (:part (first (:health (entity/entity w1a pida))))
              (:part (first (:health (entity/entity w1b pidb)))))))))
 
-(deftest apply-damage-merges-same-kind-same-part
-  (testing "a second hit of the same kind, seeded to land on the same part,
-            deepens the existing hediff (not a second entry) and re-opens tending"
+(deftest every-hit-is-its-own-wound
+  (testing "a second hit on the same part opens a second wound and leaves the bandage on
+            the first"
     (let [[w0 pid] (fresh-pawn-world [2 2])
           w1  (health/apply-damage w0 pid :bruise 2.0 42)
           w1' (entity/update-entity w1 pid assoc-in [:health 0 :tended?] true)
-          w2  (health/apply-damage w1' pid :bruise 3.0 42)
-          h   (:health (entity/entity w2 pid))]
-      (is (= 1 (count h)) "merged into one hediff, not two")
-      (is (< (Math/abs (- 5.0 (double (:severity (first h))))) 1e-9) "severities summed 2.0 + 3.0")
-      (is (false? (:tended? (first h))) "re-opened: tended? cleared"))))
+          h   (:health (entity/entity (health/apply-damage w1' pid :bruise 3.0 42) pid))]
+      (is (= [2.0 3.0] (map :severity h)))
+      (is (= [true false] (map :tended? h)))
+      (is (apply = (map :part h))))))
 
 (deftest apply-damage-kills-on-a-vital-hit
   (testing "a large enough hit that lands on a vital part (brain/heart) kills on
@@ -181,65 +221,97 @@
   (let [interval (long (:rare schedule/bands))]
     (first (filter #(schedule/due? % interval id) (range interval)))))
 
-(deftest health-system-untended-wound-bleeds-and-heals-slowly
-  (let [w0     (world/initial-world {:width 12 :height 12})
-        [w1 p] (entity/spawn w0 (assoc (entity/make-pawn "W" [2 2])
-                                       :health [{:def :cut :part :torso :severity 10.0 :tended? false}]))
-        pid    (:id p)
-        c      (due-clock pid)
-        w2     (health/health-system (assoc w1 :clock c) nil)
-        p'     (entity/entity w2 pid)]
-    (is (< (Math/abs (- 0.99 (health/blood p'))) 1e-9) "blood drains by the untended bleed-rate 0.01")
-    (is (< (Math/abs (- 9.9 (double (:severity (first (:health p')))))) 1e-9)
-        "severity falls by untended-heal 0.1")))
+(def ^:private dues-per-day (/ calendar/ticks-per-day (:rare schedule/bands)))
 
-(deftest health-system-tended-wound-heals-fast-and-blood-regenerates
-  (let [w0     (world/initial-world {:width 12 :height 12})
-        [w1 p] (entity/spawn w0 (assoc (entity/make-pawn "W" [2 2])
-                                       :blood 0.5
-                                       :health [{:def :cut :part :torso :severity 10.0 :tended? true}]))
-        pid    (:id p)
-        c      (due-clock pid)
-        w2     (health/health-system (assoc w1 :clock c) nil)
-        p'     (entity/entity w2 pid)]
-    (is (< (Math/abs (- 9.5 (double (:severity (first (:health p')))))) 1e-9)
-        "tended severity falls 5x faster: tended-heal 0.5")
-    (is (< (Math/abs (- 0.51 (health/blood p'))) 1e-9)
-        "nothing bleeds, so blood regenerates by blood-regen 0.01")))
+(defn- hurt
+  "A world with one colonist carrying `fields`, plus any `entities`."
+  [fields & entities]
+  (reduce entity/add-entity
+          (world/initial-world {:width 12 :height 12 :seed 7})
+          (cons (merge (entity/make-pawn "W" [2 2]) fields) entities)))
+
+(defn- patient [w] (first (entity/pawns w)))
+
+(defn- after-days
+  "`w` after `days` of nothing but health: no eating, no sleeping, no doctor. Stops at death."
+  [w days]
+  (let [step (long (:rare schedule/bands))
+        id   (:id (patient w))]
+    (nth (iterate #(if (entity/entity % id)
+                     (health/health-system (update % :clock + step) nil)
+                     %)
+                  (assoc w :clock (due-clock id)))
+         (long (* (double days) dues-per-day)))))
+
+(defn- severity [w] (reduce + 0.0 (map :severity (:health (patient w)))))
+(defn- healed-in-a-day [fields & entities]
+  (let [w (apply hurt fields entities)]
+    (- (severity w) (severity (after-days w 1)))))
+(defn- about? [expected actual] (< (Math/abs (- (double expected) (double actual))) 0.01))
+
+(deftest wounds-share-eight-points-a-day
+  (is (about? 8 (healed-in-a-day {:health [(wound :bruise :torso 30)]})))
+  (is (about? 8 (healed-in-a-day {:health (vec (repeat 5 (wound :bruise :torso 6)))}))
+      "five wounds heal no faster than one")
+  (is (< 1 (count (distinct (map :severity (:health (patient (after-days (hurt {:health (vec (repeat 5 (wound :bruise :torso 6)))}) 1)))))))
+      "a random one each time, so they do not close in step"))
+
+(deftest lying-down-and-a-bed-speed-healing
+  (let [asleep {:job {:type :sleep :phase :asleep :state :in-progress}
+                :health [(wound :bruise :torso 30)]}
+        bed    (entity/make-built :bed [2 2])]
+    (is (about? 12 (healed-in-a-day asleep)) "four more on the ground")
+    (is (about? 16 (healed-in-a-day asleep bed)) "eight more in a bed")
+    (is (about? 12 (healed-in-a-day asleep (entity/make-blueprint :bed [2 2]))) "not in the plan of one")
+    (is (about? 8 (healed-in-a-day (dissoc asleep :job) bed)) "nor by standing on it")))
+
+(deftest a-dressed-wound-heals-faster-the-better-it-was-dressed
+  (let [day (fn [q] (healed-in-a-day {:health [(wound :cut :torso 30 :tended? true :tend-quality q)]}))]
+    (is (about? 12 (day 0.0)) "four on top of the eight")
+    (is (about? 16 (day 0.5)))
+    (is (about? 20 (day 1.0)) "twelve on top")))
+
+(deftest a-starving-body-does-not-heal
+  (is (about? 0 (healed-in-a-day {:needs {:food 0.0} :health [(wound :cut :torso 10 :tended? true)]}))))
+
+(deftest blood-comes-back-in-three-days-once-the-bleeding-is-slight
+  (let [blood (fn [w] (health/blood (patient w)))]
+    (is (about? 5/6 (blood (after-days (hurt {:blood 0.5}) 1))))
+    (is (about? 5/6 (blood (after-days (hurt {:blood 0.5 :health [(wound :cut :torso 1)]}) 1)))
+        "a scratch bleeds slower than blood is made")))
+
+(defn- hours-to-live
+  "Hours until a colonist nobody treats bleeds to death from `wounds`; nil if they live."
+  [& wounds]
+  (let [w (hurt {:health (vec wounds)})]
+    (first (keep #(when (empty? (entity/pawns (after-days w (/ % 48.0)))) (/ % 2.0))
+                 (range 0 144)))))
+
+(deftest untreated-wounds-kill-when-rimworld-says-so
+  (testing "RimWorld's own rules, run separately, gave 25.3, 19.2, 15.7 and 10.5 hours"
+    (is (nil? (hours-to-live (wound :cut :torso 10))) "one cut of 10 is survivable")
+    (is (<= 24 (hours-to-live (wound :cut :torso 20)) 27))
+    (is (<= 18 (apply hours-to-live (repeat 3 (wound :cut :torso 8))) 20.5))
+    (is (<= 15 (apply hours-to-live (repeat 4 (wound :cut :torso 7))) 16.5))
+    (is (<= 10 (apply hours-to-live (repeat 4 (wound :cut :torso 10))) 11))))
 
 (deftest health-system-drops-a-fully-healed-hediff
-  (testing "a hediff healed past zero severity drops out of :health, leaving any
-            other hediffs on the pawn untouched"
-    (let [w0     (world/initial-world {:width 12 :height 12})
-          [w1 p] (entity/spawn w0 (assoc (entity/make-pawn "W" [2 2])
-                                         :health [{:def :cut :part :torso :severity 0.05 :tended? true}
-                                                  {:def :bruise :part :left-arm :severity 5.0 :tended? false}]))
-          pid    (:id p)
-          c      (due-clock pid)
-          w2     (health/health-system (assoc w1 :clock c) nil)
-          p'     (entity/entity w2 pid)]
-      (is (= 1 (count (:health p'))) "the healed-to-zero cut is gone")
-      (is (= :bruise (:def (first (:health p')))) "the bruise remains"))))
+  (let [w' (after-days (hurt {:health [(wound :cut :torso 0.01) (wound :bruise :left-arm 30)]}) 1)]
+    (is (= [:bruise] (map :def (:health (patient w')))))))
 
 (deftest health-system-fully-recovered-pawn-returns-to-pristine-shape
   (testing "when the last hediff heals AND blood is full, both fields dissoc --
             back to the fast :impaired? false path"
-    (let [w0     (world/initial-world {:width 12 :height 12})
-          [w1 p] (entity/spawn w0 (assoc (entity/make-pawn "W" [2 2])
-                                         :health [{:def :cut :part :torso :severity 0.3 :tended? true}]))
-          pid    (:id p)
-          c      (due-clock pid)
-          w2     (health/health-system (assoc w1 :clock c) nil)
-          p'     (entity/entity w2 pid)]
-      (is (not (contains? p' :health)) ":health dissoc'd")
-      (is (not (contains? p' :blood)) ":blood dissoc'd")
-      (is (false? (health/impaired? p'))))))
+    (let [p (patient (after-days (hurt {:blood 0.999 :health [(wound :cut :torso 0.3 :tended? true)]}) 0.1))]
+      (is (not (contains? p :health)))
+      (is (not (contains? p :blood)))
+      (is (false? (health/impaired? p))))))
 
 (deftest health-system-kills-a-pawn-whose-blood-hits-zero
   (let [w0     (world/initial-world {:width 12 :height 12})
         [w1 p] (entity/spawn w0 (assoc (entity/make-pawn "W" [2 2])
-                                       :blood 0.005
-                                       :health [{:def :cut :part :torso :severity 10.0 :tended? false}]))
+                                       :blood 0.002
+                                       :health [(wound :cut :torso 10)]))
         pid    (:id p)
         c      (due-clock pid)
         w2     (health/health-system (assoc w1 :clock c) nil)]
@@ -286,8 +358,8 @@
 ;; ---------------------------------------------------------------------------
 
 (deftest mood-pain-bands-are-exclusive
-  (let [mild   {:health [{:def :cut :part :torso :severity 10.0 :tended? false}]}   ; pain 0.2
-        severe {:health [{:def :cut :part :torso :severity 20.0 :tended? false}]}]  ; pain 0.4
+  (let [mild   {:health [(wound :cut :torso 10)]}    ; pain 0.125
+        severe {:health [(wound :cut :torso 32)]}]   ; pain 0.4
     (is (contains? (set (mapv :id (mood/active-thoughts nil mild))) :in-pain))
     (is (not (contains? (set (mapv :id (mood/active-thoughts nil mild))) :severe-pain)))
     (is (contains? (set (mapv :id (mood/active-thoughts nil severe))) :severe-pain))
@@ -348,13 +420,15 @@
 ;; ---------------------------------------------------------------------------
 
 (defn- tend-scene
-  "A 10x8 grass world with doctor A at [2 2] and wounded pawn B at [4 2] (one
-   untended, bleeding cut). Returns [world doctor-id patient-id]."
+  "A 10x8 grass world with doctor A at [2 2] and wounded pawn B lying at [4 2], two cuts
+   and a bruise. Returns [world doctor-id patient-id]."
   []
   (let [w0     (world/initial-world {:width 10 :height 8})
         [w1 a] (entity/spawn w0 (entity/make-pawn "Doc" [2 2]))
         [w2 b] (entity/spawn w1 (assoc (entity/make-pawn "Pat" [4 2])
-                                       :health [{:def :cut :part :torso :severity 5.0 :tended? false}]))]
+                                       :job (assoc (job/lie-up nil) :state :in-progress)
+                                       :health [(wound :cut :torso 5) (wound :cut :left-leg 9)
+                                                (wound :bruise :torso 5)]))]
     [w2 (:id a) (:id b)]))
 
 (deftest give-tend-targets-the-wounded-pawn
@@ -381,9 +455,11 @@
         j            (think/deliberate w0 (entity/entity w0 aid))
         w1           (job/assign w0 aid j)
         [wf n]       (drive-tend w1 aid 5000)]
-    (is (not= :never n) "the tend job (walk + 90 work ticks) finishes well within 5000 ticks")
+    (is (not= :never n) "the walk and three treatments finish well within 5000 ticks")
+    (is (< (* 3 300) n 1000) "about 300 ticks a wound, one at a time")
+    (is (= 3 (count (log/of-type wf :job/tended))))
     (is (every? :tended? (:health (entity/entity wf bid))) "every hediff on the patient is tended")
-    (is (seq (log/of-type wf :job/tended)))
+    (is (every? #(<= 0.0 (:tend-quality %) 0.7) (:health (entity/entity wf bid))))
     (is (job/complete? (:job (entity/entity wf aid))))))
 
 (deftest tend-reservation-stops-a-second-doctor-double-booking-the-patient
@@ -396,6 +472,62 @@
     (is (contains? (set reserved) bid) "the tend job reserves its patient")
     (is (not= :tend (:type j2))
         "the only patient is claimed by the first doctor, so the second doesn't tend")))
+
+(deftest a-treatment-teaches-the-doctor-something
+  (testing "RimWorld gives 25 on our scale for one without medicine, and three were done"
+    (let [[w0 aid] (tend-scene)
+          w1  (entity/update-entity w0 aid assoc-in [:skills :medicine] {:level 10 :passion :minor :xp 0.0})
+          w1  (job/assign w1 aid (think/deliberate w1 (entity/entity w1 aid)))
+          [wf] (drive-tend w1 aid 5000)]
+      (is (<= 70 (get-in (entity/entity wf aid) [:skills :medicine :xp]) 80)))))
+
+(defn- clinic
+  "`n` colonists in a row with food to hand, the first `hurt` of them carrying two cuts,
+   and a bed per position in `beds`."
+  [n hurt & beds]
+  (as-> (world/initial-world {:width 20 :height 14 :seed 7}) w
+    (assoc w :clock (* 8 calendar/ticks-per-hour))
+    (reduce (fn [w i]
+              (entity/add-entity w (cond-> (entity/make-pawn (str "P" i) [(* 3 (inc i)) 4])
+                                     (< i hurt) (assoc :health [(wound :cut :torso 8) (wound :cut :left-leg 5)]))))
+            w (range n))
+    (reduce #(entity/add-entity %1 (entity/make-item :food [%2 12])) w (range 20))
+    (reduce #(entity/add-entity %1 (entity/make-built :bed %2)) w beds)))
+
+(defn- hours [w n] (nth (iterate simulation/tick w) (long (* n calendar/ticks-per-hour))))
+
+(deftest the-wounded-lie-down-for-the-doctor
+  (testing "with no bed, right where they are, and only until they are bandaged"
+    (let [w  (clinic 2 1)
+          p  (fn [w] (first (entity/pawns w)))
+          w1 (hours w 0.3)]
+      (is (health/lying? (p w1)))
+      (is (nil? (get-in (p w1) [:job :bed-id])))
+      (let [w2 (hours w1 1.5)]
+        (is (not (health/needs-tending? (p w2))))
+        (is (not (health/lying? (p w2))) "up and about again")
+        (is (not-any? #{:slept-on-ground} (map :def (:thoughts (p w2)))) "that was not a night's sleep"))))
+  (testing "in a bed if there is one, and there they stay to heal"
+    (let [w1 (hours (clinic 2 1 [10 8]) 3)
+          p  (first (entity/pawns w1))]
+      (is (not (health/needs-tending? p)))
+      (is (seq (:health p)))
+      (is (= [10 8] (:pos p)))
+      (is (health/lying? p)))))
+
+(deftest nobody-lies-down-for-a-doctor-who-is-not-there
+  (is (not (health/lying? (first (entity/pawns (hours (clinic 1 1) 0.5))))) "alone")
+  (let [w (clinic 2 1)
+        w (entity/update-entity w (:id (second (entity/pawns w))) assoc :work-priorities {:doctor 0})]
+    (is (not (health/lying? (first (entity/pawns (hours w 0.5))))) "nobody does Doctor work")))
+
+(deftest the-wounded-treat-each-other
+  (testing "everybody is hurt and there is a bed for each: they take turns, instead of all
+            lying down to wait"
+    (doseq [n [2 3]]
+      (let [w (hours (clinic n n [4 8] [8 8] [12 8]) 6)]
+        (is (= n (count (entity/pawns w))))
+        (is (not-any? health/needs-tending? (entity/pawns w)) (str n " colonists"))))))
 
 ;; ---------------------------------------------------------------------------
 ;; 8. Roof-collapse crush: mirrors sim.roof-collapse-test's setup, with the

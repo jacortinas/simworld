@@ -4,7 +4,8 @@
    lung, bleeding' is the story, HP subtraction is not.
 
    STATE is two plain pawn fields (they save for free):
-     :health [{:def :cut :part :left-leg :severity 7.0 :tended? false} ...]
+     :health [{:def :cut :part :left-leg :severity 7.0 :age 250 :tended? false} ...]
+             (:age in ticks; a dressed wound also carries its :tend-quality 0..1)
      :blood  0..1 (absent = 1.0, the pristine fast path)
    Injuries, diseases, and (later) prosthetics all share the hediff shape
    (RimWorld's unification); the KINDS are content (hediffs.edn), the part
@@ -16,6 +17,9 @@
    and manipulation. sim.stats multiplies capacities into :move-speed and
    :work-speed-global, so a shot leg IS a slow pawn with no new movement wiring.
 
+   THE RULES of bleeding, blood and healing are RimWorld's, and so are the numbers,
+   kept per DAY because the two games count ticks differently.
+
    FLOW: damage enters through `apply-damage` (seeded coverage-weighted part
    pick, so same-seed runs stay bit-identical); `health-system` (normal band,
    per-pawn rare due, only impaired pawns do work) bleeds untended wounds,
@@ -24,6 +28,7 @@
    simulation-level handler adds the colony-wide grief thought), keeping this
    namespace below sim.mood in the require graph."
   (:require
+   [sim.calendar :as calendar]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
    [sim.events   :as events]
@@ -42,11 +47,20 @@
 (def ^:const downed-consciousness 0.3)
 (def ^:const downed-moving        0.15)
 
-;; Per rare due (~4.2 s): severity healed (tended wounds close fast, untended
-;; linger and keep bleeding) and blood regained once nothing bleeds.
-(def ^:const tended-heal   0.5)
-(def ^:const untended-heal 0.1)
-(def ^:const blood-regen   0.01)
+;; Points of severity healed in a day. All of a pawn's wounds SHARE these: each due they
+;; go to one wound picked at random, so ten small cuts take as long as one deep one.
+(def ^:const ^:private natural-heal 8.0)
+(def ^:const ^:private lying-heal   4.0)   ; on top, while lying down; a bed adds its :heal-per-day
+(def ^:const ^:private tended-heal  8.0)   ; on top, to one dressed wound: x0.5 to x1.5 by :tend-quality
+
+;; Blood, as a share of all of it, per day.
+(def ^:const ^:private min-bleed   0.1)           ; bleeding slower than this, the body keeps up
+(def ^:const ^:private blood-regen (/ 1.0 3.0))
+
+(defn- per-due
+  "A per-day amount as the share that falls on one rare due."
+  ^double [^double per-day]
+  (/ (* per-day (double (:rare schedule/bands))) (double calendar/ticks-per-day)))
 
 (defn- parts [] (:parts (defs/body body-type)))
 
@@ -82,21 +96,27 @@
       (/ (reduce (fn [^double a id] (+ a (part-health pawn id))) 0.0 tagged)
          (double (count tagged))))))
 
-(defn- blood-factor
-  "Consciousness factor from blood loss: full above 0.7, scaling to 0 below
-   (heavy blood loss knocks a pawn out before it kills)."
-  ^double [pawn]
-  (min 1.0 (/ (blood pawn) 0.7)))
+(defn- after-blood-loss
+  "Consciousness `c` with `blood` 0..1 left. It falls in steps, and past 60% lost nobody
+   stays awake: that is hours before it kills."
+  ^double [^double c ^double blood]
+  (let [lost (- 1.0 blood)]
+    (cond
+      (>= lost 0.60) (min c 0.1)
+      (>= lost 0.45) (max 0.0 (- c 0.4))
+      (>= lost 0.30) (max 0.0 (- c 0.2))
+      (>= lost 0.15) (max 0.0 (- c 0.1))
+      :else          c)))
 
 (defn capacity
-  "Derived capacity `tag` for `pawn`, 0..1. Consciousness = brain x blood;
-   moving/manipulation are their limbs GATED by consciousness (RimWorld's
+  "Derived capacity `tag` for `pawn`, 0..1. Consciousness is the brain, less what blood
+   loss takes; moving/manipulation are their limbs GATED by consciousness (RimWorld's
    cascade); sight is its eyes. Pristine pawns short-circuit to 1.0."
   ^double [pawn tag]
   (if-not (impaired? pawn)
     1.0
     (case tag
-      :consciousness (* (tag-health pawn :consciousness) (blood-factor pawn))
+      :consciousness (after-blood-loss (tag-health pawn :consciousness) (blood pawn))
       (:moving :manipulation) (* (tag-health pawn tag) (capacity pawn :consciousness))
       (tag-health pawn tag))))
 
@@ -110,25 +130,33 @@
                          (double (or severity 0.0)))))
                0.0 (:health pawn))))
 
+(defn- clotted?
+  "Has a wound this old stopped bleeding by itself? A scratch takes a day and a half, the
+   worst wound three days."
+  [age severity]
+  (let [depth (-> (/ (- (double severity) 1.0) 29.0) (max 0.0) (min 1.0))]
+    (>= (double age) (* 1.5 (+ 1.0 depth) (double calendar/ticks-per-day)))))
+
+(defn- wound-bleed
+  "Share of all blood one wound loses per day: severity x its kind's rate x its part's."
+  ^double [{:keys [def part severity age tended?]}]
+  (let [severity (double (or severity 0.0))]
+    (if (or tended? (clotted? (or age 0) severity))
+      0.0
+      (* severity
+         (double (:bleed-per-day (defs/hediff def) 0.0))
+         (double (:bleed (get (parts) part) 1.0))))))
+
 (defn bleed-rate
-  "Blood lost per rare due: severity x :bleed-per-sev over UNTENDED hediffs.
-   Tending zeroes it."
+  "Share of all blood `pawn` loses per day. Dressing a wound stops its bleeding at once."
   ^double [pawn]
-  (reduce (fn [^double a {:keys [def severity tended?]}]
-            (if tended?
-              a
-              (+ a (* (double (:bleed-per-sev (defs/hediff def) 0.0))
-                      (double (or severity 0.0))))))
-          0.0 (:health pawn)))
+  (reduce (fn [^double a h] (+ a (wound-bleed h))) 0.0 (:health pawn)))
 
 (defn needs-tending?
-  "Does the pawn carry an untended hediff of a BLEEDING kind? (Bruises heal on
-   their own; nobody bandages them.) What give-tend and the tend job check."
+  "Does the pawn carry an undressed wound? A bruise counts: it does not bleed, but it heals
+   faster bandaged. What give-tend and the tend job check."
   [pawn]
-  (boolean (some (fn [{:keys [def tended?]}]
-                   (and (not tended?)
-                        (pos? (double (:bleed-per-sev (defs/hediff def) 0.0)))))
-                 (:health pawn))))
+  (boolean (some (complement :tended?) (:health pawn))))
 
 (defn downed?
   "Can the pawn act at all? Down when consciousness or moving falls under the
@@ -147,11 +175,46 @@
                     (some (fn [[id p]] (and (:vital? p) (<= (part-health pawn id) 0.0)))
                           (parts))))))
 
-(defn tend-all
-  "Pure: every hediff in `health` marked tended (bleeding stops, healing speeds
-   up). What the :tend job writes to its patient."
-  [health]
-  (mapv #(assoc % :tended? true) health))
+(defn lying?
+  "Is `pawn` off their feet: downed, or asleep?"
+  [pawn]
+  (or (downed? pawn) (= :asleep (:phase (:job pawn)))))
+
+;; ---------------------------------------------------------------------------
+;; Tending.
+;; ---------------------------------------------------------------------------
+
+(def ^:const ^:private no-medicine-potency 0.3)
+(def ^:const ^:private no-medicine-best    0.7)
+
+(defn tend-quality
+  "How well `doctor`, Medicine `level` (nil: no such skill), dresses a wound with nothing
+   but their hands, 0..0.7. `roll` 0..1 is luck, worth up to a quarter either way."
+  ^double [doctor level roll]
+  (let [skill (if level (+ 0.2 (* 0.1 (double level))) 0.75)
+        eyes  (+ 0.3 (* 0.7 (capacity doctor :sight)))
+        hands (+ 0.1 (* 0.9 (capacity doctor :manipulation)))
+        x     (* skill eyes hands)
+        x     (if (<= x 1.0) x (+ 1.0 (* 0.5 (- x 1.0))))]    ; past 100%, skill counts half
+    (-> (+ (* x (double no-medicine-potency))
+           (* 0.5 (- (double roll) 0.5)))
+        (max 0.0)
+        (min (double no-medicine-best)))))
+
+(defn tend-worst
+  "Pure: `health` with its most urgent undressed wound dressed at `quality`: the one
+   bleeding most, then the deepest. One treatment, one wound."
+  [health quality]
+  (let [health (vec health)
+        open   (remove #(:tended? (nth health %)) (range (count health)))]
+    (if (empty? open)
+      health
+      (update health
+              (first (sort-by (fn [i]
+                                (let [h (nth health i)]
+                                  [(- (wound-bleed h)) (- (double (:severity h))) i]))
+                              open))
+              assoc :tended? true :tend-quality quality))))
 
 ;; ---------------------------------------------------------------------------
 ;; Damage entry + death.
@@ -171,19 +234,12 @@
           (nth ids i)
           (recur (inc i) acc'))))))
 
-(defn- merge-hediff
-  "Add `amount` severity of `kind` at `part`: an existing same-kind same-part
-   hediff deepens (and re-opens: :tended? drops), else a fresh one is added."
+(defn- add-wound
+  "`health` with a new wound of `kind` at `part`. Every hit is its own wound: hitting a
+   bandaged leg again opens a second cut and leaves the bandage on."
   [health kind part amount]
-  (let [health (vec health)
-        idx    (first (keep-indexed
-                       (fn [i h] (when (and (= kind (:def h)) (= part (:part h))) i))
-                       health))]
-    (if idx
-      (update health idx (fn [h] (-> h
-                                     (update :severity + (double amount))
-                                     (assoc :tended? false))))
-      (conj health {:def kind :part part :severity (double amount) :tended? false}))))
+  (conj (vec health)
+        {:def kind :part part :severity (double amount) :age 0 :tended? false}))
 
 (defn kill
   "Death: drop anything carried, replace the pawn with a :corpse ITEM at its
@@ -217,7 +273,7 @@
       (let [part   (pick-part seed)
             world' (-> world
                        (entity/update-entity pawn-id update :health
-                                             merge-hediff kind part amount)
+                                             add-wound kind part amount)
                        (log/append {:type :health/injured :pawn pawn-id
                                     :hediff kind :part part :severity (double amount)}))
             pawn'  (entity/entity world' pawn-id)]
@@ -227,27 +283,55 @@
 ;; The band system: bleed, heal, regenerate, die.
 ;; ---------------------------------------------------------------------------
 
-(defn- heal-step
-  "One rare due of natural healing: severity falls (tended wounds close five
-   times faster), fully-healed hediffs drop."
-  [health]
-  (into []
-        (keep (fn [{:keys [severity tended?] :as h}]
-                (let [sev' (- (double severity)
-                              (if tended? (double tended-heal) (double untended-heal)))]
-                  (when (pos? sev') (assoc h :severity sev')))))
-        health))
+(defn- bed-heal
+  "What the bed `pawn` is lying in adds to healing per day; 0 on the ground."
+  ^double [world pawn]
+  (double (or (some (fn [b]
+                      (when (and (= (:pos pawn) (:pos b)) (entity/built? b))
+                        (:heal-per-day (defs/thing (:def b)))))
+                    (entity/buildings world))
+              0.0)))
+
+(defn- close-wound
+  "`health` with `amount` off wound `i`, which is gone once nothing is left of it."
+  [health i ^double amount]
+  (let [left (- (double (:severity (nth health i))) amount)]
+    (if (pos? left)
+      (assoc-in health [i :severity] left)
+      (into (subvec health 0 i) (subvec health (inc (long i)))))))
+
+(defn- heal
+  "One due of healing. One wound at random closes a little by itself, more if the pawn is
+   lying down; then one dressed wound at random closes a little more. A starving body
+   heals nothing."
+  [world pawn]
+  (let [health (vec (:health pawn))]
+    (if (or (empty? health) (<= (double (get-in pawn [:needs :food] 1.0)) 0.0))
+      health
+      (let [seed    (rng/derive-seed (:rng-seed world 0) (:clock world 0) (:id pawn) 0x4EA1)
+            by-self (cond-> (double natural-heal)
+                      (lying? pawn) (+ (double lying-heal) (bed-heal world pawn)))
+            [i s]   (rng/next-int seed (count health))
+            health  (close-wound health i (per-due by-self))
+            dressed (filterv #(:tended? (nth health %)) (range (count health)))
+            [j _]   (rng/pick s dressed)]
+        (if (nil? j)
+          health
+          (close-wound health j
+                       (per-due (* (double tended-heal)
+                                   (+ 0.5 (double (:tend-quality (nth health j) 0.0)))))))))))
 
 (defn- tick-health
-  "One rare due for an impaired pawn: bleed (pre-heal rate), heal, regenerate
-   blood once nothing bleeds, then die or write back. A fully-recovered pawn
-   returns to the pristine shape (fields dissoc'd, restoring the fast path)."
+  "One rare due for an impaired pawn: bleed or make new blood, heal, age the wounds, then
+   die or write back. A fully-recovered pawn returns to the pristine shape (fields
+   dissoc'd, restoring the fast path)."
   [world pawn]
   (let [bleed   (bleed-rate pawn)
-        health' (heal-step (:health pawn))
-        blood'  (if (pos? bleed)
-                  (max 0.0 (- (blood pawn) bleed))
-                  (min 1.0 (+ (blood pawn) (double blood-regen))))
+        blood'  (if (>= bleed (double min-bleed))
+                  (max 0.0 (- (blood pawn) (per-due bleed)))
+                  (min 1.0 (+ (blood pawn) (per-due blood-regen))))
+        health' (mapv (fn [h] (update h :age #(+ (long (or % 0)) (long (:rare schedule/bands)))))
+                      (heal world pawn))
         world'  (entity/update-entity world (:id pawn)
                                       (fn [p]
                                         (if (and (empty? health') (>= (double blood') 1.0))
