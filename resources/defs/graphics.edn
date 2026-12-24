@@ -75,6 +75,7 @@
  :icon/research-bench {:image "graphics/icon-research-bench.png"}
  :icon/bed           {:image "graphics/icon-bed.png"}
  :icon/stockpile     {:image "graphics/icon-stockpile.png"}
+ :icon/grow-zone     {:image "graphics/icon-grow-zone.png"}
  :icon/roof-area     {:image "graphics/icon-roof-area.png"}
  :icon/no-roof       {:image "graphics/icon-no-roof.png"}
  :icon/chop          {:image "graphics/icon-chop.png"}

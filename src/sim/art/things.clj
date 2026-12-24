@@ -712,6 +712,10 @@
   (part! g (box 54 76 20 34) [92 66 50] {:depth 4})
   (part! g "M64 14 L116 62 L102 70 L64 36 L26 70 L12 62 Z" [150 84 62]))
 
+(defn- corners! "What marks the icon of a zone." [g rgb]
+  (doseq [d ["M12 34 L12 12 L34 12" "M94 12 L116 12 L116 34" "M116 94 L116 116 L94 116" "M34 116 L12 116 L12 94"]]
+    (line! g d ink/ink 14) (line! g d rgb 7.5)))
+
 (def icons
   {:tab-architect (fn [g _] (handle! g 64 48 64 112) (part! g "M18 20 L46 20 L50 26 L78 26 C94 24 108 16 116 8 C114 24 108 32 118 46 C104 42 94 46 80 48 L50 48 L46 56 L18 56 Z" steel))
    :tab-work      (fn [g _]
@@ -739,9 +743,16 @@
                     (part! g (round 42 8 44 14 6) [176 132 84])
                     (doseq [[x y r] [[52 92 6] [72 98 4.6] [66 84 3.6]]] (fill! g (oval x y r r) [214 236 232])))
    :stockpile     (fn [g _]
-                    (doseq [d ["M12 34 L12 12 L34 12" "M94 12 L116 12 L116 34" "M116 94 L116 116 L94 116" "M34 116 L12 116 L12 94"]]
-                      (line! g d ink/ink 14) (line! g d [228 200 96] 7.5))
+                    (corners! g [228 200 96])
                     (part! g (box 34 38 60 56) [168 122 76]) (line! g "M36 56 L92 56 M36 76 L92 76 M50 40 L50 92 M78 40 L78 92" (dark [168 122 76] 0.4) 3.4))
+   :grow-zone     (fn [g _]
+                    (corners! g [152 200 96])
+                    (part! g (round 27 38 74 62 10) [134 96 68])
+                    (line! g "M46 42 L46 96 M64 42 L64 96 M82 42 L82 96" (dark [134 96 68] 0.5) 5)
+                    (doseq [[x y] [[46 66] [82 66] [64 94]]]
+                      (line! g (p "M%.0f %.0f L%.0f %.0f" x y x (- (long y) 14)) ink/ink 10)
+                      (line! g (p "M%.0f %.0f L%.0f %.0f" x y x (- (long y) 14)) [142 188 80] 4.6)
+                      (doseq [deg [-150 -30]] (broad-leaf! g x (- (long y) 13) 19 deg [156 206 90]))))
    :roof-area     (fn [g _] (house! g))
    :no-roof       (fn [g _] (house! g) (line! g "M20 108 L108 20" ink/ink 21) (line! g "M20 108 L108 20" [206 66 54] 13))
    :chop          (fn [g _] (handle! g 88 44 34 114) (part! g "M58 40 C52 24 58 10 72 6 L112 38 C110 54 98 64 82 62 C80 52 70 42 58 40 Z" steel))
