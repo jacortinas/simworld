@@ -116,10 +116,18 @@
       (ui/back-out!)))
   nil)
 
+(defn- deselect-gone-zone!
+  "Nothing is selected any more if that was a zone which is not there now."
+  []
+  (when-let [id (ui/selected-zone)]
+    (when-not (zone/zone @world/world id)
+      (ui/select! nil))))
+
 (defn- paint-zone!
   "Zone the dragged rectangle (tile coords `start`..`current`) as `kind`, see zone/paint, and
-   select the zone it went to, so that its pane shows what can be set. One click on a zone of
-   the kind selects that."
+   select the zone it went to, so that its pane shows what can be set. It is added to the
+   selected zone if it touches that one, and starts a new zone if not, as in RimWorld; with
+   none selected, to one that it touches. One click on a zone of the kind selects that."
   [kind start current props]
   (let [paint    #(zone/paint % kind start current :into-id (ui/selected-zone) :props props)
         [before] (swap-vals! world/world #(first (paint %)))
@@ -130,12 +138,12 @@
   nil)
 
 (defn commit-stockpile!
-  "Make the dragged rectangle a stockpile, or add it to the one it touches."
+  "Make the dragged rectangle a stockpile, or part of one: see paint-zone!."
   [start current]
   (paint-zone! :stockpile start current nil))
 
 (defn commit-growing!
-  "Make the dragged rectangle a growing zone, or add it to the one it touches. Nothing
+  "Make the dragged rectangle a growing zone, or part of one: see paint-zone!. Nothing
    happens before the colony knows how to grow anything."
   [start current]
   (when-let [crop (farming/first-crop @world/world)]
@@ -146,6 +154,7 @@
    Zones left empty are dropped."
   [kind start current]
   (swap! world/world zone/remove-cells kind start current)
+  (deselect-gone-zone!)
   nil)
 
 (defn grow!
@@ -159,10 +168,11 @@
              w)))
   nil)
 
-(defn toggle-sowing!
-  "Stop sowing growing zone `id`, or start again. What is ripe there is harvested all the same."
-  [id]
-  (swap! world/world #(zone/change % id {:sow? (not (:sow? (zone/zone % id) true))}))
+(defn toggle-field!
+  "Switch `what` of growing zone `id` off, or on again: :sow?, sowing (what is ripe is
+   harvested all the same), or :cut?, cutting the other plants in it."
+  [id what]
+  (swap! world/world #(zone/change % id {what (not (get (zone/zone % id) what true))}))
   nil)
 
 (defn delete-zone!
@@ -181,6 +191,14 @@
    (and (nil? (research/locked-by world def-id))
         (can-build? world origin size))))
 
+(defn- add-blueprint
+  "World with `blueprint` in it. No zone goes on under something that will block the way."
+  [w blueprint]
+  (reduce (fn [w cell] (zone/remove-cells w cell cell))
+          (entity/add-entity w blueprint)
+          (when (:blocks-path? (defs/thing (:def blueprint)))
+            (filter #(zone/cell-zoned? w %) (entity/footprint blueprint)))))
+
 (defn build!
   "Designate one `def-id` at tile [tx ty], if can-place?: a BLUEPRINT that colonists
    bring material to and then build. Until it is built it neither blocks paths nor acts
@@ -189,8 +207,9 @@
   (swap! world/world
          (fn [w]
            (if (can-place? w def-id [tx ty])
-             (entity/add-entity w (entity/make-blueprint def-id [tx ty]))
+             (add-blueprint w (entity/make-blueprint def-id [tx ty]))
              w)))
+  (deselect-gone-zone!)
   nil)
 
 (defn build-wall!     "Designate a stone wall. See build!."  [tx ty] (build! :wall tx ty))
@@ -212,10 +231,11 @@
            (fn [wd]
              (reduce (fn [wd' cell]
                        (if (can-place? wd' def-id cell)
-                         (entity/add-entity wd' (entity/make-blueprint def-id cell))
+                         (add-blueprint wd' (entity/make-blueprint def-id cell))
                          wd'))
                      wd
                      cells)))
+    (deselect-gone-zone!)
     nil))
 
 (defn build-wall-line!

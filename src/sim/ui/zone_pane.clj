@@ -12,6 +12,8 @@
    [sim.farming       :as farming]
    [sim.flora         :as flora]
    [sim.screens       :as screens]
+   [sim.think         :as think]
+   [sim.tile          :as tile]
    [sim.ui-state      :as ui]
    [sim.ui.build-menu :as build-menu]
    [sim.ui.panel      :as panel]
@@ -30,12 +32,15 @@
 (def ^:const ^:private gap 3)
 
 (defn crop-line
-  "What the button for `crop` says: how long it takes in ordinary soil, nights and all, what
-   one plant gives, and the skill it takes."
-  [crop]
-  (let [{:keys [yield sow-min-skill]} (defs/thing crop)]
+  "What the button for `crop` says: how long it takes in the soil of zone `z`, nights and
+   all, what one plant gives, and the skill it takes."
+  [world z crop]
+  (let [{:keys [yield sow-min-skill]} (defs/thing crop)
+        soils (frequencies (map (fn [[x y]] (tile/tile-at (:grid world) x y)) (:cells z)))
+        days  (/ (reduce + 0.0 (map (fn [[soil n]] (* (long n) (flora/days-to-grow crop soil))) soils))
+                 (count (:cells z)))]
     (str (defs/thing-label crop) ": "
-         (Math/round (flora/days-to-grow crop :grass)) " days, "
+         (Math/round (double days)) " days, "
          "gives " (reduce + (vals yield))
          (when sow-min-skill (str " (skill " sow-min-skill ")")))))
 
@@ -45,13 +50,16 @@
   "The lines of text about zone `z`."
   [world z]
   (if (= :growing (:kind z))
-    (let [{:keys [cells sown growth held-up]} (farming/summary world z)]
+    (let [{:keys [cells sown growth dark held-up]} (farming/summary world z)]
       [{:type :text :s (str sown " of " cells " cells sown"
                             (when (pos? (long sown)) (str ", " (percent growth) " grown")))}
-       {:type :note :s (case held-up
-                         :off  "Nothing new is being sown"
-                         :cold "Too cold to sow"
-                         "Sown and harvested without orders")}])
+       {:type :note :s (cond
+                         (= :off held-up)                      "Nothing new is being sown"
+                         (not (think/sower? world (:crop z)))  "Nobody here can sow this"
+                         (= :cold held-up)                     "Too cold to sow"
+                         (pos? (long dark))                    (str "Too dark under a roof: "
+                                                                    (if (= dark cells) "all of it" (str dark " cells")))
+                         :else                                 "Sown and harvested without orders")}])
     [{:type :text :s (str (count (:cells z)) " cells")}
      {:type :note :s "Loose things are brought here"}]))
 
@@ -63,10 +71,10 @@
    (when (= :growing (:kind z))
      (concat
       (for [crop (farming/known-crops world)]
-        {:id [:grow crop] :label (crop-line crop) :state (if (= crop (:crop z)) :strong :idle)})
-      [{:id    [:toggle-sowing]
-        :label (if (:sow? z true) "Sowing: on" "Sowing: off")
-        :state (if (:sow? z true) :active :disabled)}]))
+        {:id [:grow crop] :label (crop-line world z crop) :state (if (= crop (:crop z)) :strong :idle)})
+      (for [[what label] [[:sow? "Sowing"] [:cut? "Cutting other plants"]]
+            :let [on? (get z what true)]]
+        {:id [:toggle what] :label (str label (if on? ": on" ": off")) :state (if on? :active :disabled)})))
    [{:id [:delete] :label "Delete zone" :state :idle}]))
 
 (defn layout
@@ -130,10 +138,10 @@
   (when-let [lay (current-layout @world/world)]
     (when-let [target (hit lay (.getHeight Gdx/graphics) sx sy)]
       (when (vector? target)
-        (let [[verb crop] target
+        (let [[verb what] target
               id          (ui/selected-zone)]
           (case verb
-            :grow          (command/grow! id crop)
-            :toggle-sowing (command/toggle-sowing! id)
-            :delete        (command/delete-zone! id))))
+            :grow   (command/grow! id what)
+            :toggle (command/toggle-field! id what)
+            :delete (command/delete-zone! id))))
       true)))

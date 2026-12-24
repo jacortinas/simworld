@@ -5,8 +5,8 @@
 
    Zones are plain world state under :zones, saved with the world:
      {:id n :kind :stockpile|:growing :cells #{[x y] ...}}
-   and a growing zone has the thing-def of its :crop, and :sow? false while the player wants
-   nothing new sown there. A cell belongs to at most one zone. :next-zone-id is a monotonic
+   and a growing zone has the thing-def of its :crop, :sow? false while the player wants
+   nothing new sown there, and :cut? false to keep other plants there from being cut. A cell belongs to at most one zone. :next-zone-id is a monotonic
    counter, so each zone keeps its identity."
   (:require
    [sim.defs :as defs]
@@ -80,11 +80,32 @@
         (recur (into (rest todo) next-to) (reduce disj left next-to) (into got next-to)))
       got)))
 
+(defn- pieces
+  "`cells` as sets that each hang together, the biggest first."
+  [cells]
+  (loop [left (into (sorted-set) cells) got []]
+    (if-let [start (first left)]
+      (let [piece (conj (joined (disj left start) #{start}) start)]
+        (recur (reduce disj left piece) (conj got piece)))
+      (sort-by (comp - count) got))))
+
+(defn- add-zones
+  "World with a zone like `z` for each of `pieces`, each with an :id of its own."
+  [world z pieces]
+  (reduce (fn [w cells]
+            (let [id (long (:next-zone-id w 1))]
+              (-> w
+                  (update :zones (fnil conj []) (assoc z :id id :cells cells))
+                  (assoc :next-zone-id (inc id)))))
+          world
+          pieces))
+
 (defn paint
   "Zone the rectangle from `a` to `b` as `kind`, as far as its cells can be. Whatever hangs
    together with the zone `into-id`, or else with the only zone of the kind that the rectangle
-   touches, is added to that one; the rest becomes a new zone, with `props` on it. Returns
-   [world' id], the id being that of the zone painted last, or nil when nothing was."
+   touches, is added to that one; the rest becomes a new zone, with `props` on it, or several
+   when it does not hang together. Returns [world' id], the id being that of the zone added
+   to, else of the biggest new one, or nil when nothing was painted."
   [world kind a b & {:keys [into-id props]}]
   (let [rect    (cells-in-rect a b)
         cells   (into #{} (filter #(zonable? world kind %)) rect)
@@ -93,16 +114,14 @@
         old     (or (first (filter #(= into-id (:id %)) same))
                     (when (= 1 (count touched)) (first touched)))
         more    (if old (joined cells (:cells old)) #{})
-        fresh   (reduce disj cells more)
-        id      (long (:next-zone-id world 1))]
+        fresh   (reduce disj cells more)]
     [(cond-> world
        (seq more)
        (update :zones (fn [zs] (mapv #(if (= (:id old) (:id %)) (update % :cells into more) %) zs)))
        (seq fresh)
-       (-> (update :zones (fnil conj []) (merge props {:id id :kind kind :cells fresh}))
-           (assoc :next-zone-id (inc id))))
-     (cond (seq fresh) id
-           (seq more)  (:id old))]))
+       (add-zones (assoc props :kind kind) (pieces fresh)))
+     (cond (seq more)  (:id old)
+           (seq fresh) (:next-zone-id world 1))]))
 
 (defn add-stockpile
   "`paint` a stockpile, and return the world alone."
@@ -111,19 +130,20 @@
 
 (defn remove-cells
   "Take the rectangle from `a` to `b` out of every zone, or of every zone of one `kind`,
-   dropping any zone left with no cells. Returns world'. The erase twin of `paint`."
+   dropping any zone left with no cells. One cut in two goes on as the bigger part, and the
+   other becomes a zone like it. Returns world'. The erase twin of `paint`."
   ([world a b] (remove-cells world nil a b))
   ([world kind a b]
    (let [doomed (cells-in-rect a b)]
-     (update world :zones
-             (fn [zs]
-               (into []
-                     (keep (fn [z]
-                             (if (and kind (not= kind (:kind z)))
-                               z
-                               (let [cells' (reduce disj (:cells z) doomed)]
-                                 (when (seq cells') (assoc z :cells cells'))))))
-                     zs))))))
+     (reduce (fn [w z]
+               (if (or (and kind (not= kind (:kind z))) (not-any? (:cells z) doomed))
+                 (update w :zones conj z)
+                 (let [[cells & others] (pieces (reduce disj (:cells z) doomed))]
+                   (-> w
+                       (cond-> cells (update :zones conj (assoc z :cells cells)))
+                       (add-zones z others)))))
+             (assoc world :zones [])
+             (:zones world)))))
 
 (defn change
   "Merge `props` into zone `id`."

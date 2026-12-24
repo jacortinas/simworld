@@ -31,7 +31,7 @@
     (let [w0 (-> (world/initial-world {:width 10 :height 10})
                  (update :grid tile/set-tile 1 0 :wall))
           w  (zone/add-stockpile w0 [0 0] [2 0])]
-      (is (= #{[0 0] [2 0]} (:cells (first (zone/zones w)))) "the wall cell is skipped"))))
+      (is (= [#{[0 0]} #{[2 0]}] (map :cells (zone/zones w))) "the wall cell is skipped"))))
 
 (deftest painting-extends-the-zone-it-touches
   (let [w0    (world/initial-world {:width 12 :height 12})
@@ -58,6 +58,18 @@
       (let [w (update w0 :grid tile/set-tile 2 0 :stone)
             w (zone/add-stockpile w [0 0] [0 0])]
         (is (= [#{[0 0] [1 0]} #{[3 0] [4 0]}] (cells (zone/add-stockpile w [0 0] [4 0]))))))))
+
+(deftest every-zone-hangs-together
+  (let [w0    (reduce #(update %1 :grid tile/set-tile 2 %2 :rough-stone) (world/initial-world {:width 6 :height 3}) (range 3))
+        cells (fn [w] (map (juxt :id :crop (comp count :cells)) (zone/zones w)))
+        [w id] (zone/paint w0 :growing [0 0] [5 2] :props {:crop :rice-plant})]
+    (is (= [[1 :rice-plant 9] [2 :rice-plant 6]] (cells w)) "bare rock between two halves makes two zones")
+    (is (= 1 id) "the bigger one being the one to go on with")
+    (testing "one that is cut in two goes on as the bigger part"
+      (is (= [[2 :rice-plant 6] [1 :rice-plant 3] [3 :rice-plant 3]]
+             (sort-by (juxt (comp - last) first) (cells (zone/remove-cells w [4 0] [4 2])))))
+      (is (= [[1 :rice-plant 6] [2 :rice-plant 6]] (cells (zone/remove-cells w [5 0] [5 2]))) "not when only trimmed"))
+    (is (= (:zones w) (:zones (zone/remove-cells w [2 0] [2 2]))) "erasing where nothing is changes nothing")))
 
 (deftest a-zone-is-found-changed-and-removed-by-its-id
   (let [[w id] (zone/paint (world/initial-world {:width 6 :height 6}) :growing [0 0] [1 1])]

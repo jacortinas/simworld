@@ -4,6 +4,8 @@
   (:require
    [clojure.test :refer [deftest is testing]]
    [sim.entity       :as entity]
+   [sim.roof         :as roof]
+   [sim.tile         :as tile]
    [sim.ui.zone-pane :as zp]
    [sim.world        :as world]
    [sim.zone         :as zone]))
@@ -18,11 +20,16 @@
   (let [[w z]   (field true)
         buttons (:buttons (zp/layout w z [8 34]))]
     (is (= [[:grow :rice-plant] [:grow :potato-plant] [:grow :corn-plant] [:grow :strawberry-plant]
-            [:toggle-sowing] [:delete]]
+            [:toggle :sow?] [:toggle :cut?] [:delete]]
            (map :id buttons)))
     (is (= [[:grow :rice-plant]] (map :id (filter #(= :strong (:state %)) buttons))) "the chosen one stands out")
     (is (= "Rice plant: 5 days, gives 6" (:label (first buttons))))
     (is (re-find #"\(skill 5\)" (:label (nth buttons 3))) "and what skill the last one takes"))
+  (testing "the days are those it takes in the soil of this zone"
+    (let [[w z]  (field true)
+          label  #(:label (first (:buttons (zp/layout % z [8 34]))))
+          gravel (reduce (fn [w [x y]] (update w :grid tile/set-tile x y :gravel)) w (:cells z))]
+      (is (= "Rice plant: 8 days, gives 6" (label gravel)))))
   (testing "a stockpile can only be deleted"
     (let [w (zone/add-stockpile (world/initial-world {:width 8 :height 8}) [1 1] [2 2])]
       (is (= [[:delete]] (map :id (:buttons (zp/layout w (first (zone/zones w)) [8 34]))))))))
@@ -33,7 +40,15 @@
     (is (= "0 of 6 cells sown" (first (says w z))))
     (is (= "1 of 6 cells sown, 40% grown"
            (first (says (entity/add-entity w (entity/make-flora :rice-plant [1 1] 0.4)) z))))
-    (is (= "Nothing new is being sown" (second (says w (assoc z :sow? false)))))))
+    (is (= "Nothing new is being sown" (second (says w (assoc z :sow? false)))))
+    (testing "and when there is nobody to sow what was chosen"
+      (is (= "Nobody here can sow this" (second (says w z))))
+      (let [w (entity/add-entity w (assoc (entity/make-pawn "Ann" [5 5]) :skills {:plants {:level 4 :xp 0}}))]
+        (is (= "Sown and harvested without orders" (second (says w z))))
+        (is (= "Too dark under a roof: 1 cells" (second (says (roof/set-roof-in w 1 1 :thin) z))))
+        (is (= "Too dark under a roof: all of it"
+               (second (says (reduce (fn [w [x y]] (roof/set-roof-in w x y :thin)) w (:cells z)) z))))
+        (is (= "Nobody here can sow this" (second (says w (assoc z :crop :strawberry-plant)))))))))
 
 (deftest everything-lies-inside-the-pane-and-nothing-overlaps
   (let [[w z] (field true)

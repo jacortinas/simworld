@@ -176,7 +176,7 @@
 (s/def ::speed       (s/tuple (s/and number? pos?) (s/and number? pos?)))        ; at level 0, and per level
 (s/def ::capacities  (s/map-of keyword? (s/and number? #(<= 0.0 (double %) 1.0))))  ; body capacity -> weight
 (s/def ::xp          (s/and number? pos?))
-(s/def ::by-level    (s/coll-of (s/and number? #(<= 0.0 (double %) 1.0)) :kind vector? :min-count 1))
+(s/def ::by-level    (s/coll-of (s/and number? #(<= 0.0 (double %) 1.5)) :kind vector? :min-count 1))
 (s/def ::success     (s/keys :req-un [::by-level ::capacities]))
 (s/def ::skill-entry (s/keys :req-un [::label] :opt-un [::governs ::speed ::capacities ::xp ::success]))
 

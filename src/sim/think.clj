@@ -425,26 +425,32 @@
                  (job/remove-roof cell stand))))))
 
 (defn- give-harvest
-  "The nearest full grown crop in a growing zone. Nobody has to order it."
+  "The nearest plant to harvest in a growing zone. Nobody has to order it."
   [world pawn ctx]
   (->> @(:to-harvest ctx)
        (filter #(reservation/reservable? (:claims ctx) (:id %) (:id pawn)))
        (sort-by (juxt #(manhattan (:pos pawn) (:pos %)) :id))
-       (some #(clear-job world pawn ctx %))))
+       (some #(some-> (chop-job world pawn ctx %) (assoc :unasked? true)))))
 
 (defn- give-sow
-  "The nearest bare cell of a growing zone to sow, or the plant in its way to clear."
+  "The nearest bare cell of a growing zone to sow, or the plant in its way to clear. Anybody
+   can fell a tree for a crop that is beyond them."
   [world pawn ctx]
   (let [free? #(reservation/reservable? (:claims ctx) % (:id pawn))]
     (->> @(:to-sow ctx)
-         (filter (fn [[cell crop]] (and (free? cell) (farming/skilled-enough? pawn crop))))
+         (filter (fn [[cell _]] (free? cell)))
          (sort-by (fn [[cell _]] [(manhattan (:pos pawn) cell) cell]))
          (some (fn [[cell crop]]
-                 (if-let [plant (farming/in-the-way world cell)]
-                   (when (free? (:id plant))
-                     (clear-job world pawn ctx plant))
-                   (when-let [stand (stand-at world pawn ctx cell)]
-                     (job/sow crop cell stand))))))))
+                 (let [plant (farming/in-the-way world cell)
+                       able? (farming/skilled-enough? pawn crop)]
+                   (cond
+                     (and plant (or able? (farming/blocks-sowing? plant)))
+                     (when (free? (:id plant))
+                       (clear-job world pawn ctx plant))
+
+                     (and able? (nil? plant))
+                     (when-let [stand (stand-at world pawn ctx cell)]
+                       (job/sow crop cell stand)))))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Strolling. Somebody with nothing to do walks a little way, stands about, and walks
@@ -861,7 +867,7 @@
    {:id :build  :label "Build"  :givers [::roof ::unroof ::clear ::construct ::deliver ::deconstruct]}
    {:id :grow   :label "Grow"   :givers [::harvest ::sow]}
    {:id :mine   :label "Mine"   :givers [::mine]}
-   {:id :chop   :label "Plants" :givers [::chop]}
+   {:id :chop   :label "Plant cut" :givers [::chop]}
    {:id :haul   :label "Haul"   :givers [::haul ::clear ::deliver ::merge]}
    {:id :research :label "Research" :givers [::research]}])
 
@@ -895,6 +901,14 @@
    pawn, so it saves for free."
   [pawn]
   (merge default-priorities (:work-priorities pawn)))
+
+(defn sower?
+  "Is there anybody who can and will sow `crop`?"
+  [world crop]
+  (boolean (some #(and (not (health/downed? %))
+                       (pos? (long (:grow (pawn-priorities %) 0)))
+                       (farming/skilled-enough? % crop))
+                 (entity/pawns world))))
 
 (defn- enabled-work
   "The pawn's ENABLED work types (priority > 0) that it has the hands for, most-urgent

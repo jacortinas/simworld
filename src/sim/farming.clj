@@ -2,10 +2,10 @@
   "Fields: what a growing zone (sim.zone) wants done, by RimWorld's rules.
 
    A crop is any plant with :sow-work (things.edn). Each cell of a growing zone is to have
-   the zone's :crop on it. A full grown crop is harvested without anybody asking, and the
-   bare cell sown again; anything else that stands there is cleared away first, and so is a
-   tree right beside it. Nothing is sown in the cold, nor under a roof, where there is no
-   light to grow by.
+   the zone's :crop on it. Whatever stands there full grown is harvested without anybody
+   asking, and the bare cell sown again; any other plant is cleared away first, and so is a
+   tree right beside the cell, unless the zone says :cut? false. Nothing is sown in the
+   cold, nor under a roof, where there is no light to grow by.
 
    Pure. sim.think hands the work out, sim.job does it."
   (:require
@@ -76,6 +76,11 @@
 (def ^:private beside
   [[-1 -1] [0 -1] [1 -1] [-1 0] [1 0] [-1 1] [0 1] [1 1]])
 
+(defn blocks-sowing?
+  "Does `plant` keep the cells around it from being sown too, as a tree does?"
+  [plant]
+  (boolean (:blocks-sowing? (defs/thing (:def plant)))))
+
 (defn in-the-way
   "The plant that has to go before `cell` can be sown: whatever stands on it, or a tree
    beside it. nil when there is none."
@@ -83,7 +88,7 @@
   (or (flora/plant-at world cell)
       (some (fn [[dx dy]]
               (let [plant (flora/plant-at world [(+ (long x) (long dx)) (+ (long y) (long dy))])]
-                (when (:blocks-sowing? (defs/thing (:def plant))) plant)))
+                (when (blocks-sowing? plant) plant)))
             beside)))
 
 (defn wants?
@@ -97,17 +102,19 @@
          (nil? (in-the-way world cell)))))
 
 (defn to-harvest
-  "The full grown crops standing in growing zones."
+  "The full grown plants in growing zones that give anything: the crop, and what else is
+   ripe there as long as other plants may be cut."
   [world]
   (into []
-        (comp (mapcat :cells)
-              (keep #(flora/plant-at world %))
-              (filter #(and (flora/crop? %) (flora/mature? %))))
+        (mapcat (fn [z]
+                  (filter #(and (flora/mature? %) (flora/ripe? %)
+                                (or (:cut? z true) (= (:crop z) (:def %))))
+                          (keep #(flora/plant-at world %) (:cells z)))))
         (zone/zones world :growing)))
 
 (defn to-sow
   "What is to be sown, as [cell crop], leaving out the cells in `sites`, where there is or
-   will be a building."
+   will be a building, and those with a plant in the way that is not to be cut."
   [world sites]
   (if-not (sowing-weather? world)
     []
@@ -117,19 +124,22 @@
                       (for [cell (:cells z)
                             :when (and (not= crop (:def (flora/plant-at world cell)))
                                        (not (contains? sites cell))
-                                       (sowable-ground? world crop cell))]
+                                       (sowable-ground? world crop cell)
+                                       (or (:cut? z true) (nil? (in-the-way world cell))))]
                         [cell crop]))))
           (zone/zones world :growing))))
 
 (defn summary
   "What the player wants to know of growing zone `z`: how many :cells it has, how many of
-   them are :sown with its crop, how far those are on average (:growth, 0..1), and why
-   nothing is being sown (:held-up, :off or :cold), if so."
+   them are :sown with its crop, how far those are on average (:growth, 0..1), how many are
+   :dark, under a roof where nothing grows, and why nothing is being sown (:held-up, :off or
+   :cold), if so."
   [world z]
   (let [plants (filter #(= (:crop z) (:def %)) (keep #(flora/plant-at world %) (:cells z)))
         n      (count plants)]
     {:cells   (count (:cells z))
      :sown    n
      :growth  (if (zero? n) 0.0 (/ (double (transduce (map :growth) + 0.0 plants)) n))
+     :dark    (count (filter (fn [[x y]] (roof/roofed? world x y)) (:cells z)))
      :held-up (cond (not (:sow? z true))         :off
                     (not (sowing-weather? world)) :cold)}))

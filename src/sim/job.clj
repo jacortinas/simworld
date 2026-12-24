@@ -26,7 +26,6 @@
    [sim.flora       :as flora]
    [sim.health      :as health]
    [sim.log         :as log]
-   [sim.mood        :as mood]
    [sim.movement    :as movement]
    [sim.regions     :as regions]
    [sim.research    :as research]
@@ -240,8 +239,9 @@
 (defn chop
   "A job to FELL tree `tree-id`, or to PICK a bush, from the cell `stand` beside it. The work
    done banks on the JOB, as in RimWorld: somebody called away starts over. It stops when the
-   plant is no longer marked, unless the job is `:clears?`, for one in the way of a building:
-   that takes a bush away too. Reserves the plant, so one worker each."
+   plant is no longer marked, unless the job is `:unasked?`, for a ripe one in a field, or
+   `:clears?`, for one in the way of something: that takes a bush away too. Reserves the
+   plant, so one worker each."
   [tree-id stand]
   {:type       :chop
    :state      :pending
@@ -490,14 +490,15 @@
 
 (defn- harvest
   "What `pawn` gets from `plant` this tick, material -> units: all of its :yield when full
-   grown, down to half of it when only just ripe, and nothing before. Clumsy hands can
-   spoil all there is on a :delicate? one."
+   grown, down to half of it when only just ripe, and nothing before. Skilled hands get some
+   more, and clumsy ones can spoil all there is on a :delicate? one."
   [world pawn plant]
   (let [{:keys [yield delicate?]} (defs/thing (:def plant))
-        share (+ 0.5 (* 0.5 (flora/ripeness plant)))
+        skill (skill/success pawn :plants)
+        share (* (max 1.0 skill) (+ 0.5 (* 0.5 (flora/ripeness plant))))
         luck  (double (roll world pawn (:id plant)))]
     (if (or (not (flora/ripe? plant))
-            (and delicate? (<= (skill/success pawn :plants) (double (roll world pawn (:id plant) 1)))))
+            (and delicate? (<= skill (double (roll world pawn (:id plant) 1)))))
       {}
       (into {}
             (keep (fn [[material base]]
@@ -692,10 +693,9 @@
                       (td/update-op pid {:carrying nil})
                       (td/remove-op (:id food))]
                (or self? after)
-               (conj (td/assoc-in-op (:id eater) [:thoughts]
-                                     (cond-> (:thoughts eater)
-                                       self? (mood/add-thought :ate-without-table)
-                                       after (mood/add-thought after)))))
+               (conj (td/think-op (:id eater) (cond-> []
+                                                self? (conj :ate-without-table)
+                                                after (conj after)))))
         :log [(cond-> {:type     :job/eat
                        :pawn     (:id eater)
                        :item     (:id food)
@@ -973,7 +973,7 @@
       ;; Tree gone (already felled), or the player cancelled the chop designation
       ;; (:chop? cleared): stop cleanly. A chopper carries nothing, so a plain fail
       ;; suffices (no drop-carried).
-      (or (nil? tree) (not (or (:chop? tree) (:clears? job))))
+      (or (nil? tree) (not (or (:chop? tree) (:unasked? job) (:clears? job))))
       (mark-state-delta pawn :failed)
 
       :else
@@ -1014,6 +1014,11 @@
                         :yield units}]}
                 (mark-state-delta pawn :complete))))))))))
 
+(def ^:private site-check-ticks
+  "How often a sower looks whether something is to be built there, which takes a look at
+   every building."
+  50)
+
 (defmethod advance-delta :sow
   [world pawn]
   (let [job  (:job pawn)
@@ -1022,8 +1027,11 @@
     (cond
       (done? job) td/empty-delta
 
-      ;; Another crop is wanted by now, or none, or something has come up there.
-      (not (farming/wants? world crop cell))
+      ;; Another crop is wanted by now, or none, or something has come up there, or somebody
+      ;; has planned a building.
+      (or (not (farming/wants? world crop cell))
+          (and (schedule/due? (long (:clock world)) (long site-check-ticks) (long pid))
+               (entity/building-at world cell)))
       (mark-state-delta pawn :failed)
 
       :else
@@ -1043,7 +1051,7 @@
              (< done (double (:sow-work (defs/thing crop))))
              (td/delta [(td/assoc-in-op pid [:job :sow-progress] done)])
 
-             ;; Somebody has planned a building there meanwhile.
+             ;; Since the last look.
              (entity/building-at world cell)
              (mark-state-delta pawn :failed)
 
@@ -1187,10 +1195,11 @@
 
       (>= clock (long due))
       [(td/assoc-in-op pid [:job :remember-at] (+ clock (long calendar/ticks-per-hour)))
-       (td/assoc-in-op pid [:thoughts]
-                       (cond-> (into [] (remove (comp sleep-thoughts :def)) (:thoughts pawn))
-                         (nil? bed)                        (mood/add-thought :slept-on-ground)
-                         (rest/outside? world (:pos pawn)) (mood/add-thought :slept-outside)))])))
+       (td/think-op pid
+                    (cond-> []
+                      (nil? bed)                        (conj :slept-on-ground)
+                      (rest/outside? world (:pos pawn)) (conj :slept-outside))
+                    sleep-thoughts)])))
 
 (defn- lie-delta
   "One rare tick of lying in `bed` (nil: on the ground), with `lain` from

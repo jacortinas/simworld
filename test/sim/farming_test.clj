@@ -49,11 +49,14 @@
 
 (defn- growing [w crop] (filter #(= crop (:def %)) (entity/trees w)))
 
-(defn- at-depth
-  "`w` in a cold snap that has taken `degrees` off."
-  [w degrees]
-  (let [since (- (long (:clock w)) (long (* 6000 (/ degrees 20.0))))]
+(defn- in-snap
+  "`w` in a cold snap that has come `part` of the way (0..1) to its worst."
+  [w part]
+  (let [since (- (long (:clock w)) (long (* 6000 (double part))))]
     (assoc w :active-incidents [{:def :cold-snap :since since :until (+ (long (:clock w)) (* 3 day))}])))
+
+(defn- at-hour [w hour]
+  (assoc w :clock (calendar/tick-of 5 hour)))
 
 (deftest a-field-is-sown-harvested-and-sown-again
   (let [w0     (entity/add-entity (farm [7 7] [8 8] :rice-plant) (farmer))
@@ -79,7 +82,35 @@
     (let [w0   (reduce entity/add-entity (farm [5 6] [6 6] :rice-plant) [(farmer) (assoc (farmer) :pos [6 5])])
           jobs (map :job (entity/pawns (run w0 2)))]
       (is (= [:sow :sow] (map :type jobs)))
-      (is (= 2 (count (set (map :cell jobs))))))))
+      (is (= 2 (count (set (map :cell jobs)))))))
+  (testing "and one sower to a cell, however near another one stands"
+    (let [w0 (reduce entity/add-entity (farm [5 6] [5 6] :rice-plant)
+                     [(assoc (farmer) :pos [4 5]) (assoc (farmer) :pos [6 5])])]
+      (is (= [:sow] (keep #(#{:sow} (:type (:job %))) (entity/pawns (run w0 2))))))))
+
+(deftest a-sower-stops-when-the-cell-is-not-to-be-sown-any-more
+  (let [w0      (entity/add-entity (farm [5 6] [5 6] :rice-plant) (farmer))
+        at-work (until w0 #(< 5 (get-in (first (entity/pawns %)) [:job :sow-progress] 0)) 200)
+        sowing? (fn [w]
+                  (let [{:keys [type crop state]} (:job (first (entity/pawns w)))]
+                    (= [:sow :rice-plant :in-progress] [type crop state])))]
+    (is (sowing? (run at-work 50)) "left alone they go on")
+    (doseq [[why change] {"it gets too cold"         #(in-snap % 0.6)
+                          "another crop is wanted"   #(zone/change % 1 {:crop :corn-plant})
+                          "sowing is switched off"   #(zone/change % 1 {:sow? false})
+                          "the zone is gone"         #(zone/remove-zone % 1)
+                          "a plant has come up"      #(entity/add-entity % (entity/make-flora :sunflower [5 6]))
+                          "a roof has gone up"       #(roof/set-roof-in % 5 6 :thin)
+                          "the soil is gone"         #(update % :grid tile/set-tile 5 6 :rough-stone)}]
+      (is (not (sowing? (run (change at-work) 1))) why))
+    (testing "and, within a moment, when something is to be built there"
+      (let [w (run (entity/add-entity at-work (entity/make-blueprint :campfire [5 6])) 50)]
+        (is (not (sowing? w)))
+        (is (empty? (growing (run w 100) :rice-plant)))))
+    (testing "even if that was planned at the very last moment"
+      (let [w (until at-work #(< 83 (get-in (first (entity/pawns %)) [:job :sow-progress] 0)) 200)]
+        (is (seq (growing (run w 2) :rice-plant)))
+        (is (empty? (growing (run (entity/add-entity w (entity/make-blueprint :campfire [5 6])) 2) :rice-plant)))))))
 
 (deftest what-is-in-the-way-goes-first
   (let [w0    (farm [5 6] [5 6] :rice-plant)
@@ -90,6 +121,9 @@
       (is (= :chop (:type (job-for (with (entity/make-tree [6 7]))))))
       (is (= :sow (:type (job-for (with (entity/make-tree [7 7])))))) "but not two cells away"
       (is (= :sow (:type (job-for (with (entity/make-flora :sunflower [6 7])))))) "nor a flower")
+    (testing "nothing, if the zone is not to be cut"
+      (doseq [plant [(entity/make-flora :sunflower [5 6]) (entity/make-tree [6 7])]]
+        (is (= :go-to (:type (job-for (zone/change (with plant) 1 {:cut? false})))))))
     (testing "a new crop is sown in place of the old"
       (let [w (until (with (entity/make-flora :corn-plant [5 6] 0.5)) #(seq (growing % :rice-plant)) 3000)]
         (is (empty? (growing w :corn-plant)))
@@ -102,15 +136,22 @@
         sows? #(= :sow (:type (job-for %)))]
     (is (sows? w0))
     (is (not (sows? (roof/set-roof-in w0 5 6 :thin))) "under a roof")
-    (is (not (sows? (at-depth w0 10.0))) "in the cold")
-    (is (sows? (at-depth w0 5.0)) "a chill does no harm")
+    (is (not (sows? (in-snap w0 0.5))) "in the cold")
+    (is (sows? (in-snap w0 0.2)) "a chill does no harm")
     (is (not (sows? (entity/add-entity w0 (entity/make-blueprint :campfire [5 6])))) "on a building site")
     (is (not (sows? (zone/change w0 1 {:sow? false}))) "when told not to")))
 
 (deftest strawberries-take-skill
-  (let [sower (fn [level] (:type (job-for (entity/add-entity (farm [5 6] [5 6] :strawberry-plant) (farmer level)))))]
-    (is (= :go-to (sower 4)))
-    (is (= :sow (sower 5)))))
+  (let [with (fn [level & plants]
+               (reduce entity/add-entity (farm [5 6] [5 6] :strawberry-plant) (cons (farmer level) plants)))]
+    (is (= :go-to (:type (job-for (with 4)))))
+    (is (= :sow (:type (job-for (with 5)))))
+    (is (= [false true] (map #(think/sower? (with %) :strawberry-plant) [4 5])))
+    (is (not (think/sower? (entity/update-entity (with 5) 1 assoc :work-priorities {:grow 0}) :strawberry-plant))
+        "nor is one who does no farm work a sower")
+    (testing "but anybody can fell the tree that is in the way"
+      (is (= :chop (:type (job-for (with 4 (entity/make-tree [6 7]))))))
+      (is (= :go-to (:type (job-for (with 4 (entity/make-flora :sunflower [5 6])))))))))
 
 (deftest a-ripe-crop-is-harvested-even-where-nothing-is-sown
   (let [w0 (-> (farm [5 6] [5 6] :rice-plant) (zone/change 1 {:sow? false}))
@@ -119,6 +160,27 @@
                                      (entity/add-entity (farmer)))))]
     (is (= :chop (:type (at 1.0))))
     (is (= :go-to (:type (at 0.9))) "only once it is full grown")))
+
+(deftest what-is-ripe-in-a-field-is-harvested-whatever-it-is
+  (let [w0   (-> (farm [5 6] [5 6] :rice-plant) (zone/change 1 {:sow? false})
+                 (entity/add-entity (entity/make-flora :berry-bush [5 6]))
+                 (entity/add-entity (farmer)))
+        left (until w0 #(seq (entity/items %)) 1000)]
+    (is (= [[:berries 10]] (map (juxt :def :count) (entity/items left))))
+    (is (= [:berry-bush] (map :def (entity/trees left))) "a bush is picked and stays")
+    (is (= :go-to (:type (job-for (zone/change w0 1 {:cut? false})))) "unless only the crop is to be cut")))
+
+(deftest a-skilled-farmer-gets-more-out-of-a-field
+  (let [reap (fn [level]
+               (let [cells (for [x (range 12) y (range 12)] [x y])
+                     w0    (reduce #(entity/add-entity %1 (entity/make-flora :corn-plant %2 1.0))
+                                   (farm [0 0] [11 11] :corn-plant) cells)
+                     pawn  (assoc (farmer level) :id 9999)]
+                 (/ (reduce + (map #(reduce + (vals (#'job/harvest w0 pawn %))) (entity/trees w0)))
+                    (* 144 22.0))))]
+    (is (= 1.0 (reap 8)))
+    (is (< 1.08 (reap 18) 1.12) "a tenth more at level 18")
+    (is (< 0.7 (reap 2) 0.8) "a quarter is spoiled at level 2")))
 
 (deftest a-sower-gives-up-when-the-field-is-gone
   (let [w (run (entity/add-entity (farm [5 6] [5 6] :rice-plant) (farmer)) 10)]
@@ -139,25 +201,33 @@
 (deftest the-cold-stops-growth-and-then-kills
   (let [field (farm [2 2] [9 9] :rice-plant)
         w0    (reduce (fn [w cell] (entity/add-entity w (entity/make-flora :rice-plant cell 0.5)))
-                      (assoc field :clock (quot day 4))
+                      field
                       (:cells (first (zone/zones field))))
-        grown (fn [degrees] (- (:growth (first (entity/trees (flora/grow-system (at-depth w0 degrees) (entity/trees w0)))))
-                               0.5))
-        left  (fn [degrees] (count (entity/trees (flora/frost-system (at-depth w0 degrees) (entity/trees w0)))))]
-    (is (= (grown 0.0) (grown 1.6)) "down to six degrees they do not mind")
-    (is (< 0.0 (grown 4.6) (grown 1.6)))
-    (is (= 0.0 (grown 7.7)) "at freezing they stop")
-    (is (= 64 (left 0.0) (left 17.0)) "down to ten below they live")
-    (is (< 35 (left 20.0) 55) "at the worst of a snap some have died, not all")
-    (testing "and one letter says so, however many die and however often"
-      (let [once  (flora/frost-system (at-depth w0 20.0) (entity/trees w0))
-            more  (reduce entity/add-entity once (for [x (range 40)] (entity/make-flora :rice-plant [(mod x 12) 0] 0.5)))
-            twice (flora/frost-system more (entity/trees more))]
-        (is (< (count (entity/trees twice)) (count (entity/trees more))))
+        grown (fn [part]
+                (let [w (in-snap (at-hour w0 12) part)]
+                  (- (:growth (first (entity/trees (flora/grow-system w (entity/trees w))))) 0.5)))
+        left  (fn [hour part]
+                (let [w (in-snap (at-hour w0 hour) part)]
+                  (count (entity/trees (flora/frost-system w (entity/trees w))))))]
+    (is (= (grown 0.0) (grown 0.09)) "down to six degrees they do not mind")
+    (is (< 0.0 (grown 0.3) (grown 0.1)))
+    (is (= 0.0 (grown 0.5)) "at freezing they stop")
+    (is (= 64 (left 16 1.0) (left 4 0.6)) "down to ten below they live, so by day they all do")
+    (is (< 15 (left 4 0.8) 50) "each has its own limit")
+    (is (= 0 (left 4 1.0)) "and none lives through a night at the worst of a snap")
+    (testing "one letter says so, however many die and however often"
+      (let [w     (in-snap (at-hour w0 4) 0.8)
+            once  (flora/frost-system w (entity/trees w))
+            twice (flora/frost-system (assoc once :clock (+ 1200 (:clock once))) (entity/trees once))]
+        (is (< (count (entity/trees twice)) (count (entity/trees once)) 64))
         (is (= [:crops-frozen] (map :def (letters/letters twice))))))
+    (testing "all of it by itself, as time goes by"
+      (let [w (run (in-snap (at-hour w0 4) 1.0) 1300)]
+        (is (empty? (entity/trees w)))
+        (is (= [:crops-frozen] (map :def (letters/letters w))))))
     (testing "wild plants are hardier"
-      (let [oaks (reduce entity/add-entity field (for [x (range 12)] (entity/make-tree [x 0])))]
-        (is (= 12 (count (entity/trees (flora/frost-system (at-depth oaks 20.0) (entity/trees oaks))))))))))
+      (let [oaks (in-snap (at-hour (reduce entity/add-entity field (for [x (range 12)] (entity/make-tree [x 0]))) 4) 1.0)]
+        (is (= 12 (count (entity/trees (flora/frost-system oaks (entity/trees oaks))))))))))
 
 (deftest raw-crops-are-eaten-in-need-and-without-pleasure
   (let [eats (fn [food & items]
@@ -186,9 +256,13 @@
 (deftest the-weather-in-degrees
   (let [w (world/initial-world {:width 4 :height 4})]
     (is (= 7.6 (weather/degrees w)) "nothing the matter")
-    (is (< -12.5 (weather/degrees (at-depth w 20.0)) -12.3) "the worst of a snap")
+    (testing "at the worst of a snap: 20 degrees off, and 7 more or less by the hour"
+      (let [day (map #(weather/degrees (in-snap (at-hour w %) 1.0)) (range 24))]
+        (is (< -19.5 (apply min day) -19.3))
+        (is (< -5.5 (apply max day) -5.3))
+        (is (= [4 16] (map #(.indexOf ^java.util.List day %) [(apply min day) (apply max day)])))))
     (is (= 1.0 (weather/growth-factor w)))
-    (is (= 0.0 (weather/growth-factor (at-depth w 12.0))))))
+    (is (= 0.0 (weather/growth-factor (in-snap w 0.6))))))
 
 (deftest the-player-is-told-how-a-field-does
   (let [w0 (farm [2 2] [3 3] :rice-plant)
@@ -197,14 +271,15 @@
                (entity/add-entity (entity/make-flora :rice-plant [3 2] 0.6))
                (entity/add-entity (entity/make-flora :sunflower [3 3] 1.0)))
         z  #(first (zone/zones %))]
-    (is (= {:cells 4 :sown 2 :growth 0.4 :held-up nil} (farming/summary w (z w))))
-    (is (= {:cells 4 :sown 0 :growth 0.0 :held-up nil} (farming/summary w0 (z w0))))
-    (is (= :cold (:held-up (farming/summary (at-depth w 15.0) (z w)))))
+    (is (= {:cells 4 :sown 2 :growth 0.4 :dark 0 :held-up nil} (farming/summary w (z w))))
+    (is (= {:cells 4 :sown 0 :growth 0.0 :dark 0 :held-up nil} (farming/summary w0 (z w0))))
+    (is (= 1 (:dark (farming/summary (roof/set-roof-in w 2 2 :thin) (z w)))))
+    (is (= :cold (:held-up (farming/summary (in-snap w 1.0) (z w)))))
     (is (= :off (:held-up (farming/summary w (assoc (z w) :sow? false)))))))
 
 (deftest a-field-needs-soil
   (let [w (-> (world/initial-world {:width 6 :height 3})
               (update :grid tile/set-tile 1 1 :rough-stone)
               (update :grid tile/set-tile 2 1 :gravel))
-        [w id] (zone/paint w :growing [0 1] [3 1])]
-    (is (= #{[0 1] [2 1] [3 1]} (:cells (zone/zone w id))))))
+        [w _] (zone/paint w :growing [0 1] [3 1])]
+    (is (= [#{[2 1] [3 1]} #{[0 1]}] (map :cells (zone/zones w))))))
