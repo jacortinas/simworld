@@ -133,6 +133,11 @@
       (let [w (after (entity/remove-entity w (:id (first (entity/buildings w)))))]
         (is (on-the-ground? w))
         (is (nil? (:carrying (entity/entity w b))))))
+    (testing "the carrier is ordered elsewhere"
+      (let [w (after (job/assign w b (job/go-to [1 12]) job/forced-by-player))]
+        (is (on-the-ground? w))
+        (is (nil? (:carrying (entity/entity w b))))
+        (is (some? (until w #(rest/bed-of (person % 0)) 4000)) "and somebody comes back for them")))
     (testing "the patient can walk again"
       (let [w (after (entity/update-entity w a dissoc :health))]
         (is (nil? (:carried-by (entity/entity w a))))
@@ -309,6 +314,23 @@
       (is (nil? (some #(when (health/needs-tending? (person % 0)) (:patient? (:job (person % 0))))
                       (take 50 (iterate simulation/tick
                                         (ward [{:health [open-wound] :work-priorities {:bed-rest 0}}] [4 8])))))))))
+
+(deftest nobody-waits-on-the-ground-for-a-doctor-who-will-not-come
+  (let [scene   (fn [& beds]
+                  (let [w (apply ward [{:health [open-wound]} {:work-priorities {:doctor 3}}] beds)]
+                    (first (until w #(health/lying? (person % 0)) 600))))
+        off     (fn [w] (entity/update-entity w (:id (person w 1)) assoc
+                                              :work-priorities {:doctor 0} :job nil))
+        waits?  #(:patient? (:job (person % 0)))]
+    (is (waits? (ticks (scene) 125)) "one who is on the way is waited for")
+    (is (not (waits? (ticks (off (scene)) 125))))
+    (testing "in a bed the wait is bed rest, which does them good anyway"
+      (is (every? waits? (take 400 (iterate simulation/tick (off (scene [4 8])))))))
+    (testing "whoever is bleeding to death is better off down"
+      (let [w (scene)]
+        (is (waits? (ticks (entity/update-entity (off w) (:id (person w 0)) assoc
+                                                 :health [bleeding-to-death])
+                           125)))))))
 
 (deftest a-meal-is-one-helping
   (let [w     (ward [{:needs {:food 0.1 :rest 1.0}}])

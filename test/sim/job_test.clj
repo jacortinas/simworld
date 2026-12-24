@@ -317,6 +317,19 @@
           (is (entity/built? (entity/entity w4 bid)) "promotes once the cell clears")
           (is (not (pathgrid/passable? (pathgrid/for-world w4) 5 5))))))))
 
+(deftest a-builder-does-not-wait-for-somebody-to-get-up
+  (let [[w0 pid bid] (setup-construct [4 5] [5 5])
+        [wa _]       (entity/spawn w0 (assoc (entity/make-pawn "sleeper" [5 5])
+                                             :job (assoc (job/sleep nil) :phase :asleep)))
+        w            (-> wa
+                         (entity/update-entity pid assoc :job
+                                               (assoc (job/construct bid [4 5]) :phase :build :state :in-progress))
+                         (entity/update-entity bid assoc :work-done 349))
+        w            (step w (entity/entity w pid))]
+    (is (job/failed? (:job (entity/entity w pid))))
+    (is (entity/blueprint? (entity/entity w bid)))
+    (is (<= 350 (:work-done (entity/entity w bid))) "the work itself is not lost")))
+
 (deftest a-novice-botches-a-building-now-and-then
   (let [build (fn [level seed]
                 (let [[w1 pawn] (entity/spawn (world/initial-world {:width 12 :height 12 :seed seed})

@@ -357,7 +357,10 @@
    Reservation gate: an AUTO (non-forced) job whose reserved targets are already
    claimed by another pawn is refused — logged as :job/blocked, world otherwise
    unchanged. Forced player orders override (player is boss). go-to reserves
-   nothing, so it is never blocked. See sim.reservation."
+   nothing, so it is never blocked. See sim.reservation.
+
+   An order may come in the middle of another job: whatever the pawn was carrying for
+   that, goods or a patient, is put down first."
   ([world pawn-id job] (assign world pawn-id job nil))
   ([world pawn-id job overrides]
    (let [job     (merge job overrides)
@@ -370,7 +373,7 @@
                           :pawn     pawn-id
                           :job      (:type job)
                           :reserved (vec blocked)})
-       (-> world
+       (-> (cond-> world forced? (entity/drop-carried pawn-id))
            (entity/update-entity pawn-id assoc :job job)
            (prime-path pawn-id)
            (log/append (assigned-entry pawn-id job)))))))
@@ -444,13 +447,18 @@
   (max (Math/abs (- (long ax) (long bx)))
        (Math/abs (- (long ay) (long by)))))
 
+(defn- standing-on
+  "The pawns on building `b`'s footprint."
+  [world b]
+  (let [cells (set (entity/footprint b))]
+    (filter #(cells (:pos %)) (entity/pawns world))))
+
 (defn- footprint-occupied?
   "Is any pawn standing on building `b`'s footprint? The construct builder stands
    ADJACENT, so this catches OTHER pawns (a deliverer mid-deposit, a passer-by, the
    ghost cell is passable) that a promotion would otherwise seal inside the wall."
   [world b]
-  (let [cells (set (entity/footprint b))]
-    (boolean (some #(cells (:pos %)) (entity/pawns world)))))
+  (boolean (seq (standing-on world b))))
 
 (defn- roll
   "A seeded number in [0,1) for what `pawn` does this tick to the target at `coords`."
@@ -872,9 +880,12 @@
              (td/delta [(td/update-op bp-id {:work-done done})])
 
              ;; Work is done, but a pawn stands on the footprint: hold at the cap
-             ;; and re-poll next tick rather than seal it inside the new wall.
+             ;; and re-poll next tick rather than seal it inside the new wall. Somebody
+             ;; lying there may stay for days, so then there are better things to do.
              (footprint-occupied? world bp)
-             (td/delta [(td/update-op bp-id {:work-done work-to})])
+             (cond-> (td/delta [(td/update-op bp-id {:work-done work-to})])
+               (some health/lying? (standing-on world bp))
+               (td/cat-delta (mark-state-delta pawn :failed)))
 
              :else
              (let [built (entity/promote-blueprint bp)]

@@ -297,6 +297,17 @@
           j        (think/deliberate w (entity/entity w pid))]
       (is (not= :construct (:type j)) "not ready -> no construct job"))))
 
+(deftest construct-giver-passes-over-a-site-somebody-lies-on
+  (let [[w0 pid] (world+pawn {:food 1.0} [0 0])
+        ready    (fn [w cell] (entity/spawn w (assoc (entity/make-blueprint :wall cell) :delivered {:stone 5})))
+        [w _]    (ready w0 [3 3])
+        [w far]  (ready w [8 8])
+        there    (entity/make-pawn "B" [3 3])
+        choice   (fn [b] (let [w (entity/add-entity w b)]
+                           (:blueprint-id (think/deliberate w (entity/entity w pid)))))]
+    (is (not= (:id far) (choice there)) "somebody just standing there will move on")
+    (is (= (:id far) (choice (assoc there :job {:type :sleep :phase :asleep}))))))
+
 (deftest construct-giver-skips-a-reserved-blueprint
   (testing "a site another pawn is already building is not re-claimed"
     (let [[w0 a] (world+pawn {:food 1.0} [0 0])

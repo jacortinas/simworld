@@ -20,6 +20,7 @@
    [sim.rest        :as rest]
    [sim.rng         :as rng]
    [sim.roof-plan   :as roof-plan]
+   [sim.schedule    :as schedule]
    [sim.tile        :as tile]
    [sim.zone        :as zone]))
 
@@ -110,6 +111,7 @@
      :storage    delay of the usable stockpile cells
      :loose      delay of the items to be brought to a stockpile, ascending by id
      :obstacles  delay of blueprint-id -> the trees and items on its site
+     :lain-on    delay of the cells somebody lies on
      :marked     delay of the trees to fell, ascending by id
      :to-roof    delay of the cells to roof (sim.roof-plan/ready-cells)
      :no-roof    delay of cell -> the tree to fell before it can be roofed
@@ -137,6 +139,7 @@
                           (filterv #(and (:pos %) (not (stored (:pos %))) (not= :corpse (:def %)))
                                    (entity/items world))))
      :obstacles  (delay (obstacles world))
+     :lain-on    (delay (into #{} (comp (filter health/lying?) (map :pos)) pawns))
      :marked       (delay (filterv :chop? (entity/trees world)))
      :to-roof      (delay (roof-plan/ready-cells world))
      :no-roof      (delay (roof-plan/blocked-by-trees world))
@@ -284,6 +287,7 @@
         ready  (->> (entity/blueprints world)
                     (filter #(and (empty? (job/material-needs %))
                                   (not (@(:obstacles ctx) (:id %)))
+                                  (not-any? @(:lain-on ctx) (entity/footprint %))
                                   (reservation/reservable? claims (:id %) (:id pawn)))))
         ;; Pair each ready site with its nearest REACHABLE adjacent stand cell, and
         ;; drop sites with none (boxed in / unreachable). Without this a single
@@ -717,6 +721,27 @@
   "Go to bed, or with no bed to go to, lie down on the ground right here."
   [world pawn ctx]
   (job/sleep (:id (bed-for world pawn ctx))))
+
+(defn give-up-waiting-system
+  "Normal band, each pawn on its rare tick: somebody who lay down on the bare ground for a
+   doctor gets up again when there is none to come any more. One in a bed is as well off
+   there, and one bleeding to death stays down whatever happens."
+  [world _due]
+  (let [clock    (long (:clock world))
+        interval (long (:rare schedule/bands))]
+    (reduce (fn [w id]
+              (let [pawn (when (schedule/due? clock interval id) (entity/entity w id))
+                    job  (:job pawn)]
+                (if (and (:patient? job)
+                         (nil? (:bed-id job))
+                         (health/needs-tending? pawn)
+                         (not (health/bleeding-out? pawn))
+                         (nil? (reservation/claimant w id))
+                         (not-any? #(free-doctor? w pawn %) (entity/pawns w)))
+                  (entity/update-entity w id assoc :job nil :idle-until nil)
+                  w)))
+            world
+            (get-in world [:kinds :pawn]))))
 
 (def givers
   {::eat           give-eat

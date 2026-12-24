@@ -7,12 +7,14 @@
    level-up log/thought aren't just asserted in isolation."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
+   [sim.calendar   :as calendar]
    [sim.defs       :as defs]
    [sim.skill      :as skill]
    [sim.log        :as log]
    [sim.world      :as world]
    [sim.entity     :as entity]
    [sim.job        :as job]
+   [sim.simulation :as simulation]
    [sim.tick-delta :as td]))
 
 (use-fixtures :each (fn [t] (defs/load!) (t)))
@@ -124,6 +126,16 @@
       (is (== 0.14 (gain fresh)))
       (is (< (Math/abs (- 0.028 (double (gain sated)))) 1e-9))
       (is (== 0.14 (gain (skill/fade sated 0.0 true)))))))
+
+(deftest the-day-of-learning-starts-at-midnight
+  (let [w     (-> (world/initial-world {})
+                  (assoc :clock (- (calendar/tick-of 1 0) 200) :storyteller {:def :nobody})
+                  (entity/add-entity (assoc (entity/make-pawn "P" [2 2]) :skills
+                                            {:mining {:level 5 :passion :none :xp 0.0 :xp-today 4500.0}})))
+        w'    (->> (iterate simulation/tick w)
+                   (drop-while #(get-in (first (entity/pawns %)) [:skills :mining :xp-today]))
+                   first)]
+    (is (<= (calendar/tick-of 1 0) (:clock w') (+ 125 (calendar/tick-of 1 0))))))
 
 (deftest a-high-skill-fades-while-unused
   (let [day (fn [level xp]
