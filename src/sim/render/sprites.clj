@@ -14,6 +14,7 @@
    on desktop, and the game launches from the project root, where graphics/ lives."
   (:require
    [sim.defs :as defs]
+   [sim.render.contact :as contact]
    [sim.render.graphic :as graphic])
   (:import
    (com.badlogic.gdx Gdx)
@@ -24,12 +25,12 @@
 
 ;; GL resources. defonce so the atoms survive ns reload; load!/dispose! manage
 ;; their contents against the window's GL-context lifetime.
-(defonce ^:private atlas   (atom nil))  ; {:atlas TextureAtlas :cells {path [TextureRegion ...]}}
-(defonce ^:private radials (atom nil))  ; {:textures [...] :regions {:blob ..}}
+(defonce ^:private atlas   (atom nil))  ; {:atlas TextureAtlas :cells {path [TextureRegion ...]} :drawn {path [x0 y0 x1 y1]}}
+(defonce ^:private radials (atom nil))  ; {:textures [...] :regions {:blob ..} :corner Texture}
 
 ;; ---------------------------------------------------------------------------
-;; The radial gradient of the blob shadow. RUNTIME-GENERATED (20 lines of math beats an
-;; asset dependency) and linear filtered.
+;; The radial gradient of the blob shadow, and the soft corner of furniture's.
+;; RUNTIME-GENERATED (20 lines of math beats an asset dependency) and linear filtered.
 ;; ---------------------------------------------------------------------------
 
 (def ^:private ^:const radial-size 64)
@@ -61,11 +62,31 @@
       (.dispose pm)
       t)))
 
+(defn- corner-texture
+  "The picture of sim.render.contact/softness: how dark it is round one corner of a box."
+  ^Texture [size]
+  (let [n  (long size)
+        pm (doto (Pixmap. (int n) (int n) Pixmap$Format/RGBA8888) (.setBlending Pixmap$Blending/None))
+        at (fn ^double [^long i] (/ (double i) (double (dec n))))]
+    (dotimes [y n]
+      (dotimes [x n]
+        (.drawPixel pm (int x) (int y)
+                    (Color/rgba8888 (float 1.0) (float 1.0) (float 1.0) (float (contact/softness (at x) (at y)))))))
+    (let [t (Texture. pm)]
+      (.setFilter t Texture$TextureFilter/Linear Texture$TextureFilter/Linear)
+      (.dispose pm)
+      t)))
+
 (defn- load-radials!
   "Build the shadow blob: a contact shadow has a defined core."
   []
-  (let [b (radial-texture radial-size 2.0)]
-    (reset! radials {:textures [b] :regions {:blob (TextureRegion. b)}})))
+  (let [b (radial-texture radial-size 2.0)
+        c (corner-texture radial-size)]
+    (reset! radials {:textures [b c] :regions {:blob (TextureRegion. b)} :corner c})))
+
+(defn corner
+  "The soft corner of the shadow under furniture. nil before load!."
+  ^Texture [] (:corner @radials))
 
 (defn blob-region
   "The soft radial region used for blob shadows. nil before load! (headless
@@ -105,19 +126,20 @@
                            :let [g (defs/graphic id) [cols rows] (:grid g [1 1])]
                            path (cons (:image g) (keep :image (vals (:facings g))))]
                        [path [cols rows]]))
-        counts (into {}
+        loaded (into {}
                      (for [[path [cols rows]] sizes
                            :let [file (.internal Gdx/files ^String path)]
                            :when (.exists file)]
                        (let [src (Pixmap. file)
                              w   (quot (.getWidth src) (long cols))
-                             h   (quot (.getHeight src) (long rows))]
+                             h   (quot (.getHeight src) (long rows))
+                             part (contact/drawn w h (fn [x y] (bit-and 255 (.getPixel src (int x) (int y)))))]
                          (dotimes [i (* (long cols) (long rows))]
                            (let [c (cell-pixmap src (rem i (long cols)) (quot i (long cols)) w h)]
                              (.pack packer (str path "#" i) c)
                              (.dispose c)))
                          (.dispose src)
-                         [path (* (long cols) (long rows))])))
+                         [path {:cells (* (long cols) (long rows)) :drawn part}])))
         ^TextureAtlas ta (.generateTextureAtlas packer Texture$TextureFilter/MipMapLinearLinear
                                                 Texture$TextureFilter/Linear true)
         trim   (fn [^TextureRegion r]
@@ -127,9 +149,16 @@
     (.dispose packer)
     (reset! atlas
             {:atlas ta
-             :cells (into {} (map (fn [[path n]]
+             :cells (into {} (map (fn [[path {n :cells}]]
                                     [path (mapv #(trim (.findRegion ta (str path "#" %))) (range n))]))
-                          counts)})))
+                          loaded)
+             :drawn (update-vals loaded :drawn)})))
+
+(defn drawn
+  "What the picture of graphic `id` fills of its place, see sim.render.contact/drawn. It is
+   its first cell that counts."
+  [id]
+  (get-in @atlas [:drawn (:image (defs/graphic id))]))
 
 (defn load!
   "Load all art. MUST run on the GL thread (gdx `create`)."

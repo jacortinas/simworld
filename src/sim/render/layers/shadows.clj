@@ -1,22 +1,20 @@
 (ns sim.render.layers.shadows
-  "Blob shadows: one soft translucent ellipse under every standing body, drawn as
-   a single sub-pass immediately BEFORE the bodies. Order matters twice over: a
-   shadow drawn after the bodies would land on top of one already blitted, and
-   drawing every blob in one pass means one texture bind and one batch flush no
-   matter how many entities are on screen.
+  "What seats things on the ground: a soft ellipse under everybody and every plant, and a soft
+   edge all round a piece of furniture (sim.render.contact). Walls have theirs from the light
+   (sim.render.layers.lighting).
 
-   It walks the SAME vector the body pass walks (sim.render.zsort produced it once
-   for this frame), and the rect math is that pure ns's shadow-rect, so this layer
-   is a dumb blitter. The texture is the runtime-generated radial gradient in
-   sim.render.sprites (Linear filtered: low-frequency atmosphere is where
-   smoothness is allowed, per the hybrid art rule).
+   Drawn as one sub-pass immediately BEFORE the bodies: a shadow drawn after them would land on
+   top of one already blitted. It walks the SAME vector the body pass walks (sim.render.zsort
+   produced it once for this frame), and all the math is pure and elsewhere, so this layer is a
+   dumb blitter. The two pictures are two textures, hence one round for each.
 
    Degrades to a no-op before sprites/load! has run, like every other layer."
   (:require
+   [sim.render.contact :as contact]
    [sim.render.sprites :as sprites]
    [sim.render.zsort   :as zsort])
   (:import
-   (com.badlogic.gdx.graphics Color)
+   (com.badlogic.gdx.graphics Color Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)))
 
 (set! *warn-on-reflection* true)
@@ -27,12 +25,19 @@
    double-darkens cells that already carry a zone or designation tint."
   (Color. 0.0 0.0 0.0 0.26))
 
+(def ^:private box-color (Color. 0.03 0.02 0.07 (float contact/box-strength)))
+
 (defn draw
-  "Blit one blob per standing entity. `standing` is the frame's sorted vector."
+  "The shadows of `standing`, the frame's sorted vector."
   [^SpriteBatch batch standing tile-size height]
   (when-let [^TextureRegion blob (sprites/blob-region)]
-    (.setColor batch shadow-color)
-    (doseq [e standing]
+    (.setColor batch ^Color shadow-color)
+    (doseq [e standing :when (not (contact/box? e))]
       (let [[x y w h] (zsort/shadow-rect e tile-size height)]
         (.draw batch blob (float x) (float y) (float w) (float h))))
+    (.setColor batch ^Color box-color)
+    (let [^Texture corner (sprites/corner)]
+      (doseq [e standing :when (contact/box? e)
+              [x y w h u0 v0 u1 v1] (contact/patches e (sprites/drawn (:graphic e)) tile-size height)]
+        (.draw batch corner (float x) (float y) (float w) (float h) (float u0) (float v0) (float u1) (float v1))))
     (.setColor batch Color/WHITE)))

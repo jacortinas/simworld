@@ -19,9 +19,14 @@
    SOFT SHADOWS. The fire is a disc and not a point. A shader looks for what stands in the way
    near its line, works out from how far off that is how wide the half-shadow has to be, and
    asks nine times across it. So a shadow is sharp at the feet and soft further off, and never
-   comes loose from who throws it."
+   comes loose from who throws it.
+
+   BESIDE A WALL the ground is darker (sim.render.contact), by day and night, and a light
+   takes only some of that away: how much of a blurred wall lies on a pixel can be told from
+   the four cells nearest to it, so the shader asks for those and there is nothing to bake."
   (:require
    [sim.gloom             :as gloom]
+   [sim.render.contact    :as contact]
    [sim.render.daynight   :as daynight]
    [sim.render.lighting   :as lighting]
    [sim.render.rock       :as rock]
@@ -115,6 +120,7 @@
        "uniform sampler2D u_light; uniform sampler2D u_dim;
         uniform vec2 u_size; uniform vec2 u_dimScale; uniform vec2 u_dimFrom;
         uniform vec4 u_night; uniform vec3 u_rock; uniform float u_shade;
+        float g_light; float g_gloom;     // for whoever wants to know more of this pixel
         void dimAndLight(out vec3 keep, out vec3 add) {
           vec2 at = gl_FragCoord.xy;
           vec4 dim = texture2D(u_dim, at * u_dimScale + u_dimFrom);
@@ -125,6 +131,7 @@
           vec3 sum = texture2D(u_light, at / u_size).rgb;
           vec3 s = 1.0 - exp(-2.6 * sum);
           float k = max(s.r, max(s.g, s.b));
+          g_light = k; g_gloom = dim.a;
           keep = 1.0 - a * (1.0 - s);
           // the haze of the light, but none on rock that nobody has seen: it is no surface
           // and there each color is made up for by itself, so that it stays as it is
@@ -136,10 +143,32 @@
   "attribute vec2 a_position; void main() { gl_Position = vec4(a_position, 0.0, 1.0); }")
 
 (def ^:private ground-fragment
+  "u_cover has one pixel for each cell: red is how much of a wall stands there, green whether
+   there is ground to darken. The blur is that of contact/below."
   (str dim-and-light
-       "uniform float u_add;
-        void main() { vec3 keep; vec3 add; dimAndLight(keep, add);
-                      gl_FragColor = vec4(u_add > 0.5 ? add : keep, 1.0); }"))
+       "uniform float u_add; uniform sampler2D u_cover;
+        uniform vec2 u_cells; uniform vec2 u_cellScale; uniform vec2 u_cellFrom; uniform vec2 u_wall;
+        float solid(vec2 cell) { return texture2D(u_cover, (cell + 0.5) / u_cells).r; }
+        float besideWalls() {
+          vec2 at = gl_FragCoord.xy * u_cellScale + u_cellFrom;
+          vec2 cell = floor(at);
+          if (texture2D(u_cover, (cell + 0.5) / u_cells).g < 0.5) return 0.0;
+          vec2 in_ = at - cell - 0.5;
+          vec2 side = vec2(in_.x < 0.0 ? -1.0 : 1.0, in_.y < 0.0 ? -1.0 : 1.0);
+          vec2 near = max(vec2(0.0), 1.0 - (0.5 - abs(in_)) / u_wall.x);
+          near = 0.5 * near * near;                    // how much of the blur lies past that side
+          if (near.x + near.y <= 0.0) return 0.0;
+          return u_wall.y * (near.x * (1.0 - near.y) * solid(cell + vec2(side.x, 0.0))
+                             + (1.0 - near.x) * near.y * solid(cell + vec2(0.0, side.y))
+                             + near.x * near.y * solid(cell + side));
+        }
+        void main() {
+          vec3 keep; vec3 add; dimAndLight(keep, add);
+          // what is hidden in the dark stays hidden, and light reaches into a corner
+          float dark = besideWalls() * (1.0 - g_gloom * (1.0 - g_light)) * (1.0 - 0.3 * g_light);
+          vec3 left = 1.0 - dark * vec3(1.0, 0.98, 0.90);
+          gl_FragColor = vec4((u_add > 0.5 ? add : keep) * left, 1.0);
+        }"))
 
 (def ^:private body-vertex
   "attribute vec4 a_position; attribute vec4 a_color; attribute vec2 a_texCoord0;
@@ -161,7 +190,7 @@
 (defonce ^:private tools (atom nil))     ; shaders, meshes, the texture of rows: made once
 (defonce ^:private buffers (atom nil))   ; {:w :h :ground :bodies}, made again with the window
 (defonce ^:private dim (atom nil))       ; {:made-from :texture :veil}
-(defonce ^:private stops (atom nil))     ; {:made-from :cells}
+(defonce ^:private stops (atom nil))     ; {:made-from :cells :cover}, the walls for the light and the ground
 (defonce ^:private rows (atom nil))      ; {:by-id {id {:for :walls :standing :row}} :sent [row ...]}
 (defonce ^:private frame (atom nil))     ; the uniforms of this frame
 
@@ -214,10 +243,19 @@
                      :veil    (texture-of (:width (:grid world)) (:height (:grid world))
                                           (fn [i] (bit-or rock (long (* 255.0 (aget cells i))))))})))))
 
+(defn- cover-texture ^Texture [world]
+  (let [{:keys [^bytes solid ^bytes takes]} (contact/cover world)]
+    (doto (texture-of (:width (:grid world)) (:height (:grid world))
+                      (fn [i] (bit-or (bit-shift-left (bit-and 255 (aget solid i)) 24)
+                                      (bit-shift-left (bit-and 255 (aget takes i)) 16)
+                                      255)))
+      (.setFilter Texture$TextureFilter/Nearest Texture$TextureFilter/Nearest))))
+
 (defn- ensure-stops! ^booleans [world]
   (let [now [(:grid world) (get-in world [:kinds :building])]]
     (when-not (roof-shade/same? (:made-from @stops) now)
-      (reset! stops {:made-from now :cells (lighting/stops-map world)}))
+      (some-> ^Texture (:cover @stops) .dispose)
+      (reset! stops {:made-from now :cells (lighting/stops-map world) :cover (cover-texture world)}))
     (:cells @stops)))
 
 (defn- ensure-buffers! []
@@ -334,6 +372,9 @@
           m     (inc (* 2.0 (double height)))]
       (reset! frame {:size  [pw ph]
                      :scale [(/ (* 2.0 wide) (* pw n)) (/ (* -2.0 high) (* ph m))]
+                     :cells [width height]
+                     :cell-scale [(/ wide pw) (/ (- high) ph)]
+                     :cell-from  [left (- (double height) low)]
                      :from  [(/ (+ 0.5 (* 2.0 left)) n) (/ (+ 0.5 (* 2.0 (- (double height) low))) m)]
                      :night (daynight/world-tint world)}))))
 
@@ -360,8 +401,16 @@
   "Dim and light all that `batch` has drawn up to now: the ground, and what lies on it."
   [^SpriteBatch batch]
   (.end batch)
-  (let [{:keys [^ShaderProgram ground ^Mesh screen]} @tools]
+  (let [{:keys [^ShaderProgram ground ^Mesh screen]} @tools
+        {[w h] :cells [sx sy] :cell-scale [fx fy] :cell-from} @frame]
     (set-up! ground (:ground @buffers))
+    (.setUniformf ground "u_cells" (float w) (float h))
+    (.setUniformf ground "u_cellScale" (float sx) (float sy))
+    (.setUniformf ground "u_cellFrom" (float fx) (float fy))
+    (.setUniformf ground "u_wall" (float contact/wall-reach) (float contact/wall-strength))
+    (.setUniformi ground "u_cover" (int 3))
+    (.bind ^Texture (:cover @stops) (int 3))
+    (.glActiveTexture Gdx/gl GL20/GL_TEXTURE0)
     (.glEnable Gdx/gl GL20/GL_BLEND)
     (.setUniformf ground "u_add" (float 0.0))
     (.glBlendFunc Gdx/gl GL20/GL_DST_COLOR GL20/GL_ZERO)
@@ -402,5 +451,6 @@
   (some-> ^Pixmap (:pixmap @tools) .dispose)
   (some-> ^Texture (:rows-texture @tools) .dispose)
   (doseq [k [:texture :veil]] (some-> ^Texture (k @dim) .dispose))
+  (some-> ^Texture (:cover @stops) .dispose)
   (doseq [k [:ground :bodies]] (some-> ^FrameBuffer (k @buffers) .dispose))
   (doseq [a [tools buffers dim stops rows frame]] (reset! a nil)))
