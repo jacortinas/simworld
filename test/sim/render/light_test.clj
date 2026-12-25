@@ -22,7 +22,7 @@
       (is (= 1 (count ls)))
       (let [l (first ls)]
         (is (= [5 5] (:pos l)))
-        (is (= 10.0 (:radius l)))
+        (is (= 10 (:radius l)))
         (is (= [1.0 0.58 0.26] (:color l)))
         (is (= 0.55 (:intensity l))))))
   (testing "a wall emits nothing (no :light key)"

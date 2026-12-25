@@ -86,11 +86,12 @@
 (defn work-speed
   "Effective work speed for `work-type` work: the :work-speed-global stat (base +
    trait offsets) scaled by the governing skill's level and by the hands and eyes that
-   work needs. The value every work-accumulating job adds per tick."
-  ^double [pawn work-type]
+   work needs, where `pawn` is in `world`. The value every work-accumulating job adds per
+   tick."
+  ^double [world pawn work-type]
   (let [skill-id (governing work-type)]
     (max (double slowest)
-         (* (stats/stat pawn :work-speed-global)
+         (* (stats/stat-now world pawn :work-speed-global)
             (level-factor pawn skill-id)
             (body-factor pawn (:capacities (defs/skill skill-id)))))))
 

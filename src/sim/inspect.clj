@@ -146,6 +146,7 @@
       (some? g)    (into (case (flora/held-up world ent)
                            :dark ["  Too dark to grow"]
                            :cold ["  Too cold to grow"]
+                           :roof ["  Grows only in the dark"]
                            nil))
       (and (= :harvest (flora/order ent)) (flora/mature? ent)) (conj "  Ready to harvest")
       (:chop? ent) (conj (str "  Marked: " (name (flora/order ent)))))))

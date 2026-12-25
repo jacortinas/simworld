@@ -16,7 +16,7 @@
    [sim.render.body :as body]
    [sim.render.graphic :as graphic]
    [sim.render.layers.chop-overlay :as chop-overlay]
-   [sim.render.light :as light]
+   [sim.light :as light]
    [sim.render.zsort :as zsort]
    [sim.research    :as research]
    [sim.simulation  :as simulation]

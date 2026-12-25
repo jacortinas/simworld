@@ -52,11 +52,11 @@
 
 (deftest work-speed-bare-pawn-is-1
   (testing "no :skills, no :traits: bit-identical to the pre-skills 1.0 speed"
-    (is (== 1.0 (skill/work-speed {} :build)))))
+    (is (== 1.0 (skill/work-speed nil {} :build)))))
 
 (deftest work-speed-scales-with-skill-level
   (let [pawn {:skills {:construction {:level 20 :passion :none :xp 0.0}}}]
-    (is (== 2.05 (skill/work-speed pawn :build)))))
+    (is (== 2.05 (skill/work-speed nil pawn :build)))))
 
 (deftest hurt-hands-and-eyes-slow-the-work-that-needs-them
   (let [near?    (fn [a b] (< (Math/abs (- (double a) (double b))) 1e-9))
@@ -64,16 +64,16 @@
         one-arm  (lost :left-arm)
         one-eyed (lost :left-eye)]
     (testing "one arm gone: building at half, a researcher only a quarter slower"
-      (is (near? 0.5 (skill/work-speed one-arm :build)))
-      (is (near? 0.75 (skill/work-speed one-arm :research))))
+      (is (near? 0.5 (skill/work-speed nil one-arm :build)))
+      (is (near? 0.75 (skill/work-speed nil one-arm :research))))
     (testing "one eye gone: worse for a miner than for a builder"
-      (is (< (skill/work-speed one-eyed :mine) (skill/work-speed one-eyed :build) 1.0)))
-    (is (near? 1.0 (skill/work-speed one-eyed :haul)) "hauling takes no eyes")))
+      (is (< (skill/work-speed nil one-eyed :mine) (skill/work-speed nil one-eyed :build) 1.0)))
+    (is (near? 1.0 (skill/work-speed nil one-eyed :haul)) "hauling takes no eyes")))
 
 (deftest work-speed-ignores-skills-for-ungoverned-work
   (testing "hauling has no governing skill, so a skilled pawn still runs at 1.0"
     (let [pawn {:skills {:construction {:level 20 :passion :none :xp 0.0}}}]
-      (is (== 1.0 (skill/work-speed pawn :haul))))))
+      (is (== 1.0 (skill/work-speed nil pawn :haul))))))
 
 ;; --- gain-xp -----------------------------------------------------------
 

@@ -3,6 +3,7 @@
    [clojure.test :refer [deftest is testing]]
    [sim.world :as world]
    [sim.tile :as tile]
+   [sim.defs :as defs]
    [sim.entity :as entity]
    [sim.flora :as flora]
    [sim.fog :as fog]
@@ -92,7 +93,7 @@
     (is (< 0.3 (share flora/mature?) 0.45) "of every age")
     (is (< 0.12 (share #(< (:growth %) 0.4)) 0.25))
     (is (every? (fn [[x y]] (<= 0.7 (tile/fertility (tile/tile-at grid x y)))) (map :pos trees)))
-    (is (not-any? (fn [[x y]] (fog/fogged? grid x y)) (map :pos (entity/all-entities w)))
+    (is (not-any? (fn [[x y]] (fog/fogged? grid x y)) (map :pos (remove (comp :cave defs/thing :def) (entity/all-entities w))))
         "nothing where nobody can see it")
     (is (apply distinct? (map :pos (entity/all-entities w))) "one thing to a cell")))
 
@@ -116,7 +117,8 @@
         rock? (fn [[x y]] (tile/opaque? (tile/tile-at (:grid w) x y)))
         share (fn [kind] (/ (count (filter #(= kind (at %)) (filter rock? cells)))
                             (double (count (filter rock? cells)))))]
-    (is (every? nil? (map at (remove rock? cells))))
+    (is (every? nil? (map at (remove #(or (rock? %) (= :rough-stone (tile/tile-at (:grid w) (first %) (second %)))) cells)))
+        "none in the open, but over what was dug out of the rock")
     (is (< 0.15 (share nil) 0.4) "open at the rim")
     (is (< 0.3 (share :thin) 0.55))
     (is (< 0.2 (share :thick) 0.45))

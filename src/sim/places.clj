@@ -259,7 +259,7 @@
                               :holds {:sleeper sleeper :seed (rng/derive-seed seed i)}))
         [box _]      (crate seed [(+ (long x) (quot (long w) 2)) (+ (long y) (long h) -2)] id)
         world        (reduce (fn [w [cx cy]] (update w :grid tile/set-tile cx cy wall)) world (ring rect))
-        world        (reduce (fn [w [cx cy]] (update w :grid tile/set-tile cx cy :old-floor)) world (inner rect))]
+        world        (reduce (fn [w [cx cy]] (update w :grid tile/set-tile cx cy :vault-floor)) world (inner rect))]
     (-> (roof-over world rect)
         (set-off id rect {:targets [(trigger/middle rect)]
                           :params  {:caskets (nth numbers n)}})

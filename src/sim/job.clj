@@ -864,7 +864,7 @@
         pid   (:id pawn)
         bp-id (:blueprint-id job)
         bp    (entity/entity world bp-id)
-        speed (skill/work-speed pawn :build)]
+        speed (skill/work-speed world pawn :build)]
     (cond
       (done? job) td/empty-delta
 
@@ -961,7 +961,7 @@
       :else
       (let [{:keys [cost refund work-to-build work-to-deconstruct]
              :or   {refund 0.5 work-to-build 1}} (defs/thing (:def b))
-            done (+ (double (:work-done job 0)) (skill/work-speed pawn :build))]
+            done (+ (double (:work-done job 0)) (skill/work-speed world pawn :build))]
         (td/cat-delta
          (work-xp-delta pawn :build)
          (if (< done (double (or work-to-deconstruct work-to-build)))
@@ -1038,7 +1038,7 @@
               work-to (long (or work-to-chop 1))
               picked? (and regrows-from (not (:clears? job)))
               done    (+ (double (:chop-progress job 0))
-                         (* (skill/work-speed pawn :chop)
+                         (* (skill/work-speed world pawn :chop)
                             (- 3.3 (* 2.3 (double (:growth tree 1.0))))))]
           (td/cat-delta
            (if (flora/ripe? tree) (work-xp-delta pawn :chop) td/empty-delta)
@@ -1088,7 +1088,7 @@
             :walking (td/cat-delta d (mark-in-progress-delta pawn))))
 
         :sow
-        (let [done (+ (double (:sow-progress job 0)) (skill/work-speed pawn :grow))]
+        (let [done (+ (double (:sow-progress job 0)) (skill/work-speed world pawn :grow))]
           (td/cat-delta
            (work-xp-delta pawn :grow)
            (cond
@@ -1138,7 +1138,7 @@
         ;; pathgrid/region memos rebuild and the opened cell is pathable.
         (let [{:keys [mine-work mine-floor yield drop-chance]
                :or   {mine-floor :rough-stone drop-chance 1.0}} (defs/terrain terr)
-              speed (skill/work-speed pawn :mine)
+              speed (skill/work-speed world pawn :mine)
               found (if (< (double (roll world pawn cx cy)) (double drop-chance)) (or yield {}) {})]
           (td/cat-delta
            (work-xp-delta pawn :mine)
@@ -1182,7 +1182,7 @@
 
         :roof
         ;; Construction decides how fast it goes, but roofing teaches nothing.
-        (let [done (+ (double (:roof-progress job 0)) (skill/work-speed pawn :build))]
+        (let [done (+ (double (:roof-progress job 0)) (skill/work-speed world pawn :build))]
           (if (< done roof-work-ticks)
             (td/delta [(td/assoc-in-op pid [:job :roof-progress] done)])
             (let [cells (roof-plan/patch world cell (roof-plan/blocked-by-trees world))]
@@ -1215,7 +1215,7 @@
             :walking (td/cat-delta d (mark-in-progress-delta pawn))))
 
         :unroof
-        (let [done (+ (double (:roof-progress job 0)) (skill/work-speed pawn :build))]
+        (let [done (+ (double (:roof-progress job 0)) (skill/work-speed world pawn :build))]
           (if (< done roof-work-ticks)
             (td/delta [(td/assoc-in-op pid [:job :roof-progress] done)])
             (td/cat-delta
@@ -1368,7 +1368,7 @@
         (if (> (chebyshev (:pos pawn) (:pos patient)) 1)
           (mark-state-delta pawn :failed)
           (let [before (double (:tend-progress job 0))
-                done   (+ before (skill/work-speed pawn :doctor))]
+                done   (+ before (skill/work-speed world pawn :doctor))]
             (td/cat-delta
              (if (> (quot done tend-xp-every) (quot before tend-xp-every))
                (work-xp-delta pawn :doctor)
@@ -1416,7 +1416,7 @@
         (let [ticks (inc (long (:ticks job 0)))]
           (td/cat-delta
            (work-xp-delta pawn :research)
-           (td/delta [(research/work-op node (skill/work-speed pawn :research))
+           (td/delta [(research/work-op node (skill/work-speed world pawn :research))
                       (td/assoc-in-op pid [:job :ticks] ticks)])
            (if (< ticks (long research-session-ticks))
              td/empty-delta

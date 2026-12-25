@@ -20,10 +20,12 @@
    [sim.job             :as job]
    [sim.look            :as look]
    [sim.letters         :as letters]
+   [sim.light           :as light]
    [sim.mood            :as mood]
    [sim.plug            :as plug]
    [sim.save            :as save]
    [sim.simulation      :as simulation]
+   [sim.stats           :as stats]
    [sim.think           :as think]
    [sim.tick-delta      :as td]
    [sim.tools           :as tools]
@@ -32,7 +34,8 @@
    [sim.ui.colonist-bar :as colonist-bar]
    [sim.ui.systems]
    [sim.ui.work-tab     :as work-tab]
-   [sim.world           :as world]))
+   [sim.world           :as world]
+   [sim.worldgen        :as worldgen]))
 
 ;; --- a system that is not there --------------------------------------------
 
@@ -78,7 +81,12 @@
                    :shown? (fn [_ pawn] (not (entity/ours? pawn)))}]
    [:architect    {:id :magic :label "Magic"}]
    [:tool         {:id :pretend/hex :in :magic :order 20 :label "Hex" :icon :icon/open
-                   :drag? false :on-click (constantly nil)}]])
+                   :drag? false :on-click (constantly nil)}]
+   [:light        {:id :pretend/torches
+                   :lights (fn [w] (for [{:keys [id pos]} (remove entity/ours? (entity/pawns w))]
+                                     {:id id :pos pos :carrier id :radius 6 :color [1 1 1] :intensity 0.6}))}]
+   [:stat         {:id :pretend/haste :stats #{:move-speed} :factor (fn [_ pawn] (if (entity/ours? pawn) 1.0 2.0))}]
+   [:worldgen     {:id :pretend/camp :pass #(assoc-in % [:world :pretend/camp] true)}]])
 
 (def ^:private content "defs/pretend.edn")
 
@@ -184,6 +192,14 @@
       (is (= [{:type :note :s "Nothing yet"}] (detail/rows (colony) grub :pretend/loot)))
       (is (= :pretend/loot (last (map :id (detail/tabs (colony) grub)))) "after the core's own")
       (is (not-any? #{:pretend/loot} (map :id (detail/tabs (colony) (named (colony) "Ana")))) "only raiders loot"))))
+
+(deftest it-shines-hurries-and-has-a-part-in-the-map
+  (let [night (assoc (colony) :clock 22500)                 ; midnight
+        w     (entity/add-entity night (raider "Grub" [2 2]))]
+    (is (light/dark? night [3 3]))
+    (is (not (light/dark? w [3 3])) "their torch counts as light, with no word of it in sim.light")
+    (is (= (* 2.0 (stats/stat (named w "Grub") :move-speed)) (stats/stat-now w (named w "Grub") :move-speed)))
+    (is (:pretend/camp (worldgen/generate (world/initial-world {:width 40 :height 40}) {:seed 1})))))
 
 ;; --- the rules -------------------------------------------------------------
 

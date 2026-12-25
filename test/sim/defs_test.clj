@@ -1,5 +1,6 @@
 (ns sim.defs-test
   (:require
+   [clojure.set  :as set]
    [clojure.test :refer [deftest is testing use-fixtures]]
    [sim.defs     :as defs]))
 
@@ -58,10 +59,10 @@
 
 (deftest ids-returns-all-keys-in-a-category
   (testing "ids enumerates the def keys registered under a category"
-    (is (= #{:grass :dirt :gravel :rough-stone :stone :collapsed-rocks :water :deep-water :wall
-             :old-floor :vault-wall}
+    (is (set/subset? #{:grass :dirt :gravel :rough-stone :stone :collapsed-rocks :water :deep-water :wall
+             :old-floor :vault-floor :vault-wall}
            (defs/ids :terrain)))
-    (is (= #{:stone :wood :food :berries :rice :potatoes :corn :corpse} (defs/ids :material))))
+    (is (set/subset? #{:stone :wood :food :berries :rice :potatoes :corn :corpse} (defs/ids :material))))
   (testing "an unknown category is the empty set"
     (is (= #{} (defs/ids :no-such-category)))))
 
@@ -123,8 +124,8 @@
 (deftest thing-defs-load-and-validate
   (testing "the bundled registry includes the :thing category"
     (is (contains? (defs/load!) :thing)))
-  (testing "ids enumerates every shipped thing type"
-    (is (= #{:colonist :tree :sunflower :berry-bush :rice-plant :potato-plant :corn-plant :strawberry-plant
+  (testing "ids enumerates every thing type of the core; systems bring more"
+    (is (set/subset? #{:colonist :tree :sunflower :berry-bush :rice-plant :potato-plant :corn-plant :strawberry-plant
              :rice :potatoes :corn :wood :food :berries :stone :wall :door :wood-wall
              :corpse :campfire :research-bench :bed
              :old-wall :old-crate :casket :gravestone}

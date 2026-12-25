@@ -19,6 +19,7 @@
    [sim.flora       :as flora]
    [sim.fog         :as fog]
    [sim.places      :as places]
+   [sim.plug        :as plug]
    [sim.rng         :as rng]
    [sim.tile        :as tile]
    [sim.roof        :as roof]
@@ -345,16 +346,21 @@
         opts (merge default-opts opts {:seed seed})]
     {:world (assoc world :rng-seed (long seed)) :seed (long seed) :opts opts :reachable nil}))
 
-(def default-pipeline
-  "Ordered vector of passes, the terrain phase and then the detail phase. The pipeline
-   is DATA -- add/remove/reorder by editing this vector, or override per-call with the
-   :passes opt."
-  [base-pass clearing-pass way-out-pass roof-pass places-pass scatter-pass name-pass])
+;; The terrain phase and then the detail phase, in :order. A system adds a pass of its own at
+;; the point :worldgen; a test or a tool gives others in the :passes opt.
+(doseq [[order id pass] [[10 :base     base-pass]
+                         [20 :clearing clearing-pass]
+                         [30 :way-out  way-out-pass]
+                         [40 :roof     roof-pass]
+                         [50 :places   places-pass]
+                         [60 :scatter  scatter-pass]
+                         [70 :name     name-pass]]]
+  (plug/add! :worldgen {:id id :order order :pass pass}))
 
 (defn generate
-  "Pure: (world opts) -> world'. Runs the pipeline (or opts :passes) by
-   reducing each pass over the initial state."
+  "Pure: (world opts) -> world'. Runs every pass plugged in at :worldgen (or opts :passes) by
+   reducing each over the initial state."
   ([world] (generate world {}))
   ([world opts]
-   (let [passes (:passes opts default-pipeline)]
+   (let [passes (:passes opts (map :pass (plug/entries :worldgen)))]
      (:world (reduce (fn [s pass] (pass s)) (init-state world opts) passes)))))

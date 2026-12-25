@@ -1,0 +1,214 @@
+(ns sim.light
+  "How light it is on every cell, for the rules of the game. What the player sees is drawn from
+   the same lights by sim.render.lighting, so the two cannot disagree about where they are.
+
+   ANYTHING MAY SHINE. Whoever has lights on the map says so at the point :light, (lights
+   world) -> [light ...], and is drawn, throws shadows and is reckoned with here, without a
+   word to either. A light is
+     {:id        a number of its own: by it, it flickers in its own time
+      :pos       [x y]
+      :radius    in cells
+      :color     [r g b], 0 to 1
+      :intensity 0 to 1
+      :flame?    it is a fire, so it flickers
+      :smoke?    and smokes
+      :carrier   the id of the pawn who has it in their hand: it moves as they do, and they
+                 throw no shadow in it}
+   The core's own entry is for buildings whose def says :light, `shining` finds them.
+
+   RimWorld's numbers: a lamp lights a cell to at most 0.5, and full daylight is 1. Under 0.3
+   it is DARK. A roof keeps the daylight out.
+
+   OURS, not RimWorld's: light goes in straight lines. There it creeps round corners, but it
+   casts no shadows there either; here somebody would stand in a black corner and count as lit."
+  (:require
+   [sim.calendar     :as calendar]
+   [sim.curve        :as curve]
+   [sim.defs         :as defs]
+   [sim.entity       :as entity]
+   [sim.fog          :as fog]
+   [sim.plug         :as plug]
+   [sim.roof         :as roof]
+   [sim.roof-support :as roof-support]
+   [sim.tile         :as tile]))
+
+(set! *warn-on-reflection* true)
+
+(def ^:const dark-below "Under this much light it is dark." 0.3)
+(def ^:const ^:private most-from-a-lamp 0.5)
+
+;; ---------------------------------------------------------------------------
+;; What shines
+;; ---------------------------------------------------------------------------
+
+(defonce ^:private lit-ids (atom {}))    ; {kind {:ids :defs :found}}
+
+(defn shining
+  "The entities of `kind` whose def says :light. Which they are is worked out again only when
+   there are others of that kind, for this is asked many times a tick."
+  [world kind]
+  (let [ids   (get-in world [:kinds kind])
+        defs  (defs/all :thing)
+        known (get @lit-ids kind)
+        found (if (and known (identical? ids (:ids known)) (identical? defs (:defs known)))
+                (:found known)
+                (let [found (filterv #(:light (defs/thing (:def (entity/entity world %)))) ids)]
+                  (swap! lit-ids assoc kind {:ids ids :defs defs :found found})
+                  found))]
+    (keep #(entity/entity world %) found)))
+
+(defn light-of
+  "The light that entity `e` gives by its def, or nil. An unbuilt fire is a plan and not a fire,
+   and an opened casket has gone out."
+  [{:keys [id pos def kind opened?] :as e}]
+  (when-let [l (and pos (not opened?)
+                    (or (not= :building kind) (entity/built? e))
+                    (:light (defs/thing def)))]
+    (merge {:intensity 1.0} l {:id id :pos pos})))
+
+(defn- of-buildings [world]
+  (keep light-of (shining world :building)))
+
+(plug/add! :light {:id :buildings :order 10 :lights of-buildings})
+
+(defonce ^:private last-asked (atom nil))    ; {:world :entries :lights :standing :carried}
+
+(defn- found
+  "The lights of `world`, worked out once for it, but none that shine where nobody has seen
+   the land yet: {:lights all, :standing those that stay where
+   they are, :carried the others}."
+  [world]
+  (let [entries (plug/entries :light)
+        c       @last-asked]
+    (if (and c (identical? world (:world c)) (identical? entries (:entries c)))
+      c
+      (let [seen?  (fn [{[x y] :pos}] (not (fog/fogged? (:grid world) x y)))
+            lights (into [] (comp (mapcat (fn [e] ((:lights e) world))) (filter seen?)) entries)]
+        (reset! last-asked {:world    world
+                            :entries  entries
+                            :lights   lights
+                            :standing (filterv (complement :carrier) lights)
+                            :carried  (filterv :carrier lights)})))))
+
+(defn lights
+  "Every light on the map, from all who have some."
+  [world]
+  (:lights (found world)))
+
+;; ---------------------------------------------------------------------------
+;; Where it falls
+;; ---------------------------------------------------------------------------
+
+(defn stops?
+  "Does light end at (x, y)? At rock, walls and doors, all that holds a roof up."
+  [world x y]
+  (roof-support/holds? world x y))
+
+(defn sees?
+  "Is the straight line between the middles of two cells clear? What stands on either of them
+   does not count, so that a wall is lit from in front. Between two walls that touch at a
+   corner nothing gets through."
+  [world [x0 y0] [x1 y1]]
+  (let [x0 (long x0) y0 (long y0) x1 (long x1) y1 (long y1)
+        nx (Math/abs (- x1 x0)) ny (Math/abs (- y1 y0))
+        sx (if (< x0 x1) 1 -1)  sy (if (< y0 y1) 1 -1)]
+    ;; i and j are the sides crossed so far; the next is whichever the line comes to first
+    (loop [x x0, y y0, i 0, j 0]
+      (cond
+        (and (= x x1) (= y y1))                         true
+        (and (< 0 (+ i j)) (stops? world x y))          false
+        :else
+        (let [across (* (inc (* 2 i)) ny) down (* (inc (* 2 j)) nx)]
+          (cond
+            (= across down) (if (and (stops? world (+ x sx) y) (stops? world x (+ y sy)))
+                              false
+                              (recur (+ x sx) (+ y sy) (inc i) (inc j)))
+            (< across down) (recur (+ x sx) y (inc i) j)
+            :else           (recur x (+ y sy) i (inc j))))))))
+
+(defn strength
+  "How much `light` gives a cell `d` cells away that it can see."
+  ^double [{:keys [radius color intensity]} d]
+  (let [d (double d) r (double radius)]
+    (if (< r d)
+      0.0
+      (min most-from-a-lamp
+           (* 3.6 (double intensity) (double (reduce max color))
+              (+ (* 0.6 (- 1.0 (/ d r))) (/ 0.4 (max 0.01 (* d d)))))))))
+
+(defn- from
+  "What `light` gives `cell`."
+  ^double [world {:keys [pos] :as light} [x y :as cell]]
+  (let [[lx ly] pos
+        s (strength light (Math/hypot (- (double x) (double lx)) (- (double y) (double ly))))]
+    (if (and (pos? s) (sees? world pos cell)) s 0.0)))
+
+(defn- add-to!
+  "Light the cells of `lit` that `light` reaches."
+  [^doubles lit world {:keys [pos radius] :as light}]
+  (let [{:keys [width height]} (:grid world)
+        r       (long (Math/ceil (double radius)))
+        [lx ly] pos]
+    (doseq [y (range (- (long ly) r) (+ (long ly) r 1))
+            x (range (- (long lx) r) (+ (long lx) r 1))
+            :when (tile/in-bounds? width height x y)]
+      (let [i (tile/idx width x y)]
+        (aset lit i (max (aget lit i) (from world light [x y])))))
+    lit))
+
+(defonce ^:private standing (atom nil))     ; {:world :made-from :lights :lit}
+
+(defn- lit-by-standing
+  "What the lights that stay where they are give each cell, kept until one of them changes or
+   something that stops light does."
+  ^doubles [world]
+  (let [c @standing]
+    (if (and c (identical? world (:world c)))
+      (:lit c)
+      (let [{:keys [width height] :as grid} (:grid world)
+            lights (:standing (found world))
+            from   [grid (get-in world [:kinds :building])]
+            lit    (if (and c (every? true? (map identical? from (:made-from c))) (= lights (:lights c)))
+                     (:lit c)
+                     (reduce #(add-to! %1 world %2) (double-array (* (long width) (long height))) lights))]
+        (reset! standing {:world world :made-from from :lights lights :lit lit})
+        lit))))
+
+(def ^:private daylight
+  "Time of day, 0 is midnight -> how light the sky is. RimWorld's nights are black to whoever
+   works in them; ours are drawn lighter, so that the player can see."
+  [[0.20 0.0] [0.30 1.0] [0.72 1.0] [0.86 0.0]])
+
+(defn sky
+  "How light the sky is now, 0 to 1."
+  ^double [world]
+  (double (curve/at daylight (calendar/day-fraction world))))
+
+(defn- daylight-at ^double [world [x y]]
+  (if (roof/roofed? world x y) 0.0 (sky world)))
+
+(defn standing-glow
+  "How light it is at `cell` without the lights that people carry."
+  ^double [world [x y :as cell]]
+  (let [{:keys [width height]} (:grid world)
+        day (daylight-at world cell)]
+    (if (or (<= 1.0 day) (not (tile/in-bounds? width height x y)))
+      day
+      (max day (aget (lit-by-standing world) (tile/idx width x y))))))
+
+(defn glow-at
+  "How light it is at `cell`, 0 to 1: the sky or the best of the lights, whichever is more."
+  ^double [world cell]
+  (let [g (standing-glow world cell)]
+    (if (<= most-from-a-lamp g)
+      g
+      (reduce (fn [^double g l] (max g (from world l cell))) g (:carried (found world))))))
+
+(defn dark? "Is it dark at `cell`?" [world cell] (< (glow-at world cell) dark-below))
+
+(defn describe
+  "How light it is at `cell`, in words: RimWorld's three."
+  [world cell]
+  (let [g (glow-at world cell)]
+    (str (cond (< g dark-below) "Dark" (< 0.9 g) "Brightly lit" :else "Lit")
+         " (" (Math/round (* 100.0 g)) "%)")))

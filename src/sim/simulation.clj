@@ -13,6 +13,7 @@
    [sim.entity     :as entity]
    [sim.events     :as events]
    [sim.flora      :as flora]
+   [sim.gloom]                           ; what a light has shown of the dark
    [sim.health     :as health]
    [sim.job        :as job]
    [sim.letters    :as letters]
