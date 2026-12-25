@@ -9,9 +9,9 @@
    nothing new sown there, and :cut? false to keep other plants there from being cut. A cell belongs to at most one zone. :next-zone-id is a monotonic
    counter, so each zone keeps its identity."
   (:require
-   [sim.defs :as defs]
-   [sim.fog  :as fog]
-   [sim.tile :as tile]))
+   [sim.defs  :as defs]
+   [sim.gloom :as gloom]
+   [sim.tile  :as tile]))
 
 (set! *warn-on-reflection* true)
 
@@ -68,7 +68,7 @@
          (tile/passable? (tile/tile-at grid x y))
          (or (not= :growing kind)
              (>= (tile/fertility (tile/tile-at grid x y)) (double (defs/rule :farm-fertility))))
-         (not (fog/fogged? grid x y))
+         (not (gloom/hidden? world cell))
          (not (cell-zoned? world cell)))))
 
 (defn- joined

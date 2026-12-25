@@ -19,8 +19,10 @@
    flow through on-ui-click, and the click warp covers the need)."
   (:require
    [sim.entity               :as entity]
+   [sim.gloom                :as gloom]
    [sim.health               :as health]
    [sim.plug                 :as plug]
+   [sim.render.layers.lighting :as lighting-layer]
    [sim.render.terrain-cache :as terrain-cache]
    [sim.ui-state             :as ui]
    [sim.ui.layout            :as layout]
@@ -91,12 +93,14 @@
 
 ;; --- dots -------------------------------------------------------------------
 
+(defn- in-sight [world things] (remove #(gloom/out-of-sight? world %) things))
+
 ;; Later ones are drawn on top.
 (plug/add-all! :minimap
   [{:id :buildings :color panel/note :px 2
-    :tiles (fn [world] (keep :pos (entity/buildings world)))}
+    :tiles (fn [world] (keep :pos (in-sight world (entity/buildings world))))}
    {:id :strangers :color panel/stranger :px 3
-    :tiles (fn [world] (keep :pos (remove entity/ours? (entity/pawns world))))}
+    :tiles (fn [world] (keep :pos (in-sight world (remove entity/ours? (entity/pawns world)))))}
    {:id :colonists :color panel/label :px 3
     :tiles (fn [world] (keep :pos (remove health/dead? (entity/colonists world))))}])
 
@@ -126,6 +130,7 @@
           gh    (:height (:grid world))]
       (panel/draw! batch pixel prect)
       (.draw batch region (float mx) (float my) (float mw) (float mh))
+      (lighting-layer/draw-veil batch mrect)
       ;; dots: each provider's tiles, through the same world->mini bridge
       (doseq [{:keys [color px tiles]} (plug/entries :minimap)]
         (.setColor batch ^Color color)

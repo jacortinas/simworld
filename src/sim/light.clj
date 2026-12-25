@@ -76,19 +76,21 @@
 (defn- found
   "The lights of `world`, worked out once for it, but none that shine where nobody has seen
    the land yet: {:lights all, :standing those that stay where
-   they are, :carried the others}."
+   they are, :carried the others, :hands {cell [those carried there]}}."
   [world]
   (let [entries (plug/entries :light)
         c       @last-asked]
     (if (and c (identical? world (:world c)) (identical? entries (:entries c)))
       c
       (let [seen?  (fn [{[x y] :pos}] (not (fog/fogged? (:grid world) x y)))
-            lights (into [] (comp (mapcat (fn [e] ((:lights e) world))) (filter seen?)) entries)]
+            lights (into [] (comp (mapcat (fn [e] ((:lights e) world))) (filter seen?)) entries)
+            carried (filterv :carrier lights)]
         (reset! last-asked {:world    world
                             :entries  entries
                             :lights   lights
                             :standing (filterv (complement :carrier) lights)
-                            :carried  (filterv :carrier lights)})))))
+                            :carried  carried
+                            :hands    (group-by :pos carried)})))))
 
 (defn lights
   "Every light on the map, from all who have some."
@@ -196,13 +198,26 @@
       day
       (max day (aget (lit-by-standing world) (tile/idx width x y))))))
 
+(defn- brighter
+  "`g`, or what the best of `lights` gives `cell` if that is more. No light gives more than
+   `most-from-a-lamp`, so the first that gives as much ends the search."
+  ^double [world cell g lights]
+  (double (reduce (fn [g l]
+                    (let [g (max (double g) (from world l cell))]
+                      (if (<= most-from-a-lamp g) (reduced g) g)))
+                  (double g) lights)))
+
 (defn glow-at
-  "How light it is at `cell`, 0 to 1: the sky or the best of the lights, whichever is more."
+  "How light it is at `cell`, 0 to 1: the sky or the best of the lights, whichever is more.
+   Whoever walks asks this at every step, and most of them in the dark have a torch of their
+   own, so those carried on the cell itself come first."
   ^double [world cell]
   (let [g (standing-glow world cell)]
     (if (<= most-from-a-lamp g)
       g
-      (reduce (fn [^double g l] (max g (from world l cell))) g (:carried (found world))))))
+      (let [{:keys [carried hands]} (found world)
+            g (brighter world cell g (get hands cell))]
+        (if (<= most-from-a-lamp g) g (brighter world cell g carried))))))
 
 (defn dark? "Is it dark at `cell`?" [world cell] (< (glow-at world cell) dark-below))
 

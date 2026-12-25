@@ -1,5 +1,5 @@
 (ns sim.render.light-test
-  "Which entities emit light, and which of them the glow pass keeps for a frame.
+  "Which entities emit light, and which of them are kept for a frame.
    Pure: no GL, no window."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]

@@ -2,12 +2,14 @@
   "How dark it is inside a mountain, and what is known of what lies there."
   (:require
    [clojure.test   :refer [deftest is testing]]
+   [sim.command    :as command]
    [sim.entity     :as entity]
    [sim.gloom      :as gloom]
    [sim.roof       :as roof]
    [sim.simulation]
    [sim.tile       :as tile]
-   [sim.world      :as world]))
+   [sim.world      :as world]
+   [sim.zone       :as zone]))
 
 (defn- hill
   "A map of rock from column 10 on, under a mountain, with a tunnel along row 10 up to column 20.
@@ -44,3 +46,20 @@
         (is (gloom/out-of-sight? out stranger))
         (is (not (gloom/out-of-sight? after stranger)))
         (is (not (gloom/out-of-sight? out (dissoc stranger :faction))) "one's own are never lost")))))
+
+(deftest no-tool-gives-away-what-is-in-the-dark
+  (let [w     (reduce (fn [w [x y]] (roof/set-roof-in w x y :thick)) (world/initial-world {:width 15 :height 15})
+                      (for [x (range 15) y (range 15)] [x y]))
+        w     (reduce entity/add-entity w
+                      [(assoc (entity/make-built :old-crate [7 7]) :holds {:goods {:wood 5}}) (entity/make-flora :tree [8 8] 1.0)])
+        seen  (assoc-in w [:gloom :seen] (set (range (* 15 15))))
+        drag  (fn [w] (-> w
+                          (command/mark-containers [0 0] [14 14] true)
+                          (command/mark-plants :chop [0 0] [14 14] true)))
+        marks (fn [w] (count (filter #(or (:open? %) (:chop? %)) (vals (:entities w)))))]
+    (is (= 0 (marks (drag w))))
+    (is (= 2 (marks (drag seen))))
+    (is (= [225 0] (map #(count (:mine-cells (command/mark-mine % [0 0] [14 14] true))) [w seen]))
+        "an order to dig has no hole where the cave is")
+    (is (= [false true] (map #(command/can-build? % [3 3]) [w seen])))
+    (is (= [0 1] (map #(count (:zones (first (zone/paint % :stockpile [0 0] [4 4])))) [w seen])))))

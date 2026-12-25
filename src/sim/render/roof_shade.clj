@@ -1,6 +1,6 @@
 (ns sim.render.roof-shade
   "How dark it is under the roofs: PURE, for the soft shade that tells a roofed cell from an
-   open one (sim.render.layers.roof-shade), and the colors of the roof overlay.
+   open one (sim.render.lighting lays it with all else that is dim), and the colors of the roof overlay.
 
    As in RimWorld a roofed cell is in the shade, and what holds the roof up is not, or a house
    would be one dark block: the shade fades out half way into the wall. OURS: that goes for

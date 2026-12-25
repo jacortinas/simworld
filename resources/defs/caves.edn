@@ -1,7 +1,7 @@
 ;; Caves, what grows in them and what lies in them (sim.caves).
 ;; Pure content: edit + (reload-defs!), then start a new map.
 {:rule
- {:cells-per-mushroom-group {:value 45}}   ; of the dark part of a cave
+ {:cells-per-mushroom-group {:value 80}}   ; of the dark part of a cave
 
  ;; what is in the crate at the end of the longest cave; the keys are those of a :crate in places.edn
  :cave
@@ -10,18 +10,19 @@
  ;; A plant with :cave grows in the dark, by night and day, and in no light but its own.
  ;;   :share        how common it is among the others
  ;;   :group        [least most] of them together, within :radius cells
- ;; It shines while it is ripe. RimWorld's numbers for its glowstool and its agarilux.
+ ;; It shines while it is ripe. RimWorld's numbers for its glowstool and its agarilux, but for the
+ ;; light, which is weaker (OURS): a cave stays dark, with a pool of light here and there.
  :thing
  {:glowcap   {:kind :tree :label "Glowcap" :ticker-type :rare :graphic :glowcap :path-cost 7 :standable? true
               :grow-days 40 :fertility-sensitivity 0
               :cave {:share 1.0 :group [3 6] :radius 3}
               :yield {:mushrooms 20} :harvest-from 0.65 :regrows-from 0.3 :delicate? true :work-to-chop 100
-              :light {:radius 5.9 :color [0.16 0.78 1.0] :intensity 0.25}}
+              :light {:radius 4.2 :color [0.16 0.78 1.0] :intensity 0.17}}
   :dusk-bell {:kind :tree :label "Dusk bell" :ticker-type :rare :graphic :dusk-bell :path-cost 7 :standable? true
               :grow-days 60 :fertility-sensitivity 0
               :cave {:share 0.2 :group [1 2] :radius 2}
               :yield {:mushrooms 35} :harvest-from 0.65 :regrows-from 0.3 :delicate? true :work-to-chop 100
-              :light {:radius 7 :color [0.72 0.50 1.0] :intensity 0.20}}
+              :light {:radius 5.5 :color [0.72 0.50 1.0] :intensity 0.17}}
   :mushrooms {:kind :item :ticker-type :long :material :mushrooms :graphic :mushrooms :category :food
               :nutrition 0.05 :raw? true :appeal -82 :after-eating :ate-raw-food
               :keeps-days 30 :stack-limit 75 :path-cost 7}}

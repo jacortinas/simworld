@@ -129,7 +129,7 @@
 (s/def ::sleep-quality (s/and number? pos?))                           ; a bed: how fast one rests in it
 (s/def ::heal-per-day  (s/and number? pos?))                           ; a bed: extra wound points healed a day lying in it
 
-;; --- light emission: content read at USE time by the render glow pass, and by
+;; --- light emission: content read at USE time by the drawing (sim.render.lighting), and by
 ;; Phase D's smoke emitter, never copied onto an instance (nothing about a lit
 ;; thing changes per instance, so it has no business on every entity map).
 (s/def ::radius    (s/and number? pos?))                          ; glow reach in CELLS

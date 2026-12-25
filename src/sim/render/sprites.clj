@@ -25,11 +25,11 @@
 ;; GL resources. defonce so the atoms survive ns reload; load!/dispose! manage
 ;; their contents against the window's GL-context lifetime.
 (defonce ^:private atlas   (atom nil))  ; {:atlas TextureAtlas :cells {path [TextureRegion ...]}}
-(defonce ^:private radials (atom nil))  ; {:textures [...] :regions {:blob :glow}}
+(defonce ^:private radials (atom nil))  ; {:textures [...] :regions {:blob ..}}
 
 ;; ---------------------------------------------------------------------------
-;; Radial gradients: the blob shadow and the light glow. Both are RUNTIME-
-;; GENERATED (20 lines of math beats an asset dependency) and linear filtered.
+;; The radial gradient of the blob shadow. RUNTIME-GENERATED (20 lines of math beats an
+;; asset dependency) and linear filtered.
 ;; ---------------------------------------------------------------------------
 
 (def ^:private ^:const radial-size 64)
@@ -38,7 +38,7 @@
   "A `size` x `size` white RGBA texture whose alpha falls from 1 at the center to
    EXACTLY 0 at the inscribed circle, via smoothstep raised to `falloff-exp`.
    Reaching zero before the texture edge is the point: the quad is square, so any
-   residual alpha at the rim would show the glow/shadow clipping as a box. A
+   residual alpha at the rim would show the shadow clipping as a box. A
    larger exponent concentrates the core and lengthens the tail."
   ^Texture [size falloff-exp]
   (let [n   (int size)
@@ -62,24 +62,15 @@
       t)))
 
 (defn- load-radials!
-  "Build the shadow blob and the light glow. The shadow is tighter (a contact
-   shadow has a defined core); the glow's longer tail is what makes a campfire's
-   pool of light fade into the night instead of ending at a circle."
+  "Build the shadow blob: a contact shadow has a defined core."
   []
-  (let [b (radial-texture radial-size 2.0)
-        gl (radial-texture radial-size 2.6)]
-    (reset! radials
-            {:textures [b gl]
-             :regions  {:blob (TextureRegion. b) :glow (TextureRegion. gl)}})))
+  (let [b (radial-texture radial-size 2.0)]
+    (reset! radials {:textures [b] :regions {:blob (TextureRegion. b)}})))
 
 (defn blob-region
   "The soft radial region used for blob shadows. nil before load! (headless
    callers degrade)."
   ^TextureRegion [] (get-in @radials [:regions :blob]))
-
-(defn glow-region
-  "The soft radial region used for additive light glows. nil before load!."
-  ^TextureRegion [] (get-in @radials [:regions :glow]))
 
 (def ^:const ^:private gutter 8)      ; px; good for three halvings, past which art is tiny
 (def ^:const ^:private page-px 2048)

@@ -23,6 +23,7 @@
    [sim.light       :as light]
    [sim.plug        :as plug]
    [sim.rng         :as rng]
+   [sim.roof        :as roof]
    [sim.tile        :as tile]
    [sim.trigger     :as trigger])
   (:import
@@ -273,10 +274,17 @@
         (update :triggers (fnil into []) [(trigger :cave-found in 1) (trigger :cave-end end 2)]))))
 
 (defn- open-up
-  "World with `cells` dug out."
+  "World with `cells` dug out. They keep the roof that was over the rock; and where there was
+   none, near the rim of the mountain, they get one, all but the mouth, or daylight would fall
+   into the middle of a cave."
   [world cells]
-  (update world :grid
-          (fn [g] (reduce (fn [g [x y]] (tile/set-tile g x y :rough-stone)) g (sort cells)))))
+  (let [world   (update world :grid
+                        (fn [g] (reduce (fn [g [x y]] (tile/set-tile g x y :rough-stone)) g (sort cells))))
+        inside? (fn [[x y]]
+                  (every? (fn [cell] (or (contains? cells cell) (apply light/stops? world cell)))
+                          (for [dy [-1 0 1] dx [-1 0 1]] [(+ (long x) (long dx)) (+ (long y) (long dy))])))
+        open?   (fn [[x y]] (nil? (roof/roof-at (:roof-grid world) x y)))]
+    (reduce (fn [w [x y]] (roof/set-roof-in w x y :thin)) world (filter #(and (open? %) (inside? %)) (sort cells)))))
 
 (defn cave-pass
   "Worldgen: caves in every mountain that has room. After the mountains have their roof, which
@@ -295,7 +303,8 @@
     (assoc state :world
            (cond-> world
              (and long-one (< 14 (count (:way long-one)))) (leave-behind seed long-one)
-             (seq cells) (grow-mushrooms rnd (reduce disj cells (map (comp peek :way) caves)))))))
+             ;; not where they would show the crate to whoever has not been there
+             (seq cells) (grow-mushrooms rnd (remove #(< (away % [(peek (:way long-one [[-99 -99]]))]) 8.0) cells))))))
 
 (defn- glows
   "The mushrooms that shine: a young one does not, nor one that was picked."

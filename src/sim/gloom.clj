@@ -171,6 +171,14 @@
       (and (<= dark-from (level world x y))
            (not (contains? (get-in world [:gloom :seen]) (tile/idx (:width (:grid world)) x y))))))
 
+(defn diggable?
+  "Can an order to mine stand on cell (x, y)? On rock, and on what nobody has seen, which may
+   be rock for all they know: a hole in the plan would show what is in the mountain."
+  [{{:keys [width height] :as grid} :grid :as world} x y]
+  (and (tile/in-bounds? width height x y)
+       (or (tile/mineable? (tile/tile-at grid x y))
+           (hidden? world [x y]))))
+
 (def ^:const ^:private faint 0.15)
 
 (defn out-of-sight?

@@ -8,6 +8,7 @@
    [sim.gloom        :as gloom]
    [sim.light        :as light]
    [sim.pathfinding  :as pathfinding]
+   [sim.roof         :as roof]
    [sim.roof-support :as roof-support]
    [sim.simulation   :as simulation]
    [sim.systems]
@@ -28,6 +29,11 @@
         (is (gloom/hidden? w [x y]) "and nobody knows of it")
         (is (some #(pathfinding/find-path w [80 80] %) (tile/neighbors-4 (:grid w) x y)) "one can walk there")
         (is (empty? (roof-support/unsupported-roof-cells w)) "the roof holds")
+        (let [mouth (vec (take 2 (:place (trigger :cave-found))))
+              way   (some #(pathfinding/find-path w mouth %) (tile/neighbors-4 (:grid w) x y))]
+          (is (seq way))
+          (is (>= 3 (count (remove (fn [[cx cy]] (roof/roofed? w cx cy)) way)))
+              "and no daylight falls in between the mouth and the end"))
         (is (every? #(pos? (gloom/level w (first %) (second %)))
                     (map :pos (filter #(#{:glowcap :dusk-bell} (:def %)) (entity/trees w)))))
         (is (= (count (entity/trees w)) (count (distinct (map :pos (entity/trees w))))))

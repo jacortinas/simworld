@@ -4,7 +4,7 @@
    above terrain, so the mark sits on the rock. Pure `marked-cells` is headless-
    tested; the GL fill mirrors chop-overlay/build-cursor and is not unit-tested."
   (:require
-   [sim.fog :as fog])
+   [sim.gloom :as gloom])
   (:import
    (com.badlogic.gdx.graphics Color Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch)))
@@ -15,8 +15,8 @@
 
 (defn marked-cells
   "Cells [x y] designated for mining, without those that turned out to be open. Pure."
-  [{:keys [grid mine-cells]}]
-  (filter (fn [[x y]] (fog/diggable? grid x y)) mine-cells))
+  [{:keys [mine-cells] :as world}]
+  (filter (fn [[x y]] (gloom/diggable? world x y)) mine-cells))
 
 (defn- cell-rect
   "Bottom-left [x y w h] pixel rect for tile (tx, ty) with the world layers'

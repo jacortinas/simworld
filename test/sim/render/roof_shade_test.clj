@@ -5,7 +5,6 @@
    [sim.defs   :as defs]
    [sim.entity :as entity]
    [sim.render.layers.roof :as roof-layer]
-   [sim.render.light :as light]
    [sim.render.roof-shade :as shade]
    [sim.roof   :as roof]
    [sim.tile   :as tile]
@@ -69,31 +68,3 @@
       (is (= [false true true false]
              (mapv (fn [m] (ui/set-mode! m) (roof-layer/shown?)) [:select :roof-area :no-roof-area :zone-stockpile])))
       (finally (ui/set-mode! was)))))
-
-(defn- lit
-  "{cell dim?} of the light of a fire at `at`."
-  [w at]
-  (into {} (for [[x y n dim?] (light/runs w {:pos at :radius 10.0}) i (range n)] [[(+ x i) y] dim?])))
-
-(deftest light-stays-in-the-house
-  (let [l (lit (with-house) [7 7])]
-    (is (= (set house) (set (keys l))) "the room and its walls, corners too")
-    (is (every? true? (vals l)) "and shows there by day")))
-
-(deftest light-goes-round-a-house-and-not-into-it
-  (let [l (lit (with-house) [12 7])]
-    (is (not-any? l inside))
-    (is (contains? l [9 7]) "the wall that faces it")
-    (is (not-any? true? (vals l)) "and by day it does not show")
-    (is (= (count l) (reduce + (map #(nth % 2) (light/runs (with-house) {:pos [12 7] :radius 10.0})))) "no cell twice")))
-
-(deftest light-by-an-opening-goes-out-and-only-shows-inside-by-day
-  (let [w (with-house)
-        w (entity/remove-entity w (:id (first (filter #(= :door (:def %)) (entity/buildings w)))))
-        l (lit w [7 7])]
-    (is (contains? l [7 12]))
-    (is (false? (l [7 12])))
-    (is (true? (l [7 9])) "the doorway still has its roof")))
-
-(deftest light-at-the-edge-of-the-map-stays-on-it
-  (is (every? (fn [[x y]] (and (<= 0 x 23) (<= 0 y 23))) (keys (lit (with-house) [0 23])))))
