@@ -7,6 +7,9 @@
    becomes a slope, all from one rule. The same field read a little further south
    says where the top of the rock ends and its front face begins.
 
+   Light has to end where the rock does and not at the side of a cell, or its shadow comes
+   loose from it: `outline` is the same edge, for sim.render.sight.
+
    Every pixel is a function of its position on the map, the seed and the cells
    around it, so neighbouring cells always meet and no two stretches repeat. A cell
    reads two cells out (its fog asks one further than its rock), which is what
@@ -96,6 +99,19 @@
        (* c (+ (* l (aget cells 3)) (* m (aget cells 4)) (* r (aget cells 5))))
        (* b (+ (* l (aget cells 6)) (* m (aget cells 7)) (* r (aget cells 8)))))))
 
+;; --- the edge -----------------------------------------------------------------
+
+(defn- ragged
+  "How far the edge strays at a point of the map, in units."
+  ^double [^long seed ^double wx ^double wy]
+  (+ (* 7.0 (noise seed (/ wx 46.0) (/ wy 46.0) 1))
+     (* 3.5 (noise seed (/ wx 17.0) (/ wy 17.0) 2))))
+
+(defn- inside
+  "Units inside the outline, negative outside of it, at (u, v) of the middle one of `rocks`."
+  ^double [^doubles rocks ^double u ^double v ^double rag]
+  (+ rag (* steepness (- (field rocks u v) threshold))))
+
 ;; --- color ---------------------------------------------------------------------
 
 (def fog-rgb
@@ -159,10 +175,9 @@
   [seed rocks fogs ox oy u v step ^doubles c ^doubles cell]
   (let [seed (long seed) u (double u) v (double v) step (double step)
         wx   (+ (double ox) u) wy (+ (double oy) v)
-        rag  (+ (* 7.0 (noise seed (/ wx 46.0) (/ wy 46.0) 1))
-                (* 3.5 (noise seed (/ wx 17.0) (/ wy 17.0) 2)))
+        rag  (ragged seed wx wy)
         ;; units inside the outline (negative outside), and inside the top's rim
-        in     (+ rag (* steepness (- (field rocks u v) threshold)))
+        in     (inside rocks u v rag)
         body   (clamp01 (+ 0.5 (/ in step)))
         shadow (* 0.42 (clamp01 (+ 1.0 (/ in 26.0))))]
     (when (pos? body)
@@ -209,3 +224,62 @@
                                               (* step (+ 0.5 (rem i n))) (* step (+ 0.5 (quot i n)))
                                               step c cell)))))
     out))
+
+;; --- the edge, for the light ---------------------------------------------------
+
+(def ^:const edge-steps "Samples of the edge along one side of a cell." 8)
+
+(defn- edge
+  "`inside` over cell (x, y), (edge-steps + 1) squared samples, row by row from the top and with
+   both borders in it."
+  ^floats [grid seed x y ^doubles rocks]
+  (let [n    (inc (long edge-steps))
+        step (/ 128.0 (double edge-steps))
+        ox   (* 128.0 (long x)) oy (* 128.0 (long y))
+        seed (long seed)
+        out  (float-array (* n n))]
+    (dotimes [i (* n n)]
+      (let [u (* step (rem i n)) v (* step (quot i n))]
+        (aset out i (float (inside rocks u v (ragged seed (+ ox u) (+ oy v)))))))
+    out))
+
+(defn- mixed? [^doubles rocks]
+  (let [sum (areduce rocks i s 0.0 (+ s (aget rocks i)))] (< 0.0 sum 9.0)))
+
+(defn- changed
+  "The cells whose flag is not the same in the two."
+  [^booleans before ^booleans now]
+  (loop [i 0 found []]
+    (cond (= i (alength now))                  found
+          (= (aget before i) (aget now i)) (recur (inc i) found)
+          :else                                (recur (inc i) (conj found i)))))
+
+(defonce ^:private outlines (atom nil))      ; the last one, with the :grid and :seed it is of
+
+(defn outline
+  "Where the rock ends, for the whole map in tile order: {:rocks :edges}. A flag for every cell
+   that is rock (or hidden), and for every cell that the edge may run through its samples,
+   above 0 in the rock; nil for the others, which are all rock or have none. When cells were
+   dug away only those around them are made again."
+  [{:keys [width height] :as grid} seed]
+  (let [old @outlines]
+    (if (and (identical? grid (:grid old)) (= seed (:seed old)))
+      old
+      (let [w     (long width) h (long height)
+            rocks (boolean-array (* w h))
+            _     (dotimes [i (* w h)] (aset rocks i (boolean (rock? grid (rem i w) (quot i w)))))
+            old?  (and (= seed (:seed old)) (= [width height] [(:width (:grid old)) (:height (:grid old))]))
+            ^objects edges (if old? (aclone ^objects (:edges old)) (object-array (* w h)))
+            todo  (if old?
+                    (distinct (for [i  (changed (:rocks old) rocks)
+                                    dy [-1 0 1] dx [-1 0 1]
+                                    :let [x (+ (rem (long i) w) (long dx)) y (+ (quot (long i) w) (long dy))]
+                                    :when (and (< -1 x w) (< -1 y h))]
+                                (+ x (* w y))))
+                    (range (* w h)))]
+        (doseq [i todo]
+          (let [i  (long i)
+                x  (rem i w) y (quot i w)
+                by (around grid x y (fn [x y] (aget rocks (+ (long x) (* w (long y))))))]
+            (aset edges i (when (mixed? by) (edge grid seed x y by)))))
+        (reset! outlines {:grid grid :seed seed :rocks rocks :edges edges})))))

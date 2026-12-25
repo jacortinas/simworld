@@ -55,3 +55,16 @@
   (is (not (rock/shows? (tile/make-grid 5 5) 2 2)))
   (is (= (seq (rock/cell-pixels (grid-of "##" "#.") 5 0 0 n)) (seq (rock/cell-pixels (grid-of "##" "#.") 5 0 0 n)))
       "same map, same seed, same picture"))
+
+(deftest digging-makes-only-the-edge-around-it-anew
+  (let [all    (for [x (range 3 12) y (range 3 12)] [x y])
+        before (reduce (fn [g [x y]] (tile/set-tile g x y :stone)) (tile/make-grid 16 16) all)
+        dug    (tile/set-tile before 3 6 :rough-stone)
+        as-seq (fn [{:keys [edges]}] (mapv #(when % (vec %)) edges))
+        old    (rock/outline before 5)
+        new    (rock/outline dug 5)]
+    (is (= new (rock/outline dug 5)) "asked again, the same")
+    (is (identical? (aget ^objects (:edges old) (+ 11 (* 16 11))) (aget ^objects (:edges new) (+ 11 (* 16 11)))) "far off it is kept")
+    (is (not= (as-seq old) (as-seq new)))
+    (rock/outline before 6)                                   ; forget it
+    (is (= (as-seq new) (as-seq (rock/outline dug 5))) "and it is what a new map would have")))

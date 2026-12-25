@@ -13,8 +13,10 @@
    [sim.gloom             :as gloom]
    [sim.health            :as health]
    [sim.light             :as light]
+   [sim.render.ground     :as ground]
    [sim.render.interp     :as interp]
    [sim.render.light      :as render-light]
+   [sim.render.rock       :as rock]
    [sim.render.roof-shade :as roof-shade]
    [sim.tile              :as tile]))
 
@@ -78,15 +80,20 @@
               (aset gloom (+ i (* n j)) (unchecked-byte (long (* 63.75 sum)))))))))
     {:width n :height height :shade alpha :gloom gloom}))
 
-(defn stops-map
-  "A flag for every cell, in tile order: does light end there?"
-  ^booleans [world]
-  (let [{:keys [width height]} (:grid world)
-        w   (long width)
-        out (boolean-array (* w (long height)))]
-    (dotimes [i (alength out)]
-      (aset out i (boolean (light/stops? world (rem i w) (quot i w)))))
-    out))
+(defn obstacles
+  "What light ends at, for sim.render.sight/walls: {:width :stops :edges}, in tile order. A
+   built wall fills its cell, also where the edge of a mountain would run through it."
+  [world]
+  (let [{:keys [width height] :as grid}           (:grid world)
+        {:keys [^booleans rocks ^objects edges]} (rock/outline grid (ground/ground-seed world))
+        w     (long width)
+        stops (boolean-array (* w (long height)))
+        edges (aclone edges)]
+    (dotimes [i (alength stops)]
+      (cond
+        (aget rocks i)                                (aset stops i true)
+        (light/stops? world (rem i w) (quot i w)) (do (aset stops i true) (aset edges i nil))))
+    {:width w :stops stops :edges edges}))
 
 ;; ---------------------------------------------------------------------------
 ;; Lights

@@ -1140,7 +1140,8 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/zsort.clj`: PURE y-sort core (`standing?`/`sort-key`/
   `standing-entities`/`shadow-rect`); `layers/standing.clj` is its GL edge.
 - `src/sim/render/sight.clj`: PURE: how far a light gets in 1024 directions, as the bytes of one
-  row of a texture (wall, its thickness, body). `lighting.clj`: PURE: the dim map (shade + gloom),
+  row of a texture (wall, its thickness, body); a mountain ends where it is DRAWN to
+  (`rock/outline`), not at the side of a cell, or its shadow comes loose. `lighting.clj`: PURE: the dim map (shade + gloom),
   the lights and bodies of a frame. `layers/lighting.clj`: the shaders and buffers. One square per
   light asks its row for every pixel (soft shadows, sharp at the feet); the ground is dimmed and
   lit by two full-screen quads, bodies while the batch draws them, so nobody lies in their own

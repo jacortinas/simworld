@@ -71,7 +71,7 @@
           vec4 b = floor(texture2D(u_rows, vec2(fract(angle / TURN), v_row.x)) * 255.0 + 0.5);
           float half_ = floor(b.b * 0.5);
           float body = (b.a < 254.5 && u_bodies > 0.5) ? b.a / 254.0 * v_row.y : 1000.0;
-          return vec4(b.r + b.g / 256.0, half_ / 16.0 + 0.07, b.b - 2.0 * half_, body);
+          return vec4(b.r + b.g / 256.0, half_ / 16.0, b.b - 2.0 * half_, body);
         }
         // how much of one ray gets as far as d; into a wall it gets a little way
         float reaches(vec4 r, float d, vec2 dir) {
@@ -251,11 +251,11 @@
                                       255)))
       (.setFilter Texture$TextureFilter/Nearest Texture$TextureFilter/Nearest))))
 
-(defn- ensure-stops! ^booleans [world]
+(defn- ensure-stops! [world]
   (let [now [(:grid world) (get-in world [:kinds :building])]]
     (when-not (roof-shade/same? (:made-from @stops) now)
       (some-> ^Texture (:cover @stops) .dispose)
-      (reset! stops {:made-from now :cells (lighting/stops-map world) :cover (cover-texture world)}))
+      (reset! stops {:made-from now :cells (lighting/obstacles world) :cover (cover-texture world)}))
     (:cells @stops)))
 
 (defn- ensure-buffers! []
@@ -274,11 +274,11 @@
 
 (defn- row-of
   "The row of `light`, out of `old` where nothing about it has changed."
-  [old cells width bodies {:keys [at radius] :as light}]
+  [old cells bodies {:keys [at radius] :as light}]
   (let [for-what [at radius]
         standing (lighting/near bodies light)
         same?    (and old (= for-what (:for old)) (identical? cells (:cells old)))
-        walls    (if same? (:walls old) (sight/walls cells width at radius))]
+        walls    (if same? (:walls old) (sight/walls cells at radius))]
     (if (and same? (= standing (:standing old)))
       old
       {:for for-what :cells cells :walls walls :standing standing
@@ -286,9 +286,9 @@
 
 (defn- send-rows!
   "Have the rows of `lights` on the graphics card, in that order."
-  [{:keys [^Pixmap pixmap ^Texture rows-texture]} cells width bodies lights]
+  [{:keys [^Pixmap pixmap ^Texture rows-texture]} cells bodies lights]
   (let [old   (:by-id @rows)
-        by-id (into {} (map (fn [l] [(:id l) (row-of (get old (:id l)) cells width bodies l)])) lights)
+        by-id (into {} (map (fn [l] [(:id l) (row-of (get old (:id l)) cells bodies l)])) lights)
         now   (mapv #(:row (by-id (:id %))) lights)
         sent  (:sent @rows)]
     (when-not (and (<= (count now) (count sent)) (every? true? (map identical? now sent)))
@@ -356,7 +356,7 @@
                  (.scale (float ts) (float (- ts)) (float 1.0)))
         points (corners lights eyes)
         ground-corners (* 6 (count lights))]
-    (send-rows! t cells width (lighting/bodies world standing) lights)
+    (send-rows! t cells (lighting/bodies world standing) lights)
     (when (pos? (alength points)) (.setVertices ^Mesh (:squares t) points))
     (add-up! t ground view ground-corners true)
     (add-up! t bodies view (+ ground-corners (* 6 (count eyes))) false)
