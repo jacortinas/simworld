@@ -1,0 +1,110 @@
+(ns sim.torches
+  "Torches: whoever is up and about in the dark lights one, if they have a hand free.
+
+   Darkness is RimWorld's (sim.light says what is dark): people walk and work a fifth slower
+   in it, and mind it after a while. There one builds lamps. OURS is the torch in the hand, which costs nothing and is
+   lit without an order, because it is what makes a cave worth walking into. It is no
+   substitute for a lamp:
+     - a hand that holds a torch does not work, so work goes a tenth slower
+     - who carries something, or somebody, has no hand for a torch, and walks in the dark
+   A torch that stands (the building :torch) lets everybody work at full speed, and burns for
+   ever: there is no fuel, nor is there for the campfire. RimWorld's needs wood.
+
+   On a pawn: (:torch pawn) is {:lit? is it burning, :lit-until the last tick it was light
+   about them}. Travelers carry torches too, so one sees them come."
+  (:require
+   [sim.curve    :as curve]
+   [sim.defs     :as defs]
+   [sim.entity   :as entity]
+   [sim.health   :as health]
+   [sim.light    :as light]
+   [sim.plug     :as plug]
+   [sim.rest     :as rest]
+   [sim.schedule :as schedule]))
+
+(set! *warn-on-reflection* true)
+
+(def ^:const ^:private look-every 15)           ; ticks
+(def ^:const ^:private lit-enough
+  "A burning torch is put out from this much light on: more than makes somebody light one, or
+   they would keep doing both at the edge of a fire's light."
+  0.4)
+
+(defn- hand-free?
+  "Could `pawn` hold up a torch?"
+  [pawn]
+  (and (:pos pawn)
+       (not (:carrying pawn))
+       (not (:carried-by pawn))
+       (not (health/lying? pawn))
+       (< 0.3 (health/capacity pawn :manipulation))))
+
+(defn holds-torch?
+  "Has `pawn` a burning torch in their hand?"
+  [pawn]
+  (boolean (and (:lit? (:torch pawn)) (hand-free? pawn))))
+
+(defn- torch-in-hand [{:keys [id pos]}]
+  (merge (defs/entry :torch :in-hand) {:id id :pos pos :carrier id :flame? true}))
+
+(defn- torches [world]
+  (into [] (comp (filter holds-torch?) (map torch-in-hand)) (entity/pawns world)))
+
+(defn- see-to-torch
+  "What becomes of `pawn`'s torch. `world` is as it was before anybody lit theirs this tick."
+  [world {:keys [pos torch] :as pawn}]
+  (let [glow (light/standing-glow world pos)
+        lit? (if (:lit? torch) (< glow lit-enough) (< glow light/dark-below))
+        dark? (and (not (and lit? (hand-free? pawn))) (light/dark? world pos))]
+    {:lit?      lit?
+     :lit-until (if dark? (:lit-until torch (:clock world 0)) (:clock world 0))}))
+
+(defn torch-system
+  "Normal-band system: everybody looks every half a second whether they need a torch."
+  [world _due]
+  (let [clock (:clock world 0)]
+    (reduce (fn [w {:keys [id torch] :as pawn}]
+              (if (and (:pos pawn) (schedule/due? clock look-every id))
+                (let [now (see-to-torch world pawn)]
+                  (cond-> w (not= now torch) (entity/update-entity id assoc :torch now)))
+                w))
+            world
+            (entity/pawns world))))
+
+;; ---------------------------------------------------------------------------
+;; What the dark does
+;; ---------------------------------------------------------------------------
+
+(def ^:private speed-by-light
+  "How light it is -> what is left of somebody's speed. RimWorld's."
+  [[0.0 0.8] [light/dark-below 1.0]])
+
+(defn- in-the-dark
+  "What the dark leaves of the speed of `pawn`."
+  ^double [world {:keys [pos]}]
+  (if pos
+    (double (curve/at speed-by-light (light/glow-at world pos)))
+    1.0))
+
+(defn- one-handed ^double [_world pawn]
+  (if (holds-torch? pawn) (double (defs/rule :one-handed)) 1.0))
+
+(defn- dislikes-the-dark
+  "Nobody likes it, but only awake, and after a while."
+  [world pawn]
+  (when-let [since (:lit-until (:torch pawn))]
+    (when (and (< (long (defs/rule :dark-bothers-after)) (- (long (:clock world 0)) (long since)))
+               (not (rest/asleep? pawn)))
+      [{:id :darkness :label "In the dark" :offset -0.05}])))
+
+;; ---------------------------------------------------------------------------
+
+(defs/add-category! :torch map?)
+(defs/add-content! "defs/torches.edn")
+
+(plug/add! :light {:id :torches :lights torches})
+;; Once everybody has gone where they go in this tick, and before what is lit is looked at.
+(plug/add! :tick/normal {:id :torches :order 152 :run torch-system})
+(plug/add! :stat {:id :darkness :stats #{:move-speed :work-speed-global} :factor in-the-dark})
+(plug/add! :stat {:id :one-handed :stats #{:work-speed-global} :factor one-handed})
+(plug/add! :mood {:id :darkness :thoughts dislikes-the-dark})

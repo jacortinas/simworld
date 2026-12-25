@@ -1,0 +1,44 @@
+;; Caves, what grows in them and what lies in them (sim.caves).
+;; Pure content: edit + (reload-defs!), then start a new map.
+{:rule
+ {:cells-per-mushroom-group {:value 45}}   ; of the dark part of a cave
+
+ ;; what is in the crate at the end of the longest cave; the keys are those of a :crate in places.edn
+ :cave
+ {:left-behind {:contents {:food 24 :wood 1.2} :budget [200 400] :stack [20 39] :max-stacks 2 :rolls 2}}
+
+ ;; A plant with :cave grows in the dark, by night and day, and in no light but its own.
+ ;;   :share        how common it is among the others
+ ;;   :group        [least most] of them together, within :radius cells
+ ;; It shines while it is ripe. RimWorld's numbers for its glowstool and its agarilux.
+ :thing
+ {:glowcap   {:kind :tree :label "Glowcap" :ticker-type :rare :graphic :glowcap :path-cost 7 :standable? true
+              :grow-days 40 :fertility-sensitivity 0
+              :cave {:share 1.0 :group [3 6] :radius 3}
+              :yield {:mushrooms 20} :harvest-from 0.65 :regrows-from 0.3 :delicate? true :work-to-chop 100
+              :light {:radius 5.9 :color [0.16 0.78 1.0] :intensity 0.25}}
+  :dusk-bell {:kind :tree :label "Dusk bell" :ticker-type :rare :graphic :dusk-bell :path-cost 7 :standable? true
+              :grow-days 60 :fertility-sensitivity 0
+              :cave {:share 0.2 :group [1 2] :radius 2}
+              :yield {:mushrooms 35} :harvest-from 0.65 :regrows-from 0.3 :delicate? true :work-to-chop 100
+              :light {:radius 7 :color [0.72 0.50 1.0] :intensity 0.20}}
+  :mushrooms {:kind :item :ticker-type :long :material :mushrooms :graphic :mushrooms :category :food
+              :nutrition 0.05 :raw? true :appeal -82 :after-eating :ate-raw-food
+              :keeps-days 30 :stack-limit 75 :path-cost 7}}
+
+ :material {:mushrooms {:char \m :weight 0.03}}
+
+ :graphic
+ {:glowcap   {:image "graphics/glowcap.png"   :grid [4 3] :pick :stage :sprout-size 0.8}
+  :dusk-bell {:image "graphics/dusk-bell.png" :grid [4 3] :pick :stage :draw-size [1 1.25] :sprout-size 0.8}
+  :mushrooms {:image "graphics/mushrooms.png" :grid [3 1] :pick :stack :steps [2 75]}}
+
+ :script
+ {:cave-found {:fires :entered :does [{:do :letter :letter :cave-found}]}
+  :cave-end   {:fires :entered :does [{:do :letter :letter :cave-end}]}}
+
+ :letter
+ {:cave-found {:label "A cave" :envelope :neutral
+               :body "{name} has gone a few steps into the mountain, and the daylight has stayed behind.\n\nWhoever has a free hand lights a torch by themselves. What they pass is remembered, but anything may move in there once the light is gone. To keep a place lit, build a torch there (Architect, Furniture). Something further in seems to have a light of its own."}
+  :cave-end   {:label "Somebody was here" :envelope :good
+               :body "At the end of the cave {name} has found a burnt-out torch, a blanket, and one crate, neatly shut. No sign of whoever carried them all this way, nor of why they stopped here.\n\nTo open it, use the Open order (Architect, Orders), or select a colonist and right-click the crate."}}}
