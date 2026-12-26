@@ -76,6 +76,7 @@
    [sim.render.layers.particles         :as particles-layer]
    [sim.render.layers.blueprints        :as blueprints-layer]
    [sim.render.layers.lighting          :as lighting-layer]
+   [sim.render.layers.water             :as water-layer]
    [sim.render.zsort                    :as zsort]
    [sim.render.layers.selection         :as selection-layer]
    [sim.render.layers.debug             :as debug-layer]
@@ -146,6 +147,8 @@
     (.begin batch)
     (.setColor batch Color/WHITE)
     (terrain-cache/draw world batch tile-size)
+    ;; The baked water stands still: what moves on it is drawn here.
+    (water-layer/draw world batch tile-size (:zoom cam) now-ms)
     ;; Stockpile-zone floor overlay + live drag preview: above terrain, below
     ;; flora/items/pawns so stored items show on top of the zone.
     (zones-layer/draw world batch tile-size pixel)

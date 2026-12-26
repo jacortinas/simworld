@@ -20,7 +20,6 @@
 {:grass    {:image "graphics/grass.png"     :grid [8 1] :pick :seed}
  :dirt     {:image "graphics/dirt.png"      :grid [8 1] :pick :seed}
  :gravel   {:image "graphics/gravel.png"    :grid [8 1] :pick :seed}
- :water    {:image "graphics/water.png"     :grid [8 1] :pick :seed}
  ;; White masks, tinted when drawn: one terrain creeping over the next.
  ;; Rows are the side (n s w e, or nw ne sw se), columns are variants.
  :ground/edge   {:image "graphics/ground-edge.png"   :grid [4 4] :pick :seed}

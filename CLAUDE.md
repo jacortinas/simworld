@@ -869,7 +869,7 @@ old compiled loop body until `start!` respawns it.
   removed the window spawn / `(go!)`-reopens-window path, so the old "can we
   restart libGDX in one REPL session?" question no longer applies,
   window-life = process-life, and a fresh run is a fresh JVM.
-- **Not yet drawn:** terrain ANIMATION (water is still), furniture, animals, weapons
+- **Not yet drawn:** furniture, animals, weapons
   in hand, and a UI font (default BitmapFont until `fonts/ui.ttf` lands).
 - **Terrain render perf: the FBO cache SHIPPED (LOD retired from the terrain
   path).** `sim.render.terrain-cache` renders terrain+fog into an offscreen
@@ -883,8 +883,8 @@ old compiled loop body until `start!` respawns it.
   Two-call API for the GL begin/end nesting rule: `ensure!` BEFORE the world
   batch begins, `draw` inside it. `sim.render.cull` + the terrain layer's
   detail?/block params are KEPT (entity culling later; the cache passes
-  true/1/full-bounds). Water bakes its static frame, matching the live layer;
-  terrain ANIMATION would need to re-key or bypass the cache. NEEDS one visual
+  true/1/full-bounds). Water bakes as plain color,
+  and what moves on it is drawn over the blit every frame (`sim.render.layers.water`). NEEDS one visual
   playtest (the Y-flip is handled via a v-flipped TextureRegion, the classic
   FBO gotcha; verify terrain is right-side-up and mining reveals live).
 
@@ -1077,6 +1077,12 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/interp.clj`: PURE render-time `draw-pos`: lerps a gliding
   pawn's DRAWN position between cells (the only place tick-progress becomes a
   float; render-only, never stored). Used by the pawns + selection layers.
+- `src/sim/render/water.clj` + `layers/water.clj`: moving water. Any terrain with `:waves` (0 to 1)
+  has it. PURE: `waves` (one byte a cell, none on fogged cells), `movement` (how far the web
+  of light and the gusts have got, by `clock/world-ms`, wrapped in double precision so that long games do not
+  jerk). The layer is one quad right after the baked ground, under zones and goods, so nothing
+  that lies in water ripples; night and firelight come after it. The shore is read from the
+  colors of the baked ground: what is not bluer than red and green gets no waves.
 - `src/sim/render/layers/{terrain,items,pawns}.clj`: pure sprite-draw layers
   (`pawns` draws at `interp/draw-pos`, so walkers glide)
 - `src/sim/render/body.clj`: PURE: `pose`, where the picture goes in each pose, `rect` (the

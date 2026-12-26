@@ -27,8 +27,8 @@
 
    Baked at tile-size (32) px per tile, half the density of the objects standing on
    it: a 250 x 250 map is already 8000 px square, and the ground is meant to stay
-   soft behind the things that matter. Terrain is static here; if it ever animates,
-   those cells must move OFF the cached path (or the cache re-keys on the frame)."
+   soft behind the things that matter. Terrain is static here: water is baked as
+   plain color, and what moves on it is drawn over the blit (sim.render.layers.water)."
   (:require
    [sim.fog                   :as fog]
    [sim.render.ground         :as ground]

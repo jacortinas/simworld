@@ -23,8 +23,9 @@
 
 (deftest every-reference-in-content-resolves
   (doseq [k (defs/ids :terrain)
-          ;; rock has no image: sim.render.rock shapes it from the map
-          id (concat (when-not (:opaque? (defs/terrain k)) [(:graphic (defs/terrain k))])
+          ;; rock has no image: sim.render.rock shapes it from the map; nor has water, whose
+          ;; waves are drawn as they move (sim.render.layers.water)
+          id (concat (when-not (or (:opaque? (defs/terrain k)) (:waves (defs/terrain k))) [(:graphic (defs/terrain k))])
                      (get-in (defs/terrain k) [:clutter :graphics]))]
     (is (some? (defs/graphic id)) (str "terrain " k " -> " id)))
   (doseq [k (defs/ids :thing) :when (not (#{:colonist :corpse} k))]   ; drawn from their look
