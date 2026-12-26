@@ -154,6 +154,7 @@
 ;; How one of those cells is chosen (sim.render.graphic/cell-index).
 (s/def ::pick        #{:seed :links :stack :stage :time :opened})
 (s/def ::steps       (s/tuple pos-int? pos-int?))        ; :stack: from how many on it is a few, and a pile
+(s/def ::foot ::share)                                   ; how far up its cell it touches the ground
 (s/def ::sprout-size ::share)                            ; a plant: how big a sprout is drawn, to a grown one
 (s/def ::fps         (s/and number? pos?))
 ;; Does this decal bear nectar? The ambient-life layer (sim.render.particles)
@@ -167,7 +168,7 @@
 
 (s/def ::graphic-entry
   (s/and (s/keys :req-un [::image]
-                 :opt-un [::draw-size ::draw-offset ::grid ::pick ::steps ::sprout-size ::fps ::facings ::nectar?
+                 :opt-un [::draw-size ::draw-offset ::grid ::pick ::steps ::foot ::sprout-size ::fps ::facings ::nectar?
                           ::whole? ::cover])
          #(= (contains? % :grid) (contains? % :pick))))   ; a grid needs a chooser, and only a grid does
 

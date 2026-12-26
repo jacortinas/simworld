@@ -30,8 +30,8 @@
  :material {:mushrooms {:char \m :weight 0.03}}
 
  :graphic
- {:glowcap   {:image "graphics/glowcap.png"   :grid [4 3] :pick :stage :sprout-size 0.8}
-  :dusk-bell {:image "graphics/dusk-bell.png" :grid [4 3] :pick :stage :draw-size [1 1.25] :sprout-size 0.8}
+ {:glowcap   {:image "graphics/glowcap.png"   :grid [4 3] :pick :stage :foot 0.15 :sprout-size 0.8}
+  :dusk-bell {:image "graphics/dusk-bell.png" :grid [4 3] :pick :stage :foot 0.15 :draw-size [1 1.25] :sprout-size 0.8}
   :mushrooms {:image "graphics/mushrooms.png" :grid [3 1] :pick :stack :steps [2 75]}}
 
  :script

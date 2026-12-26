@@ -137,8 +137,18 @@
       (is (> w h)))
     (testing "horizontally centered on the cell"
       (is (< (Math/abs (- (+ x (/ w 2.0)) (+ cell-x (/ (double ts) 2.0)))) 1.0e-9)))
-    (testing "at the cell's base, never below it and never past its middle"
-      (is (<= cell-y y (+ cell-y (/ (double ts) 2.0))))))
+    (testing "its middle is where the feet are drawn, not up behind the legs"
+      (is (<= cell-y (+ y (/ h 2.0)) (+ cell-y (* 0.1 ts))))))
+  (testing "whoever lies down does so across the middle of the cell, and it is under them"
+    (let [p     (entity/make-pawn "P" [3 5])
+          up    (fn [p] (second (zsort/shadow-rect p ts gh)))]
+      (is (< (up p) (up (assoc p :job {:type :sleep :phase :asleep}))))))
+  (testing "a sapling has a small one, in the same place"
+    (let [mid   (fn [[x y w h]] [(+ x (/ w 2.0)) (+ y (/ h 2.0))])
+          rect  #(zsort/shadow-rect (assoc (entity/make-tree [3 5]) :growth %) ts gh)
+          young (rect 0.0) grown (rect 1.0)]
+      (is (< (nth young 2) (* 0.5 (nth grown 2))))
+      (is (every? #(< (Math/abs (double %)) (* 0.05 ts)) (map - (mid young) (mid grown))))))
   (testing "a 2-wide graphic casts a proportionally wider shadow; a tall
             one does NOT, since height grows away from the ground"
     (let [base (entity/make-pawn "P" [3 5])

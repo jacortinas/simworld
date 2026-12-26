@@ -1,7 +1,9 @@
 ;; Graphic defs, loaded by sim.defs into (:graphic db). Content, not code.
 ;; :image is a PNG built by sim.art.forge (64 px per tile; never edit the PNG).
 ;; :draw-size / :draw-offset (tile units, default [1 1] / [0 0]) let art be bigger
-;; than its cell; a tall sprite grows upward from its base cell.
+;; than its cell; a tall sprite grows upward from its base cell. :foot (tiles, default
+;; 0.05) is how far up the cell it touches the ground, where its shadow lies: only for
+;; several stalks, some of them further back.
 ;;
 ;; VARIETY. :grid [cols rows] cuts the image into equal cells and :pick says which
 ;; one to draw:
