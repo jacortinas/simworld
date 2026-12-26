@@ -11,7 +11,8 @@
    [sim.entity         :as entity]
    [sim.plug           :as plug]
    [sim.social.brawl   :as brawl]
-   [sim.social.opinion :as opinion]))
+   [sim.social.opinion :as opinion]
+   [sim.text           :as text]))
 
 (set! *warn-on-reflection* true)
 
@@ -22,27 +23,13 @@
 
 (defn- signed ^String [n] (str (when (pos? (long n)) "+") n))
 
-(def ^:private widths
-  "Pixels each letter takes in the font of the panes; any other takes 8. Text is broken here
-   and not by the pane, which only draws the rows it is given."
-  (into {} (for [[px letters] {3  "ijlI'|" 4 " ,./:;ft" 5 "()-r!" 7 "kvxyJ" 9 "AFTVXY+"
-                               10 "BEHKNPSU" 11 "wCDGMR" 12 "OQ" 13 "m" 15 "W"}
-                 c letters]
-             [c px])))
-
-(defn width "Pixels `text` takes in a row." ^long [text] (reduce + 0 (map #(widths % 8) text)))
-
-(defn- fits? [text] (<= (width text) (long line-px)))
+(defn- fits? [line] (<= (text/width line) (long line-px)))
 
 (defn wrap
-  "`text` in lines that fit into a row, broken between words, all but the first indented."
-  [text]
-  (reduce (fn [lines word]
-            (let [longer (some-> (peek lines) (str " " word))]
-              (cond (nil? longer)  [word]
-                    (fits? longer) (conj (pop lines) longer)
-                    :else          (conj lines (str "   " word)))))
-          [] (str/split text #" ")))
+  "`line` as rows that fit. Text is broken here and not by the pane, which only draws the rows
+   it is given."
+  [line]
+  (text/wrap line line-px))
 
 ;; ---------------------------------------------------------------------------
 ;; The others.

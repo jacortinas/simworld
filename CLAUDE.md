@@ -1007,7 +1007,7 @@ old compiled loop body until `start!` respawns it.
   second, neighbours by 6-cell squares), `sees?`, `weight`, `talk`. `social/words.clj`: the
   sentence told of a talk, and the last 12 each colonist keeps. `social/brawl.clj`: `chance`,
   `start`, `foe`, the `:brawl` job, how it ends, the alert. `social/tab.clj`: PURE rows of the
-  tab (`wrap` measures the default font). `render/layers/speech.clj`: bubbles, dust and blows,
+  tab. `render/layers/speech.clj`: bubbles, dust and blows,
   lines to friends and rivals. `art/social.clj`: the pictures.
 - `src/sim/party.clj`: a group of strangers with one plan: `come-in`, `way`, `gathered?`,
   `call-off`, the `:depart` job. `src/sim/travel_plans.clj`: PURE: where they go in, stop, sit
@@ -1018,6 +1018,7 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/places.clj`: PURE: `settle` (worldgen's pass), `put-ruin`, `put-vault`.
 - `src/sim/finds.clj`: what containers hold (`roll-goods`, `roll-sleepers`) and the
   listener of `:opened`. `src/sim/cargo.clj`: `roll`, goods for so much silver.
+- `src/sim/text.clj`: PURE: `width` and `wrap`, a line measured by the default font without a window.
 - `src/sim/curve.clj`: `at`, a value on a line through `[from to]` points; for content curves.
 - `src/sim/letters.clj`: the letter feed: stored event notifications
   (`:letters`, saved), `post` (the one writer) / `dismiss` / `by-id` / `halts?` +
