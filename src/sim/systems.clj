@@ -14,6 +14,7 @@
    [sim.social]                          ; talk, friends, rivals and brawls
    [sim.torches]                         ; torches against the dark
    [sim.caves]                           ; caves, and the mushrooms that shine in them
+   [sim.trails]                          ; grass worn down where people walk
    ))
 
 (set! *warn-on-reflection* true)
