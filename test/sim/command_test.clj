@@ -3,6 +3,8 @@
    ui-state atoms (the two atoms command bridges) and restores them after."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
+   [sim.render.layers.mine-overlay :as mine-overlay]
+   [sim.inspect :as inspect]
    [sim.world    :as world]
    [sim.ui-state :as ui]
    [sim.tools    :as tools]
@@ -351,6 +353,20 @@
     (is (= #{[3 3] [4 4]} (:mine-cells @world/world)) "only rock cells in the rect are marked")
     (command/cancel-mine! [2 2] [5 5])
     (is (empty? (:mine-cells @world/world)) "shift-cancel clears the marks")))
+
+(deftest a-dig-plan-does-not-tell-what-is-in-the-mountain
+  (let [rock  (fn [g cells] (reduce (fn [g [x y]] (tile/set-tile g x y :stone)) g cells))
+        block (for [x (range 2 9) y (range 2 9)] [x y])
+        cave  #{[5 5] [5 6]}
+        w     (update (world/initial-world {:width 40 :height 40}) :grid rock (remove cave block))
+        plan  (command/mark-mine w [0 0] [9 9] true)
+        shown #(set (mine-overlay/marked-cells %))]
+    (is (= (set block) (shown plan)) "no hole where the cave is")
+    (testing "until somebody breaks in: then there is nothing left to mine there"
+      (let [in (update plan :grid #(reduce (fn [g y] (tile/set-tile g 5 y :dirt)) % (range 2 5)))]
+        (is (= (set (remove (into cave [[5 2] [5 3] [5 4]]) block)) (shown in)))
+        (is (not-any? #{"  Marked: mine"} (inspect/describe-tile in [5 5])))))
+    (is (empty? (:mine-cells (command/mark-mine plan [0 0] [9 9] false))))))
 
 (deftest cycle-work-priority-advances-a-pawns-priority
   (testing "clicking a Work-tab cell cycles that pawn's priority for a work type"

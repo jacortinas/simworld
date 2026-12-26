@@ -21,3 +21,14 @@
     (is (= (body/rect w (entity/entity w 1) 32 30) (rect 1)))
     (is (= [96.0 864.0 32.0 32.0] (rect 2)))
     (is (= [128.0 832.0 32.0 64.0] (rect 3)))))
+
+(deftest areas-that-set-something-off-are-shapes-too
+  (let [w      (assoc (world/initial-world {:width 30 :height 30})
+                      :triggers [{:script :roof-gives-way :place [4 4 6 6] :area [4 4 6 6]}
+                                 {:script :vault-breached :place [20 20 8 8] :area [20 20 8 8]}
+                                 {:script :roof-creaks :place [4 4 6 6] :area [-2 -2 18 18]}])
+        shapes (hitboxes/shapes w [0 0 8 8] 32 30)]
+    (is (= [["roof-creaks" :entered] ["vault-breached" :seen] ["roof-gives-way" :entered]]
+           (map (juxt :label :kind) shapes))
+        "the widest first, so that the ones inside it are drawn on top")
+    (is (= [-64.0 448.0 576.0 576.0] (:rect (first shapes))))))

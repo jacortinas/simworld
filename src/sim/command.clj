@@ -79,7 +79,9 @@
    drawn body and the rest by tile (inspect/selectable-at), and last the zone the tile lies
    in. Repeated clicks on one spot advance and wrap; where the current selection isn't
    present it starts at the first; an empty spot clears. `point` is where in the tile the
-   click fell, by default the middle, and `slack` how close a miss still counts, in tiles."
+   click fell, by default the middle, and `slack` how close a miss still counts, in tiles.
+   Somebody who is waiting for an answer is not of the colony yet: a click on them opens
+   their letter."
   ([tx ty] (left-click! tx ty [(+ 0.5 (double tx)) (+ 0.5 (double ty))] 0.0))
   ([tx ty point slack]
    (let [w    @world/world
@@ -92,28 +94,47 @@
                      (empty? all) nil
                      (neg? idx)   (first all)             ; new tile or nothing selected yet
                      :else        (nth all (mod (inc idx) (count all))))]
-     (if (= :zone kind) (ui/select-zone! id) (ui/select! id)))
+     (if-let [letter (when-not (= :pawn (:kind (first (inspect/selectable-at w [tx ty] point slack))))
+                       (inspect/asker-at w point slack))]
+       (ui/set-open-letter! (:id letter))
+       (if (= :zone kind) (ui/select-zone! id) (ui/select! id))))
    nil))
+
+(defn- order-to
+  "World after pawn `id` was told to see to tile [tx ty]: to open the sealed container there,
+   which is marked as well, so that it gets opened even if they are called away; else to go
+   there."
+  [w id tx ty]
+  (let [grid (:grid w)
+        c    (building-at w tx ty)
+        open (when (entity/sealed? c)
+               (think/open-job w (entity/entity w id) (think/context w) c))]
+    (cond
+      open
+      (-> (entity/update-entity w (:id c) assoc :open? true)
+          (job/assign id open job/forced-by-player))
+
+      (and (in-bounds? grid tx ty) (tile/passable? (tile/tile-at grid tx ty)))
+      (job/assign w id (job/go-to [tx ty]) job/forced-by-player)
+
+      :else w)))
 
 (defn right-click!
   "RimWorld right-click. With a tool armed it only disarms the tool. With a PAWN
-   selected it is an order: for now the only verb is 'go here', moving to the
-   clicked tile if it's in-bounds and passable (else nothing happens, and the
+   selected it is an order: on a sealed container, to open it; anywhere else to go there,
+   if the tile is in-bounds and passable (else nothing happens, and the
    pawn stays selected). Somebody in a mental break takes no orders. With neither,
    there is nobody to order, so it steps back toward the default view (ui/back-out!):
    deselect the tree, item or zone, then close the build menu. Context actions (haul item, harvest plant) arrive as we
    add job types and a float-menu; today, move is the universal default."
   [tx ty]
   (let [w    @world/world
-        grid (:grid w)
         sel  (ui/selected)
         ent  (entity/entity w sel)]
     (if (and (= :select (ui/mode))
              (= :pawn (:kind ent)))
-      (when (and (not (:mental-state ent))
-                 (in-bounds? grid tx ty)
-                 (tile/passable? (tile/tile-at grid tx ty)))
-        (swap! world/world job/assign sel (job/go-to [tx ty]) job/forced-by-player))
+      (when-not (:mental-state ent)
+        (swap! world/world order-to sel tx ty))
       (ui/back-out!)))
   nil)
 
@@ -185,11 +206,12 @@
 
 (defn can-place?
   "May the player put `def-id` at `origin`: does the colony know how to build it (see
-   sim.research/locked-by), and is every cell of its footprint free? `size` defaults to
+   sim.research/locked-by), which it never does for a :found-only? thing, and is every cell of its footprint free? `size` defaults to
    the def's own :size. What the build cursor shows and every build command obeys."
   ([world def-id origin] (can-place? world def-id origin (:size (defs/thing def-id) [1 1])))
   ([world def-id origin size]
-   (and (nil? (research/locked-by world def-id))
+   (and (not (:found-only? (defs/thing def-id)))
+        (nil? (research/locked-by world def-id))
         (can-build? world origin size))))
 
 (defn- add-blueprint
@@ -269,14 +291,15 @@
 (defn- take-down
   "World `w` with building `b` ordered gone. A BLUEPRINT vanishes at once and all that was
    brought to it lies there, one stack per material. A finished building is only marked: a
-   colonist takes it apart (sim.job :deconstruct)."
+   colonist takes it apart (sim.job :deconstruct), and opens it first if it is sealed."
   [w b]
   (if (entity/blueprint? b)
     (reduce-kv (fn [w material n]
                  (entity/place w (entity/make-item material (:pos b) n) (:pos b)))
                (entity/remove-entity w (:id b))
                (:delivered b {}))
-    (entity/update-entity w (:id b) assoc :deconstruct? true)))
+    (entity/update-entity w (:id b) merge
+                          (cond-> {:deconstruct? true} (entity/sealed? b) (assoc :open? true)))))
 
 (defn deconstruct-span!
   "Order down every building intersecting the dragged line (start..current), see
@@ -307,9 +330,37 @@
   [tx ty]
   (swap! world/world
          (fn [w]
-           (if-let [b (building-at w tx ty)]
-             (entity/update-entity w (:id b) dissoc :deconstruct?)
-             w)))
+           (let [b (building-at w tx ty)]
+             (if (:deconstruct? b)
+               (entity/update-entity w (:id b) dissoc :deconstruct? :open?)
+               w))))
+  nil)
+
+(defn mark-containers
+  "Pure: set (`on?` true) or clear the :open? mark on every sealed container that the
+   rectangle spanned by `start`..`current` touches. One that is left shut is not taken down
+   either: it would have to be opened first."
+  [w start current on?]
+  (let [cells (zone/cells-in-rect start current)]
+    (reduce (fn [w b]
+              (cond
+                (not (and (entity/sealed? b) (some cells (entity/footprint b)))) w
+                on?   (entity/update-entity w (:id b) assoc :open? true)
+                :else (entity/update-entity w (:id b) dissoc :open? :deconstruct?)))
+            w
+            (entity/buildings w))))
+
+(defn designate-open!
+  "Have every sealed container in the dragged rectangle opened."
+  [start current]
+  (swap! world/world mark-containers start current true)
+  nil)
+
+(defn cancel-open!
+  "Leave every container in the dragged rectangle shut: the shift-drag twin of
+   designate-open!."
+  [start current]
+  (swap! world/world mark-containers start current false)
   nil)
 
 (defn mark-plants
@@ -357,20 +408,16 @@
   nil)
 
 (defn mark-mine
-  "Pure: add (`on?` true) / remove (false) :mine-cells for every ROCK (tile/mineable?)
-   cell in the rect spanned by `start`..`current`; the others are ignored. World ->
-   world. The mark is plain world state, so it saves for free, and a mined-out cell is
-   cleared by the :mine job."
+  "Pure: add (`on?` true) / remove (false) :mine-cells for every cell of the rect spanned by
+   `start`..`current` that an order to mine can stand on (fog/diggable?); the others are
+   ignored. World -> world. The mark is plain world state, so it saves for free, and a
+   mined-out cell is cleared by the :mine job. One that turns out not to be rock shows no
+   more and is nobody's work."
   [w start current on?]
-  (let [{:keys [width height] :as grid} (:grid w)]
-    (reduce (fn [w [x y :as cell]]
-              (cond
-                (not (and (tile/in-bounds? width height x y)
-                          (tile/mineable? (tile/tile-at grid x y)))) w
-                on?   (update w :mine-cells (fnil conj #{}) cell)
-                :else (update w :mine-cells (fnil disj #{}) cell)))
-            w
-            (zone/cells-in-rect start current))))
+  (let [cells (zone/cells-in-rect start current)]
+    (if on?
+      (update w :mine-cells (fnil into #{}) (filter (fn [[x y]] (fog/diggable? (:grid w) x y))) cells)
+      (update w :mine-cells #(reduce disj (or % #{}) cells)))))
 
 (defn designate-mine!
   "Mark every rock cell in the dragged rectangle for mining. The world-side of the

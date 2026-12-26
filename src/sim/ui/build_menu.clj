@@ -55,6 +55,7 @@
     :items [{:id :chop :label "Chop" :mode :chop :icon :icon/chop}
             {:id :harvest :label "Harvest" :mode :harvest :icon :icon/harvest}
             {:id :mine :label "Mine" :mode :mine :icon :icon/mine}
+            {:id :open :label "Open" :mode :open :icon :icon/open}
             {:id :deconstruct :label "Deconstruct" :mode :deconstruct :icon :icon/deconstruct}]}])
 
 (def ^:const ^:private cw 92)    ; button width

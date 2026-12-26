@@ -15,6 +15,7 @@
    [sim.clock :as clock]
    [sim.defs      :as defs]
    [sim.reservation :as reservation]
+   [sim.places    :as places]
    [sim.zone      :as zone]
    [sim.simulation :as simulation]
    [sim.pathfinding :as pathfinding]
@@ -125,6 +126,26 @@
   (let [ts gdx/tile-size
         h  (long (:height (:grid @world/world)))]
     (ui/center-camera! (* tx ts 1.0) (* (- h ty) ts 1.0))))
+
+(defn places
+  "What was here before the colony and has not been found yet: {script [x y w h]}. No peeking."
+  []
+  (into {} (map (juxt :script :place)) (:triggers @world/world)))
+
+(defn show-place!
+  "Center the camera on the place whose trigger has `script`: (show-place! :vault-near)."
+  [script]
+  (if-let [[x y w h] ((places) script)]
+    (look-at! (+ (long x) (quot (long w) 2)) (+ (long y) (quot (long h) 2)))
+    (keys (places))))
+
+(defn put-ruin!
+  "Put ruin `id` (places.edn) with its top left corner on [x y], whatever is there:
+   (put-ruin! :old-house [84 76])."
+  [id [x y]]
+  (let [size (long (first (:sides (defs/place id))))]
+    (swap! world/world places/put-ruin id [x y size size] (rand-int 1000000))
+    id))
 
 (defn zoom!
   "Set zoom directly. <1 zooms in, >1 zooms out."

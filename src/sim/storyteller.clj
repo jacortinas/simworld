@@ -34,11 +34,13 @@
    mod check per tick."
   (:require
    [clojure.string :as str]
+   [sim.cargo   :as cargo]
    [sim.curve   :as curve]
    [sim.defs    :as defs]
    [sim.entity  :as entity]
    [sim.events  :as events]
    [sim.fog     :as fog]
+   [sim.health  :as health]
    [sim.letters :as letters]
    [sim.log     :as log]
    [sim.mood    :as mood]
@@ -236,72 +238,77 @@
   [pawn]
   (some #(:title (defs/backstory (get-in pawn [:backstory %]))) [:adulthood :childhood]))
 
-(defn- fire-wanderer
-  "Somebody asks to join. They are generated now and wait in the letter, so what it says
-   about them is true, and are nowhere on the map until they are let in."
-  [world]
-  (let [[p _]         (pawngen/pawn (seed-for world fire-salt) nil)
-        [skill level] (best-skill p)]
+(defn ask-to-join
+  "`pawn`, who is nowhere on the map until they are let in, asks to join by `letter`, a
+   map with the :def and whatever else it needs. They wait in it, so what it says about them
+   is true."
+  [world pawn letter]
+  (let [[skill level] (best-skill pawn)]
     (-> world
-        (letters/post {:def     :wanderer-joins
-                       :subject (:name p)
-                       :joiner  (dissoc p :pos)
-                       :expires (+ (long (:clock world 0))
-                                   (long (:answer-within (defs/incident :wanderer-joins))))
-                       :params  {:name   (:name p)
-                                 :gender (name (:gender p))
-                                 :age    (:age p)
-                                 :trade  (trade p)
-                                 :skill  (:label (defs/skill skill))
-                                 :level  level}})
-        (log/append {:type :incident/wanderer-asks :name (:name p)}))))
+        (letters/post (merge {:subject (:name pawn)
+                              :joiner  (dissoc pawn :pos)
+                              :expires (+ (long (:clock world 0))
+                                          (long (:answer-within (defs/incident :wanderer-joins))))
+                              :params  {:name   (:name pawn)
+                                        :gender (name (:gender pawn))
+                                        :age    (:age pawn)
+                                        :trade  (trade pawn)
+                                        :skill  (:label (defs/skill skill))
+                                        :level  level}}
+                             letter))
+        (log/append {:type :incident/wanderer-asks :name (:name pawn)}))))
+
+(defn- fire-wanderer
+  "Somebody who has come to the edge of the map asks to join."
+  [world]
+  (ask-to-join world (first (pawngen/pawn (seed-for world fire-salt) nil)) {:def :wanderer-joins}))
+
+(defn- where-they-lay
+  "The cell nearest to `at` where somebody can be: `at` itself, unless there is a wall now, or
+   the mountain has come down on it. As a list, empty if there is none."
+  [world at]
+  (let [open (pathgrid/for-world world)]
+    (take 1 (filter (fn [[x y]] (pathgrid/passable? open x y)) (entity/outward world at)))))
+
+(defn- leave-to-die
+  "Whoever was :hurt? in `letter` and not taken in dies where they lay."
+  [world {:keys [joiner at hurt?]}]
+  (let [[cell] (when (and joiner at hurt?) (where-they-lay world at))]
+    (if cell
+      (entity/place world (health/corpse joiner cell) cell)
+      world)))
 
 (defn welcome
-  "The person asking in letter `letter-id` joins: they walk in at the map edge, and the
-   letter is answered. Where the colony has shut itself in, they come as near as they can."
+  "The person asking in letter `letter-id` joins, and the letter is answered. They walk in at
+   the map edge, or, where the colony has shut itself in, as near as they can come; or they
+   are at the cell the letter says."
   [world letter-id]
-  (let [joiner (:joiner (letters/by-id world letter-id))
-        cells  (when joiner (or (seq (entry-cells world)) (open-edge world)))
-        [cell] (rng/pick (rng/derive-seed (seed-for world entry-salt) letter-id) cells)]
+  (let [{:keys [joiner at]} (letters/by-id world letter-id)
+        seed   (rng/derive-seed (seed-for world entry-salt) letter-id)
+        cells  (cond (nil? joiner) nil
+                     at            (where-they-lay world at)
+                     :else         (or (seq (entry-cells world)) (open-edge world)))
+        [cell] (rng/pick seed cells)]
     (if-not cell
       world
       (let [[w {:keys [id name]}] (entity/spawn world (assoc joiner :pos cell))]
-        (-> w
-            (letters/dismiss letter-id)
+        (-> (letters/dismiss w letter-id)
             (assoc-in [:storyteller :last-joined] (long (:clock world 0)))
-            (letters/post {:def :newcomer :subject name :targets [id] :params {:name name}})
+            (cond-> (not at) (letters/post {:def :newcomer :subject name :targets [id] :params {:name name}}))
             (research/bring-ideas id)
             (log/append {:type :incident/wanderer-joins :name name :at cell}))))))
 
 (defn turn-away
-  "The person asking in letter `letter-id` is sent off, and every colonist remembers it.
-   (Letting the letter lapse costs nothing.)"
+  "The person asking in letter `letter-id` is sent off, or left to die, and every colonist
+   remembers it. (Letting the letter lapse costs nothing.)"
   [world letter-id]
-  (if (:joiner (letters/by-id world letter-id))
-    (reduce (fn [w p]
-              (entity/update-entity w (:id p) update :thoughts mood/add-thought :turned-away))
-            (letters/dismiss world letter-id)
-            (entity/pawns world))
-    world))
-
-(defn- roll-cargo
-  "What a cargo drop holds: [item-def [units-in-a-stack ...] seed']."
-  [seed]
-  (let [{:keys [contents budget stack max-stacks]} (defs/incident :resource-drop)
-        [[id worth] s0] (rng/pick seed (sort contents))
-        [r s1]          (rng/next-double s0)
-        [least most]    budget
-        [few many]      stack
-        worth           (double worth)
-        limit           (long (:stack-limit (defs/thing id) 75))]
-    (loop [silver (+ (double least) (* (double r) (- (double most) (double least))))
-           sizes  []
-           s      (long s1)]
-      (if (or (<= silver worth) (= (count sizes) (long max-stacks)))
-        [id sizes s]
-        (let [[k s'] (rng/next-int s (inc (- (long many) (long few))))
-              n      (min (+ (long few) (long k)) limit (long (/ silver worth)))]
-          (recur (- silver (* n worth)) (conj sizes n) (long s')))))))
+  (let [letter (letters/by-id world letter-id)]
+    (if (:joiner letter)
+      (reduce (fn [w p]
+                (entity/update-entity w (:id p) update :thoughts mood/add-thought :turned-away))
+              (leave-to-die (letters/dismiss world letter-id) letter)
+              (entity/pawns world))
+      world)))
 
 (def ^:const ^:private scatter 5)       ; cells from the spot within which pods come down
 (def ^:const ^:private max-scatter 16)  ; and how far they may go when it is crowded there
@@ -335,7 +342,7 @@
                                 cells))]
     (if-not spot
       (log/append world {:type :incident/fizzled :incident :resource-drop})
-      (let [[item sizes s1] (roll-cargo s0)
+      (let [[item sizes s1] (cargo/roll s0 (defs/incident :resource-drop))
             stacks (map vector (cells-around world s1 cells spot) sizes)
             total  (reduce + (map second stacks))
             world' (reduce (fn [w [cell n]] (land-stack w item cell n)) world stacks)]
@@ -402,7 +409,8 @@
    process-events pass) and remembers it."
   [world _due]
   (if (zero? (mod (long (:clock world 0)) (long check-interval)))
-    (let [w (letters/lapse (end-incidents world))]
+    (let [w (end-incidents world)
+          w (reduce leave-to-die (letters/lapse w) (letters/overdue w))]
       (if-let [id (cond
                     (opening? w) (draw w (possible-incidents w))
                     (due? w)     (pick-incident w))]

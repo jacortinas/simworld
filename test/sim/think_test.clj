@@ -494,7 +494,7 @@
         job-type #(:type (think/deliberate % (entity/entity % (:id p))))]
     (is (= :haul (job-type needy)) "first what lies about")
     (is (= :deliver (job-type (assoc needy :zones []))) "then building sites")
-    (is (= [:patient :doctor :bed-rest :build :grow :mine :chop :haul :research]
+    (is (= [:patient :doctor :bed-rest :basic :build :grow :mine :chop :haul :research]
            (map :id think/work-types)))))
 
 (deftest without-hands-there-is-no-work

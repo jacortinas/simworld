@@ -22,6 +22,7 @@
    [sim.calendar    :as calendar]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
+   [sim.events      :as events]
    [sim.farming     :as farming]
    [sim.flora       :as flora]
    [sim.health      :as health]
@@ -139,6 +140,21 @@
    :phase       :go-to-site    ; :go-to-site | :deconstruct
    :path        nil
    :path-index  0})
+
+(defn open
+  "A job to OPEN the sealed container `container-id` (a crate, a casket) from the cell `stand`
+   beside it. What is in it is out once that is done (sim.finds). Stops when it is no longer
+   marked."
+  [container-id stand]
+  {:type         :open
+   :state        :pending
+   :priority     :normal
+   :source       :auto-assigned
+   :container-id container-id
+   :stand        stand
+   :phase        :go-to-container    ; :go-to-container | :open
+   :path         nil
+   :path-index   0})
 
 (defn be-downed
   "The job an incapacitated pawn holds: lie in bed `bed-id`, or with nil where it fell,
@@ -961,6 +977,34 @@
                       :at       (:pos b)}]}
               (mark-state-delta pawn :complete)))))))))
 
+(defmethod advance-delta :open
+  [world pawn]
+  (let [job (:job pawn)
+        pid (:id pawn)
+        id  (:container-id job)
+        c   (entity/entity world id)]
+    (cond
+      (done? job)                                    td/empty-delta
+      (not (and (:open? c) (entity/sealed? c)))      (mark-state-delta pawn :failed)
+
+      (= :go-to-container (:phase job))
+      (let [[result d] (movement/walk-toward world pawn (:stand job))]
+        (case result
+          :arrived (td/cat-delta d (next-phase-delta pid :open))
+          :failed  (td/cat-delta d (mark-state-delta pawn :failed))
+          :walking (td/cat-delta d (mark-in-progress-delta pawn))))
+
+      ;; no skill makes a lid come off sooner
+      :else
+      (let [done (inc (long (:work-done job 0)))]
+        (if (< done (long (:open-work (defs/thing (:def c)) 1)))
+          (td/delta [(td/assoc-in-op pid [:job :work-done] done)])
+          (td/cat-delta
+           {:ops [(td/update-op id {:open? false})
+                  (td/event-op (events/event :opened {:id id :pawn pid}))]
+            :log [{:type :job/opened :pawn pid :container (:def c) :at (:pos c)}]}
+           (mark-state-delta pawn :complete)))))))
+
 (defmethod advance-delta :chop
   [world pawn]
   (let [job     (:job pawn)
@@ -1175,7 +1219,7 @@
           (if (< done roof-work-ticks)
             (td/delta [(td/assoc-in-op pid [:job :roof-progress] done)])
             (td/cat-delta
-             {:ops [(td/set-roof-op cell nil)]
+             {:ops [(td/unroof-op cell)]
               :log [{:type :job/unroofed :pawn pid :cell cell}]}
              (mark-state-delta pawn :complete))))))))
 

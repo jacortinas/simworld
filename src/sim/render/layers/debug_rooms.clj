@@ -6,6 +6,7 @@
    hue hash from layers/debug-regions; the GL fill mirrors that layer and is not
    unit-tested (the room math it reads is covered by sim.rooms-test)."
   (:require
+   [sim.fog      :as fog]
    [sim.rooms    :as rooms]
    [sim.ui-state :as ui])
   (:import
@@ -40,7 +41,7 @@
       (dotimes [x width]
         (dotimes [y height]
           (let [rid (rooms/room-at ri x y)]
-            (when (>= rid 0)
+            (when (and (>= rid 0) (not (fog/fogged? (:grid world) x y)))
               (let [[r g b] (room->color rid)
                     a  (if (:enclosed? (rooms/room ri rid)) enclosed-alpha outdoor-alpha)
                     px (* (double x) (double ts))

@@ -1,6 +1,6 @@
 (ns sim.render.layers.chop-overlay
-  "Translucent marker over every tree to be felled and bush to be picked (:chop?), and
-   every building to be deconstructed (:deconstruct?), so the player sees what is queued
+  "Translucent marker over every tree to be felled and bush to be picked (:chop?), every
+   container to be opened (:open?) and every building to be deconstructed (:deconstruct?), so the player sees what is queued
    (RimWorld's designation tint). Drawn just above the bodies, so the mark sits on them.
    The pure cell readers are headless-tested; the GL fill mirrors build-cursor/zones and
    is not unit-tested."
@@ -22,12 +22,20 @@
        (filter :chop?)
        (map :pos)))
 
+(defn- building-cells [world mark]
+  (->> (entity/buildings world)
+       (filter mark)
+       (mapcat entity/footprint)))
+
 (defn condemned-cells
   "Every cell of every building that is to be deconstructed. Pure."
   [world]
-  (->> (entity/buildings world)
-       (filter :deconstruct?)
-       (mapcat entity/footprint)))
+  (building-cells world :deconstruct?))
+
+(defn to-open-cells
+  "Every cell of every container that is to be opened, and not taken down as well. Pure."
+  [world]
+  (building-cells world #(and (:open? %) (entity/sealed? %) (not (:deconstruct? %)))))
 
 (defn- cell-rect
   "Bottom-left [x y w h] pixel rect for tile (tx, ty) with the world layers'
@@ -42,7 +50,7 @@
   "Tint each marked cell. No-op when nothing is marked. Resets tint."
   [world ^SpriteBatch batch ts ^Texture pixel]
   (let [height (long (:height (:grid world)))]
-    (doseq [[color cells] [[mark-color (marked-cells world)]
+    (doseq [[color cells] [[mark-color (concat (marked-cells world) (to-open-cells world))]
                            [condemned-color (condemned-cells world)]]]
       (.setColor batch ^Color color)
       (doseq [[cx cy] cells]

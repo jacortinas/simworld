@@ -19,6 +19,7 @@
    The clock runs on a daemon thread spawned via `future`. `defonce` atoms
    hold both flags so REPL reloads don't lose track of a running clock."
   (:require
+   [sim.letters    :as letters]
    [sim.simulation :as simulation]
    [sim.world      :as world]))
 
@@ -65,7 +66,8 @@
    call. Returns the remaining accumulator, always less than one interval.
 
    Stops early when `go?` turns false (paused or stopped, checked every tick so
-   the button acts within one tick) or after max-drain-nanos. The whole intervals
+   the button acts within one tick) or after max-drain-nanos. A tick that brings a letter
+   about a danger just ahead pauses the clock itself, as RimWorld does. The whole intervals
    still owed are then DROPPED: when ticks cost more than their interval the
    game runs slower than asked, instead of banking a debt it can never repay."
   ^long [^long acc ^long interval go?]
@@ -74,8 +76,10 @@
       (if (and (>= acc interval)
                (go?)
                (neg? (- (System/nanoTime) deadline)))
-        (do (swap! world/world simulation/tick)
-            (recur (- acc interval)))
+        (let [[before after] (swap-vals! world/world simulation/tick)]
+          (when (letters/halts? before after)
+            (reset! paused? true))
+          (recur (- acc interval)))
         (rem acc interval)))))
 
 (defn- run-loop!

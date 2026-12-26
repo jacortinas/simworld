@@ -189,6 +189,7 @@
     ;; from the camera each frame) but drawn under the UI cam so the text stays
     ;; crisp at any zoom; everything below draws over them.
     (pawn-labels/draw batch (or font-small font) world tile-size)
+    (debug-hitboxes-layer/draw-labels batch (or font-small font) world tile-size)
     (hud/draw batch font pixel world)
     ;; The main-tab row ON the HUD bar (Architect / Work / Menu): the command
     ;; frame. Panes it opens are the widgets below.

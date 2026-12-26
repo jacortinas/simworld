@@ -410,6 +410,13 @@
       (assoc hurt :health (conj (filterv #(not= part (:part %)) (:health pawn))
                                 (entry :missing hp))))))
 
+(defn corpse
+  "The body of `pawn` at `pos`, still recognizably them."
+  [pawn pos]
+  (assoc (entity/make-item :corpse pos 1)
+         :name (str "Corpse of " (:name pawn "colonist"))
+         :look (look/of pawn)))
+
 (defn kill
   "Death: replace the pawn with a :corpse ITEM at its cell, drop anything carried, log,
    and ENQUEUE :pawn-died (mood/social fallout are event consumers, see
@@ -420,12 +427,10 @@
         death  (cond-> {:name (:name pawn) :at pos}
                  (>= (malnutrition pawn) 1.0) (assoc :cause :malnutrition))
         lay-there (vec (entity/items-at world pos))
-        corpse (assoc (entity/make-item :corpse pos 1)
-                      :name (str "Corpse of " (:name pawn "colonist"))
-                      :look (look/of pawn))]          ; still recognizably them
+        body   (corpse pawn pos)]
     ;; One stack to a cell: the body lies where they died, what lay there or in their hands
     ;; goes beside it.
-    (-> (reduce #(entity/place %1 %2 pos) (entity/add-entity world corpse) lay-there)
+    (-> (reduce #(entity/place %1 %2 pos) (entity/add-entity world body) lay-there)
         (entity/drop-carried pid)
         (entity/remove-entity pid)
         (events/enqueue (events/event :pawn-died (assoc death :pawn-id pid)))
@@ -461,6 +466,22 @@
                           (log/append {:type :health/injured :pawn pawn-id
                                        :hediff kind :part part :severity amount}))]
          (if (dead? pawn') (kill world' pawn') world'))))))
+
+(defn hurt-until-dying
+  "Pawn `pawn-id` as somebody who has been badly hurt: blows of 4 to 10 points, cuts and
+   bruises, until they are off their feet, and then cuts until they will bleed to death.
+   None of them is one that kills. (RimWorld stops at the first; ours are said to be dying.)"
+  [world pawn-id seed]
+  (loop [world world, seed (long seed), left 60]
+    (if (or (zero? left)
+            (let [pawn (entity/entity world pawn-id)] (and (downed? pawn) (bleeding-out? pawn))))
+      world
+      (let [[kind s0] (rng/pick seed (if (downed? (entity/entity world pawn-id)) [:cut] [:cut :bruise :bruise]))
+            [n s1]    (rng/next-int s0 7)
+            struck    (apply-damage world pawn-id kind (+ 4 (long n)) s1)]
+        (recur (if (entity/entity struck pawn-id) struck world)
+               (long (second (rng/next-long s1)))
+               (dec left))))))
 
 ;; ---------------------------------------------------------------------------
 ;; The band system: bleed, heal, regenerate, waste away, die.

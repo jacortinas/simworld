@@ -5,6 +5,7 @@
    driven tick-by-tick like sim.job-test."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
+   [sim.roof-support :as roof-support]
    [sim.defs       :as defs]
    [sim.entity     :as entity]
    [sim.job        :as job]
@@ -127,6 +128,22 @@
           wf       (drive w1 pid 200)]
       (is (nil? (roof/roof-at (:roof-grid wf) 3 3)) "roof removed")
       (is (= :complete (:state (:job (entity/entity wf pid))))))))
+
+(deftest what-comes-loose-when-a-roof-is-taken-down-hurts-nobody
+  (let [[w0 pid] (room-world [3 3])
+        roofed   (fn [cells roof] (reduce (fn [w [x y]] (roof/set-roof-in w x y roof)) w0 cells))
+        off      (fn [w] (drive (entity/update-entity w pid assoc :job (job/remove-roof [2 3] [2 3])) pid 200))
+        strip    [[1 3] [2 3] [3 3]]                             ; [3 3], the middle, has only [2 3]
+        at       (fn [w x] (roof/roof-at (:roof-grid w) x 3))]
+    (testing "a thin piece comes away with it"
+      (let [w (off (roofed strip :thin))]
+        (is (= [:thin nil nil] (map #(at w %) [1 2 3])))
+        (is (empty? (roof-support/unsupported-roof-cells w)) "so there is nothing left to fall")
+        (is (nil? (:health (entity/entity w pid))))))
+    (testing "an overhead mountain does not"
+      (let [w (off (roof/set-roof-in (roofed strip :thin) 3 3 :thick))]
+        (is (= [:thin nil :thick] (map #(at w %) [1 2 3])))
+        (is (= #{[3 3]} (roof-support/unsupported-roof-cells w)))))))
 
 (deftest idle-pawn-tears-down-a-no-roof-thin-roof
   (testing "with the room fully roofed and [3 3] marked no-roof, the pawn unroofs it"

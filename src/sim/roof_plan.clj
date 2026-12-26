@@ -107,16 +107,19 @@
                              (some crossed (beside corner sides))))))
           (beside cell corners))))
 
+(defn to-come-down?
+  "Is there thin roof over `cell` that the player wants gone?"
+  [world [x y :as cell]]
+  (and (contains? (:no-roof-cells world) cell)
+       (= :thin (roof/roof-at (:roof-grid world) x y))))
+
 (defn removal-cells
   "Cells whose existing :thin roof the player marked for teardown: a thin-roofed
    cell inside the :no-roof-cells area. Pawns strip these back to open sky. An overhead
    mountain is never removed this way (only by mining out its support), so
    it is excluded by the :thin check. The set `give-unroof` works from."
   [world]
-  (let [rg (:roof-grid world)]
-    (into #{}
-          (filter (fn [[x y]] (= :thin (roof/roof-at rg x y))))
-          (:no-roof-cells world))))
+  (into #{} (filter #(to-come-down? world %)) (:no-roof-cells world)))
 
 (defn removal-order
   "Which of `removal-cells` to take down first, lowest first: from the open edge inward, and

@@ -14,4 +14,17 @@
  ;; result from world :colony-name). Same pool shape as the pawn pools.
  :colony {:names ["New Haven" "Fallowmere" "Ashford" "Larkspur" "Duskwall"
                   "Greenreach" "Stonebrook" "Windmere" "Thistledown" "Emberfall"
-                  "Coldharbor" "Bramblewick" "Sunhollow" "Redfern" "Mosgard"]}}
+                  "Coldharbor" "Bramblewick" "Sunhollow" "Redfern" "Mosgard"]}
+ ;; What is cut into the gravestones of a new map (sim.places).
+ :epitaph {:names ["Planted every tree you can see from here."
+                   "Owed everybody. Owed nothing."
+                   "Said the winter would not be so bad."
+                   "Forty years a miner, and it was the stairs."
+                   "Never once burned the stew."
+                   "Went back for the dog. The dog is fine."
+                   "First to arrive. Last to leave."
+                   "Laughed at every joke, even the bad ones."
+                   "Told you I was ill."
+                   "Kept the light on for the rest of us."
+                   "Here lies the only good cook we had."
+                   "Built this wall. Stood by it."]}}

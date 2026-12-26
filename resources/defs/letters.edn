@@ -6,7 +6,8 @@
 ;; (:good / :neutral / :threat, see sim.ui.panel/envelope-color). Pure content:
 ;; edit + (reload-defs!). {words in braces} in a :body are filled from the letter's
 ;; :params. An unknown letter def degrades to a neutral envelope
-;; and an empty body, never a crash.
+;; and an empty body, never a crash. :pauses? true stops the game when it comes: for a
+;; danger that is about to begin, and that the player can still do something about.
 {:wanderer-joins {:label "Wanderer" :envelope :good
                   :body "{name} ({gender}, {age}), {trade}, has come to the edge of the map and asks to join the colony.\n\nBest at: {skill}, level {level}.\n\nTurning somebody away weighs on everyone's mood."}
  :newcomer       {:label "Newcomer" :envelope :good
@@ -32,4 +33,29 @@
  :idea-brought   {:label "Idea" :envelope :good
                   :body "{name} did this kind of work before coming here ({title}) and still remembers how it goes.\n\n{node} will now take less work to research."}
  :research-done  {:label "Research done" :envelope :good
-                  :body "The colony has worked out {node}.\n\nNew to the colony: {opens}.{how}"}}
+                  :body "The colony has worked out {node}.\n\nNew to the colony: {opens}.{how}"}
+ ;; What was here before (places.edn, scripts.edn, sim.finds).
+ :storehouse-found {:label "Old storehouse" :envelope :neutral
+                  :body "{name} has come upon what is left of a storehouse. The roof is long gone, but one crate still has its lid on.\n\nTo open it, use the Open order (Architect, Orders), or select a colonist and right-click the crate."}
+ :study-found    {:label "Old study" :envelope :neutral
+                  :body "{name} has found the walls of a small house, with hooks for lamps and a floor worn smooth in front of a desk that is not there any more. Whoever lived here packed one crate and never came back for it.\n\nTo open it, use the Open order (Architect, Orders), or select a colonist and right-click the crate."}
+ :garden-found   {:label "Old garden" :envelope :good
+                  :body "Behind these broken walls somebody once kept a garden, and {name} can still make out the rows.\n\nWhatever is ripe there is yours: mark it with the Harvest order (Architect, Orders). A hard frost kills it, as it does any field."}
+ :grave-found    {:label "Old grave" :envelope :neutral
+                  :body "{name} has stopped at a gravestone among the ruins. It says:\n\n{dead}\n\"{epitaph}\""}
+ :roof-creaks    {:label "Creaking roof" :envelope :threat :pauses? true
+                  :body "{name} is near an old house that still has its roof, and the roof is groaning. It will come down on the first person to walk in.\n\nThere is a crate in there. Have the roof taken down first (Architect, Zone, No Roof): whoever does that knows where to stand. Or take the risk, with a bed free and a doctor ready."}
+ :old-roof-fell  {:label "Roof fell in" :envelope :threat
+                  :body "The old roof has come down on {names}. What was under it can be reached safely now."}
+ :vault-warning {:label "Something in the rock" :envelope :threat :pauses? true
+                  :body "{name} has stopped at a wall in the rock that nobody of the colony built. It is far older than anything here, it has no door, and it hums.\n\nWhatever was shut in there was meant to stay. It can be dug into with the Mine order, when you are ready: with beds free, and a doctor at hand."}
+ :vault-breached {:label "Vault opened" :envelope :neutral
+                  :body "Stale air, then a tiled floor, and small lights that have been burning for longer than anybody can say. {caskets} stand in a row with the lids shut. There is somebody in there, or there was.\n\nThey sleep until you say otherwise. The Open order (Architect, Orders) opens all of the caskets at once."}
+ :crate-opened   {:label "Crate opened" :envelope :good
+                  :body "{name} has got the lid off. Inside: {what}."}
+ :caskets-opened {:label "Caskets opened" :envelope :neutral
+                  :body "The lids come up all together, and it is cold for a moment.\n\n{what}"}
+ :sleeper-asks   {:label "Awake" :envelope :good
+                  :body "{name} ({gender}, {age}), {trade}, has climbed out of the casket, asks what year it is, and does not like the answer. There is nobody left to go home to. They ask to stay.\n\nBest at: {skill}, level {level}.\n\nTurning somebody away weighs on everyone's mood."}
+ :sleeper-hurt   {:label "Dying" :envelope :threat
+                  :body "{name} ({gender}, {age}), {trade}, was put to sleep with wounds that nobody had time for. The casket kept them as they were. Now it is open.\n\nBest at: {skill}, level {level}.\n\nTake them in, and they need a doctor at once. Refuse, or wait too long to answer, and they die where they lie. A refusal weighs on everyone's mood."}}

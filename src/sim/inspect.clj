@@ -12,6 +12,7 @@
    [sim.calendar :as calendar]
    [sim.defs   :as defs]
    [sim.flora  :as flora]
+   [sim.letters :as letters]
    [sim.mood   :as mood]
    [sim.fog    :as fog]
    [sim.rooms  :as rooms]
@@ -49,6 +50,13 @@
                             :building (entity/building-covers? e tile)
                             (and (selectable-kinds (:kind e)) (= tile (:pos e))))))
                 (sort-by :id)))))
+
+(defn asker-at
+  "The letter of whoever waits for an answer and is drawn at `point`, or within `slack` tiles
+   of it; nil when there is nobody."
+  [world point slack]
+  (when-let [{:keys [id]} (first (body/under world (letters/waiting world) point slack))]
+    (letters/by-id world (- (long id)))))
 
 (defn- truncate
   "Cap `s` at max-line-len chars; if cut, the last 3 chars become '...' so the
@@ -153,7 +161,8 @@
 
 (defn- entity-lines
   "Concept line(s) for one selectable entity: its label, plus sub-lines for a
-   blueprint (build progress), a building to be taken down, a pawn (its generated
+   blueprint (build progress), a building to be taken down, a container (sealed or not), a
+   gravestone (whose), a pawn (its generated
    identity + mood), a plant (growth + mark), a bed (its owner), or food that spoils. Most
    other entities yield one line. Takes `world`
    because a pawn's mood line is a pure read over (world, pawn)."
@@ -165,6 +174,12 @@
 
       (:deconstruct? ent)
       [label "  Marked: deconstruct"]
+
+      (entity/sealed? ent)
+      [label (if (:open? ent) "  Marked: open" "  Sealed")]
+
+      (:epitaph ent)
+      [label (truncate (str "  " (:dead (:epitaph ent)))) (truncate (str "  " (:line (:epitaph ent))))]
 
       (= :pawn (:kind ent))
       (into [label] (map truncate) (conj (pawn-identity-lines ent)
@@ -188,7 +203,7 @@
   "Vector of concept-line strings for tile [x y]: the terrain line first (with
    an Indoors/Outdoors shelter tag), or that nobody has seen it yet, then the label line(s)
    per entity a click there would take (see selectable-at) -- a blueprint adds a progress
-   sub-line. nil if [x y] is off-map."
+   sub-line -- and whoever is there and waits for an answer. nil if [x y] is off-map."
   ([world [x y :as tile]]
    (describe-tile world tile [(+ 0.5 (double x)) (+ 0.5 (double y))] 0.0))
   ([world [x y :as tile] point slack]
@@ -204,6 +219,7 @@
                ;; player designations on the cell, sub-lines like a chop mark
                zone (conj (str "  " (zone/label zone)
                                (when-let [crop (:crop zone)] (str ": " (defs/thing-label crop)))))
-               (contains? (:mine-cells world) [x y]) (conj "  Marked: mine"))
-             (mapcat #(entity-lines world %))
-             (selectable-at world tile point slack))))))
+               (and (contains? (:mine-cells world) [x y]) (fog/diggable? grid x y)) (conj "  Marked: mine"))
+             (concat (mapcat #(entity-lines world %) (selectable-at world tile point slack))
+                     (when-let [letter (asker-at world point slack)]
+                       [(truncate (:subject letter)) "  Waits for an answer"])))))))

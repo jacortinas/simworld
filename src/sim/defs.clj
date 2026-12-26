@@ -43,6 +43,7 @@
 (s/def ::drop-chance (s/and number? #(< 0.0 (double %) 1.0)))   ; of a mined cell giving its :yield
 (s/def ::opaque?    boolean?)                   ; rock fog: vision-blocking interior (sim.fog)
 (s/def ::known?     boolean?)                   ; rock fog: but no secret to the colony, nor what is behind it
+(s/def ::hides?     boolean?)                   ; rock fog: cannot be seen past, though it is no rock
 (s/def ::holds-roof? boolean?)                  ; terrain or building: a support for the roof (sim.roof-support)
 (s/def ::fertility  (s/and number? #(<= 0.0 (double %))))   ; how well plants grow in it; ordinary soil 1.0
 ;; ground decoration (sim.render.ground), all render-only content baked into the
@@ -54,7 +55,7 @@
 (s/def ::clutter        (s/keys :req-un [::density ::graphics]))
 (s/def ::terrain-entry  (s/keys :req-un [::passable?]
                                 :opt-un [::path-cost ::avoid-cost ::char ::color ::graphic ::mine-work ::yield ::drop-chance ::mine-floor ::opaque?
-                                         ::known? ::holds-roof? ::fertility
+                                         ::known? ::hides? ::holds-roof? ::fertility
                                          ::mottle? ::blend-priority ::clutter]))
 (s/def ::material-entry (s/keys :opt-un [::weight ::char]))
 (s/def ::seek-below-night ::seek-below)          ; rest: the threshold after dark
@@ -117,6 +118,8 @@
 ;; --- buildings that DO something. Any building with the key plays the part, so a new
 ;; bed or bench is a data edit.
 (s/def ::from-start?   boolean?)                                       ; buildable with no research (sim.research)
+(s/def ::found-only?   boolean?)                                       ; nobody can build it: it was here before (sim.places)
+(s/def ::open-work     (s/and int? pos?))                              ; a container: ticks to open it
 (s/def ::bench-for     keyword?)                                       ; the work type done at it
 (s/def ::sleep-quality (s/and number? pos?))                           ; a bed: how fast one rests in it
 (s/def ::heal-per-day  (s/and number? pos?))                           ; a bed: extra wound points healed a day lying in it
@@ -129,7 +132,7 @@
 (s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity]))
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
-                             :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
+                             :opt-un [::label ::from-start? ::found-only? ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
                                       ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
                                       ::holds-roof? ::blocks-roof? ::blocks-sowing?
                                       ::sow-work ::sow-min-skill ::frost-kills
@@ -141,7 +144,7 @@
 (s/def ::draw-offset (s/tuple number? number?))
 (s/def ::grid        (s/tuple pos-int? pos-int?))        ; [cols rows] of equal cells in the image
 ;; How one of those cells is chosen (sim.render.graphic/cell-index).
-(s/def ::pick        #{:seed :links :stack :stage :time})
+(s/def ::pick        #{:seed :links :stack :stage :time :opened})
 (s/def ::steps       (s/tuple pos-int? pos-int?))        ; :stack: from how many on it is a few, and a pile
 (s/def ::sprout-size ::share)                            ; a plant: how big a sprout is drawn, to a grown one
 (s/def ::fps         (s/and number? pos?))
@@ -226,7 +229,8 @@
 ;; --- letters: stored event notifications (sim.letters) ---
 (s/def ::body     string?)
 (s/def ::envelope #{:good :neutral :threat})
-(s/def ::letter-entry (s/keys :req-un [::label] :opt-un [::body ::envelope]))
+(s/def ::pauses?  boolean?)                                             ; the game stops when it comes
+(s/def ::letter-entry (s/keys :req-un [::label] :opt-un [::body ::envelope ::pauses?]))
 
 ;; --- storyteller pacing + incident pool (sim.storyteller) ---
 (s/def ::curve        (s/coll-of (s/tuple number? number?) :kind vector? :min-count 2))   ; [x y] points, x rising
@@ -252,6 +256,43 @@
   (s/keys :req-un [::label ::weight]
           :opt-un [::newcomer? ::min-refire ::answer-within ::contents ::budget ::stack
                    ::max-stacks ::lasts ::end-letter]))
+
+;; --- scripts: what an area on the map sets off (sim.trigger). Which actions there are is
+;; for sim.trigger/act to say.
+(s/def ::do        keyword?)
+(s/def ::does      (s/coll-of (s/keys :req-un [::do]) :kind vector? :min-count 1))
+(s/def ::fires     #{:entered :seen})
+(s/def ::gone-when #{:seen :roofless})
+(s/def ::under-roof? boolean?)
+(s/def ::script-entry (s/keys :req-un [::fires ::does] :opt-un [::gone-when ::under-roof?]))
+
+;; --- places: what a new map has that nobody of the colony put there (sim.places) ---
+(s/def ::span      (s/and (s/tuple nat-int? nat-int?) #(apply <= %)))
+(s/def ::sides     ::span)
+(s/def ::caskets   ::span)
+(s/def ::standing  (s/and (s/tuple ::share ::share) #(apply <= %)))
+(s/def ::floor     ::share)
+(s/def ::planted   ::share)
+(s/def ::roofed?   boolean?)
+(s/def ::grave?    boolean?)
+(s/def ::sealed?   boolean?)
+(s/def ::notes     string?)
+(s/def ::soil      keyword?)
+(s/def ::wall      keyword?)
+(s/def ::plants    (s/coll-of keyword? :kind vector? :min-count 1))
+(s/def ::sizes     (s/coll-of ::size :kind vector? :min-count 1))
+(s/def ::sleepers  (s/map-of #{:empty :well :hurt :dead} pos?))
+(s/def ::rolls     pos-int?)
+(s/def ::crate     (s/keys :req-un [::contents ::budget ::stack ::max-stacks ::rolls] :opt-un [::notes]))
+(s/def ::script    keyword?)
+(s/def ::around    nat-int?)
+(s/def ::scripts   (s/coll-of (s/keys :req-un [::script ::around]) :kind vector? :min-count 1))
+(s/def ::place-entry
+  (s/or :sealed (s/and #(:sealed? %)
+                       (s/keys :req-un [::sizes ::wall ::caskets ::sleepers ::crate ::scripts]))
+        :ruin   (s/and #(not (:sealed? %))
+                       (s/keys :req-un [::sides ::standing ::floor ::scripts]
+                               :opt-un [::roofed? ::soil ::plants ::planted ::grave? ::crate]))))
 
 ;; --- looks: the parts and colors a colonist is composed from (sim.look rolls,
 ;; sim.art.person draws). Path strings are checked by the art tests, not here.
@@ -305,6 +346,8 @@
    :storyteller ::storyteller-entry
    :incident    ::incident-entry
    :letter    ::letter-entry
+   :script    ::script-entry
+   :place     ::place-entry
    :body      ::body-entry
    :hediff    ::hediff-entry
    :look      ::look-entry
@@ -336,7 +379,9 @@
    :look      ["defs/looks.edn"]
    :research  ["defs/research.edn"]
    :tier      ["defs/tiers.edn"]
-   :rule      ["defs/rules.edn"]})
+   :rule      ["defs/rules.edn"]
+   :script    ["defs/scripts.edn"]
+   :place     ["defs/places.edn"]})
 
 (def ^:const ^:private default-decay
   "Fallback decay rate for a need lacking a def (keeps decay graceful, never 0)."
@@ -515,6 +560,16 @@
    bland letter rather than crashing."
   [k]
   (get-in @db [:letter k]))
+
+(defn script
+  "Script `k` (scripts.edn), or nil: what an area on the map sets off."
+  [k]
+  (get-in @db [:script k]))
+
+(defn place
+  "Place `k` (places.edn), or nil: a ruin or a vault of a new map."
+  [k]
+  (get-in @db [:place k]))
 
 (defn research
   "Research node `k` (research.edn), or nil."

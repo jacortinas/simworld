@@ -177,6 +177,12 @@
   [e]
   (= :built (:state e)))
 
+(defn sealed?
+  "Is this entity a container that nobody has opened yet? What is in it is its :holds
+   (sim.finds)."
+  [e]
+  (some? (:holds e)))
+
 ;; ---------------------------------------------------------------------------
 ;; Queries — operate on the world map.
 ;; Defined before any helpers that consume them so a cold-start load resolves

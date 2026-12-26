@@ -66,6 +66,10 @@
       (is (> (long cx) (long dx) (long jx)) "close rightmost, jump leftmost"))
     (is (= [:close :reject :accept] (dialog/verbs {:joiner {:name "Mira"}} false))
         "a question is answered, not dismissed")
+    (let [[x] rect
+          all (dialog/button-rects rect (dialog/verbs {:joiner {:name "Mira"}} true))]
+      (is (= #{:close :reject :accept :jump} (set (keys all))) "with a look at them, if they are on the map")
+      (is (every? (fn [[_ [bx]]] (>= (long bx) (long x))) all) "and room for all four"))
     (testing "buttons stay inside the dialog"
       (let [[x _ w _] rect]
         (doseq [[_ [bx _ bw _]] with]

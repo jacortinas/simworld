@@ -5,6 +5,7 @@
   (:require
    [clojure.test   :refer [deftest is testing]]
    [sim.clock      :as clock]
+   [sim.letters    :as letters]
    [sim.simulation :as simulation]
    [sim.world      :as world]))
 
@@ -45,6 +46,20 @@
     (fn [ticks]
       (is (= 0 (drain-ticks 1000 10 #(< (long @ticks) 3))))
       (is (= 3 @ticks)))))
+
+(deftest a-letter-about-a-danger-stops-the-game-in-its-tick
+  (let [saved @world/world
+        posts (fn [letter]
+                (reset! world/world (world/initial-world {}))
+                (clock/resume!)
+                (with-redefs [simulation/tick (fn [w] (cond-> (update w :clock inc)
+                                                        (= 2 (:clock w)) (letters/post {:def letter})))]
+                  (drain-ticks 10 1 #(not (clock/paused?*))))
+                [(:clock @world/world) (clock/paused?*)])]
+    (try
+      (is (= [3 true] (posts :vault-warning)))
+      (is (= [10 false] (posts :newcomer)) "other news can wait")
+      (finally (clock/pause!) (reset! world/world saved)))))
 
 (deftest a-stopped-clock-never-revives
   (testing "stop! gives up waiting on a tick longer than its timeout; a start!

@@ -76,7 +76,9 @@
   (let [world (transduce (map :id) (completing entity/remove-entity) world (things-at world cell))]
     (if-let [pawn (first (pawns-at world cell))]
       (recur (health/kill world pawn) cell)
-      (update world :grid tile/set-tile cx cy :collapsed-rocks))))
+      (-> world
+          (update :grid tile/set-tile cx cy :collapsed-rocks)
+          (update :mine-cells (fnil disj #{}) cell)))))   ; no order was ever given for this rock
 
 (defn collapse-cell
   "Cave in roof tile `cell`, on whoever and whatever is under it. Returns world'."
@@ -98,10 +100,10 @@
        (into (sorted-map) (map (juxt :id identity)))
        vals))
 
-(defn- cave-in
-  "Every roof tile in `cells` falls. The player hears of it if anybody was there, or anything
-   was lost."
-  [world cells]
+(defn cave-in
+  "Every roof tile in `cells` falls. The player hears of it, by the letter `letter`, if
+   anybody was there, or anything was lost."
+  [world cells letter]
   (let [fallen (set cells)
         under  (filterv #(contains? fallen (:pos %)) (entity/pawns world))
         lost   (buried world cells)
@@ -110,7 +112,7 @@
         world' (reduce collapse-cell world cells)]
     (if (and (empty? under) (empty? lost))
       world'
-      (letters/post world' {:def     :roof-collapse
+      (letters/post world' {:def     letter
                             :params  {:names (str/join ", " (distinct names))}
                             :targets [(:pos (first (concat under lost)))]}))))
 
@@ -119,5 +121,5 @@
    that has lost support, in sorted order."
   [world _due]
   (if (zero? (mod (long (:clock world)) (long check-interval)))
-    (cave-in world (sort (roof-support/unsupported-roof-cells world)))
+    (cave-in world (sort (roof-support/unsupported-roof-cells world)) :roof-collapse)
     world))

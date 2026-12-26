@@ -98,20 +98,21 @@
 (defn under
   "The people whose drawn body is at `point`, or within `slack` cells of it: first who is
    really under it, then whoever's middle is nearest. `point` is [x y] in cells as the map
-   counts them, y down, with fractions."
-  [world [x y] slack]
-  (let [height (double (:height (:grid world)))
-        px     (double x)
-        py     (- height (double y))]
-    (->> (entity/pawns world)
-         (keep (fn [p]
-                 (let [[bx by bw bh :as r] (rect world p 1.0 height)
-                       off (miss r px py)]
-                   (when (<= off (double slack))
-                     [[off
-                       (Math/hypot (- (+ (double bx) (* 0.5 (double bw))) px)
-                                   (- (+ (double by) (* 0.5 (double bh))) py))
-                       (:id p)]
-                      p]))))
-         (sort-by first)
-         (mapv second))))
+   counts them, y down, with fractions. `people` are by default those of the colony."
+  ([world point slack] (under world (entity/pawns world) point slack))
+  ([world people [x y] slack]
+   (let [height (double (:height (:grid world)))
+         px     (double x)
+         py     (- height (double y))]
+     (->> people
+          (keep (fn [p]
+                  (let [[bx by bw bh :as r] (rect world p 1.0 height)
+                        off (miss r px py)]
+                    (when (<= off (double slack))
+                      [[off
+                        (Math/hypot (- (+ (double bx) (* 0.5 (double bw))) px)
+                                    (- (+ (double by) (* 0.5 (double bh))) py))
+                        (:id p)]
+                       p]))))
+          (sort-by first)
+          (mapv second)))))

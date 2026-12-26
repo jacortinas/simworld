@@ -3,8 +3,9 @@
    `state -> state` passes over the gridnoise core. Two phases:
      - terrain phase: passes that write ONLY the cell grid (base-pass, clearing-pass,
                       way-out-pass)
-     - detail phase:  passes that read finished terrain: the entities on it
-                      (scatter-pass), the roof over the mountains, the colony's name
+     - detail phase:  passes that read finished terrain: the roof over the mountains, the
+                      ruins and the vault (places-pass, which also builds on it), all that
+                      grows and lies there (scatter-pass), the colony's name
 
    state = {:world <world> :seed <long> :opts <map> :reachable <set-or-nil>}
 
@@ -17,6 +18,7 @@
    [sim.defs        :as defs]
    [sim.flora       :as flora]
    [sim.fog         :as fog]
+   [sim.places      :as places]
    [sim.rng         :as rng]
    [sim.tile        :as tile]
    [sim.roof        :as roof]
@@ -42,6 +44,9 @@
    ;; the roof of a mountain follows its elevation: none over the outermost rock, then
    ;; thin rock, then overhead mountain. A patch of fewer cells than :smallest-roof is none.
    :thin-roof-level 0.645 :thick-roof-level 0.707 :smallest-roof 20
+   ;; what was here before (sim.places): [least most] ruins on 10,000 cells, and a vault on
+   ;; a map of at least :vault-from cells.
+   :ruins [1.2 2.8] :vault-from 10000
    ;; loose stone, in piles of :stone-stack.
    :stone-count 40 :stone-stack 8
    ;; what the colony brings along, in as few stacks as it takes, around the center.
@@ -177,12 +182,23 @@
              :when (= kind (tile/tile-at grid x y))]
          [x y])))
 
+(defn- built-up
+  "The cells where nothing grows or lies by chance: those of a ruin's walls and what is in it,
+   and those under its roof."
+  [{:keys [grid roof-grid] :as world}]
+  (into (into #{} (mapcat entity/footprint) (concat (entity/buildings world) (entity/trees world)))
+        (when roof-grid
+          (for [y (range (:height grid)) x (range (:width grid))
+                :when (and (tile/passable? (tile/tile-at grid x y)) (roof/roofed? world x y))]
+            [x y]))))
+
 (defn- scatter-stone
   "Loose stone on the gravel."
   [world rng {:keys [stone-count stone-stack]}]
-  (let [grid (:grid world)]
+  (let [grid  (:grid world)
+        taken (built-up world)]
     (->> (tiles-of grid :gravel)
-         (remove (fn [[x y]] (fog/fogged? grid x y)))
+         (remove (fn [[x y :as cell]] (or (fog/fogged? grid x y) (taken cell))))
          (shuffle-with rng)
          (take stone-count)
          (reduce (fn [w pos] (entity/add-entity w (entity/make-item :stone pos stone-stack))) world))))
@@ -206,7 +222,7 @@
         kinds (flora/wild-plants)
         wild  (update-vals (into {} kinds) :wild)
         near  (update-vals wild (fn [_] (boolean-array (* (long width) (long height)))))
-        taken (into #{} (map :pos) (entity/items world))
+        taken (into (built-up world) (map :pos) (entity/items world))
         cells (for [y (range height) x (range width)
                     :when (and (pos? (flora/soil (tile/tile-at grid x y)))
                                (not (taken [x y]))
@@ -299,6 +315,12 @@
               {:width width :height height
                :cells (reduce #(assoc %1 %2 nil) cells (mapcat identity scraps))})))
 
+(defn places-pass
+  "Detail phase: what was here before the colony (sim.places). Runs AFTER roof-pass, which
+   knows only of mountains, and before anything grows between the ruins."
+  [{:keys [seed opts] :as state}]
+  (update state :world places/settle (rng/derive-seed (long seed) 3000) opts))
+
 (defn name-pass
   "Detail phase: christen the colony. A seeded pick from the :colony name pool
    (names.edn) via the pure sim.rng stream (salt 2000, clear of scatter-pass's
@@ -327,7 +349,7 @@
   "Ordered vector of passes, the terrain phase and then the detail phase. The pipeline
    is DATA -- add/remove/reorder by editing this vector, or override per-call with the
    :passes opt."
-  [base-pass clearing-pass way-out-pass scatter-pass roof-pass name-pass])
+  [base-pass clearing-pass way-out-pass roof-pass places-pass scatter-pass name-pass])
 
 (defn generate
   "Pure: (world opts) -> world'. Runs the pipeline (or opts :passes) by

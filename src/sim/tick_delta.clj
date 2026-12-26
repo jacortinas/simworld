@@ -36,6 +36,8 @@
                   so the pathgrid/region memos rebuild and a mined cell turns pathable)
      :set-roof    set a cell's overhead-layer value   -> roof/set-roof (new roof grid,
                   so the roof-plan memo rebuilds; does NOT touch the pathgrid)
+     :unroof      take a cell's roof down, and what it alone was holding
+                  -> roof-support/take-down
      :disj-world  drop a value from a world-level set -> update-in disj (clears a
                   mined cell from :mine-cells)
      :dissoc-world drop a key from a world-level map  -> update-in dissoc (and the
@@ -43,6 +45,8 @@
      :tally-world add to a world-level number         -> update-in (fnil + 0). Like
                   :tally it is COMMUTATIVE, so pawns need no reservation to add to
                   the same one (research points, counted deeds)
+     :event       queue an event for the next tick    -> events/enqueue, for what a job
+                  sets off that is not its own to write
 
    Three rules: (1) the DELTA's ops VECTOR is the atomic unit (a pawn's whole
    delta applies before the next pawn's), so a two-entity write lands together
@@ -53,9 +57,11 @@
   (:require
    [clojure.core.reducers :as r]
    [sim.entity :as entity]
+   [sim.events :as events]
    [sim.log    :as log]
    [sim.mood   :as mood]
    [sim.roof   :as roof]
+   [sim.roof-support :as roof-support]
    [sim.tile   :as tile]))
 
 (set! *warn-on-reflection* true)
@@ -88,7 +94,9 @@
 ;; :thick). A new roof grid (roof/set-roof), so the roof-plan memo rebuilds and the
 ;; cell drops out of the pending-roof set; does NOT touch the pathgrid (roofs do
 ;; not block movement).
+(defn event-op       [event]        {:op :event :event event})
 (defn set-roof-op    [cell v]       {:op :set-roof    :cell cell :roof v})
+(defn unroof-op      [cell]         {:op :unroof      :cell cell})
 
 (def empty-delta {:ops [] :log []})
 
@@ -113,7 +121,7 @@
    write the grid / a world collection directly. A terrain write makes a NEW grid
    (tile/set-tile), so the identity-keyed pathgrid/region memos rebuild and a mined-
    out cell becomes pathable for free."
-  [world {:keys [op id fields path value by entity item cell terrain roof thoughts forget]}]
+  [world {:keys [op id fields path value by entity item cell terrain roof thoughts forget event]}]
   (case op
     :update      (entity/update-entity world id merge fields)
     :assoc-in    (entity/update-entity world id assoc-in path value)
@@ -129,9 +137,11 @@
     :place       (entity/place world item cell)
     :set-terrain (update world :grid tile/set-tile (first cell) (second cell) terrain)
     :set-roof    (update world :roof-grid roof/set-roof (first cell) (second cell) roof)
+    :unroof      (roof-support/take-down world cell)
     :disj-world  (update-in world path (fnil disj #{}) value)
     :dissoc-world (update-in world path dissoc value)
-    :tally-world (update-in world path (fnil + 0) by)))
+    :tally-world (update-in world path (fnil + 0) by)
+    :event       (events/enqueue world event)))
 
 (defn apply-delta
   "Apply ONE pawn's delta: its ops IN VECTOR ORDER, then its log entries in order."

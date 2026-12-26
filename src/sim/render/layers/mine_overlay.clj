@@ -3,6 +3,8 @@
    player sees what is queued to dig (RimWorld's mining designation). Drawn just
    above terrain, so the mark sits on the rock. Pure `marked-cells` is headless-
    tested; the GL fill mirrors chop-overlay/build-cursor and is not unit-tested."
+  (:require
+   [sim.fog :as fog])
   (:import
    (com.badlogic.gdx.graphics Color Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch)))
@@ -12,9 +14,9 @@
 (def ^:private mark-color (Color. 0.95 0.85 0.25 0.40))   ; translucent yellow
 
 (defn marked-cells
-  "Cells [x y] designated for mining. Pure."
-  [world]
-  (:mine-cells world))
+  "Cells [x y] designated for mining, without those that turned out to be open. Pure."
+  [{:keys [grid mine-cells]}]
+  (filter (fn [[x y]] (fog/diggable? grid x y)) mine-cells))
 
 (defn- cell-rect
   "Bottom-left [x y w h] pixel rect for tile (tx, ty) with the world layers'

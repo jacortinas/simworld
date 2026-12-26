@@ -12,6 +12,7 @@
    [sim.door       :as door]
    [sim.entity     :as entity]
    [sim.events     :as events]
+   [sim.finds]                       ; what is in a crate: registers its event
    [sim.flora      :as flora]
    [sim.health     :as health]
    [sim.job        :as job]
@@ -27,7 +28,8 @@
    [sim.storyteller :as storyteller]
    [sim.store      :as store]
    [sim.think      :as think]
-   [sim.tick-delta :as tick-delta]))
+   [sim.tick-delta :as tick-delta]
+   [sim.trigger    :as trigger]))
 
 (set! *warn-on-reflection* true)
 
@@ -264,7 +266,7 @@
 ;; Registration. Idempotent across reloads (register-system! replaces by name).
 ;; Order within :normal: events -> decay -> age-thoughts -> fade-skills -> mood ->
 ;; mental-break -> collapse -> health -> give-up-waiting -> advance-jobs -> footsteps -> research -> tick-doors ->
-;; roof-collapse -> redeliberate, so needs decay, memory thoughts age and mood
+;; roof-collapse -> trigger -> redeliberate, so needs decay, memory thoughts age and mood
 ;; drifts before any decision. mental-break runs BEFORE advance-jobs/redeliberate so a break
 ;; started this tick clears the pawn's job and the in-mental-break? reflex routes it
 ;; into wandering the SAME tick (no idle gap); collapse (rest is gone) does the same with
@@ -301,6 +303,10 @@
 (schedule/register-system! :normal ::research       research/research-system)
 (schedule/register-system! :normal ::tick-doors     door/tick-doors-system)
 (schedule/register-system! :normal ::roof-collapse  roof-collapse/roof-collapse-system)
+;; trigger runs AFTER advance-jobs and roof-collapse, so what was dug open this tick has its
+;; contents this tick, and BEFORE redeliberate, so nobody plans with a map that is about to
+;; change.
+(schedule/register-system! :normal ::trigger        trigger/trigger-system)
 (schedule/register-system! :normal ::redeliberate   redeliberate-idle-system)
 (schedule/register-system! :normal ::refill         flora/refill-system)
 (schedule/register-system! :rare   ::grow           flora/grow-system)

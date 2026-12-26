@@ -151,6 +151,23 @@
                          :params  (assoc params :name who :node label)})
           (log/append {:type :research/idea :node node :pawn pawn-id})))))
 
+(defn told
+  "Colonist `pawn-id` has the idea for `node` from what somebody left behind. `story` says
+   how, with {name} for theirs and {node} for what it is about."
+  [world pawn-id node story]
+  (if (and (defs/research node) (entity/entity world pawn-id))
+    (give-idea world node pawn-id :idea
+               {:story (letters/fill story {:name (:name (entity/entity world pawn-id))
+                                             :node (:label (defs/research node))})})
+    world))
+
+(defn open-questions
+  "The unfinished nodes that nobody has an idea about: those that can be researched now, or
+   with none of those the rest."
+  [world]
+  (let [left (remove #(or (done? world %) (idea world %)) (nodes))]
+    (or (seq (filter #(available? world %) left)) left)))
+
 (defn bring-ideas
   "Somebody joined: any idea their past gives them (:ideas in backstories.edn) is now
    the colony's."

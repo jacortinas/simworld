@@ -23,9 +23,9 @@
 
 (defn light-of
   "The :light content for entity `e`, or nil. A BLUEPRINT never glows: an unbuilt
-   fire is a plan, not a fire."
+   fire is a plan, not a fire. Nor does a casket once it has been opened."
   [e]
-  (when (entity/built? e)
+  (when (and (entity/built? e) (not (:opened? e)))
     (:light (defs/thing (:def e)))))
 
 (defn lights
