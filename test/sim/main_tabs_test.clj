@@ -3,22 +3,24 @@
    GL draw and the verb dispatch stay the untested edge, as everywhere."
   (:require
    [clojure.test :refer [deftest is testing]]
+   [sim.plug         :as plug]
    [sim.ui.layout    :as layout]
    [sim.ui.main-tabs :as tabs]))
 
 (deftest registry-entries-are-complete
-  (doseq [t tabs/tabs]
+  (doseq [t (plug/entries :main-tab)]
     (is (keyword? (:id t)))
     (is (string? (:label t)))
     (is (fn? (:open? t)) (str (:id t) " has an open? predicate"))
     (is (fn? (:on-click t)) (str (:id t) " has a click verb")))
-  (is (= (count tabs/tabs) (count (set (map :id tabs/tabs)))) "ids unique")
-  (is (= [:architect :work :research :menu] (mapv :id tabs/tabs))
-      "order is the display order and Architect leads, RimWorld-style"))
+  (let [ids (map :id (plug/entries :main-tab))]
+    (is (= [:architect :work :research] (take 3 ids))
+        "Architect leads, RimWorld-style")
+    (is (= :menu (last ids)) "whatever a system adds goes before the menu")))
 
 (deftest row-sits-centered-on-the-hud-bar
   (let [rects (tabs/tab-rects)]
-    (is (= (count tabs/tabs) (count rects)))
+    (is (= (count (plug/entries :main-tab)) (count rects)))
     (testing "vertically centered in the bar strip"
       (doseq [{:keys [rect]} rects]
         (let [[_ y _ h] rect]

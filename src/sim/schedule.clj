@@ -11,7 +11,9 @@
    The index in (:schedule world) is DERIVED state — never persisted; rebuilt
    from (:entities world) by `reindex` on load. This namespace has NO domain
    requires (it resolves ids via get-in) so nothing here creates a cycle with
-   sim.entity, which depends on it.")
+   sim.entity, which depends on it."
+  (:require
+   [sim.plug :as plug]))
 
 (set! *warn-on-reflection* true)
 
@@ -86,36 +88,6 @@
           (assoc world :schedule (empty-index))
           (vals (:entities world))))
 
-;; ---------------------------------------------------------------------------
-;; System registry. band -> ordered vector of [name f], f : (world due) -> world.
-;; For :normal, due is nil and the system selects its own targets. defonce so
-;; REPL reloads keep registrations; register-system! replaces by name in place
-;; so re-running registration on reload is idempotent.
-;; ---------------------------------------------------------------------------
-
-(defonce ^:private systems (atom {:normal [] :rare [] :long []}))
-
-(defn upsert-system
-  "Pure: add [name f] to a band's system vector, or replace the existing entry
-   with that name IN PLACE (preserving order). Extracted so it can be tested
-   without mutating the global registry."
-  [v name f]
-  (let [v (or v [])
-        i (first (keep-indexed (fn [i [n _]] (when (= n name) i)) v))]
-    (if i (assoc v i [name f]) (conj v [name f]))))
-
-(defn register-system!
-  "Register (or replace, by name, preserving order) a system fn on a band.
-   f : (world due-entities) -> world. Returns name."
-  [band name f]
-  (swap! systems update band upsert-system name f)
-  name)
-
-(defn clear-systems!
-  "Drop all registered systems (test/reset helper)."
-  []
-  (reset! systems {:normal [] :rare [] :long []}))
-
 (defn- due-entities
   "Entity maps in `band`'s bucket firing at `clock`. Missing ids (removed
    without unregister) are skipped defensively."
@@ -125,7 +97,7 @@
     (keep #(get-in world [:entities %]) ids)))
 
 (defn run*
-  "Pure scheduler step given an explicit systems map. Assumes (:clock world)
+  "Pure scheduler step given the systems by band, {band [{:run f} ...]}. Assumes (:clock world)
    is already advanced for this tick. Normal systems run every tick (nil due);
    rare/long systems run over their due bucket's entities.
 
@@ -141,7 +113,7 @@
                      (if (seq band-systems)
                        (let [due (when-not (= band :normal)
                                    (due-entities w band clock))]
-                         (reduce (fn [w [_ f]] (f w due)) w band-systems))
+                         (reduce (fn [w {:keys [run]}] (run w due)) w band-systems))
                        w)))]
     (-> world
         (run-band :normal)
@@ -149,6 +121,9 @@
         (run-band :long))))
 
 (defn run
-  "Scheduler step using the globally registered systems."
+  "Scheduler step with whatever is plugged in at the points :tick/normal, :tick/rare and
+   :tick/long (sim.plug)."
   [world]
-  (run* world @systems))
+  (run* world {:normal (plug/entries :tick/normal)
+               :rare   (plug/entries :tick/rare)
+               :long   (plug/entries :tick/long)}))

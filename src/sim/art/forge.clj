@@ -15,8 +15,10 @@
    [clojure.string  :as str]
    [sim.art.ink     :as ink]
    [sim.art.person  :as person]
+   [sim.art.systems]
    [sim.art.things  :as t]
-   [sim.look        :as look])
+   [sim.look        :as look]
+   [sim.plug        :as plug])
   (:import
    (java.awt Color Font Graphics2D RenderingHints)
    (java.awt.image BufferedImage)
@@ -24,7 +26,7 @@
 
 (set! *warn-on-reflection* true)
 
-(def images
+(def ^:private core-images
   "name -> {:draw (fn [g i]) :cell [w h] in units :grid [cols rows]
             :fills? the art may touch the cell's edge (ground, walls)}"
   (merge
@@ -71,6 +73,11 @@
     :butterfly  {:draw t/butterfly! :grid [2 1] :cell [32 32]}
     :smoke      {:draw t/smoke!     :grid [3 1] :cell [64 64]}}
    (into {} (map (fn [[k f]] [(keyword (str "icon-" (name k))) {:draw f}])) t/icons)))
+
+(defn images
+  "Every image, those of the systems (point :image) included."
+  []
+  (into core-images (map (juxt :id identity)) (plug/entries :image)))
 
 (defn- cell-of [spec] (:cell spec [128 128]))
 (defn- cells-in [spec] (apply * (:grid spec [1 1])))
@@ -121,7 +128,7 @@
           (io/make-parents (path k))
           (ImageIO/write (image spec) "png" (io/file (path k)))
           (path k))
-        (sort-by key images)))
+        (sort-by key (images))))
 
 ;; --- the automatic review ------------------------------------------------------
 
@@ -160,7 +167,7 @@
 (defn problems
   "Automatic review of every image: [[name cell problem] ...]."
   []
-  (vec (for [[k spec] (sort-by key images)
+  (vec (for [[k spec] (sort-by key (images))
              :let [cs (mapv #(cell-image spec %) (range (cells-in spec)))]
              [i probs] (map-indexed (fn [i im]
                                       [i (cond-> (cell-problems im spec)
@@ -192,7 +199,7 @@
                 (put im (+ (double x) w 8) (+ (double y) (* 0.67 h)) 0.5)
                 (reset! rows (+ (double y) (max (double row-h) h) 30))
                 [(+ (double x) (max full 110) 16) y (max (double row-h) h)]))
-            [14 30 0] (sort-by (fn [[k spec]] [(str/starts-with? (name k) "icon") (second (cell-of spec)) (name k)]) images))
+            [14 30 0] (sort-by (fn [[k spec]] [(str/starts-with? (name k) "icon") (second (cell-of spec)) (name k)]) (images)))
     (dotimes [n 45]
       (let [l (look/roll {:name (str "Sheet " n) :gender (if (even? n) :female :male) :age (+ 18 (rem (* n 7) 60))})
             f (if (< n 30) :south (nth [:south :east :north] (rem n 3)))]

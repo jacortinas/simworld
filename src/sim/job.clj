@@ -420,12 +420,12 @@
 (defn done?     [job] (or (complete? job) (failed? job)))
 
 ;; ---------------------------------------------------------------------------
-;; Internal helpers: each returns a DELTA (sim.tick-delta {:ops :log}). The
+;; What a kind of job is made of, here or in a system's file: each returns a DELTA (sim.tick-delta {:ops :log}). The
 ;; defmethods compose them with td/cat-delta. Reads come off the snapshot
 ;; pawn/world; writes are inert ops the reconcile applies.
 ;; ---------------------------------------------------------------------------
 
-(defn- mark-state-delta
+(defn mark-state-delta
   "Delta transitioning the pawn's job to `new-state`, auto-logging terminal states
    so every defmethod gets :job/complete and :job/failed for free. Reads the job
    type off the snapshot `pawn` (it never changes mid-job)."
@@ -438,14 +438,14 @@
       :failed   {:ops ops :log [{:type :job/failed   :pawn pid :job job-type}]}
       {:ops ops :log []})))
 
-(defn- next-phase-delta
+(defn next-phase-delta
   "Delta moving a multi-phase job to `phase`, clearing the path so it gets recomputed."
   [pid phase]
   (td/delta [(td/assoc-in-op pid [:job :phase] phase)
              (td/assoc-in-op pid [:job :path] nil)
              (td/assoc-in-op pid [:job :path-index] 0)]))
 
-(defn- mark-in-progress-delta
+(defn mark-in-progress-delta
   "Delta flipping the pawn's job to :state :in-progress, but ONLY when it isn't
    already: a walking pawn calls advance every tick, and re-stamping an unchanged
    :state would path-copy :entities for a no-op write (the most frequent per-tick
@@ -468,7 +468,7 @@
             :at       (:pos pawn)}]}
     td/empty-delta))
 
-(defn- fail-carrying-delta
+(defn fail-carrying-delta
   "Delta dropping any carried item, then marking the job :failed: the fail
    transition for any job that may be carrying (haul, deliver), so failure is
    leak-free. Log order is [drop failed]."
@@ -835,7 +835,7 @@
                :else              (td/cat-delta (drop-carried-delta world pawn)
                                                 (mark-state-delta pawn :complete))))))))))
 
-(defn- work-xp-delta
+(defn work-xp-delta
   "Delta for one work tick of skill xp in the skill governing `work-type` (empty
    when the work is ungoverned or the pawn carries no entry for the skill, e.g. a
    bare template pawn). A level-up logs :skill/level-up.
@@ -1312,7 +1312,8 @@
                              (td/update-op (:id patient) {:carried-by nil
                                                           :pos        (:pos bed)
                                                           :own-bed    (:id bed)
-                                                          :job        (be-downed (:id bed))})]
+                                                          :job        (be-downed (:id bed))})
+                             (td/event-op (events/event :rescued {:pawn pid :patient (:id patient)}))]
                        :log [{:type :job/rescued :pawn pid :patient (:id patient) :bed (:id bed)}]}
                       (mark-state-delta pawn :complete))
             :failed  (td/cat-delta d (fail-carrying-delta world pawn))
@@ -1379,7 +1380,8 @@
                {:ops [(td/assoc-in-op (:patient-id job) [:health]
                                       (health/tend-worst (:health patient)
                                                          (tend-quality world pawn patient)))
-                      (td/assoc-in-op pid [:job :tend-progress] 0.0)]
+                      (td/assoc-in-op pid [:job :tend-progress] 0.0)
+                      (td/event-op (events/event :tended {:pawn pid :patient (:patient-id job)}))]
                 :log [{:type :job/tended :pawn pid :patient (:patient-id job)}]}))))))))
 
 (def ^:const research-session-ticks

@@ -188,7 +188,7 @@
     (is (nil? (note (reduce research/finish w (research/nodes)))) "nothing left to choose")))
 
 (deftest research-is-a-work-type-the-player-can-switch-off
-  (is (some #{:research} (map :id think/work-types)))
+  (is (some #{:research} (map :id (think/work-types))))
   (let [w (-> (base) with-bench
               (add (assoc (entity/make-pawn "Mira" [2 2]) :work-priorities {:research 0}))
               (research/choose :stonework))]

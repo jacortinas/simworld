@@ -1,0 +1,22 @@
+(ns sim.systems
+  "Every system that lives in a file of its own, one line each. Being required here is all it
+   takes to be in the game; how one plugs itself in is in sim.plug. What draws is listed in
+   sim.ui.systems, and pictures in sim.art.systems.
+
+   The core never requires a system, and one system never another."
+  (:require
+   [sim.plug :as plug]
+   ;; one to a line, with nothing else on it: git then merges two new ones by itself
+   [sim.finds]                           ; crates and caskets, and what is in them
+   ))
+
+(set! *warn-on-reflection* true)
+
+(defn with-state
+  "`world` with what every system starts with (point :state), where it has nothing of that
+   system yet: a new world, or a save from before the system was there."
+  [world]
+  (reduce (fn [w {:keys [id fresh]}]
+            (if (contains? w id) w (assoc w id (fresh w))))
+          world
+          (plug/entries :state)))

@@ -13,6 +13,7 @@
    [sim.research :as research]
    [sim.roof     :as roof]
    [sim.schedule :as schedule]
+   [sim.systems  :as systems]
    [sim.tile     :as tile]
    [sim.worldgen :as worldgen]))
 
@@ -31,31 +32,33 @@
       :item-cells {...}     ; derived cell -> ids of the items lying there (see sim.entity)
       :zones     []         ; stockpile zones (see sim.zone)
       :events    []         ; pending events (consumed by sim each tick)
-      :rng-seed  12345}"
+      :rng-seed  12345}
+   and one key for each system that remembers something (sim.systems/with-state)."
   [{:keys [width height seed] :or {width 40 height 20 seed 12345}}]
   (let [grid (tile/make-grid width height :grass)]
-    {:clock        0
-     :colony-name  "Colony"    ; settlement name; worldgen's name-pass re-christens it (seeded)
-     :grid         grid
-     :roof-grid    (roof/make-roof-grid width height)  ; per-cell overhead layer (see sim.roof); SAVED, authoritative
-     :entities     {}
-     :schedule     (schedule/empty-index)
-     :kinds        (entity/empty-kinds)
-     :item-cells   {}
-     :zones        []          ; stockpile zones (see sim.zone); plain saved state
-     :next-zone-id 1           ; monotonic zone-id counter
-     :next-entity-id 1         ; monotonic entity-id counter (mint-at-add; see sim.entity)
-     :mine-progress {}         ; cell -> mining work done on it so far
-     :mine-cells   #{}         ; rock cells designated for mining (see sim.command/sim.job :mine)
-     :roof-cells   #{}         ; cells the player forced a roof on (manual roof area; see sim.roof-plan)
-     :no-roof-cells #{}        ; cells the player forbids roofing / tears down (no-roof area; see sim.roof-plan)
-     :events       []
-     :log          log/empty-log
-     :rng-seed     seed
-     :storyteller  {:def :cassandra :last-joined 0 :fired {} :recent []}  ; what the event director remembers (see sim.storyteller)
-     :triggers     []           ; areas that set something off (see sim.trigger)
-     :active-incidents []       ; lingering incidents, {:def :since :until} (cold snap etc.)
-     :research     research/empty-state}))  ; what the colony knows and is learning (see sim.research)
+    (systems/with-state
+     {:clock        0
+      :colony-name  "Colony"    ; settlement name; worldgen's name-pass re-christens it (seeded)
+      :grid         grid
+      :roof-grid    (roof/make-roof-grid width height)  ; per-cell overhead layer (see sim.roof); SAVED, authoritative
+      :entities     {}
+      :schedule     (schedule/empty-index)
+      :kinds        (entity/empty-kinds)
+      :item-cells   {}
+      :zones        []          ; stockpile zones (see sim.zone); plain saved state
+      :next-zone-id 1           ; monotonic zone-id counter
+      :next-entity-id 1         ; monotonic entity-id counter (mint-at-add; see sim.entity)
+      :mine-progress {}         ; cell -> mining work done on it so far
+      :mine-cells   #{}         ; rock cells designated for mining (see sim.command/sim.job :mine)
+      :roof-cells   #{}         ; cells the player forced a roof on (manual roof area; see sim.roof-plan)
+      :no-roof-cells #{}        ; cells the player forbids roofing / tears down (no-roof area; see sim.roof-plan)
+      :events       []
+      :log          log/empty-log
+      :rng-seed     seed
+      :storyteller  {:def :cassandra :last-joined 0 :fired {} :recent []}  ; what the event director remembers (see sim.storyteller)
+      :triggers     []           ; areas that set something off (see sim.trigger)
+      :active-incidents []       ; lingering incidents, {:def :since :until} (cold snap etc.)
+      :research     research/empty-state})))  ; what the colony knows and is learning (see sim.research)
 
 ;; ---------------------------------------------------------------------------
 ;; The atom. `defonce` is critical — it survives ns reloads, so we can

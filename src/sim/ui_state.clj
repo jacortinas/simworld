@@ -38,7 +38,7 @@
          :debug-rooms?    false
          :debug-roof?     false
          :debug-hitboxes? false
-         :mode            :select   ; :select | :zone-stockpile | :build | :build-door | :deconstruct
+         :mode            :select   ; :select, or the :id of the tool in hand (sim.tools)
          :drag            nil        ; in-progress placement rect {:start [tx ty] :current [tx ty]}
          :build-menu-open nil        ; expanded build-menu category id (nil = collapsed)
          :work-tab-open?  false       ; is the Work-priorities tab showing?
@@ -162,7 +162,7 @@
 ;; ---------------------------------------------------------------------------
 
 (defn mode
-  "Current interaction mode: :select (default), :zone-stockpile, :build, or :build-door."
+  "Current interaction mode: :select (default), or the :id of the tool in hand (sim.tools)."
   []
   (:mode @ui-state :select))
 

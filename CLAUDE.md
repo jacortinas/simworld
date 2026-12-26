@@ -240,7 +240,7 @@ where we differ and why.
   traits) and the stored `:mood`, which drifts toward it over hours. SITUATIONAL thoughts
   are code detectors over current state; MEMORIES are stored (`:thoughts [{:def :age}]`),
   aged on the rare band, dropped at `:duration`, and add up to `:stack-limit` with a
-  falloff. A new kind of skilled job needs an entry in `skilled-work` (loved work cheers).
+  falloff. A new kind of skilled job needs an entry at `:work/skilled` (loved work cheers).
   BREAKS (`sim.mental`): three lines at 1, 4/7 and 1/7 of `:mental-break-threshold` (0.35),
   each with a mean time to breaking; nobody breaks within 1000 ticks of going under a line,
   nor in bed, nor again within 7500 waking ticks. It lasts 16 to 24 hours, or until they
@@ -248,7 +248,7 @@ where we differ and why.
   ends in `:catharsis`. Fed, with beds: about none. Without: about one per
   colonist in two weeks.
   All of it shows in the tabbed **details pane** (`sim.ui.detail-pane` + the pure
-  `sim.detail`): Bio / Needs / Health / Gear / Social; Gear and Social are stubs.
+  `sim.detail`): Bio / Needs / Health / Gear, and what systems add; Gear is a stub.
 - **Roofs + indoors (the shelter layer).** A stored, saved `:roof-grid` (`nil`/`:thin`/
   `:thick`, mirroring the tile grid; see the decision below). Worldgen roofs rock by its
   height: open at the rim, then thin, then overhead mountain (`:thick`). AUTO-ROOF
@@ -307,7 +307,7 @@ where we differ and why.
   (`storytellers.edn`: one certain event on day 4.4, then seeded mean-time-between rolls
   every 600 ticks) and WHAT (seeded weights in `incidents.edn`; newcomers as often as the
   colony's size asks for, through `sim.curve`), then ENQUEUES `{:type :incident ...}`;
-  execution is `events/handle :incident` defmethods, so decision and effect are separately
+  what happens is plugged in at `:incident` under the same id, so decision and effect are separately
   testable. World state: `:storyteller` + `:active-incidents [{:def :since :until}]`.
   Incidents: `:wanderer-joins` (someone ASKS by letter: `welcome` / `turn-away`, or it
   lapses), `:resource-drop` (cargo pods worth 150 to 600 silver, in stacks, near one open
@@ -339,7 +339,7 @@ where we differ and why.
   grep-able: zero bespoke `(Color. ...)` in `src/sim/ui/` outside `panel.clj`.
   `sim.ui.layout` owns columns + reserved corner bands (colonist bar centers
   when it fits, clamps into the top band otherwise). New widgets: `sim.alerts`
-  (pure detector registry: downed/needs-tending/starving/no-doctor/mental-break/
+  (pure detectors at the point `:alert`: downed/needs-tending/starving/no-doctor/mental-break/
   low-food; starving reuses mood's `:starving` id, no-doctor consults
   pawn-priorities) behind a top-right alert stack; a mood-tinted colonist bar
   (portrait `draw-face!` seam reserved); a bottom-right environment cluster
@@ -407,13 +407,13 @@ where we differ and why.
   column (toggles above, alerts below). Pure core (headless-tested):
   `map-rect` (aspect-fit), `world->mini`/`mini->world` (the world-pixel <->
   panel bridge, no tile math), `tile-center-px` (the render Y-flip),
-  `clamp-rect` (viewport rectangle at the map edge). DOTS are a provider
-  registry (the alert-detector pattern): buildings slate, living pawns
-  white; a new layer (threats/wildlife/blueprints) is one entry. Click warps
+  `clamp-rect` (viewport rectangle at the map edge). DOTS are the
+  point `:minimap`: buildings slate, colonists
+  white, strangers pale blue; a new layer (threats/wildlife/blueprints) is one entry. Click warps
   the camera (`ui/center-camera!`); drag-to-pan deferred because
   touchDragged does not flow through `on-ui-click`.
 - **UI campaign Wave 4: the command frame (tab bar + icons).**
-  (a) `sim.ui.main-tabs`: a tab REGISTRY (`{:id :label :icon :open?
+  (a) `sim.ui.main-tabs`: the point `:main-tab` (`{:id :label :icon :open?
   :on-click}`) drawn ON the bottom HUD bar: Architect toggles the build menu
   (now a true flyout: its category row LIFTED just above the bar, drawn/
   clicked only while the tab is open), Work toggles the grid pane (its old
@@ -477,14 +477,33 @@ where we differ and why.
   nothing in `sim`, so the require graph loads defs before any construction
   (`sim.entity` → `sim.defs`). Entities carry a `:def` back-ref; construction
   fails fast on an unknown def-id (use-time lookups still degrade).
+- **Systems PLUG IN (`sim.plug`), the core never names one.** A new system is files of its
+  own: `src/sim/<name>.clj`, one content file (`defs/add-content!`), a test, and one line in
+  `sim.systems` (`sim.ui.systems` for what draws, `sim.art.systems` for pictures; the three
+  lists merge by union). Read the docstring of `sim.plug` before you start one: it has the
+  steps, the rules and the table of POINTS: `:state`, `:tick/normal|rare|long`, `:event`,
+  `:incident`, `:think/state|reflex|idle|view`, `:work/type|giver|skilled`, `:command`,
+  `:mood`, `:alert`, `:detail-tab`, `:main-tab`, `:architect`, `:tool`, `:image`, `:minimap`,
+  `:layer`. The core's own parts come in by the same door. Order is a NUMBER (the core's
+  are 10, 20, 30...), never the order of loading; an id belongs to the file that added it.
+  Where there is exactly one answer per kind of thing it is a multimethod instead:
+  `job/advance-delta`, `reservation/reserved-targets`, `trigger/act`. If a system needs
+  something the core cannot do, add a point to the core, not the system. `sim.plug-test`
+  plugs a pretend system into every point; keep it that way when you add one.
+  Still closed (one file for all): `research/deeds`, the bases in `sim.stats`, the ops of
+  `sim.tick-delta`.
+- **Sides and minds.** `:faction` on a pawn is its side, absent for ours; `:mind` decides
+  which states, reflexes and pastimes it has, absent for a colonist. Only a colonist works.
+  `entity/pawns` is EVERYBODY (who is hurt, who stands in the way), `entity/colonists` is ours
+  (work, mood, alerts, the bar, who may be ordered about). Ask for the one you mean.
+- **Events have any number of listeners** (point `:event`; the list of events is in
+  `sim.events`). One system tells another something this way and in no other.
 - **Scheduler, not a uniform tick.** `tick` = `advance-clock → schedule/run`.
-  Per-tick work is registered band systems (`schedule/register-system!`), not a
-  hand-written pipeline. New periodic work = a system on a band; new bucketed
-  entity kinds = a `:ticker-type`. `entity/add-entity`/`remove-entity` are the
+  Per-tick work is what is plugged in at `:tick/normal`, `:tick/rare` and `:tick/long`
+  (the core's in `sim.simulation`, with their order), not a hand-written pipeline. New
+  bucketed entity kinds = a `:ticker-type`. `entity/add-entity`/`remove-entity` are the
   index chokepoint (they call `schedule/register`/`unregister`), keep ALL
-  entity lifecycle flowing through them so the bucket index can't drift. The
-  registry is a `defonce` atom; `register-system!` replaces by name, so reloads
-  re-register idempotently.
+  entity lifecycle flowing through them so the bucket index can't drift.
 - **Kind-indexed entity queries (a second derived index).** Alongside the
   scheduler's bucket index, `(:kinds world)` is a per-kind SORTED-SET of ids
   (`{:pawn #{…} :item #{…} :tree #{…}}`). `entity/pawns|items|trees` read it, so a
@@ -501,14 +520,13 @@ where we differ and why.
   into the world with the eventual column-store (decide the id scheme once there).
 - **Job-as-data with multimethod dispatch.** `(defmulti job/advance ...)`,
   dispatch on `(:type job)`. New job types are pure `defmethod` adds,
-  zero touches elsewhere. Job types so far: `:go-to`, `:haul`, `:eat`.
-- **AI is a DATA think-tree, not a cond.** `sim.think` walks, first valid leaf wins:
-  `states` (downed, mental break: the first that holds decides ALONE, even when it has
-  nothing for them), `reflexes` (bleeding to death, on call for somebody who is, hungry,
-  tired), the pawn's work types by priority then column (patient, doctor, bed rest, basic, build,
+  zero touches elsewhere, with what it claims as a method of `reservation/reserved-targets`.
+- **AI is four plugged-in lists, not a cond.** `sim.think` walks, first valid leaf wins:
+  STATES (downed, mental break: the first that holds decides ALONE, even when it has
+  nothing for them), REFLEXES (bleeding to death, on call for somebody who is, hungry,
+  tired), for a colonist the work types by priority then column (patient, doctor, bed rest, basic, build,
   grow, mine, plants, haul, research; within build: roofs, clear, construct, deliver,
-  deconstruct), and a stroll near home. Nodes name predicates and job-givers by KEYWORD
-  (`preds`/`givers`), so the order is data and behavior is code. `deliberate` is pure
+  deconstruct), and a pastime (a stroll near home). `deliberate` is pure
   `(world,pawn) -> job-or-nil`; `sim.ai/redeliberate` routes the job through
   `sim.job/assign` (AUTO, so the reservation gate applies). A pawn without a job
   deliberates EVERY tick, so the next job starts in the tick the last one ended, unless
@@ -539,8 +557,8 @@ where we differ and why.
   :source :player` on the job (the `job/forced-by-player` override). Auto-
   assignment later will check these.
 - **Placement mode (reusable drag-rectangle).** `sim.ui-state/:mode`
-  (`:select` default | `:zone-stockpile` | `:build`) gates input, dispatched
-  through the `sim.tools` registry (one tool spec per mode, see Files to know);
+  (`:select` or the id of the tool in hand) gates input, dispatched
+  through `sim.tools`;
   `sim.input` no longer hand-branches each mode. In zoning mode a left-DRAG
   paints a rectangle (`Z` enters, `Esc`/right-click cancels), and SHIFT+left-DRAG
   ERASES cells (`zone/remove-cells`, dropping emptied zones; preview turns red).
@@ -625,15 +643,15 @@ where we differ and why.
   is plain, so it saves for free.
 - **Mental breaks are a true interrupt.** `sim.mental` owns WHEN (a rare-band roll while
   mood is under a line: flips `:mental-state`, drops what is carried, clears the job); the
-  `states` of the think-tree own WHAT (`in-mental-break?` gives strolls and nothing else).
+  state `:mental-break` of the think-tree owns WHAT (strolls and nothing else).
   The trigger runs BEFORE `advance-jobs`/`redeliberate`, so there is no idle gap. No new job
   type; clearing the job releases the reservation.
 - **The details pane is a tab registry over a row vocabulary.** `sim.detail` is the
   PURE content core: each tab is a `(world/pawn) -> [row ...]` producer over a tiny
   vocabulary (`:text`/`:header`/`:note`/`:bar`); `sim.ui.detail-pane` is the dumb GL
   interpreter (the `sim.inspect`/`inspect-panel` split, but selection-driven and it
-  CONSUMES clicks for tab switches). Tabs are DATA (`detail/tabs`), so a later phase
-  fills a stub (Health/Gear/Social) by swapping ONE `:rows` fn, the shell untouched.
+  CONSUMES clicks for tab switches). Tabs are the point
+  `:detail-tab`, the shell untouched.
 - **Roofs are STORED, not derived (the one exception to the pure-projection rule).**
   fog/regions/pathgrid/rooms are pure projections of the grid; the roof grid is NOT,
   because mining a rock cell leaves its roof overhead, so roof state diverges from terrain
@@ -821,19 +839,24 @@ old compiled loop body until `start!` respawns it.
 
 ## Files to know
 
+- `src/sim/plug.clj`: where systems plug in: `points` (the table), `add!`/`add-all!`,
+  `entries`, `entry`, `view` (a value derived from a point, worked out once).
+  `src/sim/systems.clj`, `src/sim/ui/systems.clj`, `src/sim/art/systems.clj`: the lists.
+- `src/sim/events.clj`: the queue, `handle` (every listener in turn), the list of events.
 - `src/sim/defs.clj`: the Def DB: `defonce` content registry loaded from
   `resources/defs/*.edn` at ns-load, spec-validated. Lookups `terrain`/
   `material`/`need`/`need-decay`/`thing`/`thought`/`trait`/`skill`/`backstory`/
-  `name-pool`/`ids`; `load!`/`load-sources!` (the mod seam). NOT in the world; NOT saved.
+  `name-pool`/`ids`; `load!`/`load-sources!` (the mod seam), `add-content!`/`add-category!` (what a system brings). NOT in the world; NOT saved.
 - `resources/defs/{terrain,materials,needs,things,thoughts,traits,skills,backstories,names}.edn`:
   game content (move-cost/passable?/opaque?/char; weight/char; per-need decay; per-type
   construction templates; memory-thought mood-offset+duration; trait stat/mood offsets +
   conflicts; skill labels; backstories; name pools). Edit + `(reload-defs!)` to retune.
 - `src/sim/world.clj`: the atom + initial-state shape (incl. the derived
   `:schedule` and `:kinds` indexes)
-- `src/sim/simulation.clj`: the pure tick function + band-system defs/registration
+- `src/sim/simulation.clj`: the pure tick function + the core's band systems, in their order,
+  and who grieves for whom (listeners of `:pawn-died`)
 - `src/sim/schedule.clj`: tick-band scheduler: bucket math, the derived bucket
-  index, the band→systems registry, `run`/`run*`, `reindex`
+  index, `run`/`run*`, `reindex`
 - `src/sim/clock.clj`: the simulation clock (fixed-timestep tick driver), which
   runs slow under overload rather than banking owed ticks;
   `start!`/`stop!` (liveness, one stop flag PER thread), `pause!`/`resume!`/`toggle-pause!` (sim-time)
@@ -885,8 +908,8 @@ old compiled loop body until `start!` respawns it.
   colonist's pane go: beside the Architect menu while that is open.
 - `src/sim/render/layers/zones.clj`: zone floor overlay + live drag preview (pure rect
   geometry + untested GL fill); composed just above terrain.
-- `src/sim/think.clj`: the DATA think-tree + pure walker (`deliberate`) +
-  pred/giver registries + `default-tree`. Idle behavior selection lives here.
+- `src/sim/think.clj`: the pure walker (`deliberate`), the core's states, reflexes, work types
+  and givers, and `work-types`/`default-priorities` for the Work tab.
   Givers take `(world pawn ctx)`: `ctx` (`think/context`) holds the O(pawns) views
   (claims, patients) built ONCE per tick by `simulation/redeliberate-idle-system`
   and advanced with `note-assigned`. A giver must never scan all pawns itself if
@@ -910,7 +933,7 @@ old compiled loop body until `start!` respawns it.
   levels), `fade`. NO entry = neutral 1.0. Job sites emit xp via `job/work-xp-delta`; a
   level-up logs `:skill/level-up`. `:haul` is ungoverned.
 - `src/sim/mood.clj`: `target` (pure) and `mood` (the stored one, else the target),
-  `drift` (one rare step between them), `situational` (code detectors),
+  `drift` (one rare step between them), `active-thoughts` (all that weighs on them now),
   `memory-thoughts`/`add-thought`/`age-thoughts`. Above defs/health/roof/skill.
 - `src/sim/mental.clj`: `mental-break-system`, `depths`/`break-line`/`break-risk` (the
   three lines, also read by the alerts), `should-break?`, `start-break`, `break-label`.
@@ -921,14 +944,14 @@ old compiled loop body until `start!` respawns it.
   impaired-only). Content: `bodies.edn` (flat coverage table) + `hediffs.edn`.
   Below sim.mood/sim.stats in the require graph (they read it, not vice versa).
 - `src/sim/storyteller.clj`: the event director: `due?`, `newcomer-chance`,
-  `pick-incident`, `storyteller-system`, the `events/handle :incident` executors,
+  `pick-incident`, `storyteller-system`, what the core's incidents do,
   `ask-to-join`/`welcome`/`turn-away` (the letter of somebody who waits for a yes, at the
   map's edge or `:at` a cell, maybe `:hurt?`), `active?` (is an incident lingering).
 - `src/sim/trigger.clj`: `trigger-system`, `act` (the actions), and the rectangle helpers
   `cells`/`grow`/`inside?`/`middle` that places share.
 - `src/sim/places.clj`: PURE: `settle` (worldgen's pass), `put-ruin`, `put-vault`.
 - `src/sim/finds.clj`: what containers hold (`roll-goods`, `roll-sleepers`) and the
-  `events/handle :opened` consumer. `src/sim/cargo.clj`: `roll`, goods for so much silver.
+  listener of `:opened`. `src/sim/cargo.clj`: `roll`, goods for so much silver.
 - `src/sim/curve.clj`: `at`, a value on a line through `[from to]` points; for content curves.
 - `src/sim/letters.clj`: the letter feed: stored event notifications
   (`:letters`, saved), `post` (the one writer) / `dismiss` / `by-id` / `halts?` +
@@ -938,24 +961,22 @@ old compiled loop body until `start!` respawns it.
   item tallies by :def, :category from the thing def) + `rows-model` (flatten
   vs the collapsed set). `sim.ui.resource-readout` is its GL edge.
 - `src/sim/detail.clj`: PURE details-pane content: per-tab `(world pawn) -> [row]`
-  producers over the `:text`/`:header`/`:note`/`:bar` row vocabulary, plus the `tabs`
-  registry (Bio/Needs live, Health/Gear/Social stubs). Headless-tested.
+  producers over the `:text`/`:header`/`:note`/`:bar` row vocabulary. Headless-tested.
 - `src/sim/command.clj`: player commands; the one bridge between the world
   and ui-state atoms. left-click = cycle-select; right-click = move order
-  (pawns only); `can-build-wall?`/`build-wall!`/`deconstruct-wall!` (build mode)
+  (ours only: the point `:command`, `:open` first and `:go` last); `can-place?`, `build!`,
+  `build-line!`, `build-span!`
 - `src/sim/input.clj`: InputAdapter proxy (mouse/keys → commands + pause +
   backtick→debug + `F1`..`F5`→region/pathgrid/rooms/roof/hitbox overlays (also a
   top-right toggle-button row, `sim.ui.overlay-toggles`) + mouse-move→hover).
   Placement modes are NOT hand-branched here anymore: a `tool-keys` map enters a
   mode and the left-press/drag/commit/cancel all dispatch through the `sim.tools`
-  registry. Add a tool = a `tools/by-mode` entry + one `tool-keys` line; the proxy
-  is untouched.
-- `src/sim/tools.clj`: the interaction-tool (RimWorld Designator) registry.
-  `by-mode` maps a ui-state `:mode` to a tool spec: `:drag?` true (a rectangle
-  gesture, `:on-commit [start current erase?]`) or false (a click gesture,
-  `:on-click [tx ty shift?]`), the handlers calling `sim.command` verbs. Placement
-  behavior is DATA, so a new verb (mine/chop/floor) is a registry entry, not edits
-  across sim.input. `:select` is the default fall-through, not a tool.
+  registry; the proxy is untouched by a new one.
+- `src/sim/tools.clj`: what the player can hold (RimWorld's Designators): the point `:tool`,
+  plus one tool `:build/<def>` for every thing def that says `:architect {:in :order :by}`, so a
+  new building gets its button from its def alone. `:drag?` true is a rectangle
+  gesture (`:on-commit [start current erase?]`), false a click
+  (`:on-click [tx ty shift?]`). `:select` is the default fall-through, not a tool.
 - `src/sim/ui_state.clj`: camera + `:selected` (any kind) + `:hover` + `:mode` +
   `:detail-tab` + `:debug?`/`:debug-regions?`/`:debug-pathgrid?` view-state (plain
   data); `selected`/`select!`, `hover`/`set-hover!`, `detail-tab`/`set-detail-tab!`,
@@ -970,7 +991,8 @@ old compiled loop body until `start!` respawns it.
   ends in "+N more".
   Reads `ui/selected` + `ui/detail-tab`; CONSUMES tab-switch clicks (unlike the
   hover panel). Content comes from the pure `sim.detail`.
-- `src/sim/render/gdx.clj`: libGDX window, layer compositor, HUD draw, input wiring
+- `src/sim/render/gdx.clj`: libGDX window, layer compositor, HUD draw, input wiring;
+  `src/sim/screens/play.clj` draws the layers in order and says where the point `:layer` comes in
 - `src/sim/render/sprites.clj`: every graphic image, cut into cells and packed into an
   atlas with repeated edges (no seams between joined walls); `draw-graphic!` is the
   one blit, taking a map of what the caller knows (`:seed :links :count :now-ms ...`)
@@ -1042,7 +1064,7 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/ground.clj`: PURE Phase A ground math: `jitter-color` (two-
   octave tint), `blend-edges` (grid-space compass; each renderer maps it to its
   own y-direction), `clutter-at` (seeded 0-2 decals/cell). Headless-tested.
-- `src/sim/ui/main_tabs.clj`: the bottom main-tab registry (Architect/Work/
+- `src/sim/ui/main_tabs.clj`: the tabs of the bottom bar (Architect/Work/
   Research/Menu) on the HUD bar; `sim.ui.build-menu` is its Architect flyout,
   `sim.ui.work-tab` its Work pane.
 - `src/sim/research.clj` + `research_checks.clj`: what the colony knows, ideas, deeds,

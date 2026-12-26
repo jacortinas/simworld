@@ -16,7 +16,7 @@
 (deftest layout-has-a-tab-per-registry-entry
   (let [rows (detail/rows nil pawn :needs)
         lay  (dp/layout rows :needs)]
-    (is (= (mapv :id detail/tabs) (mapv :id (:tabs lay))) "one tab button per tab")
+    (is (= (mapv :id (detail/tabs)) (mapv :id (:tabs lay))) "one tab button per tab")
     (is (= (count rows) (count (:rows lay)))               "one rect per content row")
     (testing "the active tab is flagged for highlight"
       (is (true? (:active? (first (filter #(= :needs (:id %)) (:tabs lay))))))
@@ -27,7 +27,7 @@
                 (let [lay (dp/layout (detail/rows nil pawn id) id)]
                   [(:pane lay) (map :rect (:tabs lay))]))]
     (is (< (count (detail/rows nil pawn :gear)) (count (detail/rows nil pawn :needs))))
-    (is (apply = (map (comp place :id) detail/tabs)))))
+    (is (apply = (map (comp place :id) (detail/tabs))))))
 
 (deftest a-whole-bio-fits
   (let [longest (apply max (for [seed (range 300)]

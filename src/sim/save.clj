@@ -8,13 +8,14 @@
    Caveat the architecture notes flag: Nippy makes serialization easy; it
    does NOT make schema migration easy. When we add or rename keys on
    :entities or :grid, old saves will load with the old shape and the new
-   code may not handle them. Migration logic is a TODO for when we have a
-   shape worth migrating."
+   code may not handle them. What a system is missing in an old save it gets fresh
+   (sim.systems/with-state); the rest is brought up to date by hand in `load!`."
   (:require
    [sim.entity     :as entity]
    [sim.research   :as research]
    [sim.roof       :as roof]
    [sim.schedule   :as schedule]
+   [sim.systems    :as systems]
    [taoensso.nippy :as nippy]))
 
 (set! *warn-on-reflection* true)
@@ -73,4 +74,7 @@
        roof/ensure-grid
        ;; old saves predate research and sleep
        (nil? (:research world))
-       before-research))))
+       before-research
+       ;; and it predates any system it has nothing of
+       true
+       systems/with-state))))

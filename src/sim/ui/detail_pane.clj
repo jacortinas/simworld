@@ -61,14 +61,14 @@
          x      (long x)
          y      (long y)
          top    (+ y pane-h)
-         ntabs  (count detail/tabs)
+         ntabs  (count (detail/tabs))
          tab-w  (long (quot (long pane-w) ntabs))]
      {:pane [x y pane-w pane-h]
       :tabs (map-indexed
              (fn [i t]
                {:id (:id t) :label (:label t) :active? (= (:id t) active-id)
                 :rect [(+ x (* i tab-w)) (- top tab-h) tab-w tab-h]})
-             detail/tabs)
+             (detail/tabs))
       :rows (map-indexed
              (fn [i r]
                {:row r :rect [(+ x ipad)

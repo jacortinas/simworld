@@ -9,8 +9,8 @@
 ;;   :lasts          [shortest longest] of a LINGERING incident, tracked in the world's
 ;;                   :active-incidents; :end-letter tells that it is over
 ;; Times are in ticks, 30000 a day.
-;; The EXECUTORS are code (sim.storyteller's events/handle :incident), matched
-;; by id, the same content-points-at-code seam as the think-tree registries.
+;; What happens is code, plugged in at the point :incident under the same id (sim.plug); an
+;; incident with nothing behind it never comes.
 ;; Pure content: edit + (reload-defs!).
 {:wanderer-joins {:label "A wanderer joins" :weight 0.4 :newcomer? true
                   :answer-within 30000}

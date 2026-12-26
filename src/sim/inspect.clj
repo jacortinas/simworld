@@ -117,6 +117,7 @@
         ab  (some-> (defs/backstory (get-in ent [:backstory :adulthood])) :title)
         trs (->> (:traits ent) (keep #(:label (defs/trait %))) sort (str/join ", "))]
     (cond-> []
+      (not (entity/ours? ent)) (conj (str "  " (:label (defs/entry :faction (entity/faction ent)) "Stranger")))
       (and g age) (conj (str "  " g ", " age))
       (or cb ab)  (conj (str "  " (str/join " / " (remove nil? [cb ab]))))
       (seq trs)   (conj (str "  " trs)))))

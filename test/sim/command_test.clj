@@ -126,7 +126,7 @@
 
 (deftest right-click-steps-back-to-the-default-view
   (setup! [{:id 1 :kind :tree :pos [3 3]}])
-  (swap! ui/ui-state assoc :mode :build :drag {:start [0 0] :current [1 1]}
+  (swap! ui/ui-state assoc :mode :build/wall :drag {:start [0 0] :current [1 1]}
          :selected 1 :build-menu-open :structure :architect-open? true)
   (let [view  #(select-keys @ui/ui-state [:mode :drag :selected :build-menu-open :architect-open?])
         after (fn [] (command/right-click! 4 4) (view))]
@@ -176,11 +176,11 @@
   (world/reset-world!)
   (let [built #(mapv :def (entity/buildings @world/world))]
     (command/build-wall! 3 3)
-    (command/build-wall-line! [2 2] [5 2])
+    (command/build-line! :wall [2 2] [5 2])
     (command/build! :bed 7 7)
     (is (= [] (built)) "neither stone walls nor beds")
     (is (not (command/can-place? @world/world :wall [3 3])))
-    (command/build-wood-wall-line! [2 2] [2 2])
+    (command/build-line! :wood-wall [2 2] [2 2])
     (command/build! :research-bench 5 5)
     (is (= [:wood-wall :research-bench] (built)) "known from the start")
     (learn! :stonework)
@@ -233,11 +233,11 @@
     ((:on-click (tools/tool :deconstruct)) 3 3 true)
     (is (= [nil] (map :deconstruct? (entity/buildings @world/world))) "a shift-click takes the mark off")))
 
-(deftest door-span-clamps-a-drag-to-a-line
-  (is (= [[2 5] [3 1]] (command/door-span [2 5] [4 5])) "horizontal drag -> n-wide line")
-  (is (= [[2 5] [1 3]] (command/door-span [2 5] [2 7])) "vertical drag -> n-tall line")
-  (is (= [[2 5] [1 1]] (command/door-span [2 5] [2 5])) "a click -> 1x1")
-  (is (= [[1 5] [3 1]] (command/door-span [3 5] [1 5])) "origin is the min corner"))
+(deftest line-span-clamps-a-drag-to-a-line
+  (is (= [[2 5] [3 1]] (command/line-span [2 5] [4 5])) "horizontal drag -> n-wide line")
+  (is (= [[2 5] [1 3]] (command/line-span [2 5] [2 7])) "vertical drag -> n-tall line")
+  (is (= [[2 5] [1 1]] (command/line-span [2 5] [2 5])) "a click -> 1x1")
+  (is (= [[1 5] [3 1]] (command/line-span [3 5] [1 5])) "origin is the min corner"))
 
 (deftest can-build-checks-the-whole-footprint
   (let [w {:grid (tile/set-tile (tile/make-grid 5 5) 3 1 :wall)
@@ -245,9 +245,9 @@
     (is (command/can-build? w [1 1] [2 1]) "a clear 2-wide span is buildable")
     (is (not (command/can-build? w [2 1] [2 1])) "a span hitting the wall at [3 1] is not")))
 
-(deftest build-door-span-places-one-sized-door
+(deftest build-span-places-one-sized-door
   (world/reset-world!)
-  (command/build-door-span! [3 3] [5 3])                 ; 3-wide horizontal gate
+  (command/build-span! :door [3 3] [5 3])                 ; 3-wide horizontal gate
   (let [doors (entity/buildings @world/world)
         d     (first doors)]
     (is (= 1 (count doors)) "one door entity spans the whole gate")
@@ -272,11 +272,11 @@
   (command/deconstruct-building! 3 3)
   (is (zero? (count (entity/buildings @world/world))) "door designation removed"))
 
-(deftest build-wall-line-places-one-blueprint-per-cell
+(deftest build-line-places-one-blueprint-per-cell
   (testing "dragging walls paints a line of independent 1x1 wall blueprints"
     (world/reset-world!)
     (learn! :stonework)
-    (command/build-wall-line! [2 2] [5 2])                 ; a 4-wide horizontal line
+    (command/build-line! :wall [2 2] [5 2])                 ; a 4-wide horizontal line
     (let [bps (entity/blueprints @world/world)]
       (is (= 4 (count bps)) "one blueprint per cell of the line")
       (is (every? #(= :wall (:def %)) bps))
@@ -284,12 +284,12 @@
       (is (every? #(= [1 1] (:size % [1 1])) bps) "each is 1x1, not one sized entity")
       (is (= #{[2 2] [3 2] [4 2] [5 2]} (set (map :pos bps))) "covers the dragged line"))))
 
-(deftest build-wall-line-skips-unbuildable-cells
+(deftest build-line-skips-unbuildable-cells
   (testing "a drag fills the buildable cells and silently skips the rest"
     (world/reset-world!)
     (learn! :stonework)
     (swap! world/world entity/add-entity (entity/make-pawn "blocker" [3 2]))  ; occupies [3 2]
-    (command/build-wall-line! [2 2] [5 2])
+    (command/build-line! :wall [2 2] [5 2])
     (is (= #{[2 2] [4 2] [5 2]} (set (map :pos (entity/blueprints @world/world))))
         "the occupied cell is skipped; the rest are placed")))
 
@@ -297,7 +297,7 @@
   (testing "the wood-wall tool paints wood-wall blueprints whose bill is WOOD,
             the sink that closes the chop loop"
     (world/reset-world!)
-    (command/build-wood-wall-line! [2 2] [4 2])
+    (command/build-line! :wood-wall [2 2] [4 2])
     (let [bps (entity/blueprints @world/world)]
       (is (= 3 (count bps)) "one blueprint per cell")
       (is (every? #(= :wood-wall (:def %)) bps))
@@ -445,7 +445,7 @@
       (is (= 9 (count (:cells (field)))))
       (command/build-wall! 4 4)
       (is (= 8 (count (:cells (field)))))
-      (command/build-wall-line! [3 2] [3 4])
+      (command/build-line! :wall [3 2] [3 4])
       (is (= [3 2] (map (comp count :cells) (zone/zones @world/world :growing))) "and may cut it in two")
       (command/erase-zone! :growing [4 2] [4 4]))
     (testing "painting away from the selected zone starts another, even beside a third"

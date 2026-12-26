@@ -10,15 +10,15 @@
      {:type :bad-bar ...}              the same, for something one wants little of
 
    So the GL pane stays a dumb interpreter and the CONTENT is headless-tested, the
-   same split as sim.inspect / sim.ui.inspect-panel. Tabs are DATA (`tabs`): a later
-   phase fills a stub (Health/Gear/Social) by swapping that tab's :rows fn, with no
-   change to the shell. Depends only on sim.defs + sim.mood (pure)."
+   same split as sim.inspect / sim.ui.inspect-panel. Tabs are plugged in at the point
+   :detail-tab, so a system brings its own and the shell stays as it is."
   (:require
    [clojure.string :as str]
    [sim.defs   :as defs]
    [sim.health :as health]
    [sim.mental :as mental]
-   [sim.mood   :as mood]))
+   [sim.mood   :as mood]
+   [sim.plug   :as plug]))
 
 (set! *warn-on-reflection* true)
 
@@ -143,29 +143,26 @@
       (when (seq (:health pawn))
         (cons (header "Injuries") (map #(note (hediff-line %)) (:health pawn))))))))
 
-;; --- Stub tabs (Phases 3/4 replace these :rows fns) ------------------------
+;; --- the tabs -------------------------------------------------------------
 
-(defn gear-rows   [_world _pawn] [(note "Unarmed, no apparel")])
-(defn social-rows [_world _pawn] [(note "No relationships")])
+(defn gear-rows
+  "Nothing yet: there is no gear."
+  [_world _pawn]
+  [(note "Unarmed, no apparel")])
 
-;; --- Tab registry (DATA) --------------------------------------------------
-
-(def tabs
-  "Ordered detail tabs. Each {:id :label :rows (world pawn)->rows}. Adding/filling a
-   tab is a data edit; the GL pane never changes."
+(plug/add-all! :detail-tab
   [{:id :bio    :label "Bio"    :rows bio-rows}
    {:id :needs  :label "Needs"  :rows needs-rows}
    {:id :health :label "Health" :rows health-rows}
-   {:id :gear   :label "Gear"   :rows gear-rows}
-   {:id :social :label "Social" :rows social-rows}])
+   {:id :gear   :label "Gear"   :rows gear-rows}])
 
-(defn tab
-  "The tab spec for `id`, or nil."
-  [id]
-  (first (filter #(= id (:id %)) tabs)))
+(defn tabs
+  "The tabs, left to right, each {:id :label :rows (world pawn)->rows}."
+  []
+  (plug/entries :detail-tab))
 
 (defn rows
   "Rows for tab `tab-id` over (world, pawn). An unknown/absent id falls back to the
    first tab (reload-safe), so the pane always has content."
   [world pawn tab-id]
-  ((:rows (or (tab tab-id) (first tabs))) world pawn))
+  ((:rows (or (plug/entry :detail-tab tab-id) (first (tabs)))) world pawn))

@@ -117,6 +117,10 @@
 (s/def ::label        string?)
 ;; --- buildings that DO something. Any building with the key plays the part, so a new
 ;; bed or bench is a data edit.
+(s/def ::in        keyword?)                                           ; the category of the Architect menu
+(s/def ::order     number?)                                            ; its place there
+(s/def ::by        #{:line :span})                                     ; dragging builds one on every cell, or one along all of them
+(s/def ::architect (s/keys :req-un [::in ::order] :opt-un [::by]))     ; the player can build it; the icon is :icon/<its id>
 (s/def ::from-start?   boolean?)                                       ; buildable with no research (sim.research)
 (s/def ::found-only?   boolean?)                                       ; nobody can build it: it was here before (sim.places)
 (s/def ::open-work     (s/and int? pos?))                              ; a container: ticks to open it
@@ -132,7 +136,7 @@
 (s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity]))
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
-                             :opt-un [::label ::from-start? ::found-only? ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
+                             :opt-un [::label ::architect ::from-start? ::found-only? ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
                                       ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
                                       ::holds-roof? ::blocks-roof? ::blocks-sowing?
                                       ::sow-work ::sow-min-skill ::frost-kills
@@ -327,6 +331,9 @@
 (s/def ::research-entry
   (s/keys :req-un [::label ::tier ::points ::unlocks] :opt-un [::requires ::idea ::how]))
 
+;; --- the sides people are on (entity/faction). The colony itself needs no def.
+(s/def ::faction-entry (s/keys :req-un [::label]))
+
 ;; --- single tuning numbers that belong to no one thing ---
 (s/def ::value      number?)
 (s/def ::rule-entry (s/keys :req-un [::value]))
@@ -353,7 +360,8 @@
    :look      ::look-entry
    :research  ::research-entry
    :tier      ::tier-entry
-   :rule      ::rule-entry})
+   :rule      ::rule-entry
+   :faction   ::faction-entry})
 
 ;; ---------------------------------------------------------------------------
 ;; Default content sources. Category -> ordered resource paths; later files win
@@ -398,6 +406,10 @@
 ;; Loading + validation
 ;; ---------------------------------------------------------------------------
 
+(defonce ^:private added
+  ;; what systems brought along: {:paths #{resource-path} :specs {category spec}}
+  (atom {:paths (sorted-set) :specs {}}))
+
 (defn- read-resource
   "Read a single EDN map from a classpath resource. Throws if missing."
   [resource-path]
@@ -410,7 +422,9 @@
   "Validate every entry in `m` against its category spec. Returns `m` on
    success; throws ex-info (with the spec's explain-str) on the first bad entry."
   [category m]
-  (let [spec (entry-spec category)]
+  (let [spec (or (entry-spec category)
+                 (get-in @added [:specs category])
+                 (throw (ex-info (str "There is no category " category " of defs") {:category category})))]
     (doseq [[k entry] m]
       (when-not (s/valid? spec entry)
         (throw (ex-info (str "Invalid " category " def " k ": " (s/explain-str spec entry))
@@ -429,15 +443,50 @@
                               (validate-category! category (apply merge maps))))
                      {} sources)))
 
+(defn- read-all [path-map]
+  (update-vals path-map #(mapv read-resource %)))
+
+(defn- with-content
+  "`sources` with those in the content file at `path` added."
+  [sources path]
+  (reduce-kv (fn [m category entries]
+               (when-let [taken (some (fn [had] (some #(when (contains? had %) %) (keys entries))) (m category))]
+                 (throw (ex-info (str path " has a " category " " taken ", but there is one already")
+                                 {:path path :category category :id taken})))
+               (update m category (fnil conj []) entries))
+             sources
+             (read-resource path)))
+
 (defn load!
   "Reset the registry from EDN resources. No-arg loads the bundled defs; the
    1-arg form takes a category -> resource-paths map (e.g. to add mod files).
-   Returns the new registry."
-  ([] (load! default-sources))
-  ([path-map]
-   (load-sources! (reduce-kv (fn [m category paths]
-                               (assoc m category (map read-resource paths)))
-                             {} path-map))))
+   With no argument also what systems brought (add-content!). Returns the new registry."
+  ([] (load-sources! (reduce with-content (read-all default-sources) (:paths @added))))
+  ([path-map] (load-sources! (read-all path-map))))
+
+(defn add-content!
+  "Load the content of a system as well, now and at every load!: the resource at `path` is a
+   map {category {id entry}}. An id that somebody else has already is an error."
+  [path]
+  (let [before @added]
+    (swap! added update :paths conj path)
+    (try (load!)
+         (catch Exception e (reset! added before) (throw e))))
+  nil)
+
+(defn remove-content!
+  "Undo add-content!: for the REPL and for tests."
+  [path]
+  (swap! added update :paths disj path)
+  (load!)
+  nil)
+
+(defn add-category!
+  "Let there be defs of `category`, each of which must satisfy `spec`. For a system with a
+   kind of content that nobody had before; read it with `entry` and `all`."
+  [category spec]
+  (swap! added assoc-in [:specs category] spec)
+  nil)
 
 ;; ---------------------------------------------------------------------------
 ;; Lookups — use-time reads. Graceful fallback so a dangling reference degrades
@@ -448,6 +497,11 @@
   "The set of def ids (keys) registered under `category`; empty set if unknown."
   [category]
   (set (keys (get @db category))))
+
+(defn entry
+  "Def `k` of `category`, or nil."
+  [category k]
+  (get-in @db [category k]))
 
 (defn terrain
   "Terrain def for `k`; unknown keys fall back to the :grass entry."

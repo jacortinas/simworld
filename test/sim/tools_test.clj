@@ -12,29 +12,21 @@
     (is (nil? (tools/tool :select)))
     (is (nil? (tools/tool nil)))))
 
-(deftest build-is-a-drag-tool
-  (let [t (tools/tool :build)]
-    (is (some? t))
-    (is (true? (:drag? t))    "walls drag to paint a line (a click = a 1-cell drag)")
-    (is (fn? (:on-commit t))  "a drag tool exposes :on-commit")))
+(deftest a-building-says-itself-how-it-is-placed
+  (doseq [[mode drag? def-id] [[:build/wall true :wall]             ; a line of them
+                               [:build/door true :door]             ; one along the whole line
+                               [:build/campfire false :campfire]    ; one to a click
+                               [:build/bed false :bed]]
+          :let [t (tools/tool mode)]]
+    (is (= def-id (:builds t)))
+    (is (= drag? (:drag? t)) (str mode)))
+  (is (nil? (tools/tool :build/crate)) "nobody can build what was found")
+  (is (nil? (tools/tool :build/nonsense))))
 
 (deftest deconstruct-is-a-click-tool
   (let [t (tools/tool :deconstruct)]
     (is (some? t))
     (is (false? (:drag? t))   "deconstruct removes one building per click")
-    (is (fn? (:on-click t))   "a click tool exposes :on-click")))
-
-(deftest build-door-is-a-drag-tool
-  (let [t (tools/tool :build-door)]
-    (is (some? t))
-    (is (true? (:drag? t))    "doors drag to span a gate (a click = a 1-cell drag)")
-    (is (fn? (:on-commit t))  "a drag tool exposes :on-commit")))
-
-(deftest single-buildings-are-click-tools
-  (doseq [mode [:build-campfire :build-research-bench :build-bed]
-          :let [t (tools/tool mode)]]
-    (is (some? t))
-    (is (false? (:drag? t))   "no line or span to drag")
     (is (fn? (:on-click t))   "a click tool exposes :on-click")))
 
 (deftest zone-is-a-drag-tool
@@ -45,7 +37,7 @@
 
 (deftest every-tool-is-well-formed
   (testing "each registered tool is exactly one of click (:on-click) or drag (:on-commit)"
-    (doseq [[mode t] tools/by-mode]
+    (doseq [{mode :id :as t} (tools/tools)]
       (if (:drag? t)
         (is (fn? (:on-commit t)) (str mode " is a drag tool, needs :on-commit"))
         (is (fn? (:on-click t))  (str mode " is a click tool, needs :on-click"))))))

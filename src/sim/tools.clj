@@ -1,151 +1,97 @@
 (ns sim.tools
-  "Interaction tools (RimWorld's Designators): each placement MODE is a self-
-   contained value, so adding a verb (mine, chop, build a floor) is a new entry
-   here, not edits scattered across sim.input's five event handlers.
+  "What the player can hold (RimWorld's Designators). A tool is an entry at the point :tool:
+     :id          the ui-state :mode while it is in hand
+     :in          its category of the Architect menu; :order places it there
+     :label :icon what the button says and shows
+     :drag? false a CLICK gesture: left-click fires (:on-click tool) [tx ty shift?]
+     :drag? true  a RECTANGLE gesture: left-DRAG paints a preview rect, and
+                  (:on-commit tool) [start current erase?] fires on release
+     :locked-by   if it waits for research: world -> the node, or nil
+     :banner      what to say over the bar while it is in hand
+   Either way the handlers call commands (sim.command, or a system's own) and no other file
+   has to know the tool: sim.input dispatches the gestures through here, and
+   sim.ui.build-menu makes the buttons.
 
-   A tool is a map keyed by its ui-state :mode. The :drag? flag picks the gesture:
-     :drag? false  a CLICK gesture: left-click fires (:on-click tool) [tx ty shift?]
-     :drag? true   a RECTANGLE gesture: left-DRAG paints a preview rect, and
-                   (:on-commit tool) [start current erase?] fires on release.
-   A tool that places a building names its def under :builds, for the build cursor.
-   Either way the tool's handlers call sim.command verbs (the world-mutating
-   bridge). sim.input owns the raw libGDX events plus the key->mode bindings, and
-   dispatches the left-press / drag / commit / cancel through this registry.
+   A BUILDING needs no entry. A thing def with :architect {:in :order :by} has a tool, :id
+   :build/<def>, that builds it: one to a click, or with :by one on every cell of the
+   dragged line (:line, walls), or one along all of it (:span, doors). Its icon is
+   :icon/<def>. Its tool says :builds, for the build cursor.
 
    :select (the default selection + order mode) is intentionally NOT a tool: it is
-   the base behavior sim.input falls through to when no tool owns the current mode.
-   Cursor/preview rendering still lives in the render layers (build-cursor, zones),
-   which read ui-state directly; folding the cursor into the tool spec is a natural
-   later extension."
+   the base behavior sim.input falls through to when no tool owns the current mode."
   (:require
-   [sim.command :as command]))
+   [sim.command :as command]
+   [sim.defs    :as defs]
+   [sim.farming :as farming]
+   [sim.plug    :as plug]))
 
 (set! *warn-on-reflection* true)
 
-(defn- place-one
-  "A CLICK tool that designates one `def-id` per click. :builds lets the build cursor
-   preview its whole footprint."
-  [def-id]
-  {:drag?    false
-   :builds   def-id
-   :on-click (fn [tx ty _shift?] (command/build! def-id tx ty))})
+(defn- marquee
+  "The gesture of a tool that marks what is in the dragged rectangle, by (mark start current),
+   and with SHIFT takes the marks off again."
+  [mark unmark]
+  {:drag?     true
+   :on-commit (fn [start current erase?] ((if erase? unmark mark) start current))})
 
-(def by-mode
-  "ui-state :mode -> tool spec. Add a placement verb by adding ONE entry here
-   plus a key->mode binding in sim.input/tool-keys."
-  {;; Walls DRAG to paint a line (a click = a 1-cell drag = one wall); each cell is
-   ;; its own 1x1 wall blueprint, placed where buildable. SHIFT+drag erases.
-   :build
-   {:drag?     true
-    :builds    :wall
-    :on-commit (fn [start current erase?]
-                 (if erase?
-                   (command/deconstruct-span! start current)
-                   (command/build-wall-line! start current)))}
+(plug/add-all! :tool
+  [(merge {:id :zone-stockpile :in :zone :label "Stockpile" :icon :icon/stockpile :banner "STOCKPILE"}
+          (marquee command/commit-stockpile! (partial command/erase-zone! :stockpile)))
+   ;; What grows there is chosen in the zone's pane.
+   (merge {:id :zone-growing :in :zone :label "Growing" :icon :icon/grow-zone :banner "GROWING ZONE"
+           :locked-by farming/locked-by}
+          (marquee command/commit-growing! (partial command/erase-zone! :growing)))
+   ;; Cells to roof beyond the rooms, which are roofed by themselves; and cells to leave open.
+   (merge {:id :roof-area :in :zone :label "Roof Area" :icon :icon/roof-area}
+          (marquee command/designate-roof! command/cancel-roof!))
+   (merge {:id :no-roof-area :in :zone :label "No Roof" :icon :icon/no-roof}
+          (marquee command/designate-no-roof! command/cancel-no-roof!))
 
-   ;; Wood walls DRAG to paint a line, exactly like the stone-wall tool but a wood
-   ;; bill (:cost {:wood 5}); each cell is its own 1x1 blueprint. SHIFT+drag erases.
-   :build-wood-wall
-   {:drag?     true
-    :builds    :wood-wall
-    :on-commit (fn [start current erase?]
-                 (if erase?
-                   (command/deconstruct-span! start current)
-                   (command/build-wood-wall-line! start current)))}
-
-   ;; Doors DRAG to span a gate (a click = a 1-cell drag = a 1x1 door); the drag's
-   ;; length becomes the door's footprint (ONE sized entity). SHIFT+drag erases.
-   :build-door
-   {:drag?     true
-    :builds    :door
-    :on-commit (fn [start current erase?]
-                 (if erase?
-                   (command/deconstruct-span! start current)
-                   (command/build-door-span! start current)))}
-
-   ;; No line or span to drag: one blueprint per click.
-   :build-campfire       (place-one :campfire)
-   :build-research-bench (place-one :research-bench)
-   :build-bed            (place-one :bed)
-
-   ;; Chop DRAGs a marquee over trees to designate them for felling. SHIFT+drag
-   ;; cancels the designation. A pawn with Chop work then fells the marked trees.
-   :chop
-   {:drag?     true
-    :on-commit (fn [start current erase?]
-                 (if erase?
-                   (command/cancel-chop! start current)
-                   (command/designate-chop! start current)))}
-
-   ;; Harvest is the same over ripe bushes, which are picked and left standing.
-   :harvest
-   {:drag?     true
-    :on-commit (fn [start current erase?]
-                 (if erase?
-                   (command/cancel-harvest! start current)
-                   (command/designate-harvest! start current)))}
-
-   ;; Open is the same over crates and caskets that nobody has opened yet.
-   :open
-   {:drag?     true
-    :on-commit (fn [start current erase?]
-                 (if erase?
-                   (command/cancel-open! start current)
-                   (command/designate-open! start current)))}
-
-   ;; Mine DRAGs a marquee over rock to designate cells for mining. SHIFT+drag
-   ;; cancels. A pawn with Mine work then digs the marked rock into floor + stone.
-   :mine
-   {:drag?     true
-    :on-commit (fn [start current erase?]
-                 (if erase?
-                   (command/cancel-mine! start current)
-                   (command/designate-mine! start current)))}
-
-   :zone-stockpile
-   {:drag?     true
-    :on-commit (fn [start current erase?]
-                 (if erase?
-                   (command/erase-zone! :stockpile start current)
-                   (command/commit-stockpile! start current)))}
-
-   ;; The same for the fields (sim.farming). What grows there is chosen in the zone's pane.
-   :zone-growing
-   {:drag?     true
-    :on-commit (fn [start current erase?]
-                 (if erase?
-                   (command/erase-zone! :growing start current)
-                   (command/commit-growing! start current)))}
-
-   ;; Roof area DRAGs a marquee to force a roof over passable cells (beyond the
-   ;; auto-roof of enclosed rooms). SHIFT+drag clears it. A Build pawn roofs them.
-   :roof-area
-   {:drag?     true
-    :on-commit (fn [start current erase?]
-                 (if erase?
-                   (command/cancel-roof! start current)
-                   (command/designate-roof! start current)))}
-
-   ;; No-roof area DRAGs a marquee to FORBID roofing (and tear down existing thin
-   ;; roof). SHIFT+drag clears it. RimWorld's Remove-Roof zone.
-   :no-roof-area
-   {:drag?     true
-    :on-commit (fn [start current erase?]
-                 (if erase?
-                   (command/cancel-no-roof! start current)
-                   (command/designate-no-roof! start current)))}
-
-   ;; Orders/Deconstruct: a click marks the building there for a builder to take down (or
-   ;; cancels the blueprint, refunding material). SHIFT+click takes the mark off.
-   :deconstruct
-   {:drag?    false
+   (merge {:id :chop :in :orders :label "Chop" :icon :icon/chop}
+          (marquee command/designate-chop! command/cancel-chop!))
+   (merge {:id :harvest :in :orders :label "Harvest" :icon :icon/harvest}
+          (marquee command/designate-harvest! command/cancel-harvest!))
+   (merge {:id :mine :in :orders :label "Mine" :icon :icon/mine}
+          (marquee command/designate-mine! command/cancel-mine!))
+   (merge {:id :open :in :orders :label "Open" :icon :icon/open}
+          (marquee command/designate-open! command/cancel-open!))
+   ;; A click marks the building there for a builder to take down (or cancels the blueprint,
+   ;; refunding material). SHIFT+click takes the mark off.
+   {:id :deconstruct :in :orders :label "Deconstruct" :icon :icon/deconstruct
+    :drag?    false
     :on-click (fn [tx ty shift?]
                 (if shift?
                   (command/cancel-deconstruct! tx ty)
-                  (command/deconstruct-building! tx ty)))}})
+                  (command/deconstruct-building! tx ty)))}])
+
+(defn- building-tool
+  "The tool that builds `def-id`, or nil if the player cannot."
+  [def-id]
+  (when-let [{:keys [in order by]} (:architect (defs/thing def-id))]
+    {:id        (keyword "build" (name def-id))
+     :in        in
+     :order     order
+     :label     (defs/thing-label def-id)
+     :icon      (keyword "icon" (name def-id))
+     :builds    def-id
+     :by        by
+     :drag?     (some? by)
+     :on-click  (fn [tx ty _shift?] (command/build! def-id tx ty))
+     :on-commit (fn [start current erase?]
+                  (cond
+                    erase?       (command/deconstruct-span! start current)
+                    (= :span by) (command/build-span! def-id start current)
+                    :else        (command/build-line! def-id start current)))}))
 
 (defn tool
-  "The active tool spec for `mode`, or nil when `mode` is the default :select
-   (no placement tool owns it)."
+  "The tool for `mode`, or nil when `mode` is the default :select (no tool in hand)."
   [mode]
-  (get by-mode mode))
+  (or (plug/entry :tool mode)
+      (when (= "build" (some-> mode namespace))
+        (building-tool (keyword (name mode))))))
+
+(defn tools
+  "Every tool, in the order of the menu."
+  []
+  (sort-by (juxt :order :id)
+           (concat (plug/entries :tool) (keep building-tool (defs/ids :thing)))))

@@ -16,10 +16,10 @@
    [sim.cargo       :as cargo]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
-   [sim.events      :as events]
    [sim.health      :as health]
    [sim.letters     :as letters]
    [sim.pawngen     :as pawngen]
+   [sim.plug        :as plug]
    [sim.research    :as research]
    [sim.rng         :as rng]
    [sim.storyteller :as storyteller]))
@@ -138,10 +138,13 @@
                          :targets [(:id casket)]
                          :params  {:what (str/join "\n" told)}})))
 
-(defmethod events/handle :opened
+(defn- opened
+  "What happens when somebody has opened a container."
   [world {:keys [id pawn]}]
   (let [c (entity/entity world id)]
     (cond
       (not (entity/sealed? c)) world
       (:sleeper (:holds c))    (open-caskets world c)
       :else                    (open-crate world c pawn))))
+
+(plug/add! :event {:id :containers :on :opened :hear opened})

@@ -2,13 +2,21 @@
   "Event queue and processing pipeline.
 
    Events are plain maps with a :type key and arbitrary payload. They live in
-   (:events world) and are drained each tick. Processing is a transducer
-   pipeline so it composes cleanly and avoids intermediate allocation.
+   (:events world) and are drained each tick. Whoever cares about one listens for its
+   :type (point :event of sim.plug), as many as like, so systems need not know each other:
+
+     :pawn-died  {:pawn-id :name :at :faction :cause}    somebody died (sim.health)
+     :joined     {:pawn}                      somebody became a colonist (sim.storyteller)
+     :tended     {:pawn :patient}             a wound was dressed (sim.job)
+     :rescued    {:pawn :patient}             somebody was carried to a bed (sim.job)
+     :opened     {:id :pawn}                  a container was opened (sim.job)
+     :incident   {:incident}                  the storyteller's next beat
 
    Most gameplay should be expressible as 'tick reads world + events, produces
    new world + new events'."
   (:require
-   [sim.log :as log]))
+   [sim.log  :as log]
+   [sim.plug :as plug]))
 
 (set! *warn-on-reflection* true)
 
@@ -38,22 +46,17 @@
       [evs (assoc world :events [])]
       [[] world])))
 
-;; ---------------------------------------------------------------------------
-;; Default handler — multimethod so new event types are open for extension
-;; (drop a defmethod in any namespace).
-;; ---------------------------------------------------------------------------
-
-(defmulti handle
-  "Apply an event to the world. Default: log and ignore."
-  (fn [_world event] (:type event)))
-
-(defmethod handle :default
-  [world event]
-  (log/append world {:type :event/unhandled :event event}))
+(defn handle
+  "The world after everybody who listens for `event` (point :event) has heard it, in order.
+   One that nobody listens for changes nothing: whoever announces it need not know."
+  [world {:keys [type] :as event}]
+  (reduce (fn [w {:keys [on hear]}] (if (= on type) (hear w event) w))
+          world
+          (plug/entries :event)))
 
 (defn apply-events
-  "Fold a sequence of events into the world by dispatching each through
-   `handle`. Every applied event leaves a log entry."
+  "Fold a sequence of events into the world, each through `handle`. Every one leaves a log
+   entry."
   [world events]
   (reduce
    (fn [w event]

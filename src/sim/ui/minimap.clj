@@ -20,6 +20,7 @@
   (:require
    [sim.entity               :as entity]
    [sim.health               :as health]
+   [sim.plug                 :as plug]
    [sim.render.terrain-cache :as terrain-cache]
    [sim.ui-state             :as ui]
    [sim.ui.layout            :as layout]
@@ -88,16 +89,16 @@
     (when (and (< x1 x2) (< y1 y2))
       [x1 y1 (- x2 x1) (- y2 y1)])))
 
-;; --- dot providers (DATA) ---------------------------------------------------
+;; --- dots -------------------------------------------------------------------
 
-(def dot-providers
-  "Ordered dot layers, drawn first-to-last (later providers draw on top).
-   Each: {:id :color :px :tiles (world) -> [tile ...]}. Adding a layer
-   (threats, wildlife, blueprints) is one entry here."
+;; Later ones are drawn on top.
+(plug/add-all! :minimap
   [{:id :buildings :color panel/note :px 2
     :tiles (fn [world] (keep :pos (entity/buildings world)))}
-   {:id :pawns :color panel/label :px 3
-    :tiles (fn [world] (keep :pos (remove health/dead? (entity/pawns world))))}])
+   {:id :strangers :color panel/stranger :px 3
+    :tiles (fn [world] (keep :pos (remove entity/ours? (entity/pawns world))))}
+   {:id :colonists :color panel/label :px 3
+    :tiles (fn [world] (keep :pos (remove health/dead? (entity/colonists world))))}])
 
 ;; --- GL edge ---------------------------------------------------------------
 
@@ -126,7 +127,7 @@
       (panel/draw! batch pixel prect)
       (.draw batch region (float mx) (float my) (float mw) (float mh))
       ;; dots: each provider's tiles, through the same world->mini bridge
-      (doseq [{:keys [color px tiles]} dot-providers]
+      (doseq [{:keys [color px tiles]} (plug/entries :minimap)]
         (.setColor batch ^Color color)
         (doseq [tile (tiles world)]
           (let [[wx wy] (tile-center-px tile tile-size gh)

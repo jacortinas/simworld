@@ -24,9 +24,8 @@
 (deftest item-column-shows-the-open-category-only
   (is (= [] (bm/item-column-rects nil)) "collapsed -> no items")
   (let [items (bm/item-column-rects :structure)]
-    (is (= [:wall :wood-wall :door :campfire] (map :id items)))
-    (is (= [:build :build-wood-wall :build-door :build-campfire] (map :mode items))
-        "each item carries the mode it arms")
+    (is (= [:build/wall :build/wood-wall :build/door :build/campfire] (map :id items))
+        "each item has the id of the tool it arms")
     (testing "items stack upward above the category row"
       (let [ys (map (comp second :rect) items)]
         (is (apply < ys) "y strictly increases upward")
@@ -43,8 +42,7 @@
       (let [[sx sy] (click-center (first (bm/item-column-rects :structure)))
             spec    (bm/hit :structure vh sx sy)]
         (is (= :item (:kind spec)))
-        (is (= :wall (:id spec)))
-        (is (= :build (:mode spec)))))
+        (is (= :build/wall (:id spec)))))
     (testing "an item is NOT hittable unless its category is open"
       (let [[sx sy] (click-center (first (bm/item-column-rects :structure)))]
         (is (nil? (bm/hit nil vh sx sy)) "column not shown -> no hit there")))
@@ -55,13 +53,13 @@
 
 (deftest every-buildable-names-an-icon-and-a-tooltip
   (testing "icons are :graphic ids under :icon/*, so shipping art is a data edit"
-    (let [items (mapcat :items bm/categories)]
+    (let [items (mapcat :items (bm/categories))]
       (is (every? :icon items) "every buildable names an icon id")
       (is (every? #(= "icon" (namespace (:icon %))) items))
       (is (= (count items) (count (distinct (map :icon items)))) "no two share one")))
   (testing "the rect specs carry the tooltip the hover caption reads"
     (is (every? :tooltip (bm/category-row-rects)))
-    (is (= ["Stone Wall" "Wood Wall" "Door" "Campfire"]
+    (is (= ["Stone wall" "Wood wall" "Door" "Campfire"]
            (map :tooltip (bm/item-column-rects :structure))))
     (is (= (map :label (bm/item-column-rects :structure))
            (map :tooltip (bm/item-column-rects :structure)))
@@ -72,53 +70,52 @@
         item (first (bm/item-column-rects :structure))]
     (is (= :open   (bm/button-state cat :structure nil)) "the expanded category")
     (is (= :idle   (bm/button-state cat :zone nil))      "a closed category")
-    (is (= :active (bm/button-state item :structure :build)) "its mode is live")
+    (is (= :active (bm/button-state item :structure :build/wall)) "it is in hand")
     (is (= :idle   (bm/button-state item :structure :mine)) "a different mode is live")))
 
 (deftest growing-waits-for-planting-though-it-is-no-building
   (let [w     (world/initial-world {:width 8 :height 8})
-        field (fn [w] (first (filter #(= :growing-zone (:id %))
+        field (fn [w] (first (filter #(= :zone-growing (:id %))
                                      (bm/with-locks w (bm/item-column-rects :zone)))))]
     (is (:locked (field w)))
     (is (re-find #"Planting" (:tooltip (field w))))
     (is (not (:locked (field (assoc-in w [:research :done] #{:planting})))))
-    (is (not-any? :locked (remove #(= :growing-zone (:id %)) (bm/with-locks w (bm/item-column-rects :zone)))))))
+    (is (not-any? :locked (remove #(= :zone-growing (:id %)) (bm/with-locks w (bm/item-column-rects :zone)))))))
 
 (deftest a-pane-beside-the-open-menu-covers-none-of-it
   (let [[px py] (bm/pane-corner true)]
     (doseq [{[x y w h] :rect} (concat (bm/category-row-rects)
-                                      (mapcat #(bm/item-column-rects (:id %)) bm/categories))]
+                                      (mapcat #(bm/item-column-rects (:id %)) (bm/categories)))]
       (is (or (<= (+ x w) px) (<= (+ y h) py))))))
 
 (deftest a-locked-building-is-greyed-out-and-says-what-to-research
   (let [w     (world/initial-world {:width 8 :height 8})
         specs (fn [w cat] (into {} (map (juxt :id identity)) (bm/with-locks w (bm/item-column-rects cat))))
-        wall  (:wall (specs w :structure))]
+        wall  (:build/wall (specs w :structure))]
     (is (= :stonework (:locked wall)))
-    (is (= "Stone Wall: research Stonework first" (:tooltip wall)))
-    (is (= :disabled (bm/button-state wall :structure :build)) "even if its tool is armed")
-    (is (= #{:wall} (set (keep #(when (:locked %) (:id %)) (vals (specs w :structure))))))
-    (is (= #{:bed} (set (keep #(when (:locked %) (:id %)) (vals (specs w :furniture))))))
+    (is (= "Stone wall: research Stonework first" (:tooltip wall)))
+    (is (= :disabled (bm/button-state wall :structure :build/wall)) "even if its tool is armed")
+    (is (= #{:build/wall} (set (keep #(when (:locked %) (:id %)) (vals (specs w :structure))))))
+    (is (= #{:build/bed} (set (keep #(when (:locked %) (:id %)) (vals (specs w :furniture))))))
     (is (not-any? :locked (vals (specs w :orders))))
     (testing "and opens up once it is learned"
-      (let [wall (:wall (specs (research/finish w :stonework) :structure))]
-        (is (= "Stone Wall" (:tooltip wall)))
-        (is (= :active (bm/button-state wall :structure :build)))))))
+      (let [wall (:build/wall (specs (research/finish w :stonework) :structure))]
+        (is (= "Stone wall" (:tooltip wall)))
+        (is (= :active (bm/button-state wall :structure :build/wall)))))))
 
-(deftest every-building-is-on-the-menu-under-its-own-id
+(deftest every-building-is-on-the-menu
   (let [buildable (set (filter #(let [t (defs/thing %)] (and (= :building (:kind t)) (:cost t) (not (:found-only? t))))
                                (defs/ids :thing)))
-        on-menu   (set (map :id (mapcat :items bm/categories)))]
-    (is (empty? (set/difference buildable on-menu)))
-    (doseq [{:keys [id mode]} (mapcat :items bm/categories)]
-      (is (some? (tools/tool mode)) (str id " arms a real tool"))
-      (when (buildable id)
-        (is (= id (:builds (tools/tool mode))) "and the tool builds what the button says")))))
+        items     (mapcat :items (bm/categories))]
+    (is (= buildable (set (keep :builds items))))
+    (is (= (count (tools/tools)) (count items)) "and every tool is in a category that is there")
+    (doseq [{:keys [id]} items]
+      (is (some? (tools/tool id)) (str id " arms a real tool")))))
 
 (deftest the-hud-status-offset-still-tracks-the-category-row
   (testing "sim.ui.hud offsets its status text past this width; it stays derived,
             so a geometry change (icon squares, when the art lands) carries over"
-    (is (= (+ 8 (* (count bm/categories) (+ 92 4))) (bm/category-row-width)))
+    (is (= (+ 8 (* (count (bm/categories)) (+ 92 4))) (bm/category-row-width)))
     (let [[x _ w _] (:rect (last (bm/category-row-rects)))]
       (is (<= (+ (long x) (long w)) (bm/category-row-width))
           "the row never extends past the width the HUD is told about"))))

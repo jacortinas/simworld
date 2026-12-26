@@ -14,6 +14,7 @@
   (:require
    [sim.clock         :as clock]
    [sim.entity        :as entity]
+   [sim.tools         :as tools]
    [sim.ui-state      :as ui]
    [sim.ui.build-menu :as build-menu]
    [sim.ui.main-tabs  :as main-tabs]
@@ -87,7 +88,7 @@
     ;; visible (the only feedback besides the live drag preview). ASCII only.
     ;; Starts PAST the architect strip, which now occupies the above-bar band
     ;; on the left while the Architect tab is open (zoning is armed from it).
-    (when-let [zone ({:zone-stockpile "STOCKPILE" :zone-growing "GROWING ZONE"} (ui/mode))]
+    (when-let [banner (:banner (tools/tool (ui/mode)))]
       (.setColor font panel/label)
-      (.draw font batch (str zone "  -  drag to place, Shift to erase, right-click or Esc to stop")
+      (.draw font batch (str banner "  -  drag to place, Shift to erase, right-click or Esc to stop")
              (float (+ (build-menu/category-row-width) 12)) (float (+ bar-h 18))))))

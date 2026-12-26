@@ -3,7 +3,7 @@
 
    `tick` is a PURE function: (tick world) -> new-world. It advances the clock
    then runs the staggered scheduler (sim.schedule), which dispatches the
-   registered band systems. Most things do NOT run every tick — only :normal
+   band systems plugged in at :tick/normal, :tick/rare and :tick/long (sim.plug). Most things do NOT run every tick, only :normal
    systems do; :rare/:long work runs over the staggered bucket due this tick."
   (:require
    [sim.ai         :as ai]
@@ -12,7 +12,6 @@
    [sim.door       :as door]
    [sim.entity     :as entity]
    [sim.events     :as events]
-   [sim.finds]                       ; what is in a crate: registers its event
    [sim.flora      :as flora]
    [sim.health     :as health]
    [sim.job        :as job]
@@ -20,6 +19,7 @@
    [sim.log        :as log]
    [sim.mental     :as mental]
    [sim.mood       :as mood]
+   [sim.plug       :as plug]
    [sim.research   :as research]
    [sim.rest       :as rest]
    [sim.roof-collapse :as roof-collapse]
@@ -27,6 +27,7 @@
    [sim.skill      :as skill]
    [sim.storyteller :as storyteller]
    [sim.store      :as store]
+   [sim.systems]                     ; everything that plugs in from a file of its own
    [sim.think      :as think]
    [sim.tick-delta :as tick-delta]
    [sim.trigger    :as trigger]))
@@ -233,22 +234,32 @@
                   (let [dx (- (long x) (long ax)) dy (- (long y) (long ay))]
                     (<= (+ (* dx dx) (* dy dy)) (* sees-to sees-to)))))))
 
-(defmethod events/handle :pawn-died
-  [world {:keys [name at cause]}]
-  ;; Colony-wide grief: every remaining colonist remembers it, those who saw it worse
-  ;; than those who heard. Registered HERE (not in sim.health) so health stays below sim.mood
-  ;; in the require graph; Phase 4's social fallout becomes another consumer of
-  ;; the same event. The death letter posts here too, same reasoning: the event
-  ;; already carries the name (the pawn entity is gone, only its corpse item
-  ;; remains), and letters stay a consumer, not a health dependency.
-  (-> (reduce (fn [w p]
-                (entity/update-entity w (:id p) update :thoughts mood/add-thought
-                                      (if (witnessed? p at) :witnessed-death :colonist-died)))
-              world
-              (entity/pawns world))
-      (letters/post {:def     (if (= :malnutrition cause) :colonist-starved :colonist-died)
-                     :subject name
-                     :targets (when at [at])})))
+;; Listeners, not a part of sim.health: that stays below sim.mood in the require graph.
+
+(defn- grieve
+  "Every colonist remembers the death of one of their own, those who saw it worse than those
+   who heard."
+  [world {:keys [at faction]}]
+  (if faction
+    world
+    (reduce (fn [w p]
+              (entity/update-entity w (:id p) update :thoughts mood/add-thought
+                                    (if (witnessed? p at) :witnessed-death :colonist-died)))
+            world
+            (entity/colonists world))))
+
+(defn- tell-of-death
+  "A letter says who of the colony died. The event carries the name, for the pawn is gone."
+  [world {:keys [name at cause faction]}]
+  (if faction
+    world
+    (letters/post world {:def     (if (= :malnutrition cause) :colonist-starved :colonist-died)
+                         :subject name
+                         :targets (when at [at])})))
+
+(plug/add-all! :event
+  [{:id :grief        :on :pawn-died :hear grieve}
+   {:id :death-letter :on :pawn-died :hear tell-of-death}])
 
 (defn spoil-system
   "Long-band system: food that has been kept too long is thrown out. A stack in somebody's
@@ -263,60 +274,48 @@
           due))
 
 ;; ---------------------------------------------------------------------------
-;; Registration. Idempotent across reloads (register-system! replaces by name).
-;; Order within :normal: events -> decay -> age-thoughts -> fade-skills -> mood ->
-;; mental-break -> collapse -> health -> give-up-waiting -> advance-jobs -> footsteps -> research -> tick-doors ->
-;; roof-collapse -> trigger -> redeliberate, so needs decay, memory thoughts age and mood
-;; drifts before any decision. mental-break runs BEFORE advance-jobs/redeliberate so a break
-;; started this tick clears the pawn's job and the in-mental-break? reflex routes it
-;; into wandering the SAME tick (no idle gap); collapse (rest is gone) does the same with
-;; sleep. research runs AFTER advance-jobs, so the tick that puts in the last point is the
-;; tick that finishes the node. tick-doors runs AFTER advance-jobs so a
-;; pawn that stalls at a closed door THIS tick is seen as waiting THIS tick and the
-;; door starts opening at once. roof-collapse runs AFTER advance-jobs so a cell mined
-;; out THIS tick (a removed holder) is seen by the support check; it self-throttles
-;; to every 30 ticks, so it costs nothing on the other ticks. (Registration order = run order; a hot reload appends
-;; a NEW system name at the end, so a system-order change needs a fresh start.)
-;;
-;; The :rare band carries the growing of plants (trees are :ticker-type :rare): only
-;; the rare bucket firing this tick grows. New ones come up in refill, on the normal band
-;; but once an hour. The :long band, where items live, is where food spoils.
+;; What the core does each tick, in :order. The numbers are spelled out, so that a system
+;; elsewhere can put itself between two of them.
 ;; ---------------------------------------------------------------------------
 
-;; storyteller runs BEFORE process-events so a beat enqueued at its check tick
-;; is executed by the SAME tick's drain (no one-tick latency); it self-throttles
-;; to every 600 ticks, so it costs one mod check otherwise.
-(schedule/register-system! :normal ::storyteller    storyteller/storyteller-system)
-(schedule/register-system! :normal ::process-events process-events-system)
-(schedule/register-system! :normal ::decay-needs    decay-needs-system)
-(schedule/register-system! :normal ::age-thoughts   age-thoughts-system)
-(schedule/register-system! :normal ::fade-skills    fade-skills-system)
-(schedule/register-system! :normal ::mood           mood-system)
-(schedule/register-system! :normal ::mental-break   mental/mental-break-system)
-(schedule/register-system! :normal ::collapse       collapse-system)
-;; health runs BEFORE advance-jobs: a pawn that bleeds out or goes down this
-;; tick is dead/interrupted before it can take another work tick.
-(schedule/register-system! :normal ::health         health/health-system)
-(schedule/register-system! :normal ::give-up-waiting think/give-up-waiting-system)
-(schedule/register-system! :normal ::advance-jobs   advance-jobs-system)
-(schedule/register-system! :normal ::footsteps      footsteps-system)
-(schedule/register-system! :normal ::research       research/research-system)
-(schedule/register-system! :normal ::tick-doors     door/tick-doors-system)
-(schedule/register-system! :normal ::roof-collapse  roof-collapse/roof-collapse-system)
-;; trigger runs AFTER advance-jobs and roof-collapse, so what was dug open this tick has its
-;; contents this tick, and BEFORE redeliberate, so nobody plans with a map that is about to
-;; change.
-(schedule/register-system! :normal ::trigger        trigger/trigger-system)
-(schedule/register-system! :normal ::redeliberate   redeliberate-idle-system)
-(schedule/register-system! :normal ::refill         flora/refill-system)
-(schedule/register-system! :rare   ::grow           flora/grow-system)
-(schedule/register-system! :rare   ::frost          flora/frost-system)
-(schedule/register-system! :long   ::spoil          spoil-system)
+(doseq [[order id run]
+        [;; Before :events, so that what it decides on happens in the same tick.
+         [10  :storyteller     storyteller/storyteller-system]
+         [20  :events          process-events-system]
+         ;; First how they are, then what they do about it.
+         [30  :needs           decay-needs-system]
+         [40  :thoughts        age-thoughts-system]
+         [50  :skills          fade-skills-system]
+         [60  :mood            mood-system]
+         ;; Whoever breaks down, collapses, bleeds to death or goes down in this tick does no
+         ;; more work in it, and :choose finds them something else at once.
+         [70  :mental-break    mental/mental-break-system]
+         [80  :collapse        collapse-system]
+         [90  :health          health/health-system]
+         [100 :give-up-waiting think/give-up-waiting-system]
+         [110 :jobs            advance-jobs-system]
+         ;; What the work of this tick leads to: a noise, a finished node, a door that opens
+         ;; for whoever stopped at it, a roof whose last hold was dug away.
+         [120 :footsteps       footsteps-system]
+         [130 :research        research/research-system]
+         [140 :doors           door/tick-doors-system]
+         [150 :roof-collapse   roof-collapse/roof-collapse-system]
+         ;; After all that opens a place, and before anybody plans with a map that is about to
+         ;; change.
+         [160 :triggers        trigger/trigger-system]
+         [170 :choose          redeliberate-idle-system]
+         [180 :new-plants      flora/refill-system]]]
+  (plug/add! :tick/normal {:id id :order order :run run}))
+
+;; Plants are of :ticker-type :rare, items of :ticker-type :long.
+(plug/add-all! :tick/rare [{:id :grow  :run flora/grow-system}
+                           {:id :frost :run flora/frost-system}])
+(plug/add-all! :tick/long [{:id :spoil :run spoil-system}])
 
 ;; ---------------------------------------------------------------------------
 
 (defn tick
   "Advance the world one fixed-timestep tick: bump the clock, then run the
-   staggered scheduler over the registered systems."
+   staggered scheduler over everything that is plugged in."
   [world]
   (-> world advance-clock schedule/run))

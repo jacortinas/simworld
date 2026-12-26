@@ -419,12 +419,12 @@
 
 (defn kill
   "Death: replace the pawn with a :corpse ITEM at its cell, drop anything carried, log,
-   and ENQUEUE :pawn-died (mood/social fallout are event consumers, see
-   sim.simulation's handler). Both say when it was hunger that did it: :cause :malnutrition."
+   and ENQUEUE :pawn-died, for whoever cares (see sim.events). Both say when it was hunger that did it: :cause :malnutrition."
   [world pawn]
   (let [pid    (:id pawn)
         pos    (:pos pawn)
         death  (cond-> {:name (:name pawn) :at pos}
+                 (:faction pawn)          (assoc :faction (:faction pawn))
                  (>= (malnutrition pawn) 1.0) (assoc :cause :malnutrition))
         lay-there (vec (entity/items-at world pos))
         body   (corpse pawn pos)]

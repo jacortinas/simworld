@@ -46,7 +46,7 @@
    Returns {:headers [{:label :rect}] :names [{:pawn-id :label :rect}]
             :cells [{:pawn-id :wt-id :priority :rect}]}."
   [vh pawns]
-  (let [wts think/work-types]
+  (let [wts (think/work-types)]
     {:headers (map-indexed (fn [j wt] {:label (:label wt) :rect [(col-x j) (row-y vh 0) cell-w bh]}) wts)
      :names   (map-indexed (fn [k p] {:pawn-id (:id p) :label (:name p)
                                       :rect [layout/pad (row-y vh (inc k)) name-w bh]}) pawns)
@@ -94,7 +94,7 @@
    sorted so draw and click agree on row order."
   [world]
   (mapv (fn [p] {:id (:id p) :name (:name p) :priorities (think/pawn-priorities p)})
-        (entity/pawns world)))
+        (entity/colonists world)))
 
 (defn draw
   "Draw the Work grid panel when open (the toggle lives in the main-tab bar)."

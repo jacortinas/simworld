@@ -96,7 +96,7 @@
   [world pawn]
   (boolean (some #(and (not= (:id %) (:id pawn))
                        (or (health/needs-tending? %) (to-feed? %)))
-                 (entity/pawns world))))
+                 (entity/colonists world))))
 
 (defn keeps-to-bed?
   "Should the wounded `pawn`, lying in `bed` (nil: on the ground), stay down? Yes until

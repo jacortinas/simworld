@@ -1,0 +1,127 @@
+(ns sim.plug
+  "Where systems plug in.
+
+   The core never names a system. At a number of POINTS it asks who has something for it, and
+   a system answers from a file of its own: `add!`, with the point and an ENTRY, a map with
+   an :id. So all that a system is can be read in one place, and two people can build two
+   systems at the same time without editing the same file. The core's own parts come in by
+   the same door.
+
+   TO ADD A SYSTEM
+     1. src/sim/<name>.clj: its docstring says what it does, and it plugs itself in at the
+        bottom. What it draws goes in a file of its own under sim.ui or sim.render.
+     2. resources/defs/<name>.edn: its content, as {category {id entry}}. The file above
+        loads it with (defs/add-content! \"defs/<name>.edn\"). A new building or crop is only
+        this, with a picture.
+     3. One line in sim.systems, in sim.ui.systems for what draws, in sim.art.systems for
+        pictures.
+     4. test/sim/<name>_test.clj.
+   If that is not enough, the core lacks a point: add the point, not the system, to the core.
+
+   RULES
+   - Order is a number and never the order of loading: entries come by :order, then by :id.
+     The core's own are 10, 20, 30 and so on, so there is room between them. An entry without
+     a number comes after them all, but for a last resort (go there, stroll about).
+   - An :id belongs to the file that added it. If another file takes it, that is an error:
+     two systems would undo each other without a word. The same file loaded again replaces
+     its own, so a reload works.
+   - What a system remembers is under ONE key of the world (point :state) and ONE key on a
+     pawn, both named after it. Nobody else writes to them.
+   - Systems do not call each other. One announces what happened (sim.events) and whoever
+     cares listens, as many as like. What one pawn does to another goes that way too, for a
+     job may only write to what it has reserved.
+   - Where there is exactly ONE answer for each kind of thing it is a multimethod, and a
+     system adds a method: job/advance-delta (how a job goes on), reservation/reserved-targets
+     (what it claims), trigger/act (what a script can do).")
+
+(set! *warn-on-reflection* true)
+
+(def points
+  "point -> [the keys an entry must have besides :id, what it is]."
+  {:state        [#{:fresh} "What a system remembers in the world, under the key :id. (fresh world) is what it starts with, in a new world or an old save"]
+   :tick/normal  [#{:run} "(run world nil) -> world, on every tick. Throttle it with schedule/due?"]
+   :tick/rare    [#{:run} "(run world due) -> world, over the things of :ticker-type :rare whose turn it is"]
+   :tick/long    [#{:run} "The same for :ticker-type :long"]
+   :event        [#{:on :hear} "(hear world event) -> world, for every event of type :on"]
+   :incident     [#{:happen} "(happen world) -> world: the storyteller's incident :id, whose content is an :incident def. (room? world), if given, says whether it can happen now"]
+
+   :think/state  [#{:when :give} "What has somebody wholly in its grip: if (when world pawn), then (give world pawn ctx), a job or nil, and nothing else. :minds as for a reflex"]
+   :think/reflex [#{:when :give} "What comes before all work. :minds is the set of minds that have it, #{:colonist} if not given, or :all"]
+   :think/idle   [#{:give} "What to do when there is nothing else to do. :minds as for a reflex"]
+   :think/view   [#{:view} "(view world), worked out once a tick and only if asked for, is @(:id ctx) for every giver. A giver never goes through all the pawns, items or trees itself"]
+   :work/type    [#{:label} "A kind of work, a column of the Work tab. :handless? if it takes no hands"]
+   :work/giver   [#{:work :give} "(give world pawn ctx) -> a job or nil. :work is {work-type order}, its place among the givers of each type"]
+   :work/skilled [#{:phase :work} "A job of type :id is skilled work of type :work while in :phase, so whoever loves that work enjoys it"]
+   :command      [#{:obey} "What a right-click on a cell means for the selected colonist: (obey world pawn cell) -> the world with the order given, or nil if it is not for that cell"]
+
+   :mood         [#{:thoughts} "(thoughts world pawn) -> [{:id :label :offset} ...], what weighs on somebody or cheers them right now. What lasts is a memory instead (mood/add-thought)"]
+   :alert        [#{:severity :detect} "(detect world colonists) -> an alert or nil, see sim.alerts"]
+   :detail-tab   [#{:label :rows} "A tab of the details pane: (rows world pawn) -> rows, see sim.detail"]
+
+   :main-tab     [#{:label :icon :open? :on-click} "A tab on the bottom bar"]
+   :architect    [#{:label} "A category of the Architect menu"]
+   :tool         [#{:in :label :icon :drag?} "A tool in category :in of the Architect menu, see sim.tools. A building needs none: its def says :architect"]
+   :image        [#{:draw} "The picture graphics/<id>.png, see sim.art.forge"]
+   :minimap      [#{:color :px :tiles} "Dots on the minimap, at the cells (tiles world)"]
+   :layer        [#{:at :draw} "Something to draw, (draw frame), see sim.screens.play for :at and the frame. (click! x y), if given, is true if it took the click"]})
+
+(defonce ^:private plugged (atom {}))   ; {point {:by-id {id entry} :in-order [entry ...]}}
+
+(defn entries
+  "Everything plugged in at `point`, in order. The same object until something is added."
+  [point]
+  (get-in @plugged [point :in-order] []))
+
+(defn entry
+  "What is plugged in at `point` as `id`, or nil."
+  [point id]
+  (get-in @plugged [point :by-id id]))
+
+(defn- in-order [by-id]
+  {:by-id by-id :in-order (vec (sort-by (juxt :order :id) (vals by-id)))})
+
+(def ^:const ^:private after-the-core 1000)
+
+(defn add!
+  "Plug `entry` in at `point`. Returns its :id."
+  [point {:keys [id] :as entry}]
+  (let [[needs] (or (points point)
+                    (throw (ex-info (str "There is no point " point " to plug into") {:point point})))
+        missing (remove #(contains? entry %) (conj needs :id))
+        owner   (ns-name *ns*)]
+    (when (seq missing)
+      (throw (ex-info (str "What " owner " plugs in at " point " lacks " (vec missing)) {:point point :entry entry})))
+    (swap! plugged update point
+           (fn [{:keys [by-id]}]
+             (when-let [other (:owner (get by-id id))]
+               (when (not= owner other)
+                 (throw (ex-info (str id " at " point " belongs to " other ", so " owner " cannot take it")
+                                 {:point point :id id}))))
+             (in-order (assoc by-id id (merge {:order after-the-core} entry {:owner owner})))))
+    id))
+
+(defn add-all!
+  "Plug all of `more` in at `point`, numbered 10, 20, 30... in the order given."
+  [point more]
+  (doseq [[i entry] (map-indexed vector more)]
+    (add! point (merge {:order (* 10 (inc (long i)))} entry))))
+
+(defn remove!
+  "Unplug `id` from `point`: for the REPL and for tests."
+  [point id]
+  (swap! plugged update point #(in-order (dissoc (:by-id %) id)))
+  nil)
+
+(defn view
+  "A function of no arguments that gives (f entries) of `point`, and works it out again only
+   after something was plugged in."
+  [point f]
+  (let [memo (atom nil)]
+    (fn []
+      (let [now                  (entries point)
+            {:keys [from value]} @memo]
+        (if (and from (identical? from now))
+          value
+          (let [value (f now)]
+            (reset! memo {:from now :value value})
+            value))))))

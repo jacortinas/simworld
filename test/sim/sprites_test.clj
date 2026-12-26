@@ -6,7 +6,7 @@
    [sim.art.forge   :as forge]
    [sim.defs        :as defs]))
 
-(def ^:private built (into {} (map (fn [[k spec]] [(forge/path k) spec])) forge/images))
+(def ^:private built (into {} (map (fn [[k spec]] [(forge/path k) spec])) (forge/images)))
 
 (deftest every-graphic-names-an-image-the-forge-builds
   (doseq [id   (defs/ids :graphic)
