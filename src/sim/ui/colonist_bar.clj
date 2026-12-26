@@ -224,8 +224,8 @@
 (defn click!
   "Offer screen click (sx,sy) to the bar. A hit SELECTS that colonist, which is
    all it takes to open the detail pane (the pane is selection-driven); a second
-   hit in quick succession centers the camera on them (`tile-size` converts tile
-   to world pixels). Returns true if consumed."
+   hit in quick succession centers the camera on them at the standard zoom
+   (`tile-size` converts tile to world pixels). Returns true if consumed."
   [sx sy tile-size]
   (let [world @world/world
         ids   (mapv :id (colonists world))]
@@ -242,6 +242,6 @@
               (if (double-click? @last-click id now)
                 (do (reset! last-click nil)     ; a third press starts over
                     (when-let [[wx wy] (alert-stack/jump-target world id tile-size)]
-                      (ui/center-camera! wx wy)))
+                      (ui/center-camera! wx wy ui/standard-zoom)))
                 (reset! last-click {:id id :ms now}))))
           true)))))

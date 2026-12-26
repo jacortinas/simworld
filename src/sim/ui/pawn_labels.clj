@@ -60,7 +60,8 @@
 
 (defn draw
   "Draw a name label under every living, on-map colonist. `font` is the small
-   font. No-op when zoomed out past max-label-zoom."
+   font. No-op when zoomed out past max-label-zoom. Somebody being carried has none: it
+   would sit right on top of their carrier's."
   [^SpriteBatch batch ^BitmapFont font world tile-size]
   (let [cam (ui/camera)]
     (when (visible-at-zoom? (:zoom cam))
@@ -68,7 +69,7 @@
             vh (.getHeight Gdx/graphics)
             gh (:height (:grid world))]
         (doseq [p (entity/pawns world)
-                :when (and (:pos p) (not (health/dead? p)))]
+                :when (and (:pos p) (not (:carried-by p)) (not (health/dead? p)))]
           (let [[wx wy] (label-anchor p tile-size gh)
                 [sx sy] (world->screen cam vw vh wx wy)]
             ;; cull with a margin so a label straddling the edge still draws

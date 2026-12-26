@@ -293,6 +293,70 @@
     (log! g 64 101 66 2)
     (doseq [s (filter #(<= (double (first %)) 180) stones)] (stone! s))))
 
+;; --- furniture ----------------------------------------------------------------
+
+(def linen [226 218 200])
+
+(defn research-bench!
+  "Two tiles wide, drawn from the front: whoever works here stands behind it." [g _]
+  (let [top (light timber 0.10) front (dark timber 0.20)]
+    (doseq [x [150 222]] (part! g (box x 78 18 42) front {:depth 4}))
+    (part! g (box 16 74 92 46) front)                                        ; drawers
+    (doseq [y [80 100]]
+      (line! g (round 24 y 76 15 5) (dark timber 0.55) 3)
+      (part! g (oval 62 (+ (long y) 7.5) 5 4) [206 174 96] {:line 2.6 :depth 2}))
+    (part! g (round 8 34 240 46 9) top {:depth 5})                           ; the table
+    (clipped g (round 8 34 240 46 9)
+             #(do (doseq [y [48 62]] (line! g (p "M8 %.0f L248 %.0f" y y) (dark timber 0.30) 2.4))
+                  (fill! g (box 8 72 240 10) (dark timber 0.34))))
+    (part! g (turned (box 26 40 40 26) 46 53 -9) linen {:line 3.4 :depth 3})  ; notes
+    (doseq [y [48 54 60]] (line! g (turned (box 32 y 27 0.1) 46 53 -9) [120 112 104] 2.2))
+    (part! g "M92 42 C104 34 118 36 126 42 L126 68 C116 62 104 62 92 68 Z" linen {:line 3.8 :depth 3})   ; an open book
+    (part! g "M160 42 C148 34 134 36 126 42 L126 68 C136 62 148 62 160 68 Z" linen {:line 3.8 :depth 5})
+    (doseq [d ["M99 48 Q110 43 119 47" "M99 55 Q110 50 119 54" "M133 47 Q142 43 153 48" "M133 54 Q142 50 153 55"]]
+      (line! g d [120 112 104] 2.2))
+    (part! g "M178 30 L190 30 L190 42 C200 46 202 52 202 58 C202 66 194 68 184 68 C174 68 166 66 166 58 C166 52 168 46 178 42 Z" [104 142 152] {:line 3.8}) ; a flask
+    (part! g (round 175 24 18 9 4) [176 132 84] {:line 3.2 :depth 2})
+    (part! g (box 219 34 13 28) [236 226 196] {:line 3.4 :depth 4})          ; a candle
+    (fill! g "M225.5 12 C232 20 233 26 225.5 32 C218 26 219 20 225.5 12 Z" [240 172 70])
+    (part! g (oval 225.5 64 15 6) steel {:line 3.2 :depth 2})))
+
+(def ^:private blankets [[146 74 66] [78 104 138] [104 124 76]])
+(def ^:private mattress (round 18 28 92 206 12))
+
+(defn- blanket! [g i top]
+  (let [c (nth blankets i)
+        a (p "M17 %.0f Q64 %.0f 111 %.0f L112 226 Q64 234 16 226 Z" (+ (double top) 6) (- (double top) 4) (+ (double top) 6))]
+    (part! g a c {:line 4})
+    (clipped g a #(do (doseq [y [138 168 198]] (line! g (p "M16 %.0f Q64 %.0f 112 %.0f" y (+ (long y) 5) y) (light c 0.24) 5 0.8))
+                      (line! g (p "M14 %.0f Q64 %.0f 114 %.0f" (+ (double top) 12) (+ (double top) 2) (+ (double top) 12)) linen 11)
+                      (line! g (p "M14 %.0f Q64 %.0f 114 %.0f" (+ (double top) 19) (+ (double top) 9) (+ (double top) 19)) (dark c 0.4) 2.6)))))
+
+(defn- footboard! [g]
+  (part! g (round 8 222 112 28 7) (dark timber 0.14))
+  (line! g "M14 230 L114 230" (light timber 0.24) 3))
+
+(defn bed!
+  "Two tiles tall, headboard up the screen. Variants differ by blanket." [g i]
+  (part! g (round 12 20 104 222 8) (dark timber 0.22))                       ; the frame
+  (part! g mattress (dark linen 0.08) {:line 3.6 :depth 5})
+  (part! g (round 8 8 112 24 9) timber)                                      ; the headboard
+  (doseq [x [36 64 92]] (line! g (p "M%.0f 12 L%.0f 28" x x) (dark timber 0.44) 2.8))
+  (part! g (round 28 38 72 42 26) (light linen 0.4) {:line 3.8 :depth 6})
+  (line! g "M42 66 Q64 72 86 66" (dark linen 0.2) 2.4)
+  (blanket! g i 96)
+  (footboard! g))
+
+(defn bed-cover!
+  "What goes back over somebody asleep in `bed!`: the same blanket, tucked up to the
+   chin and raised over the body." [g i]
+  (blanket! g i 88)
+  (let [c (nth blankets i)]
+    (line! g "M42 116 C36 150 40 190 46 214" (dark c 0.32) 4 0.7)
+    (line! g "M86 116 C92 150 88 190 82 214" (dark c 0.42) 5 0.7)
+    (line! g "M52 118 C48 146 50 180 54 204" (light c 0.30) 4 0.6))
+  (footboard! g))
+
 ;; --- items: index 0 one, 1 a few, 2 a pile -----------------------------------
 
 (defn- each-of [i sets f] (doseq [s (nth sets (min (long i) (dec (count sets))))] (apply f s)))
@@ -398,6 +462,20 @@
    :door          (fn [g _] (part! g (box 26 10 76 108) [116 108 108]) (part! g (box 38 20 52 98) [142 96 58])
                     (line! g "M56 22 L56 116 M72 22 L72 116" (dark [142 96 58] 0.5) 3.4) (part! g (oval 80 70 5.5 5.5) [206 174 96] {:line 3 :depth 2}))
    :campfire      campfire!
+   :research-bench (fn [g _]
+                     (doseq [x [20 92]] (part! g (box x 66 16 48) (dark timber 0.2) {:depth 4}))
+                     (part! g (round 8 48 112 26 7) timber)
+                     (part! g "M28 22 C42 12 56 16 64 24 L64 52 C54 44 40 44 28 50 Z" linen {:depth 4})
+                     (part! g "M100 22 C86 12 72 16 64 24 L64 52 C74 44 88 44 100 50 Z" linen {:depth 6}))
+   :bed           (fn [g _]
+                    (part! g (round 10 20 18 92 6) timber) (part! g (round 102 52 16 60 6) timber)
+                    (part! g (box 22 72 86 24) (dark timber 0.2)) (part! g (round 26 46 34 24 14) (light linen 0.4))
+                    (part! g "M50 58 Q78 46 106 58 L106 82 L50 82 Z" (blankets 0)))
+   :tab-research  (fn [g _]
+                    (part! g "M50 16 L78 16 L78 50 L110 100 C114 110 108 116 98 116 L30 116 C20 116 14 110 18 100 L50 50 Z" [206 216 214])
+                    (part! g "M38 76 L90 76 L106 101 C109 108 105 111 98 111 L30 111 C23 111 19 108 22 101 Z" [84 150 160] {:line 3})
+                    (part! g (round 42 8 44 14 6) [176 132 84])
+                    (doseq [[x y r] [[52 92 6] [72 98 4.6] [66 84 3.6]]] (fill! g (oval x y r r) [214 236 232])))
    :stockpile     (fn [g _]
                     (doseq [d ["M12 34 L12 12 L34 12" "M94 12 L116 12 L116 34" "M116 94 L116 116 L94 116" "M34 116 L12 116 L12 94"]]
                       (line! g d ink/ink 14) (line! g d [228 200 96] 7.5))

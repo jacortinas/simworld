@@ -8,6 +8,7 @@
    [sim.tile     :as tile]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
+   [sim.research :as research]
    [sim.command  :as command]))
 
 ;; Snapshot and restore both globals so tests don't leak into the live atoms.
@@ -140,8 +141,48 @@
     (is (not (command/can-build? w [0 0])) "pawn occupies the cell")
     (is (not (command/can-build? w [2 2])) "already a building")))
 
+(defn- learn! [& nodes]
+  (doseq [n nodes] (swap! world/world research/finish n)))
+
+(deftest nothing-is-built-before-it-is-understood
+  (world/reset-world!)
+  (let [built #(mapv :def (entity/buildings @world/world))]
+    (command/build-wall! 3 3)
+    (command/build-wall-line! [2 2] [5 2])
+    (command/build! :bed 7 7)
+    (is (= [] (built)) "neither stone walls nor beds")
+    (is (not (command/can-place? @world/world :wall [3 3])))
+    (command/build-wood-wall-line! [2 2] [2 2])
+    (command/build! :research-bench 5 5)
+    (is (= [:wood-wall :research-bench] (built)) "known from the start")
+    (learn! :stonework)
+    (command/build-wall! 3 3)
+    (command/build! :bed 7 7)
+    (is (= [:wood-wall :research-bench :wall] (built)) "stone now, beds still not")))
+
+(deftest a-big-building-needs-its-whole-footprint
+  (world/reset-world!)
+  (learn! :carpentry)
+  (command/build! :research-bench 5 5)                    ; 2 wide: [5 5] [6 5]
+  (is (command/can-build? @world/world [6 4]) "the origin of a bed here is free")
+  (is (not (command/can-place? @world/world :bed [6 4])) "but not its foot, on the bench")
+  (command/build! :bed 6 4)
+  (command/build! :bed 7 4)                               ; 2 tall: [7 4] [7 5]
+  (is (= [[:research-bench [5 5] [2 1]] [:bed [7 4] [1 2]]]
+         (mapv (juxt :def :pos :size) (entity/buildings @world/world)))))
+
+(deftest choosing-research-toggles
+  (world/reset-world!)
+  (command/toggle-research! :stonework)
+  (is (= :stonework (research/current @world/world)))
+  (command/toggle-research! :carpentry)
+  (is (= :carpentry (research/current @world/world)))
+  (command/toggle-research! :carpentry)
+  (is (nil? (research/current @world/world))))
+
 (deftest build-and-deconstruct-wall-mutate-the-world
   (world/reset-world!)
+  (learn! :stonework)
   (command/build-wall! 3 3)
   (let [b (first (entity/buildings @world/world))]
     (is (= 1 (count (entity/buildings @world/world))) "a wall designation placed")
@@ -193,6 +234,7 @@
 (deftest build-wall-line-places-one-blueprint-per-cell
   (testing "dragging walls paints a line of independent 1x1 wall blueprints"
     (world/reset-world!)
+    (learn! :stonework)
     (command/build-wall-line! [2 2] [5 2])                 ; a 4-wide horizontal line
     (let [bps (entity/blueprints @world/world)]
       (is (= 4 (count bps)) "one blueprint per cell of the line")
@@ -204,6 +246,7 @@
 (deftest build-wall-line-skips-unbuildable-cells
   (testing "a drag fills the buildable cells and silently skips the rest"
     (world/reset-world!)
+    (learn! :stonework)
     (swap! world/world entity/add-entity (entity/make-pawn "blocker" [3 2]))  ; occupies [3 2]
     (command/build-wall-line! [2 2] [5 2])
     (is (= #{[2 2] [4 2] [5 2]} (set (map :pos (entity/blueprints @world/world))))

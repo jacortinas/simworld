@@ -4,7 +4,8 @@
 ;; :label is the pill/dialog title (a letter instance may add a ": subject"
 ;; suffix); :body is the dialog text; :envelope colors the pill accent
 ;; (:good / :neutral / :threat, see sim.ui.panel/envelope-color). Pure content:
-;; edit + (reload-defs!). An unknown letter def degrades to a neutral envelope
+;; edit + (reload-defs!). {words in braces} in a :body are filled from the letter's
+;; :params. An unknown letter def degrades to a neutral envelope
 ;; and an empty body, never a crash.
 {:wanderer-joins {:label "Wanderer joins" :envelope :good
                   :body "A wanderer has walked in from the wilds and decided to throw in their lot with the colony. Another pair of hands, another mouth to feed."}
@@ -15,4 +16,10 @@
  :colonist-died  {:label "Colonist died" :envelope :threat
                   :body "A colonist has died. The survivors will carry the grief for a while; see to the body, and to them."}
  :mental-break   {:label "Mental break" :envelope :threat
-                  :body "A colonist's mood has collapsed and they have stopped taking orders. The episode will pass on its own; keep them out of trouble until it does."}}
+                  :body "A colonist's mood has collapsed and they have stopped taking orders. The episode will pass on its own; keep them out of trouble until it does."}
+ :idea           {:label "Idea" :envelope :good
+                  :body "{story}\n\n{node} will now take less work to research."}
+ :idea-brought   {:label "Idea" :envelope :good
+                  :body "{name} did this kind of work before coming here ({title}) and still remembers how it goes.\n\n{node} will now take less work to research."}
+ :research-done  {:label "Research done" :envelope :good
+                  :body "The colony has worked out {node}.\n\nNew in the Architect menu: {opens}."}}

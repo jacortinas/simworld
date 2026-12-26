@@ -12,6 +12,7 @@
    shape worth migrating."
   (:require
    [sim.entity     :as entity]
+   [sim.research   :as research]
    [sim.roof       :as roof]
    [sim.schedule   :as schedule]
    [taoensso.nippy :as nippy]))
@@ -38,6 +39,15 @@
    (nippy/freeze-to-file (path slot) (dissoc world :schedule :kinds))
    slot))
 
+(defn- before-research
+  "Bring a colony from before research and sleep up to date: it already builds in stone,
+   and its colonists' rest fell to nothing back when that meant nothing, so they start
+   fresh instead of all dropping at once."
+  [world]
+  (reduce (fn [w {:keys [id]}] (entity/update-entity w id assoc-in [:needs :rest] 1.0))
+          (assoc world :research (assoc research/empty-state :done #{:stonework}))
+          (entity/pawns world)))
+
 (defn load!
   "Thaw saves/<slot>.npy and rebuild the derived indexes (:schedule and :kinds).
    Returns the world value (does NOT touch the WORLD atom) and has NO side effect:
@@ -60,4 +70,7 @@
        (assoc :mine-cells #{})
        ;; old saves predate the roof grid; seed :thick over rock from the terrain
        (nil? (:roof-grid world))
-       roof/ensure-grid))))
+       roof/ensure-grid
+       ;; old saves predate research and sleep
+       (nil? (:research world))
+       before-research))))

@@ -2,12 +2,12 @@
   "The bottom main-tab bar: RimWorld's command frame. A row of top-level tab
    buttons sitting ON the full-width HUD bar; each tab OPENS a pane that
    already exists as its own widget (the Architect strip, the Work grid, the
-   pause menu). Wave 4 of the UI campaign.
+   Research tab, the pause menu). Wave 4 of the UI campaign.
 
    Tabs are a DATA registry, the sim.detail/tabs shape one level up: each entry
    is {:id :label :icon :open? :on-click}, where :open? is a predicate (for
-   the highlighted state) and :on-click the verb. A future Research or
-   Schedule screen is ONE entry plus its pane; this bar never changes. Icons
+   the highlighted state) and :on-click the verb. A future Schedule
+   screen is ONE entry plus its pane; this bar never changes. Icons
    go through panel/icon-button!'s resolve-or-text-fallback, so the :icon ids
    named here may not have art yet (the architect-bar convention).
 
@@ -38,6 +38,8 @@
     :open? ui/architect-open? :on-click ui/toggle-architect!}
    {:id :work :label "Work" :icon :icon/tab-work
     :open? ui/work-tab-open? :on-click ui/toggle-work-tab!}
+   {:id :research :label "Research" :icon :icon/tab-research
+    :open? ui/research-tab-open? :on-click ui/toggle-research-tab!}
    {:id :menu :label "Menu" :icon :icon/tab-menu
     :open? (constantly false) :on-click #(app/enter-pause-menu!)}])
 

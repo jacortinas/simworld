@@ -55,8 +55,11 @@
           (:standing? e)))))
 
 (defn sort-key
-  "Draw-order key for `e`: [screen-depth id]. `sort-by` this and the result is
+  "Draw-order key for `e`: [screen-depth layer id]. `sort-by` this and the result is
    far-to-near, ties broken by id ASCENDING.
+
+   Within a row, a building one can walk onto (a bed, a door) draws before everything
+   else, so that whoever is on it shows.
 
    The depth term is the NEGATED py from interp/draw-pos. In the y-up world
    camera a LARGER py is further up the screen, hence further away, hence drawn
@@ -70,7 +73,9 @@
    to frame, which reads as z-fighting."
   [e tile-size grid-height]
   (let [[_ py] (interp/draw-pos e tile-size grid-height)]
-    [(- (double py)) (long (:id e))]))
+    [(- (double py))
+     (if (and (= :building (:kind e)) (not (:blocks-path? e))) 0 1)
+     (long (:id e))]))
 
 (defn expand-bounds
   "Inclusive tile bounds grown by `n` cells on every side. NOT clamped to the

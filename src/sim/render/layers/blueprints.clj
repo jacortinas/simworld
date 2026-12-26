@@ -14,6 +14,8 @@
   (:require
    [sim.defs           :as defs]
    [sim.entity         :as entity]
+   [sim.render.graphic :as graphic]
+   [sim.render.layers.buildings :as buildings]
    [sim.render.sprites :as sprites])
   (:import
    (com.badlogic.gdx.graphics Color Texture)
@@ -78,14 +80,14 @@
         ts     (long tile-size)]
     (doseq [b (entity/blueprints world)]
       (let [tint (if (ready? b) ready-tint ghost-tint)]
-        ;; 1. ghost the real sprite across every footprint cell.
-        (doseq [[cx cy] (entity/footprint b)]
+        ;; 1. ghost the real art, the way the finished building will draw it.
+        (doseq [[cx cy] (graphic/cells-to-draw (defs/graphic (:graphic b)) (:pos b) (:size b [1 1]))]
           (sprites/draw-graphic! batch (:graphic b) (tile-anchor cx cy height ts) ts
-                                 {:now-ms now-ms :color tint}))
+                                 {:now-ms now-ms :color tint :seed (buildings/variant b)}))
         ;; 2. a work-progress bar along the footprint's bottom row.
         (let [[ox oy]            (:pos b)
-              [w _]              (:size b [1 1])
-              [px py]            (tile-anchor ox oy height ts)   ; oy = lowest world row -> screen bottom
+              [w h]              (:size b [1 1])
+              [px py]            (tile-anchor ox (+ (long oy) (dec (long h))) height ts)
               fw                 (* (long w) ts)
               [[bx by bw bh]
                [_  _  fwfill _]] (progress-bar-rects px py fw ts (work-fraction b))]

@@ -24,7 +24,7 @@
    pass's fallback draw for any entity kind without a dedicated body draw."
   [^SpriteBatch batch item tile-size height]
   (if (= :corpse (:def item))
-    (people/draw-lying! batch item tile-size height)
+    (people/draw-dead! batch item tile-size height)
     (sprites/draw-graphic! batch (:graphic item)
                            (interp/draw-pos item tile-size height) tile-size
                            {:count (:count item 1)})))

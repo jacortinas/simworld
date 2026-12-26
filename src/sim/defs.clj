@@ -16,7 +16,8 @@
   (:require
    [clojure.edn        :as edn]
    [clojure.java.io    :as io]
-   [clojure.spec.alpha :as s]))
+   [clojure.spec.alpha :as s]
+   [clojure.string     :as str]))
 
 (set! *warn-on-reflection* true)
 
@@ -54,7 +55,10 @@
                                 :opt-un [::char ::color ::graphic ::mine-work ::yield ::mine-floor ::opaque?
                                          ::mottle? ::blend-priority ::clutter]))
 (s/def ::material-entry (s/keys :opt-un [::weight ::char]))
-(s/def ::need-entry     (s/keys :req-un [::decay] :opt-un [::seek-below]))
+(s/def ::seek-below-night ::seek-below)          ; rest: the threshold after dark
+(s/def ::feed-below     ::seek-below)            ; food: others bring it to the bedridden from here
+(s/def ::refill         (s/and number? pos?))    ; rest: gained per rare tick asleep in a full-quality bed
+(s/def ::need-entry     (s/keys :req-un [::decay] :opt-un [::seek-below ::seek-below-night ::feed-below ::refill]))
 
 (s/def ::kind        keyword?)                 ; open: adding :building is a data edit
 (s/def ::ticker-type #{:never :rare :long})    ; closed: the scheduler's bands
@@ -78,7 +82,15 @@
 (s/def ::yield        (s/map-of keyword? (s/and int? pos?)))           ; harvest: material-keyword -> unit count dropped
 (s/def ::work-to-chop (s/and int? pos?))                              ; harvest: ticks of chop labor to fell a tree
 (s/def ::standing?    boolean?)   ; render: join the y-sorted body pass (sim.render.zsort)
+(s/def ::nutrition    (s/and number? pos?))   ; food: share of a full stomach in one unit
 (s/def ::category     keyword?)   ; item: resource-readout grouping (sim.readout); open, like ::kind
+(s/def ::label        string?)
+;; --- buildings that DO something. Any building with the key plays the part, so a new
+;; bed or bench is a data edit.
+(s/def ::from-start?   boolean?)                                       ; buildable with no research (sim.research)
+(s/def ::bench-for     keyword?)                                       ; the work type done at it
+(s/def ::sleep-quality (s/and number? pos?))                           ; a bed: how fast, and how fully, one rests in it
+(s/def ::heal-per-day  (s/and number? pos?))                           ; a bed: extra wound points healed a day lying in it
 
 ;; --- light emission: content read at USE time by the render glow pass, and by
 ;; Phase D's smoke emitter, never copied onto an instance (nothing about a lit
@@ -88,7 +100,8 @@
 (s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity]))
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
-                             :opt-un [::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::category
+                             :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition
+                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::category
                                       ::growth-rate ::reproduce-chance ::reproduce-radius ::crowd-limit ::sprout-growth ::yield ::work-to-chop]))
 
 ;; --- graphic defs: sprite selection as content (the render-side axis) ---
@@ -103,19 +116,22 @@
 ;; anchors butterflies at :nectar? clutter, so which art attracts them is
 ;; CONTENT, not a naming convention baked into render code.
 (s/def ::nectar?     boolean?)
+(s/def ::whole?      boolean?)                  ; one picture for the whole footprint
+(s/def ::cover       keyword?)                  ; the graphic drawn over a bed's sleeper
 (s/def ::graphic     keyword?)                  ; a thing/terrain def's graphic ref
 (s/def ::facings     (s/map-of #{:south :east :north :west} (s/keys :req-un [::image])))
 
 (s/def ::graphic-entry
   (s/and (s/keys :req-un [::image]
-                 :opt-un [::draw-size ::draw-offset ::grid ::pick ::fps ::facings ::nectar?])
+                 :opt-un [::draw-size ::draw-offset ::grid ::pick ::fps ::facings ::nectar?
+                          ::whole? ::cover])
          #(= (contains? % :grid) (contains? % :pick))))   ; a grid needs a chooser, and only a grid does
 
 ;; --- pawn-generation content: names, traits, skills, backstories (sim.pawngen) ---
 (s/def ::names      (s/coll-of string? :kind vector? :min-count 1))
 (s/def ::name-pool  (s/keys :req-un [::names]))
 
-(s/def ::label        string?)
+;; (::label is defined with the thing-defs above.)
 (s/def ::conflicts    (s/coll-of keyword? :kind set?))
 (s/def ::mood-offset  (s/and number? #(<= -1.0 (double %) 1.0)))
 (s/def ::stat-offsets (s/map-of keyword? number?))
@@ -127,7 +143,8 @@
 (s/def ::slot            #{:childhood :adulthood})
 (s/def ::title           string?)
 (s/def ::skill-gains     (s/map-of keyword? int?))
-(s/def ::backstory-entry (s/keys :req-un [::slot ::title] :opt-un [::skill-gains]))
+(s/def ::ideas           (s/coll-of keyword? :kind vector?))   ; research nodes this person has an idea about
+(s/def ::backstory-entry (s/keys :req-un [::slot ::title] :opt-un [::skill-gains ::ideas]))
 
 ;; --- memory thoughts: stored, decaying mood memories (sim.mood) ---
 (s/def ::duration (s/and int? pos?))                                   ; thought lifetime in ticks
@@ -138,15 +155,16 @@
 (s/def ::hp          pos-int?)
 (s/def ::tags        (s/coll-of keyword? :kind set?))
 (s/def ::part-entry  (s/keys :req-un [::label ::coverage ::hp]
-                             :opt-un [::tags ::vital? ::internal?]))
+                             :opt-un [::tags ::vital? ::internal? ::bleed]))
+(s/def ::bleed       (s/and number? #(not (neg? (double %)))))   ; how much faster a wound here bleeds
 (s/def ::vital?      boolean?)
 (s/def ::internal?   boolean?)
 (s/def ::parts       (s/map-of keyword? ::part-entry))
 (s/def ::body-entry  (s/keys :req-un [::parts]))
 (s/def ::pain-per-sev  (s/and number? #(not (neg? (double %)))))
-(s/def ::bleed-per-sev (s/and number? #(not (neg? (double %)))))
+(s/def ::bleed-per-day (s/and number? #(not (neg? (double %)))))
 (s/def ::hediff-entry  (s/keys :req-un [::label]
-                               :opt-un [::pain-per-sev ::bleed-per-sev]))
+                               :opt-un [::pain-per-sev ::bleed-per-day]))
 
 ;; --- letters: stored event notifications (sim.letters) ---
 (s/def ::body     string?)
@@ -180,6 +198,26 @@
   (s/keys :req-un [::layer]
           :opt-un [::weight ::gender ::rgb ::widths ::marks ::south ::east ::north]))
 
+;; --- research (sim.research). What one def says about ANOTHER (does the unlocked
+;; thing exist, do prerequisites loop) is sim.research-checks' job, not a spec's.
+(s/def ::question string?)
+(s/def ::tier-entry (s/keys :req-un [::label ::question]))
+(s/def ::tier     pos-int?)
+(s/def ::points   pos-int?)
+(s/def ::requires (s/coll-of keyword? :kind vector?))
+(s/def ::unlocks  (s/coll-of keyword? :kind vector?))
+(s/def ::deed     keyword?)
+(s/def ::hint     string?)
+(s/def ::story    string?)
+(s/def ::idea     (s/and (s/keys :req-un [::deed ::hint ::story])
+                         #(pos-int? (:count %))))
+(s/def ::research-entry
+  (s/keys :req-un [::label ::tier ::points ::unlocks] :opt-un [::requires ::idea]))
+
+;; --- single tuning numbers that belong to no one thing ---
+(s/def ::value      number?)
+(s/def ::rule-entry (s/keys :req-un [::value]))
+
 (def ^:private entry-spec
   "Category -> the spec each of its entries must satisfy."
   {:terrain   ::terrain-entry
@@ -197,7 +235,10 @@
    :letter    ::letter-entry
    :body      ::body-entry
    :hediff    ::hediff-entry
-   :look      ::look-entry})
+   :look      ::look-entry
+   :research  ::research-entry
+   :tier      ::tier-entry
+   :rule      ::rule-entry})
 
 ;; ---------------------------------------------------------------------------
 ;; Default content sources. Category -> ordered resource paths; later files win
@@ -220,7 +261,10 @@
    :letter      ["defs/letters.edn"]
    :body      ["defs/bodies.edn"]
    :hediff    ["defs/hediffs.edn"]
-   :look      ["defs/looks.edn"]})
+   :look      ["defs/looks.edn"]
+   :research  ["defs/research.edn"]
+   :tier      ["defs/tiers.edn"]
+   :rule      ["defs/rules.edn"]})
 
 (def ^:const ^:private default-decay
   "Fallback decay rate for a need lacking a def (keeps decay graceful, never 0)."
@@ -327,6 +371,12 @@
   [k]
   (get-in @db [:thing k]))
 
+(defn thing-label
+  "What the player reads for thing `k`: the def's :label, else its id in words."
+  ^String [k]
+  (or (:label (thing k))
+      (str/capitalize (str/replace (name k) "-" " "))))
+
 (defn thought
   "Memory-thought def for `k`, or nil. A use-time read (sim.mood): an unknown
    thought contributes no mood and never expires-by-duration, so a dangling
@@ -389,6 +439,21 @@
    bland letter rather than crashing."
   [k]
   (get-in @db [:letter k]))
+
+(defn research
+  "Research node `k` (research.edn), or nil."
+  [k]
+  (get-in @db [:research k]))
+
+(defn tier
+  "Research tier `n` (tiers.edn), or nil."
+  [n]
+  (get-in @db [:tier n]))
+
+(defn rule
+  "The tuning number `k` (rules.edn); 0.0 when there is none."
+  ^double [k]
+  (double (get-in @db [:rule k :value] 0.0)))
 
 (defn body
   "Body def (part table) for body-type `k`, or nil."

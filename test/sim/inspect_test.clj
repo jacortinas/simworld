@@ -147,7 +147,7 @@
       (is (= [5] (map :id (inspect/selectable-at w [1 1]))) "origin cell")
       (is (= [5] (map :id (inspect/selectable-at w [3 1]))) "far footprint cell")
       (is (= []  (inspect/selectable-at w [4 1])) "just past the footprint")
-      (is (= ["Grass 100%" "  Outdoors" "Wall"] (inspect/describe-tile w [2 1]))
+      (is (= ["Grass 100%" "  Outdoors" "Stone wall"] (inspect/describe-tile w [2 1]))
           "shows as a labelled line on a covered tile"))))
 
 (deftest blueprint-building-labels-with-its-state
@@ -155,16 +155,16 @@
     (let [ghost {:id 7 :kind :building :def :wall :state :blueprint :pos [2 2]}
           built {:id 8 :kind :building :def :wall :state :built     :pos [3 2]}
           w     (world-with [] [ghost built])]
-      (is (= ["Grass 100%" "  Outdoors" "Wall (blueprint)" "  stone 0/5, built 0%"]
+      (is (= ["Grass 100%" "  Outdoors" "Stone wall (blueprint)" "  stone 0/5, built 0%"]
              (inspect/describe-tile w [2 2])))
-      (is (= ["Grass 100%" "  Outdoors" "Wall"] (inspect/describe-tile w [3 2]))))))
+      (is (= ["Grass 100%" "  Outdoors" "Stone wall"] (inspect/describe-tile w [3 2]))))))
 
 (deftest blueprint-progress-line-reflects-delivery-and-work
   (testing "the sub-line tracks delivered material and construction percent"
     (let [bp {:id 9 :kind :building :def :wall :state :blueprint :pos [1 1]
               :delivered {:stone 3} :work-done 60}                 ; 3/5 stone, 60/120 work
           w  (world-with [] [bp])]
-      (is (= ["Grass 100%" "  Outdoors" "Wall (blueprint)" "  stone 3/5, built 50%"]
+      (is (= ["Grass 100%" "  Outdoors" "Stone wall (blueprint)" "  stone 3/5, built 50%"]
              (inspect/describe-tile w [1 1]))))))
 
 (deftest long-labels-truncate-with-ellipsis

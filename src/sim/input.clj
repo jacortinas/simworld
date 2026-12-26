@@ -123,9 +123,11 @@
               Input$Keys/F3     (do (ui/toggle-debug-rooms?) true)       ; toggle rooms overlay
               Input$Keys/F4     (do (ui/toggle-debug-roof?) true)        ; toggle roof (indoor/outdoor) overlay
               ;; Escape is context-sensitive (RimWorld backs out a level at a time):
-              ;; disarm the active tool first, then collapse an open build-menu
-              ;; category, and only with neither active does it open the pause menu.
+              ;; close the Research tab (it covers the map), disarm the active tool,
+              ;; collapse an open build-menu category, close the Work tab, and only
+              ;; with none of those open the pause menu.
               Input$Keys/ESCAPE (do (cond
+                                      (ui/research-tab-open?) (ui/toggle-research-tab!)
                                       (tools/tool (ui/mode))  (do (ui/set-mode! :select) (ui/clear-drag!))
                                       (ui/build-menu-open)    (ui/set-build-menu-open! nil)
                                       (ui/work-tab-open?)     (ui/toggle-work-tab!)
@@ -161,8 +163,10 @@
                   ;; The letter dialog is MODAL, and only LEFT clicks flow
                   ;; through on-ui-click, so the right button must honor the
                   ;; modality here: close the dialog, never a move order.
-                  (ui/open-letter) (ui/set-open-letter! nil)
-                  :else            (command/right-click! tx ty))
+                  (ui/open-letter)        (ui/set-open-letter! nil)
+                  ;; so does the Research tab, which covers the middle of the map
+                  (ui/research-tab-open?) (ui/toggle-research-tab!)
+                  :else                   (command/right-click! tx ty))
 
                 nil))
             true)))

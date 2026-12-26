@@ -1,8 +1,8 @@
 (ns sim.render.people
   "Colonists on screen: composed once per look and facing by sim.art.person, then
    kept in shared atlas pages, so a crowd draws from one texture instead of
-   switching per person. Also the portraits (the head of the same image) and the
-   dead (the same person, lying down).
+   switching per person. Also the portraits (the head of the same image), the sleeping
+   and the dead (the same person, lying down).
 
    Composing costs about a millisecond, so each frame spends at most `budget-ns` on
    new images and the rest wait their turn; meanwhile a colonist shows another
@@ -28,7 +28,7 @@
 (def ^:const ^:private slot-h 108)
 (def ^:const ^:private cols (quot page-px slot-w))
 (def ^:const ^:private per-page (* cols (quot page-px slot-h)))
-(def ^:const ^:private max-pages 4)        ; about 400 colonists, all facings
+(def ^:const ^:private max-pages 4)        ; about 300 colonists, all facings and asleep
 (def ^:const ^:private budget-ns 4000000)
 
 (defonce ^:private pages   (atom []))      ; [Texture ...], the last one filling up
@@ -147,16 +147,34 @@
       (.draw batch r (float (- (double px) (* 0.5 ts (- (double w) 1.0)))) (float (- (double py) (* 0.06 ts)))
              (float (* ts (double w))) (float (* ts (double h)))))))
 
+(defn draw-tucked-in!
+  "Blit `pawn` asleep in a bed whose bottom-left corner is world-pixel [px py], placed
+   so that the head lies on the pillow of a two-tile bed."
+  [^SpriteBatch batch pawn [px py] tile-size]
+  (when-let [r (region (look-of pawn) :asleep)]
+    (let [ts    (double tile-size)
+          [w h] person/draw-size]
+      (.setColor batch Color/WHITE)
+      (.draw batch r (float (- (double px) (* 0.5 ts (- (double w) 1.0)))) (float (+ (double py) (* 0.72 ts)))
+             (float (* ts (double w))) (float (* ts (double h)))))))
+
 (defn draw-lying!
-  "Blit the dead `corpse` on its back across its cell, drained of color."
-  [^SpriteBatch batch corpse tile-size height]
-  (when-let [r (region (look-of corpse) :south)]
+  "Blit `who` on their back across their cell, drawn at `facing` and tinted `tint`."
+  [^SpriteBatch batch who facing ^Color tint tile-size height]
+  (when-let [r (region (look-of who) facing)]
     (let [ts      (double tile-size)
-          [px py] (interp/draw-pos corpse tile-size height)
+          [px py] (interp/draw-pos who tile-size height)
           [w h]   (map #(* ts (double %)) person/draw-size)
           x       (- (+ (double px) (/ ts 2.0)) (/ (double w) 2.0))
           y       (- (+ (double py) (/ ts 2.0)) (/ (double h) 2.0))]
-      (.setColor batch (float 0.74) (float 0.74) (float 0.80) (float 1.0))
+      (.setColor batch tint)
       (.draw batch r (float x) (float y) (float (/ (double w) 2.0)) (float (/ (double h) 2.0))
              (float w) (float h) (float 1.0) (float 1.0) (float 90.0))
       (.setColor batch Color/WHITE))))
+
+(def ^:private drained (Color. 0.74 0.74 0.80 1.0))
+
+(defn draw-dead!
+  "Blit `corpse`: lying down, drained of color."
+  [^SpriteBatch batch corpse tile-size height]
+  (draw-lying! batch corpse :south drained tile-size height))

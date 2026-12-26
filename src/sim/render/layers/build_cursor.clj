@@ -1,12 +1,11 @@
 (ns sim.render.layers.build-cursor
-  "Placement preview for the build modes (a translucent quad per cell, green if
-   placeable / red if not). Shared by :build (walls) and :build-door (doors): both
-   are DRAG-placed and use the same can-build? validity, so one cursor serves both.
-   On a wall drag it previews the line per-cell; on a door drag the span as a unit;
-   otherwise the single hovered cell. Pure cell-rect is tested headless; the GL
-   fill mirrors layers/zones.clj and is not unit-tested."
+  "Placement preview for the tools that place a building (:builds in sim.tools): a
+   translucent quad per cell, green if placeable, red if not. Pure cell-rect is tested
+   headless; the GL fill mirrors layers/zones.clj and is not unit-tested."
   (:require
    [sim.command  :as command]
+   [sim.defs     :as defs]
+   [sim.tools    :as tools]
    [sim.ui-state :as ui])
   (:import
    (com.badlogic.gdx.graphics Color Texture)
@@ -28,43 +27,32 @@
      (* (double (- (long height) 1 (long ty))) ts)
      ts ts]))
 
-(def ^:private build-modes #{:build :build-door})
-
 (defn- footprint-cells
   "Cells of the [w h] rect anchored at origin [ox oy]."
   [[ox oy] [w h]]
   (for [dy (range h) dx (range w)] [(+ (long ox) (long dx)) (+ (long oy) (long dy))]))
 
 (defn draw
-  "Tinted placement preview, green when can-build?, red when not. During a door
-   DRAG it previews the spanned gate footprint; otherwise (any build mode, just
-   hovering) it shows the single hovered cell. No-op outside a build mode / with
-   no hover. Resets the batch tint when done."
+  "Tinted placement preview, green when can-place?, red when not. During a wall DRAG
+   each cell of the line answers for itself (it is its own building); during a door drag
+   the whole span does (it is one). Just hovering shows the building's footprint. No-op
+   when the active tool builds nothing. Resets the batch tint when done."
   [world ^SpriteBatch batch ts ^Texture pixel]
-  (let [height     (long (:height (:grid world)))
-        draw-cells (fn [cells ok?]
-                     (.setColor batch ^Color (if ok? can-place-color no-place-color))
-                     (doseq [[cx cy] cells]
-                       (let [[x y w h] (cell-rect cx cy height ts)]
-                         (.draw batch pixel (float x) (float y) (float w) (float h))))
-                     (.setColor batch Color/WHITE))]
-    (cond
-      ;; wall drag in flight: a LINE of independent 1x1 walls, each cell tinted by
-      ;; its OWN validity (build-wall-line! places only the buildable cells).
-      (and (= :build (ui/mode)) (ui/drag))
-      (let [{:keys [start current]} (ui/drag)
-            [origin size] (command/door-span start current)]
-        (doseq [cell (footprint-cells origin size)]
-          (draw-cells [cell] (command/can-build? world cell))))
-
-      ;; door drag in flight: the spanned gate is ONE entity, so validity is over
-      ;; the whole span (all-or-nothing).
-      (and (= :build-door (ui/mode)) (ui/drag))
-      (let [{:keys [start current]} (ui/drag)
-            [origin size] (command/door-span start current)]
-        (draw-cells (footprint-cells origin size) (command/can-build? world origin size)))
-
-      ;; any build mode, just hovering: the single hovered cell
-      (build-modes (ui/mode))
-      (when-let [[tx ty] (ui/hover)]
-        (draw-cells [[tx ty]] (command/can-build? world [tx ty]))))))
+  (when-let [def-id (:builds (tools/tool (ui/mode)))]
+    (let [height     (long (:height (:grid world)))
+          draw-cells (fn [cells ok?]
+                       (.setColor batch ^Color (if ok? can-place-color no-place-color))
+                       (doseq [[cx cy] cells]
+                         (let [[x y w h] (cell-rect cx cy height ts)]
+                           (.draw batch pixel (float x) (float y) (float w) (float h))))
+                       (.setColor batch Color/WHITE))]
+      (if-let [{:keys [start current]} (ui/drag)]
+        (let [[origin size] (command/door-span start current)
+              cells         (footprint-cells origin size)]
+          (if (= :build-door (ui/mode))
+            (draw-cells cells (command/can-place? world def-id origin size))
+            (doseq [cell cells]
+              (draw-cells [cell] (command/can-place? world def-id cell)))))
+        (when-let [origin (ui/hover)]
+          (draw-cells (footprint-cells origin (:size (defs/thing def-id) [1 1]))
+                      (command/can-place? world def-id origin)))))))

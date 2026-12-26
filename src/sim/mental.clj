@@ -18,6 +18,7 @@
    [sim.letters  :as letters]
    [sim.log      :as log]
    [sim.mood     :as mood]
+   [sim.health   :as health]
    [sim.rng      :as rng]
    [sim.schedule :as schedule]))
 
@@ -93,13 +94,9 @@
    clears the job, sets :mental-state, and logs the start. The cleared job releases
    any reservation automatically (reservations are derived)."
   [world pawn break]
-  (let [pid   (:id pawn)
-        world (if-let [item-id (:carrying pawn)]
-                (-> world
-                    (entity/update-entity item-id assoc :carried-by nil :pos (:pos pawn))
-                    (entity/update-entity pid assoc :carrying nil))
-                world)]
+  (let [pid (:id pawn)]
     (-> world
+        (entity/drop-carried pid)
         (entity/update-entity pid assoc
                               :mental-state {:id (:id break) :rare-left (:duration-rare break)}
                               :job nil)
@@ -110,10 +107,11 @@
   "Pure: count pawn `pid`'s active break down by one due tick; when it expires, clear
    the flag, leave a `:catharsis` memory thought (a relief that lifts mood for a
    while, so the pawn does not immediately re-break), and log the recovery. The pawn
-   then re-deliberates normally."
+   then re-deliberates normally. Being downed ends a break at once."
   [world pid]
-  (let [left (dec (long (:rare-left (:mental-state (entity/entity world pid)) 0)))]
-    (if (pos? left)
+  (let [pawn (entity/entity world pid)
+        left (dec (long (:rare-left (:mental-state pawn) 0)))]
+    (if (and (pos? left) (not (health/downed? pawn)))
       (entity/update-entity world pid assoc-in [:mental-state :rare-left] left)
       (-> world
           (entity/update-entity pid (fn [p]
@@ -137,6 +135,7 @@
                     (cond
                       (nil? pawn)            w
                       (:mental-state pawn)   (tick-break w id)
+                      (health/lying? pawn)   w          ; nor does anybody off their feet
                       (should-break? w pawn) (start-break w pawn (pick-break pawn))
                       :else                  w))
                   w)))

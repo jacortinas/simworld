@@ -27,7 +27,7 @@
      incident that exists.
 
    The registry order IS the display order and is already severity-descending by
-   construction, so there is no sort. Cost is O(pawns) x 6 per frame with the
+   construction, so there is no sort. Cost is O(pawns) x 7 per frame with the
    health fns' pristine fast paths; low-food is the one detector that walks all
    items, and if item counts ever reach the thousands it memoizes on
    (:kinds :item) identity the way sim.pathgrid memoizes on grid identity. Not
@@ -37,6 +37,7 @@
    [sim.health :as health]
    [sim.mental :as mental]
    [sim.mood   :as mood]
+   [sim.research :as research]
    [sim.think  :as think]))
 
 (set! *warn-on-reflection* true)
@@ -82,9 +83,7 @@
              #(str % " colonists downed")))
 
 (defn tending-alert
-  "Untended bleeding wounds. Goes through health/needs-tending? rather than
-   re-deriving it from the hediff vector, so a non-bleeding hediff (a bruise)
-   correctly raises nothing."
+  "Undressed wounds, defined by health/needs-tending? and nowhere else."
   [_world pawns]
   (aggregate (living pawns)
              health/needs-tending?
@@ -98,6 +97,23 @@
              (fn [p] (boolean (some #(= :starving (:id %)) (mood/active-thoughts world p))))
              #(str "Starving: " (pawn-name %))
              #(str % " colonists starving")))
+
+(defn exhausted-alert
+  "Colonists about to drop, or who just did, defined by sim.mood's detector."
+  [world pawns]
+  (aggregate (living pawns)
+             (fn [p] (boolean (some #(= :exhausted (:id %)) (mood/active-thoughts world p))))
+             #(str "Exhausted: " (pawn-name %))
+             #(str % " colonists exhausted")))
+
+(defn no-research-alert
+  "A research bench stands idle because nothing has been chosen, and there is something
+   to choose."
+  [world _pawns]
+  (when (and (nil? (research/current world))
+             (some #(research/available? world %) (research/nodes))
+             (some research/bench? (entity/buildings world)))
+    {:count 1 :pawn-id nil :label "No research chosen"}))
 
 (defn no-doctor-alert
   "Somebody needs tending and NOBODY able is available to do it.
@@ -162,7 +178,10 @@
    {:id :starving      :severity :critical :tab :needs  :detect starving-alert}
    {:id :no-doctor     :severity :warn     :tab :health :detect no-doctor-alert}
    {:id :mental-break  :severity :warn     :tab :needs  :detect break-alert}
-   {:id :low-food      :severity :warn     :tab :needs  :detect low-food-alert}])
+   {:id :exhausted     :severity :warn     :tab :needs  :detect exhausted-alert}
+   {:id :low-food      :severity :warn     :tab :needs  :detect low-food-alert}
+   ;; not about a colonist: a click opens the Research tab instead (:pane)
+   {:id :no-research   :severity :note     :pane :research :detect no-research-alert}])
 
 (defn alerts
   "Every firing alert for `world`, in registry (severity) order. [] for a healthy
@@ -171,7 +190,8 @@
   [world]
   (let [pawns (vec (entity/pawns world))]
     (into []
-          (keep (fn [{:keys [id severity tab detect]}]
+          (keep (fn [{:keys [id severity tab pane detect]}]
                   (when-let [a (detect world pawns)]
-                    (assoc a :id id :severity severity :tab tab))))
+                    (cond-> (assoc a :id id :severity severity :tab tab)
+                      pane (assoc :pane pane)))))
           detectors)))

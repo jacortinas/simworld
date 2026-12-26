@@ -366,6 +366,42 @@
     (apply update-in world [:entities id] f args)
     world))
 
+(defn drop-carried
+  "Pawn `id` lets go of whatever it carries, onto the cell it stands on: the clean way
+   to interrupt a haul, so the item is left behind rather than orphaned."
+  [world id]
+  (let [{:keys [carrying pos]} (entity world id)]
+    (if carrying
+      (-> world
+          (update-entity carrying assoc :carried-by nil :pos pos)
+          (update-entity id assoc :carrying nil))
+      world)))
+
+;; Takes from a stack: `spawn` (below) is what hands back the new half's id.
+(declare spawn)
+
+(defn pick-up
+  "Pawn `id` takes `n` units of the grounded stack `item-id` into their hands: the whole
+   stack when that is all of it, else a new stack split off. A no-op if it is gone."
+  [world id item-id n]
+  (let [{:keys [pos] :as item} (entity world item-id)
+        have (long (:count item 1))
+        n    (long n)]
+    (cond
+      (nil? pos)
+      world
+
+      (>= n have)
+      (-> world
+          (update-entity item-id assoc :carried-by id :pos nil)
+          (update-entity id assoc :carrying item-id))
+
+      :else
+      (let [[world' taken] (spawn (update-entity world item-id assoc :count (- have n))
+                                  (-> (dissoc item :id)
+                                      (assoc :count n :carried-by id :pos nil)))]
+        (update-entity world' id assoc :carrying (:id taken))))))
+
 (defn move-entity
   "Set the position of an entity to [x y]."
   [world id pos]

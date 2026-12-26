@@ -71,7 +71,7 @@
                 c  (long (:count ent 1))]
             (if (> c 1) (str nm " x" c) nm))   ; show the stack size
     :tree "Tree"
-    :building (let [base (str/capitalize (name (:def ent :building)))]   ; "Wall" / "Door"
+    :building (let [base (defs/thing-label (:def ent :building))]   ; "Stone wall" / "Research bench"
                 (if (entity/blueprint? ent) (str base " (blueprint)") base))
     (str/capitalize (name (:kind ent)))))
 

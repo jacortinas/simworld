@@ -26,8 +26,12 @@
    [sim.mood        :as mood]
    [sim.movement    :as movement]
    [sim.pathfinding :as pathfinding]
+   [sim.research    :as research]
    [sim.reservation :as reservation]
+   [sim.rest        :as rest]
+   [sim.rng         :as rng]
    [sim.roof        :as roof]
+   [sim.schedule    :as schedule]
    [sim.skill       :as skill]
    [sim.tick-delta  :as td]
    [sim.tile        :as tile]))
@@ -63,15 +67,17 @@
    :path-index  0})
 
 (defn eat
-  "A job that walks the pawn to food item `food-id` and consumes it, refilling
-   the pawn's :food need. Uses :item-id (like haul) so reservations cover it."
+  "A job that walks the pawn to food item `food-id`, takes a meal's worth of it and eats
+   that, refilling the pawn's :food need. Uses :item-id (like haul) so reservations cover
+   it, until the meal is in hand: then the rest of the stack is anybody's again."
   [food-id]
   {:type       :eat
    :state      :pending
    :priority   :normal
    :source     :auto-assigned
    :item-id    food-id
-   :phase      :go-to-food    ; :go-to-food | :consume
+   :phase      :go-to-food    ; :go-to-food | :pickup | :consume
+   :ticks      0
    :path       nil
    :path-index 0})
 
@@ -109,20 +115,52 @@
    :path-index   0})
 
 (defn be-downed
-  "The job an incapacitated pawn holds: lie where it fell, doing nothing, until
-   sim.health's capacities recover (advance self-completes then). Minted by the
-   think-tree's downed reflex; claims nothing."
-  []
+  "The job an incapacitated pawn holds: lie in bed `bed-id`, or with nil where it fell,
+   until sim.health's capacities recover (advance self-completes then). Minted by the
+   think-tree's downed reflex, or by whoever carries them to bed. Reserves the bed."
+  [bed-id]
   {:type     :downed
    :state    :pending
    :priority :normal
-   :source   :auto-assigned})
+   :source   :auto-assigned
+   :bed-id   bed-id})
+
+(defn rescue
+  "A job to RESCUE the downed `patient-id`: pick them up and lay them in bed `bed-id`.
+   Reserves both."
+  [patient-id bed-id]
+  {:type       :rescue
+   :state      :pending
+   :priority   :normal
+   :source     :auto-assigned
+   :patient-id patient-id
+   :bed-id     bed-id
+   :phase      :go-to-patient    ; :go-to-patient | :go-to-bed
+   :path       nil
+   :path-index 0})
+
+(defn feed
+  "A job to FEED the bedridden `patient-id`: take a meal's worth of food `food-id`, bring
+   it to the cell `stand` beside them, and feed it to them. Reserves the patient, and the
+   food until it is in hand."
+  [patient-id food-id stand]
+  {:type       :feed
+   :state      :pending
+   :priority   :normal
+   :source     :auto-assigned
+   :patient-id patient-id
+   :item-id    food-id
+   :stand      stand
+   :phase      :go-to-food    ; :go-to-food | :pickup | :go-to-patient | :feed
+   :ticks      0
+   :path       nil
+   :path-index 0})
 
 (defn tend
   "A job to TEND wounded pawn `patient-id`: walk to adjacent passable `stand`,
-   accumulate tend work (Medicine-scaled, and it trains Medicine), then mark all
-   the patient's hediffs tended: bleeding stops, healing speeds up. Reserves the
-   PATIENT (one doctor per patient; the write to :health stays disjoint)."
+   accumulate tend work (Medicine-scaled, and it trains Medicine) and dress the
+   patient's wounds one at a time, worst first: bleeding stops, healing speeds up.
+   Reserves the PATIENT (one doctor per patient; the write to :health stays disjoint)."
   [patient-id stand]
   {:type          :tend
    :state         :pending
@@ -134,6 +172,41 @@
    :tend-progress 0
    :path          nil
    :path-index    0})
+
+(defn research
+  "A job to RESEARCH the colony's current node at bench `bench-id`, from the cell
+   `stand` beside it. It ends after one session, so that a researcher looks up now and
+   then to eat, sleep or do something more urgent. Reserves the bench."
+  [bench-id stand]
+  {:type       :research
+   :state      :pending
+   :priority   :normal
+   :source     :auto-assigned
+   :bench-id   bench-id
+   :stand      stand
+   :phase      :go-to-bench    ; :go-to-bench | :work
+   :ticks      0
+   :path       nil
+   :path-index 0})
+
+(defn sleep
+  "A job to SLEEP: walk to bed `bed-id` and lie down on it, or with no bed, lie down
+   right here. Reserves the bed."
+  [bed-id]
+  {:type       :sleep
+   :state      :pending
+   :priority   :normal
+   :source     :auto-assigned
+   :bed-id     bed-id
+   :phase      (if bed-id :go-to-bed :asleep)    ; :go-to-bed | :asleep
+   :path       nil
+   :path-index 0})
+
+(defn lie-up
+  "A job for the wounded: lie down as a sleeper does, but stay down for as long as
+   `rest/keeps-to-bed?` says, rested or not."
+  [bed-id]
+  (assoc (sleep bed-id) :patient? true))
 
 (defn chop
   "A job to FELL tree `tree-id`: walk onto its cell (a tree is passable, so the
@@ -349,6 +422,10 @@
   (td/cat-delta (drop-carried-delta world pawn)
                 (mark-state-delta pawn :failed)))
 
+(defn- chebyshev ^long [[ax ay] [bx by]]
+  (max (Math/abs (- (long ax) (long bx)))
+       (Math/abs (- (long ay) (long by)))))
+
 (defn- footprint-occupied?
   "Is any pawn standing on building `b`'s footprint? The construct builder stands
    ADJACENT, so this catches OTHER pawns (a deliverer mid-deposit, a passer-by, the
@@ -469,41 +546,121 @@
                    :at       drop-pos}]}
            (mark-state-delta pawn :complete)))))))
 
-(defmethod advance-delta :eat
-  [world pawn]
-  (let [job     (:job pawn)
-        pid     (:id pawn)
-        food-id (:item-id job)
-        food    (entity/entity world food-id)]
-    (cond
-      (done? job)  td/empty-delta
+;; ---------------------------------------------------------------------------
+;; Food. Eating and feeding differ only in whose mouth it is: both walk to a stack, take
+;; one meal's worth into their hands, and use it up over the time a meal takes.
+;; ---------------------------------------------------------------------------
 
-      ;; Food eaten/despawned by someone else, or carried off the ground: fail.
-      (or (nil? food) (nil? (:pos food)))
+(def ^:const ^:private meal-ticks 250)       ; about 12 minutes on the colony's clock
+(def ^:const ^:private feeding-ticks 375)    ; feeding somebody takes half as long again
+(def ^:const ^:private most-at-once 20)      ; units of food in one meal, however small
+
+(defn- nutrition
+  "How much of a full stomach one unit of `food` fills, 0..1."
+  ^double [food]
+  (double (:nutrition (defs/thing (:def food)) 1.0)))
+
+(defn- food-level ^double [pawn]
+  (double (get-in pawn [:needs :food] 1.0)))
+
+(defn- helping
+  "How many units of `food` make a meal for `eater`: what fills them up, at least one."
+  [eater food]
+  (-> (Math/round (/ (- 1.0 (food-level eater)) (nutrition food)))
+      (max 1)
+      (min (long most-at-once))))
+
+(defn- fetch-food-delta
+  "The first two phases of :eat and :feed: walk to the food, then take a helping for
+   `eater` and go on to `next-phase`. The job forgets the stack once the helping is in
+   hand, which frees the rest of it for others."
+  [world pawn eater next-phase]
+  (let [pid  (:id pawn)
+        food (entity/entity world (:item-id (:job pawn)))]
+    (cond
+      ;; Eaten, or carried off, by someone else.
+      (nil? (:pos food))
+      (mark-state-delta pawn :failed)
+
+      (= :go-to-food (:phase (:job pawn)))
+      (let [[result d] (movement/walk-toward world pawn (:pos food))]
+        (case result
+          :arrived (td/cat-delta d (next-phase-delta pid :pickup))
+          :failed  (td/cat-delta d (mark-state-delta pawn :failed))
+          :walking (td/cat-delta d (mark-in-progress-delta pawn))))
+
+      ;; :pickup, with the same same-tick reservation guard as :haul.
+      (not (reservation/can-reserve? world (:id food) pid))
       (mark-state-delta pawn :failed)
 
       :else
-      (case (:phase job)
-        :go-to-food
-        (let [[result d] (movement/walk-toward world pawn (:pos food))]
-          (case result
-            :arrived (td/cat-delta d (next-phase-delta pid :consume))
-            :failed  (td/cat-delta d (mark-state-delta pawn :failed))
-            :walking (td/cat-delta d (mark-in-progress-delta pawn))))
+      (td/cat-delta
+       (td/delta [(td/take-op pid (:id food) (helping eater food))
+                  (td/assoc-in-op pid [:job :item-id] nil)])
+       (next-phase-delta pid next-phase)))))
 
-        :consume
-        (td/cat-delta
-         {:ops [(td/assoc-in-op pid [:needs :food] 1.0)
-                (td/remove-op food-id)
-                ;; a meal leaves a lingering "Ate food" memory thought (sim.mood);
-                ;; read world-so-far (the pawn arg) and emit the refreshed vector.
-                (td/assoc-in-op pid [:thoughts] (mood/add-thought (:thoughts pawn) :ate-food))]
-          :log [{:type     :job/eat
-                 :pawn     pid
-                 :item     food-id
-                 :material (:material food)
-                 :at       (:pos food)}]}
-         (mark-state-delta pawn :complete))))))
+(defn- eat-up-delta
+  "`eater` eats what `pawn` (themself, or whoever feeds them) holds, over `ticks` ticks."
+  [world pawn eater ticks]
+  (let [pid  (:id pawn)
+        food (entity/entity world (:carrying pawn))
+        done (inc (long (:ticks (:job pawn) 0)))]
+    (cond
+      (nil? food)            (mark-state-delta pawn :failed)
+      (< done (long ticks))  (td/delta [(td/assoc-in-op pid [:job :ticks] done)])
+      :else
+      (td/cat-delta
+       {:ops [(td/assoc-in-op (:id eater) [:needs :food]
+                              (min 1.0 (+ (food-level eater)
+                                          (* (nutrition food) (long (:count food 1))))))
+              (td/assoc-in-op (:id eater) [:thoughts] (mood/add-thought (:thoughts eater) :ate-food))
+              (td/update-op pid {:carrying nil})
+              (td/remove-op (:id food))]
+        :log [(cond-> {:type     :job/eat
+                       :pawn     (:id eater)
+                       :item     (:id food)
+                       :material (:material food)
+                       :count    (:count food 1)
+                       :at       (:pos eater)}
+                (not= pid (:id eater)) (assoc :fed-by pid))]}
+       (mark-state-delta pawn :complete)))))
+
+(defmethod advance-delta :eat
+  [world pawn]
+  (cond
+    (done? (:job pawn))                td/empty-delta
+    (= :consume (:phase (:job pawn)))  (eat-up-delta world pawn pawn meal-ticks)
+    :else                              (fetch-food-delta world pawn pawn :consume)))
+
+(defmethod advance-delta :feed
+  [world pawn]
+  (let [job     (:job pawn)
+        pid     (:id pawn)
+        patient (entity/entity world (:patient-id job))]
+    (cond
+      (done? job) td/empty-delta
+
+      ;; Dead, or up and about: the food stays where it is.
+      (not (and patient (rest/bedridden? patient)))
+      (fail-carrying-delta world pawn)
+
+      :else
+      (case (:phase job)
+        (:go-to-food :pickup)
+        (fetch-food-delta world pawn patient :go-to-patient)
+
+        :go-to-patient
+        (let [[result d] (movement/walk-toward world pawn (:stand job))]
+          (case result
+            :arrived (td/cat-delta d (next-phase-delta pid :feed))
+            :failed  (td/cat-delta d (fail-carrying-delta world pawn))
+            :walking d))
+
+        ;; Somebody carried them to another bed meanwhile: go and look again.
+        :feed
+        (if (> (chebyshev (:pos pawn) (:pos patient)) 1)
+          (fail-carrying-delta world pawn)
+          (eat-up-delta world pawn patient feeding-ticks))))))
 
 (defmethod advance-delta :deliver
   [world pawn]
@@ -751,7 +908,8 @@
              (td/delta [(td/assoc-in-op pid [:job :mine-progress] done)])
              (td/cat-delta
               {:ops (into [(td/set-terrain-op cell floor)
-                           (td/disj-world-op [:mine-cells] cell)]
+                           (td/disj-world-op [:mine-cells] cell)
+                           (research/deed-op :rock-mined pid)]
                           (mine-yield-ops cell tdef))
                :log [{:type  :job/mined
                       :pawn  pid
@@ -833,22 +991,94 @@
                :log [{:type :job/unroofed :pawn pid :cell cell}]}
               (mark-state-delta pawn :complete)))))))))
 
+(defn- rest-delta
+  "`pawn`'s rest after one more rare tick asleep at quality `q`, up to what it can give."
+  [pawn q]
+  (let [level (rest/level pawn)]
+    (td/delta [(td/assoc-in-op (:id pawn) [:needs :rest]
+                               (if (rest/rested? level q) level (rest/after-rare-tick pawn q)))])))
+
+(defn- rare-due? [world pawn]
+  (schedule/due? (long (:clock world)) (long (:rare schedule/bands)) (:id pawn)))
+
 (defmethod advance-delta :downed
-  [_world pawn]
-  ;; Lie where you fell. Self-completes the moment capacities recover, so the
-  ;; pawn redeliberates back into normal life; while down it is a per-tick no-op.
-  (cond
-    (done? (:job pawn))    td/empty-delta
-    (health/downed? pawn)  (mark-in-progress-delta pawn)
-    :else                  (mark-state-delta pawn :complete)))
+  [world pawn]
+  ;; Lie where you fell, or where they put you. Self-completes the moment capacities
+  ;; recover, so the pawn redeliberates back into normal life. In a bed they sleep; on
+  ;; the bare ground nobody downed gets any rest.
+  (let [bed (some->> (:bed-id (:job pawn)) (entity/entity world))]
+    (cond
+      (done? (:job pawn))            td/empty-delta
+      (not (health/downed? pawn))    (mark-state-delta pawn :complete)
+      (and (rest/bed? bed)
+           (rare-due? world pawn))   (td/cat-delta (rest-delta pawn (rest/quality bed))
+                                                   (mark-in-progress-delta pawn))
+      :else                          (mark-in-progress-delta pawn))))
+
+(defmethod advance-delta :rescue
+  [world pawn]
+  (let [job     (:job pawn)
+        pid     (:id pawn)
+        patient (entity/entity world (:patient-id job))
+        bed     (entity/entity world (:bed-id job))]
+    (cond
+      (done? job) td/empty-delta
+
+      ;; Dead, on their feet again, or the bed is gone: put them down.
+      (not (and patient (health/downed? patient) (rest/bed? bed)))
+      (fail-carrying-delta world pawn)
+
+      :else
+      (case (:phase job)
+        :go-to-patient
+        (let [[result d] (movement/walk-toward world pawn (:pos patient))]
+          (case result
+            :arrived (td/cat-delta
+                      d
+                      {:ops [(td/update-op pid {:carrying (:id patient)})
+                             (td/update-op (:id patient) {:carried-by pid})]
+                       :log [{:type :job/lifted :pawn pid :patient (:id patient)}]}
+                      (next-phase-delta pid :go-to-bed))
+            :failed  (td/cat-delta d (mark-state-delta pawn :failed))
+            :walking (td/cat-delta d (mark-in-progress-delta pawn))))
+
+        ;; Unlike an item, somebody carried keeps a :pos, one tick behind the carrier's:
+        ;; everything that asks where a colonist is still gets an answer.
+        :go-to-bed
+        (let [[result d] (movement/walk-toward world pawn (:pos bed))]
+          (case result
+            :arrived (td/cat-delta
+                      d
+                      {:ops [(td/update-op pid {:carrying nil})
+                             (td/update-op (:id patient) {:carried-by nil
+                                                          :pos        (:pos bed)
+                                                          :job        (be-downed (:id bed))})]
+                       :log [{:type :job/rescued :pawn pid :patient (:id patient) :bed (:id bed)}]}
+                      (mark-state-delta pawn :complete))
+            :failed  (td/cat-delta d (fail-carrying-delta world pawn))
+            :walking (if (= (:pos patient) (:pos pawn))
+                       d
+                       (td/cat-delta d (td/delta [(td/update-op (:id patient)
+                                                                {:pos (:pos pawn)})])))))))))
 
 (def ^:const tend-work-ticks
-  "Ticks of tend labor (Medicine work-speed scaled) to dress a patient's wounds."
-  90)
+  "Ticks of tend labor (Medicine work-speed scaled) to dress ONE wound: about a quarter of
+   an hour on the colony's clock, as in RimWorld."
+  300)
 
-(defn- chebyshev ^long [[ax ay] [bx by]]
-  (max (Math/abs (- (long ax) (long bx)))
-       (Math/abs (- (long ay) (long by)))))
+(def ^:const tend-xp-every
+  "Dressing a wound trains Medicine once per this many ticks of labor, so 25 times: what
+   RimWorld gives for a treatment without medicine."
+  12)
+
+(defn- tend-quality
+  "This treatment's quality, its luck seeded by who treats whom and when."
+  [world doctor patient]
+  (let [[roll _] (rng/next-double (rng/derive-seed (:rng-seed world 0) (:clock world 0)
+                                                   (:id doctor) (:id patient)))]
+    (health/tend-quality doctor
+                         (get-in doctor [:skills (skill/governing :doctor) :level])
+                         roll)))
 
 (defmethod advance-delta :tend
   [world pawn]
@@ -876,13 +1106,127 @@
         ;; fail; the giver re-issues with a fresh stand cell.
         (if (> (chebyshev (:pos pawn) (:pos patient)) 1)
           (mark-state-delta pawn :failed)
-          (let [done (+ (double (:tend-progress job 0)) (skill/work-speed pawn :doctor))]
+          (let [before (double (:tend-progress job 0))
+                done   (+ before (skill/work-speed pawn :doctor))]
             (td/cat-delta
-             (work-xp-delta pawn :doctor)
+             (if (> (quot done tend-xp-every) (quot before tend-xp-every))
+               (work-xp-delta pawn :doctor)
+               td/empty-delta)
              (if (< done tend-work-ticks)
                (td/delta [(td/assoc-in-op pid [:job :tend-progress] done)])
-               (td/cat-delta
-                {:ops [(td/assoc-in-op (:patient-id job) [:health]
-                                       (health/tend-all (:health patient)))]
-                 :log [{:type :job/tended :pawn pid :patient (:patient-id job)}]}
-                (mark-state-delta pawn :complete))))))))))
+               ;; One wound dressed. Start on the next: with none left, the check above
+               ;; ends the job.
+               {:ops [(td/assoc-in-op (:patient-id job) [:health]
+                                      (health/tend-worst (:health patient)
+                                                         (tend-quality world pawn patient)))
+                      (td/assoc-in-op pid [:job :tend-progress] 0.0)]
+                :log [{:type :job/tended :pawn pid :patient (:patient-id job)}]}))))))))
+
+(def ^:const research-session-ticks
+  "How long one sitting at the bench lasts, about 50 minutes on the colony's clock."
+  1000)
+
+(def ^:const research-xp-every
+  "Research trains its skill on one tick in this many. Other jobs are short bursts with
+   walking between; at a full day of unbroken ticks, a novice would be an expert by
+   evening."
+  4)
+
+(defmethod advance-delta :research
+  [world pawn]
+  (let [job   (:job pawn)
+        pid   (:id pawn)
+        node  (research/current world)
+        bench (entity/entity world (:bench-id job))]
+    (cond
+      (done? job) td/empty-delta
+
+      ;; Learned, or the player stopped it: a good end. The points are in the world,
+      ;; so nothing is lost, and a changed mind simply sends the work to the new node.
+      (nil? node) (mark-state-delta pawn :complete)
+
+      (not (and bench (research/bench? bench))) (mark-state-delta pawn :failed)
+
+      :else
+      (case (:phase job)
+        :go-to-bench
+        (let [[result d] (movement/walk-toward world pawn (:stand job))]
+          (case result
+            :arrived (td/cat-delta d (next-phase-delta pid :work))
+            :failed  (td/cat-delta d (mark-state-delta pawn :failed))
+            :walking (td/cat-delta d (mark-in-progress-delta pawn))))
+
+        :work
+        (let [ticks (inc (long (:ticks job 0)))]
+          (td/cat-delta
+           (if (zero? (rem ticks (long research-xp-every)))
+             (work-xp-delta pawn :research)
+             td/empty-delta)
+           (td/delta [(research/work-op node (skill/work-speed pawn :research))
+                      (td/assoc-in-op pid [:job :ticks] ticks)])
+           (if (< ticks (long research-session-ticks))
+             td/empty-delta
+             (mark-state-delta pawn :complete))))))))
+
+(def ^:const wake-to-eat-below
+  "A sleeper whose :food falls under this gets up to eat, if there is anything to eat.
+   The wounded in a bed wait to be fed, and get up only once it is gone."
+  0.15)
+
+(def ^:const too-tired-to-wake
+  "Not even hunger wakes a sleeper with less rest than this. Without it, somebody both
+   starving and spent would get up, collapse on the way to the food, and get up again."
+  0.10)
+
+(defn- hungry-awake?
+  "Is `pawn` asleep, hungry enough to get up, and is there food to get up for?"
+  [world pawn rest-level]
+  (and (if (rest/bedridden? pawn)
+         (<= (food-level pawn) 0.0)
+         (< (food-level pawn) (double wake-to-eat-below)))
+       (>= (double rest-level) (double too-tired-to-wake))
+       (some #(and (= :food (:material %)) (:pos %)) (entity/items world))))
+
+(defmethod advance-delta :sleep
+  [world pawn]
+  (let [job (:job pawn)
+        pid (:id pawn)
+        bed (some->> (:bed-id job) (entity/entity world))]
+    (cond
+      (done? job) td/empty-delta
+
+      ;; The bed was taken apart.
+      (and (:bed-id job) (not (rest/bed? bed))) (mark-state-delta pawn :failed)
+
+      :else
+      (case (:phase job)
+        ;; Onto the bed's own cell: a bed does not block, the sleeper lies on it.
+        :go-to-bed
+        (let [[result d] (movement/walk-toward world pawn (:pos bed))]
+          (case result
+            :arrived (td/cat-delta d (next-phase-delta pid :asleep))
+            :failed  (td/cat-delta d (mark-state-delta pawn :failed))
+            :walking (td/cat-delta d (mark-in-progress-delta pawn))))
+
+        ;; Rest comes back on the pawn's rare tick, the one its needs decay on, so a
+        ;; sleeper costs nothing on the other 124.
+        :asleep
+        (if-not (rare-due? world pawn)
+          td/empty-delta
+          (let [q       (rest/quality bed)
+                rest!   (rest-delta pawn q)
+                level   (:value (first (:ops rest!)))
+                enough? (if (:patient? job)
+                          (not (rest/keeps-to-bed? world pawn bed))
+                          (rest/rested? level q))]
+            (if (or enough? (hungry-awake? world pawn level))
+              (td/cat-delta
+               rest!
+               ;; Waiting for a bandage is not a night's sleep, so it leaves no memory of one.
+               (if (:patient? job)
+                 td/empty-delta
+                 (td/delta [(td/assoc-in-op pid [:thoughts]
+                                            (mood/add-thought (:thoughts pawn)
+                                                              (if bed :slept-in-bed :slept-on-ground)))]))
+               (mark-state-delta pawn :complete))
+              (td/cat-delta rest! (mark-in-progress-delta pawn)))))))))

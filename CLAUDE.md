@@ -3,6 +3,13 @@
 Clojure 1.12 on JVM. Desktop-only. The project lives in `sim/` with `sim.*`
 namespaces (the directory rename happened early, never use `colony.*`).
 
+## Core rules follow RimWorld
+
+For any core rule or behavior (healing, needs, mood, work, combat...) RimWorld's own is
+the default. Look the real one up before writing or tuning a number, and keep rates per
+DAY: its day is 60,000 ticks and ours 30,000, and both last about 1000 real seconds. Say
+where we differ and why.
+
 ## Loop & timing model (vocabulary, use these terms)
 
 - **Game loop**: the textbook per-frame cycle `input → update → render`. We
@@ -63,7 +70,9 @@ namespaces (the directory rename happened early, never use `colony.*`).
   (a) OBJECTS: `sim.art.things` draws, `sim.art.forge` builds `graphics/*.png`
   (committed; a test fails when they are stale). A graphic def's `:grid` + `:pick`
   chooses the cell: `:seed` by position, `:links` by joined neighbours
-  (`sim.render.walls`), `:stack` by count, `:time` for animation.
+  (`sim.render.walls`), `:stack` by count, `:time` for animation. `:whole?` is one
+  picture over a building's whole footprint (bench, bed); `:cover` names the graphic
+  drawn over a bed's sleeper.
   (c) MOUNTAINS: `sim.render.rock` computes rock pixels from the map itself (blur
   the rock cells, cut at a threshold), so staircases of cells become slopes and no
   stretch repeats. Baked with the ground; `ground/surface` paints open ground under it.
@@ -94,9 +103,9 @@ namespaces (the directory rename happened early, never use `colony.*`).
   (pawns/items/trees, by id; empty tile clears), right-click disarms an
   active tool, else issues a forced `:go-to` to a selected PAWN, else steps back
   one level toward the default view (`ui/back-out`: selection, open build
-  category, Architect strip). Double-clicking a colonist chip centers the camera,
-  mouse-move records the hovered tile (`ui/set-hover!`) for the inspect panel,
-  middle-drag pans, wheel zooms, WASD/arrows pan (polled per frame),
+  category, Architect strip). Double-clicking a colonist chip centers the camera
+  on them at `ui/standard-zoom` (where the game starts), mouse-move records the
+  hovered tile (`ui/set-hover!`) for the inspect panel, middle-drag pans, wheel zooms, WASD/arrows pan (polled per frame),
   backtick (`) toggles the debug overlay. `sim.command` is the one namespace
   that touches BOTH the world and ui-state atoms. (Space→pause is injected to
   avoid an `input→clock` dep; backtick→debug and mouse-move→hover call `ui/…`
@@ -114,7 +123,9 @@ namespaces (the directory rename happened early, never use `colony.*`).
   loose item to a stockpile, else wander.
   Needs decay on the rare band; the hunger threshold and decay rates are content
   (`resources/defs/*.edn`, loaded by `sim.defs`). Reservations
-  (`sim.reservation`) keep two pawns off the same target. Verified end-to-end:
+  (`sim.reservation`) keep two pawns off the same target. A meal is ONE helping: the
+  `:take` op (`entity/pick-up`) splits it off the stack, and the rest is free again at
+  once. Verified end-to-end:
   a hungry pawn seeks, eats, and goes back to wandering. Job types: `:go-to`,
   `:haul`, `:eat`. Auto-haul DONE: the `give-haul` think-tree leaf gathers loose
   items (grounded, not already stockpiled, reservable) into the nearest stockpile
@@ -190,27 +201,39 @@ namespaces (the directory rename happened early, never use `colony.*`).
 
 - **Health (Phase 2 MVP): body parts, hediffs, capacities, bleeding, downed,
   dead, tend.** State is two plain pawn fields: `:health [{:def :cut :part
-  :left-leg :severity 7.0 :tended? false} ...]` + `:blood` 0..1 (absent =
+  :left-leg :severity 7.0 :age 250 :tended? false} ...]` + `:blood` 0..1 (absent =
   pristine, the fast path every derived read guards on). The part table
   (`bodies.edn`, a FLAT coverage table) and hediff kinds (`hediffs.edn`,
   pain/bleed per severity) are content. CAPACITIES are pure derived
-  (`sim.health/capacity`): consciousness = brain x blood, moving/manipulation =
+  (`sim.health/capacity`): consciousness = brain less blood loss (in steps; past
+  60% lost everybody is out), moving/manipulation =
   limbs x consciousness; `sim.stats` MULTIPLIES them into `:move-speed`/
   `:work-speed-global`, so a shot leg is a slow pawn with zero new movement
   wiring. Damage enters via `apply-damage` (seeded coverage-weighted part pick;
   a destroyed vital kills); `health-system` (normal band, per-pawn rare due,
-  impaired-only) bleeds untended wounds, heals (tended 5x faster), regenerates
-  blood, kills at 0 blood. DEATH drops a `:corpse` ITEM (haulable, `:material
+  impaired-only) runs RimWorld's rules, all per day: a cut bleeds 6% of all blood
+  per point until bandaged or 1.5 to 3 days old; under 10% a day in total, blood
+  comes back instead; 8 points of healing are SHARED by all wounds (one at random
+  each due), +4 lying down, +4 more in a bed, +4 to 12 for one bandaged wound by
+  its `:tend-quality`; the starving heal nothing. Each hit is its own wound. DEATH drops a `:corpse` ITEM (haulable, `:material
   :corpse` never matches a bill) and ENQUEUES `:pawn-died`; the colony-wide
   `:colonist-died` grief thought is an event CONSUMER in sim.simulation (keeps
   health below mood in the require graph; Phase 4 social fallout = another
   consumer). DOWNED (consciousness < 0.3 or moving < 0.15) is a true interrupt:
   the `sim.ai` gate drops carried + clears the job any tick it fires, and the
   think-tree's topmost reflex parks the pawn in a self-completing `:downed` job.
-  TEND: the Doctor work type (FIRST column) + `give-tend` + a `:tend` job (walk
-  to an adjacent stand, 90 Medicine-scaled work ticks, marks all hediffs tended);
-  it reserves the PATIENT (write-disjointness under the parallel reconcile) and
-  trains Medicine via the skill-XP seam. Roof collapse now deals seeded `:crush`
+  TREATMENT is three work types, the first columns: Patient (a wound to dress and a
+  doctor free: lie down and wait, in a bed or right there), Doctor (`give-tend`
+  only takes somebody LYING DOWN; the `:tend` job walks to an adjacent stand and
+  dresses one wound per 300 Medicine-scaled ticks, worst first), Bed rest (stay in a
+  real bed until healed, unless somebody else is waiting for a doctor). Lying up is
+  the `:sleep` job with `:patient? true` (`rest/keeps-to-bed?`). `:tend` reserves the
+  PATIENT (write-disjointness under the parallel reconcile) and trains Medicine.
+  Doctors also FEED the bedridden (`rest/to-feed?`; a patient in bed gets up to eat only
+  once starving) and RESCUE: the downed are carried to the nearest free bed, at 60% speed,
+  before they are treated or fed. Somebody carried keeps a `:pos` (their carrier's, one tick
+  behind) beside `:carried-by`, unlike an item. The `:downed` job holds and reserves their
+  bed. NOT built: medicine, infection, scars. Roof collapse now deals seeded `:crush`
   damage (the reserved hook). Pain feeds mood (In pain / In severe pain bands);
   the details pane's Health tab is live (capacities/blood/pain/injury list).
 - **Storyteller spine (the event director).** `sim.storyteller` decides WHEN a
@@ -340,6 +363,26 @@ namespaces (the directory rename happened early, never use `colony.*`).
   (b) icons: `sim.art.things/icons`, one `graphics/icon-*.png` each.
   Search + a top-right settings gear were folded into the Menu tab /
   parked (search needs a text-input widget).
+
+- **Research and sleep (the first two nodes of the tree).** THE RULE: no filler.
+  Every node in `research.edn` unlocks something real, so a new system arrives as a
+  node; `sim.research-checks` proves the tree is sound (a building nobody can ever
+  unlock, a loop, an idea that waits for a deed nothing counts) and the suite runs it.
+  A building is buildable from the start (`:from-start?` in `things.edn`) or some
+  node's `:unlocks` names it. `command/can-place?` is the ONE enforcement point; the
+  build menu only shows it (dimmed, "research Stonework first"). State is plain saved
+  data in `(:research world)`. Work is done at a bench (`:bench-for :research`; the
+  bench is the reservation target, so one seat) by the `:research` work type.
+  IDEAS: a deed the colony did or suffered (`research/deeds`, counted by
+  `research/deed-op`, never read from `sim.log`) or a backstory's `:ideas` takes 30%
+  off one node, once. An idea belongs to a colonist: a letter and a `:had-idea` memory.
+  SLEEP (`sim.rest`): tired by day, or merely not fresh after dark, a colonist takes a
+  free bed; with none they work until rest hits 0 and drop where they stand, which is
+  Carpentry's deed. The place's `:sleep-quality` sets both how fast one rests and how
+  rested one can get (bare ground is `:ground-sleep` in `rules.edn`). Reflex order in
+  `sim.think`: downed, breaking, exhausted, hungry, tired.
+  Points and deeds are written with the `:tally-world` op: adding commutes, so many
+  pawns may add in one tick with no reservation.
 
 - **One world atom.** `defonce`'d in `sim.world`. Survives REPL reload,
   recompile code, world state persists. The whole REPL-driven workflow
@@ -830,7 +873,7 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/health.clj`: Phase 2 health: derived capacities (`capacity`/`pain`/
   `bleed-rate`/`downed?`/`dead?`, all guarded by the `impaired?` fast path),
   `apply-damage` (seeded part pick + merge + vital-kill), `kill` (corpse +
-  `:pawn-died` event), `tend-all`, `health-system` (normal band, rare-due,
+  `:pawn-died` event), `tend-quality`/`tend-worst`, `lying?`, `health-system` (normal band, rare-due,
   impaired-only). Content: `bodies.edn` (flat coverage table) + `hediffs.edn`.
   Below sim.mood/sim.stats in the require graph (they read it, not vice versa).
 - `src/sim/storyteller.clj`: the event director: `due?` (grace/min-interval/seeded
@@ -874,6 +917,8 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/ui/detail_pane.clj`: bottom-left SELECTION detail pane (RimWorld's
   inspect pane): tab buttons + the active tab's rows for the selected pawn. Pure
   geometry (`layout`/`hit-tab`) headless-tested; `draw`/`click!` are the GL edge.
+  One fixed size (`max-rows`, the longest Bio) so the tabs never move; longer content
+  ends in "+N more".
   Reads `ui/selected` + `ui/detail-tab`; CONSUMES tab-switch clicks (unlike the
   hover panel). Content comes from the pure `sim.detail`.
 - `src/sim/render/gdx.clj`: libGDX window, layer compositor, HUD draw, input wiring
@@ -939,8 +984,15 @@ old compiled loop body until `start!` respawns it.
   octave tint), `blend-edges` (grid-space compass; each renderer maps it to its
   own y-direction), `clutter-at` (seeded 0-2 decals/cell). Headless-tested.
 - `src/sim/ui/main_tabs.clj`: the bottom main-tab registry (Architect/Work/
-  Menu) on the HUD bar; `sim.ui.build-menu` is its Architect flyout,
+  Research/Menu) on the HUD bar; `sim.ui.build-menu` is its Architect flyout,
   `sim.ui.work-tab` its Work pane.
+- `src/sim/research.clj` + `research_checks.clj`: what the colony knows, ideas, deeds,
+  `locked-by`, and the whole-tree rules. Content: `research.edn` (nodes), `tiers.edn`
+  (the question each tier asks), `rules.edn` (single tuning numbers, `defs/rule`).
+  `src/sim/ui/research_tab.clj` is the tab: pure `tiers`/`layout`, GL `draw`/`click!`.
+- `src/sim/rest.clj`: who is tired, asleep or spent, what a bed gives, and
+  `run-out-system`; how long the wounded stay down (`keeps-to-bed?`). Choosing a bed is
+  `think/nearest-bed`; sleeping, and lying up wounded, is the `:sleep` job.
 - `src/sim/calendar.clj`: PURE sim-time calendar (30000 ticks/day; `day-fraction`
   `hour`/`day`/`night?`); consumed by the day/night tint and (Phase C) the HUD.
 - `src/sim/render/zsort.clj`: PURE y-sort core (`standing?`/`sort-key`/

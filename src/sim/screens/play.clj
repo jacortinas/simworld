@@ -44,6 +44,7 @@
    [sim.ui.pawn-labels                  :as pawn-labels]
    [sim.ui.build-menu                   :as build-menu]
    [sim.ui.work-tab                     :as work-tab]
+   [sim.ui.research-tab                 :as research-tab]
    [sim.ui.detail-pane                  :as detail-pane]
    [sim.ui.inspect-panel                :as inspect-panel]
    [sim.render.cull                     :as cull]
@@ -215,7 +216,7 @@
     (resource-readout/draw batch (or font-small font) world now-ms)
     ;; Bottom-left build menu (RimWorld's Architect): category row + the open
     ;; category's buildables. Arms a tool by setting ui-state/:mode.
-    (build-menu/draw batch font (or font-small font) pixel now-ms)
+    (build-menu/draw batch font (or font-small font) pixel world now-ms)
     ;; Top-left Work tab: a toggle button + (when open) the pawns x work-types
     ;; priority grid (RimWorld's Work tab). Reads per-pawn :work-priorities.
     (work-tab/draw batch font pixel world)
@@ -231,6 +232,9 @@
     (environment/draw batch font font-title pixel world)
     ;; Hover inspect panel: reads (ui/hover). No-op when nothing is hovered.
     (inspect-panel/draw batch font pixel world)
+    ;; The Research tab, centered: it covers the map, so it draws over every widget
+    ;; except a letter.
+    (research-tab/draw batch font (or font-small font) pixel world)
     ;; The letter dialog LAST: it is modal, so it must draw over every widget
     ;; (its click handler is likewise first in the click chain).
     (letter-dialog/draw batch font (or font-small font) pixel world tile-size)
@@ -254,6 +258,7 @@
     :on-ui-click        (fn [x y] (or ;; the letter dialog is MODAL: while a
                                       ;; letter is open it consumes everything
                                       (letter-dialog/click! x y tile-size)
+                                      (research-tab/click! x y)
                                       (time-controls/click! x y)
                                       ;; The top-right column: overlay toggles at
                                       ;; the corner, then the alert stack under

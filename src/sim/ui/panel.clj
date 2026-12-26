@@ -119,6 +119,8 @@
     :warn     sev-warn-wash
     sev-note-wash))
 
+(def icon-dim (Color. 0.80 0.80 0.86 0.70))      ; the icon on a disabled button
+
 (def text-shadow (Color. 0.0 0.0 0.0 0.85))
 
 ;; --- pure geometry ---------------------------------------------------------
@@ -284,13 +286,15 @@
     (some-> (defs/graphic graphic-id) (sprites/graphic-region {:now-ms now-ms :count 99}))))
 
 (defn icon!
-  "Blit `region` centered in `rect`, inset so it does not touch the border."
-  [^SpriteBatch batch ^TextureRegion region [x y w h]]
+  "Blit `region` centered in `rect`, inset so it does not touch the border, tinted
+   `color`. Leaves the batch white."
+  [^SpriteBatch batch ^TextureRegion region [x y w h] ^Color color]
   (let [s  (- (min (double w) (double h)) 6.0)
         ix (+ (double x) (/ (- (double w) s) 2.0))
         iy (+ (double y) (/ (- (double h) s) 2.0))]
-    (.setColor batch Color/WHITE)
-    (.draw batch region (float ix) (float iy) (float s) (float s))))
+    (.setColor batch color)
+    (.draw batch region (float ix) (float iy) (float s) (float s))
+    (.setColor batch Color/WHITE)))
 
 (defn icon-button!
   "Themed button showing `graphic-id`'s art when it resolves and `text`
@@ -299,7 +303,7 @@
   [^SpriteBatch batch ^BitmapFont font ^Texture pixel rect ^String text graphic-id state now-ms]
   (if-let [region (icon-region graphic-id now-ms)]
     (do (screens/draw-button! batch font pixel border (state-fill state) label rect "")
-        (icon! batch region rect))
+        (icon! batch region rect (if (= :disabled state) icon-dim Color/WHITE)))
     (button! batch font pixel rect text state)))
 
 (defn tooltip!
@@ -346,12 +350,12 @@
     (.draw font batch s (float (+ (double x) 2.0)) ty)))
 
 (defn- draw-bar-row!
-  [^SpriteBatch batch ^BitmapFont font ^Texture pixel [x y w h] ^String text frac]
+  [^SpriteBatch batch ^BitmapFont font ^Texture pixel [x y w h] ^String text frac ^Color color]
   (let [x (double x) y (double y) w (double w) h (double h)
         th (- h 4.0)]
     (.setColor batch bar-track)
     (.draw batch pixel (float x) (float (+ y 2.0)) (float w) (float th))
-    (.setColor batch (bar-color frac))
+    (.setColor batch color)
     (.draw batch pixel (float x) (float (+ y 2.0)) (float (* w (double frac))) (float th))
     (.setColor batch Color/WHITE)
     (.setColor font label)
@@ -359,7 +363,9 @@
       (.draw font batch text (float (+ x 4.0)) (float (+ y (/ (+ h cap) 2.0)))))))
 
 (defn draw-row!
-  "Interpret ONE sim.detail row ({:type :text|:header|:note|:bar}) into `rect`.
+  "Interpret ONE sim.detail row ({:type :text|:header|:note|:bar}) into `rect`. A
+   :progress row is a :bar for work done, where low is not bad: always one color. In a
+   :bad-bar (pain) it is a full one that is bad.
    An unknown row type is skipped rather than throwing, so a new row type added
    to sim.detail degrades to a blank line instead of a crashed frame."
   [^SpriteBatch batch ^BitmapFont font ^Texture pixel {:keys [type s label frac]} rect]
@@ -367,7 +373,9 @@
     :header (draw-text-row! batch font header rect s)
     :text   (draw-text-row! batch font text   rect s)
     :note   (draw-text-row! batch font note   rect s)
-    :bar    (draw-bar-row!  batch font pixel rect label frac)
+    :bar      (draw-bar-row! batch font pixel rect label frac (bar-color frac))
+    :bad-bar  (draw-bar-row! batch font pixel rect label frac (bar-color (- 1.0 (double frac))))
+    :progress (draw-bar-row! batch font pixel rect label frac bar-ok)
     nil))
 
 (defn draw-rows!

@@ -3,13 +3,17 @@
    hit-test. The GL draw + the ui-state dispatch in click! are the untested edge
    (same split as time-controls)."
   (:require
+   [clojure.set  :as set]
    [clojure.test :refer [deftest is testing]]
-   [sim.ui.build-menu :as bm]))
+   [sim.defs     :as defs]
+   [sim.research :as research]
+   [sim.tools    :as tools]
+   [sim.ui.build-menu :as bm]
+   [sim.world    :as world]))
 
 (deftest category-row-has-one-button-per-category
   (let [row (bm/category-row-rects)]
-    (is (= 3 (count row)))
-    (is (= [:structure :zone :orders] (map :id row)))
+    (is (= [:structure :furniture :zone :orders] (map :id row)))
     (is (every? #(= :category (:kind %)) row))
     (testing "buttons march left to right, all on the bottom row (same y)"
       (let [xs (map (comp first :rect) row)
@@ -57,7 +61,7 @@
       (is (= (count items) (count (distinct (map :icon items)))) "no two share one")))
   (testing "the rect specs carry the tooltip the hover caption reads"
     (is (every? :tooltip (bm/category-row-rects)))
-    (is (= ["Wall" "Wood Wall" "Door" "Campfire"]
+    (is (= ["Stone Wall" "Wood Wall" "Door" "Campfire"]
            (map :tooltip (bm/item-column-rects :structure))))
     (is (= (map :label (bm/item-column-rects :structure))
            (map :tooltip (bm/item-column-rects :structure)))
@@ -70,6 +74,31 @@
     (is (= :idle   (bm/button-state cat :zone nil))      "a closed category")
     (is (= :active (bm/button-state item :structure :build)) "its mode is live")
     (is (= :idle   (bm/button-state item :structure :mine)) "a different mode is live")))
+
+(deftest a-locked-building-is-greyed-out-and-says-what-to-research
+  (let [w     (world/initial-world {:width 8 :height 8})
+        specs (fn [w cat] (into {} (map (juxt :id identity)) (bm/with-locks w (bm/item-column-rects cat))))
+        wall  (:wall (specs w :structure))]
+    (is (= :stonework (:locked wall)))
+    (is (= "Stone Wall: research Stonework first" (:tooltip wall)))
+    (is (= :disabled (bm/button-state wall :structure :build)) "even if its tool is armed")
+    (is (= #{:wall} (set (keep #(when (:locked %) (:id %)) (vals (specs w :structure))))))
+    (is (= #{:bed} (set (keep #(when (:locked %) (:id %)) (vals (specs w :furniture))))))
+    (is (not-any? :locked (vals (specs w :orders))))
+    (testing "and opens up once it is learned"
+      (let [wall (:wall (specs (research/finish w :stonework) :structure))]
+        (is (= "Stone Wall" (:tooltip wall)))
+        (is (= :active (bm/button-state wall :structure :build)))))))
+
+(deftest every-building-is-on-the-menu-under-its-own-id
+  (let [buildable (set (filter #(let [t (defs/thing %)] (and (= :building (:kind t)) (:cost t)))
+                               (defs/ids :thing)))
+        on-menu   (set (map :id (mapcat :items bm/categories)))]
+    (is (empty? (set/difference buildable on-menu)))
+    (doseq [{:keys [id mode]} (mapcat :items bm/categories)]
+      (is (some? (tools/tool mode)) (str id " arms a real tool"))
+      (when (buildable id)
+        (is (= id (:builds (tools/tool mode))) "and the tool builds what the button says")))))
 
 (deftest the-hud-status-offset-still-tracks-the-category-row
   (testing "sim.ui.hud offsets its status text past this width; it stays derived,

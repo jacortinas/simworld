@@ -87,6 +87,10 @@
                                  (entity/make-tree [8 5])
                                  (entity/make-pawn "b" [4 5])])]
       (is (= (vec (sort ids)) (order w)))))
+  (testing "whoever is on a bed draws over it, whichever of them is older"
+    (let [[w [pawn-id bed-id]] (add-all (w0) [(entity/make-pawn "P" [4 5])
+                                              (entity/make-built :bed [4 5])])]
+      (is (= [bed-id pawn-id] (order w)))))
   (testing "ground items and blueprints never enter the pass"
     (let [[w [pawn-id _ _]] (add-all (w0) [(entity/make-pawn "P" [4 4])
                                            (entity/make-item :wood [5 4])

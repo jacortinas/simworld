@@ -7,6 +7,7 @@
      {:type :header :s s}              a section heading
      {:type :note   :s s}              a dim secondary line (e.g. a thought)
      {:type :bar    :label s :frac f}  a 0..1 meter with a caption
+     {:type :bad-bar ...}              the same, for something one wants little of
 
    So the GL pane stays a dumb interpreter and the CONTENT is headless-tested, the
    same split as sim.inspect / sim.ui.inspect-panel. Tabs are DATA (`tabs`): a later
@@ -125,7 +126,8 @@
       (map (fn [[tag label]] (bar label (health/capacity pawn tag))) capacity-order)
       [(bar "Blood" (health/blood pawn))]
       (let [p (health/pain pawn)]
-        (when (pos? p) [(bar (str "Pain " (long (Math/round (* 100.0 p))) "%") p)]))
+        (when (pos? p) [(assoc (bar (str "Pain " (long (Math/round (* 100.0 p))) "%") p)
+                               :type :bad-bar)]))
       (when (seq (:health pawn))
         (cons (header "Injuries") (map #(note (hediff-line %)) (:health pawn))))))))
 

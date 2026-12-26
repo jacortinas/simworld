@@ -70,7 +70,7 @@
                   {:id :alerts      :h :grow}]
    :top-left     [{:id :resources   :h :grow}]
    :bottom-left  [{:id :build       :h 22}
-                  {:id :detail      :h :grow}]
+                  {:id :detail      :h :grow}]   ; one fixed height, but nothing stacks on it
    :bottom-right [{:id :time        :h 22}
                   {:id :environment :h 70}
                   {:id :inspect     :h :grow}]})

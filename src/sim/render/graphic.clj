@@ -63,6 +63,16 @@
                   0))]
       (mod (long i) n))))
 
+(defn cells-to-draw
+  "The cells whose bottom-left corners a building at `pos` of `size` [w h] draws
+   `graphic` from: every cell of its footprint, or for a :whole? picture just the
+   bottom-left one, from which it covers them all."
+  [graphic [x y] [w h]]
+  (let [x (long x) y (long y) w (long w) h (long h)]
+    (if (:whole? graphic)
+      [[x (+ y (dec h))]]
+      (for [dy (range h) dx (range w)] [(+ x (long dx)) (+ y (long dy))]))))
+
 (defn draw-rect
   "World-pixel [x y w h] to draw `graphic` at, given the layer-computed bottom-left
    anchor [px py] (already Y-flipped) and the pixel `tile-size`. :draw-size [sw sh]

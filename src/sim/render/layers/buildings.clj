@@ -18,8 +18,10 @@
    position (its anchor). Correct while structures are one tile tall; if tall
    multi-cell art ever ships, the fix is to emit one sort item per footprint cell."
   (:require
+   [sim.defs           :as defs]
    [sim.door           :as door]
    [sim.entity         :as entity]
+   [sim.render.graphic :as graphic]
    [sim.render.sprites :as sprites]
    [sim.render.walls   :as walls])
   (:import
@@ -35,9 +37,14 @@
     [(* (long tx) ts)
      (* (- (long height) 1 (long ty)) ts)]))
 
+(defn variant
+  "The :seed that picks which variant of its art building `b` shows."
+  [b]
+  (let [[x y] (:pos b)] (graphic/cell-seed x y)))
+
 (defn draw-one
   "Blit built building `b`: a door as its retracting closed slab, anything else
-   as its sprite tiled across the footprint. `world` is needed only for the
+   as its art, once per cell or once in all (graphic/cells-to-draw). `world` is needed only for the
    door's orientation (it reads the flanking walls)."
   [world ^SpriteBatch batch b tile-size height now-ms]
   (let [ts (long tile-size)]
@@ -53,9 +60,8 @@
           (let [[px py] (tile-anchor cx cy height ts)]
             (sprites/draw-graphic-clipped! batch (:graphic b) px py ts
                                            keep axis facing))))
-      ;; wall/structure: tile the sprite across every footprint cell, so a
-      ;; multi-cell building fills all of its tiles.
-      (doseq [[cx cy] (entity/footprint b)]
+      (doseq [[cx cy] (graphic/cells-to-draw (defs/graphic (:graphic b)) (:pos b) (:size b [1 1]))]
         (sprites/draw-graphic! batch (:graphic b) (tile-anchor cx cy height ts) ts
                                {:now-ms now-ms
+                                :seed   (variant b)
                                 :links  (when (walls/joins? (:graphic b)) (walls/links world cx cy))})))))

@@ -16,6 +16,8 @@
    [sim.letters    :as letters]
    [sim.mental     :as mental]
    [sim.mood       :as mood]
+   [sim.research   :as research]
+   [sim.rest       :as rest]
    [sim.roof-collapse :as roof-collapse]
    [sim.schedule   :as schedule]
    [sim.storyteller :as storyteller]
@@ -41,8 +43,7 @@
 (defn- decay-needs-map
   "Decrement each need toward 0 by one rare-tick's worth. Pure needs-map ->
    needs-map. The per-need rate is content (sim.defs/need-decay, from
-   resources/defs/needs.edn); all needs ship at the same 0.0125 so behavior is
-   unchanged."
+   resources/defs/needs.edn)."
   [needs]
   (reduce-kv
    (fn [m k v] (assoc m k (max 0.0 (- (double v) (defs/need-decay k)))))
@@ -151,12 +152,14 @@
 
 ;; ---------------------------------------------------------------------------
 ;; Registration. Idempotent across reloads (register-system! replaces by name).
-;; Order within :normal: events -> decay -> age-thoughts -> mental-break ->
-;; advance-jobs -> tick-doors -> roof-collapse -> redeliberate, so needs decay and memory thoughts age
+;; Order within :normal: events -> decay -> age-thoughts -> mental-break -> run-out ->
+;; advance-jobs -> research -> tick-doors -> roof-collapse -> redeliberate, so needs decay and memory thoughts age
 ;; before any decision, matching the old step-pawns ordering. mental-break runs
 ;; BEFORE advance-jobs/redeliberate so a break
 ;; started this tick clears the pawn's job and the in-mental-break? reflex routes it
-;; into wandering the SAME tick (no idle gap). tick-doors runs AFTER advance-jobs so a
+;; into wandering the SAME tick (no idle gap); run-out (rest is gone) does the same with
+;; sleep. research runs AFTER advance-jobs, so the tick that puts in the last point is the
+;; tick that finishes the node. tick-doors runs AFTER advance-jobs so a
 ;; pawn that stalls at a closed door THIS tick is seen as waiting THIS tick and the
 ;; door starts opening at once. roof-collapse runs AFTER advance-jobs so a cell mined
 ;; out THIS tick (a removed holder) is seen by the support check; it self-throttles
@@ -179,10 +182,12 @@
 (schedule/register-system! :normal ::decay-needs    decay-needs-system)
 (schedule/register-system! :normal ::age-thoughts   age-thoughts-system)
 (schedule/register-system! :normal ::mental-break   mental/mental-break-system)
+(schedule/register-system! :normal ::run-out        rest/run-out-system)
 ;; health runs BEFORE advance-jobs: a pawn that bleeds out or goes down this
 ;; tick is dead/interrupted before it can take another work tick.
 (schedule/register-system! :normal ::health         health/health-system)
 (schedule/register-system! :normal ::advance-jobs   advance-jobs-system)
+(schedule/register-system! :normal ::research       research/research-system)
 (schedule/register-system! :normal ::tick-doors     door/tick-doors-system)
 (schedule/register-system! :normal ::roof-collapse  roof-collapse/roof-collapse-system)
 (schedule/register-system! :normal ::redeliberate   redeliberate-idle-system)

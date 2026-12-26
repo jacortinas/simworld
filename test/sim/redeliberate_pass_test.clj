@@ -42,7 +42,10 @@
 
 (def ^:private base (world/initial-world {:width 24 :height 24}))
 
-(def ^:private cut {:def :cut :part :torso :severity 5.0 :tended? false})
+(def ^:private wounded
+  "Somebody lying down with a cut to dress."
+  {:health [{:def :cut :part :torso :severity 5.0 :tended? false}]
+   :job    {:type :sleep :phase :asleep :patient? true :state :in-progress}})
 
 (def ^:private scenarios
   "name -> [world, job type that must be handed out, how many times]. Each has more
@@ -74,8 +77,8 @@
            :build-roof 2]
    :tend  [(-> base
                (add-pawns 5 {})
-               (entity/update-entity (* interval 2) assoc :health [cut])
-               (entity/update-entity (* interval 4) assoc :health [cut]))
+               (entity/update-entity (* interval 2) merge wounded)
+               (entity/update-entity (* interval 4) merge wounded))
            :tend 2]})
 
 (deftest shared-context-matches-a-fresh-context-per-pawn

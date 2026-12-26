@@ -120,7 +120,7 @@
     (is (contains? (defs/load!) :thing)))
   (testing "ids enumerates every shipped thing type"
     (is (= #{:colonist :tree :sunflower :wood :food :stone :wall :door :wood-wall
-             :corpse :campfire}
+             :corpse :campfire :research-bench :bed}
            (defs/ids :thing)))))
 
 (deftest load-rejects-malformed-thing-entry

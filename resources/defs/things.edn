@@ -38,7 +38,9 @@
  ;; A use-time read like :cost/:light, never copied onto the instance; an item
  ;; def without one files under :misc, so the readout degrades, not crashes.
  :wood     {:kind :item :ticker-type :long :material :wood  :graphic :wood  :category :resources}
- :food     {:kind :item :ticker-type :long :material :food  :graphic :apple :category :food}
+ ;; One unit is a meal: :nutrition is the share of a full stomach it fills.
+ :food     {:kind :item :ticker-type :long :material :food  :graphic :apple :category :food
+            :nutrition 0.9}
  :stone    {:kind :item :ticker-type :long :material :stone :graphic :rock  :category :resources}
  ;; A corpse is an ITEM (haulable to a stockpile, RimWorld-style) minted by
  ;; sim.health on death. It keeps the dead colonist's :look and is drawn from it; :material :corpse never matches a blueprint bill.
@@ -48,13 +50,15 @@
  ;; there is no stack model). :work-to-build is how many sim ticks of construction
  ;; labor finish it once the material is delivered. Both are read from the def at
  ;; JOB time (sim.job), never copied onto a built instance (not in template-keys).
- :wall     {:kind :building :ticker-type :long :material :stone
+ ;; A building is either :from-start? true or unlocked by a research node
+ ;; (research.edn); a test fails when it is neither.
+ :wall     {:kind :building :label "Stone wall" :ticker-type :long :material :stone
             :graphic :wall :blocks-path? true
             :cost {:stone 5} :work-to-build 120}
  ;; A wooden wall: same blocker as the stone wall, but its bill is WOOD, so it is
  ;; the sink that closes the chop-wood loop. Faster to build (wood is light work)
  ;; and cheaper, the early-game structure before stone.
- :wood-wall {:kind :building :ticker-type :long :material :wood
+ :wood-wall {:kind :building :ticker-type :long :material :wood :from-start? true
              :graphic :wood-wall :blocks-path? true
              :cost {:wood 5} :work-to-build 90}
  ;; A door: a PASSABLE building (no path block) that the region layer treats as
@@ -73,10 +77,27 @@
  ;;              fires bloom instead of blowing out to white
  ;; It blocks paths like a wall (you walk around a fire, not through it) and is
  ;; built the ordinary way: a blueprint a colonist hauls wood to and constructs.
- :campfire {:kind :building :ticker-type :long :material :wood
+ :campfire {:kind :building :ticker-type :long :material :wood :from-start? true
             :graphic :campfire :blocks-path? true
             :cost {:wood 5} :work-to-build 60
             :light {:radius 6 :color [1.0 0.58 0.26] :intensity 0.55}}
- :door     {:kind :building :ticker-type :long :material :wood
+ :door     {:kind :building :ticker-type :long :material :wood :from-start? true
             :graphic :door :blocks-path? false :portal? true :open-ticks 20
-            :cost {:wood 3} :work-to-build 90}}
+            :cost {:wood 3} :work-to-build 90}
+ ;; Where research is done. :bench-for names the WORK TYPE done at it, so any
+ ;; building with :bench-for :research is a research bench. It blocks paths: the
+ ;; researcher works from a cell beside it.
+ :research-bench {:kind :building :ticker-type :long :material :wood :from-start? true
+                  :label "Research bench"
+                  :graphic :research-bench :blocks-path? true :size [2 1]
+                  :bench-for :research
+                  :cost {:wood 12} :work-to-build 240}
+ ;; A bed, headboard at the top cell. Any building with a :sleep-quality is a bed.
+ ;; The number is both how fast a sleeper rests and how rested they can get; the
+ ;; bare ground is :ground-sleep in rules.edn. It must not block paths: the sleeper
+ ;; lies on it. :heal-per-day is what lying in it adds to healing (sim.health).
+ :bed      {:kind :building :ticker-type :long :material :wood
+            :label "Bed"
+            :graphic :bed :blocks-path? false :size [1 2]
+            :sleep-quality 1.0 :heal-per-day 4
+            :cost {:wood 8} :work-to-build 150}}

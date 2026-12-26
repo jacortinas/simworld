@@ -21,12 +21,15 @@
 ;; screen when zoomed fully out; the terrain LOD (sim.render.cull) drops detail
 ;; sprites past ~zoom 8, so a far overview stays cheap.
 (def ^:const max-zoom 10.0)
+(def ^:const standard-zoom
+  "The normal viewing distance: where the game starts, and where a jump to a colonist
+   returns to. Below 1.0 is zoomed IN (OrthographicCamera semantics)."
+  0.8)
 
 (defonce ui-state
-  ;; zoom < 1.0 zooms IN (OrthographicCamera semantics). 0.8 is a slightly
-  ;; closer default than 1.0. gdx `create` recenters :x/:y on the map midpoint,
-  ;; so those are just an initial placeholder.
-  (atom {:camera          {:x 400.0 :y 200.0 :zoom 0.8}
+  ;; gdx `create` recenters :x/:y on the map midpoint, so those are just an
+  ;; initial placeholder.
+  (atom {:camera          {:x 400.0 :y 200.0 :zoom standard-zoom}
          :selected        nil
          :hover           nil
          :debug?          false
@@ -184,9 +187,21 @@
   (:work-tab-open? @ui-state))
 
 (defn toggle-work-tab!
-  "Flip the Work tab open/closed. Returns the new boolean."
+  "Flip the Work tab open/closed; opening it closes the Research tab. Returns the new
+   boolean."
   []
-  (:work-tab-open? (swap! ui-state update :work-tab-open? not)))
+  (:work-tab-open? (swap! ui-state #(-> % (update :work-tab-open? not) (assoc :research-tab-open? false)))))
+
+(defn research-tab-open?
+  "Is the Research tab showing? View state; defaults false."
+  []
+  (boolean (:research-tab-open? @ui-state)))
+
+(defn toggle-research-tab!
+  "Flip the Research tab open/closed; opening it closes the Work tab. Returns the new
+   boolean."
+  []
+  (:research-tab-open? (swap! ui-state #(-> % (update :research-tab-open? not) (assoc :work-tab-open? false)))))
 
 (defn open-letter
   "Id of the letter currently open in the letter dialog, or nil. View state:
@@ -264,9 +279,11 @@
                (min max-zoom)))))
 
 (defn center-camera!
-  "Point the camera at world coordinate [x y], leaving zoom unchanged."
-  [x y]
-  (swap! ui-state update :camera assoc :x (double x) :y (double y)))
+  "Point the camera at world coordinate [x y], leaving zoom unchanged unless given."
+  ([x y]
+   (swap! ui-state update :camera assoc :x (double x) :y (double y)))
+  ([x y zoom]
+   (swap! ui-state update :camera assoc :x (double x) :y (double y) :zoom (double zoom))))
 
 (defn reset-camera!
   "Center on [x y] at zoom 1.0."

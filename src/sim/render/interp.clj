@@ -25,6 +25,14 @@
        (+ (double fy) (* (- (double ty) (double fy)) t))])
     (:pos entity)))
 
+(defn as-carried
+  "`entity`, placed for drawing: somebody in another's arms moves exactly as their carrier
+   does, glide included. Anybody else is returned as they are."
+  [world entity]
+  (if-let [carrier (some->> (:carried-by entity) (get (:entities world)))]
+    (merge entity (select-keys carrier [:pos :job]))
+    entity))
+
 (defn draw-pos
   "Bottom-left world-pixel [px py] to draw `entity` at, with the (height-1-y)
    Y-flip. Interpolates a gliding entity between cells; snaps a settled one.

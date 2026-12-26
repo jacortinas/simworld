@@ -1,0 +1,248 @@
+(ns sim.rescue-test
+  "Looking after somebody who cannot walk: they are carried to a bed, treated there and
+   fed until they are back on their feet. Also the meal itself, which eating and feeding
+   share: one helping out of a stack, eaten over the time a meal takes."
+  (:require
+   [clojure.test    :refer [deftest is testing]]
+   [sim.calendar    :as calendar]
+   [sim.entity      :as entity]
+   [sim.health      :as health]
+   [sim.job         :as job]
+   [sim.log         :as log]
+   [sim.movement    :as movement]
+   [sim.reservation :as reservation]
+   [sim.rest        :as rest]
+   [sim.simulation  :as simulation]
+   [sim.think       :as think]
+   [sim.world       :as world]))
+
+(def ^:private no-legs
+  "Bandaged, so in no danger, but it will be days before these carry anybody."
+  (vec (for [leg [:left-leg :right-leg]]
+         {:def :cut :part leg :severity 36.0 :age 0 :tended? true :tend-quality 0.5})))
+
+(def ^:private open-wound {:def :cut :part :torso :severity 8.0 :age 0 :tended? false})
+
+(defn- ward
+  "One colonist per map in `people`, three cells apart in the morning, with twenty meals in
+   one stack, and a bed per position in `beds`."
+  [people & beds]
+  (as-> (world/initial-world {:width 20 :height 14 :seed 7}) w
+    (assoc w :clock (* 8 calendar/ticks-per-hour))
+    (reduce (fn [w [i fields]]
+              (entity/add-entity w (merge (entity/make-pawn (str "P" i) [(* 3 (inc i)) 4]) fields)))
+            w (map-indexed vector people))
+    (entity/add-entity w (entity/make-item :food [15 12] 20))
+    (reduce #(entity/add-entity %1 (entity/make-built :bed %2)) w beds)))
+
+(defn- person [w i] (nth (vec (entity/pawns w)) i))
+(defn- food [p] (get-in p [:needs :food]))
+(defn- ticks [w n] (nth (iterate simulation/tick w) n))
+(defn- hours [w n] (ticks w (long (* n calendar/ticks-per-hour))))
+
+(defn- until
+  "[world ticks] once `(done? world)`, or nil after `most` ticks."
+  [w done? most]
+  (->> (iterate simulation/tick w)
+       (map-indexed vector)
+       (take most)
+       (some (fn [[n w]] (when (done? w) [w n])))))
+
+(defn- decide [w i] (think/deliberate w (person w i)))
+
+;; ---------------------------------------------------------------------------
+;; Rescue.
+;; ---------------------------------------------------------------------------
+
+(deftest the-downed-are-carried-to-a-bed
+  (let [w       (ward [{:health no-legs} {}] [10 8])
+        id      (:id (person w 0))
+        [w1 _]  (until w #(:carried-by (person % 0)) 2000)
+        [w2 _]  (until w1 #(rest/bed-of (person % 0)) 2000)]
+    (is (= (:id (person w1 1)) (:carried-by (person w1 0))))
+    (is (= id (:carrying (person w1 1))))
+    (testing "and end up in it, with nobody holding them"
+      (is (= [10 8] (:pos (person w2 0))))
+      (is (nil? (:carried-by (person w2 0))))
+      (is (nil? (:carrying (person w2 1))))
+      (is (= 1 (count (log/of-type w2 :job/rescued)))))
+    (testing "where they stay, and nobody carries them off again"
+      (let [w3 (hours w2 3)]
+        (is (= [10 8] (:pos (person w3 0))))
+        (is (= 1 (count (log/of-type w3 :job/rescued))))))))
+
+(deftest somebody-carried-goes-where-their-carrier-goes
+  (let [w     (ward [{:health no-legs} {}] [15 8])
+        [w _] (until w #(:carried-by (person % 0)) 2000)
+        trip  (take-while #(:carried-by (person % 0)) (iterate simulation/tick w))]
+    (is (< 50 (count trip)))
+    (is (every? (fn [[before now]] (= (:pos (person now 0)) (:pos (person before 1))))
+                (partition 2 1 trip))
+        "one tick behind them, all the way")))
+
+(deftest carrying-somebody-is-slow
+  (let [w     (ward [{:health no-legs} {}] [15 8])
+        [w _] (until w #(:move (:job (person % 1))) 2000)
+        cost  (fn [w p]
+                (let [p (assoc p :job {:type :go-to :path [(:pos p) (update (:pos p) 0 inc)] :path-index 0})]
+                  (->> (movement/walk-toward w p (update (:pos p) 0 inc))
+                       second :ops (some #(:cost (:value %))))))]
+    (is (= 15 (cost w (assoc (person w 1) :carrying nil))))
+    (is (= 25 (cost w (assoc (person w 1) :carrying (:id (person w 0))))) "60% of the speed")
+    (is (= 15 (cost w (assoc (person w 1) :carrying (:id (first (entity/items w)))))) "an armful is nothing")))
+
+(deftest a-bed-comes-before-the-bandage-but-only-if-there-is-one
+  (let [hurt {:health (conj no-legs open-wound)}]
+    (is (= :rescue (:type (decide (ward [hurt {}] [10 8]) 1))))
+    (is (= :tend (:type (decide (ward [hurt {}]) 1))) "no bed: treated where they fell")
+    (testing "a bed somebody else has is no bed"
+      (let [w (ward [hurt {} {}] [10 8])
+            w (entity/update-entity w (:id (person w 2)) assoc
+                                    :pos [10 8] :job (assoc (job/sleep (:id (first (entity/buildings w))))
+                                                            :phase :asleep))]
+        (is (= :tend (:type (decide w 1))))))
+    (testing "somebody in a bed already is treated in it"
+      (let [w (ward [hurt {}] [3 4] [10 8])
+            w (entity/update-entity w (:id (person w 0)) assoc
+                                    :job (job/be-downed (:id (first (entity/buildings w)))))]
+        (is (= :tend (:type (decide w 1))))))))
+
+(deftest a-rescue-claims-the-patient-and-the-bed
+  (let [w  (ward [{:health no-legs} {} {}] [10 8])
+        w' (job/assign w (:id (person w 1)) (decide w 1))]
+    (is (= #{(:id (person w 0)) (:id (first (entity/buildings w)))}
+           (set (reservation/reserved-targets (:job (person w' 1))))))
+    (is (not= :rescue (:type (decide w' 2))))))
+
+(deftest nobody-is-left-in-mid-air
+  (let [w      (ward [{:health no-legs} {}] [15 8])
+        [w _]  (until w #(:carried-by (person % 0)) 2000)
+        w      (ticks w 40)
+        a      (:id (person w 0))
+        b      (:id (person w 1))
+        after  (fn [w] (ticks w 2))
+        on-the-ground? (fn [w]
+                         (let [p (entity/entity w a)]
+                           (and (nil? (:carried-by p)) (vector? (:pos p)) (nil? (rest/bed-of p)))))]
+    (testing "the carrier collapses"
+      (let [w (after (entity/update-entity w b assoc :blood 0.1))]
+        (is (on-the-ground? w))
+        (is (nil? (:carrying (entity/entity w b))))))
+    (testing "the carrier dies"
+      (is (on-the-ground? (after (health/kill w (entity/entity w b))))))
+    (testing "the bed is taken apart"
+      (let [w (after (entity/remove-entity w (:id (first (entity/buildings w)))))]
+        (is (on-the-ground? w))
+        (is (nil? (:carrying (entity/entity w b))))))
+    (testing "the patient can walk again"
+      (let [w (after (entity/update-entity w a dissoc :health))]
+        (is (nil? (:carried-by (entity/entity w a))))
+        (is (nil? (:carrying (entity/entity w b))))))
+    (testing "the patient dies"
+      (let [w (after (health/kill w (entity/entity w a)))]
+        (is (nil? (:carrying (entity/entity w b))))
+        (is (some #(= :corpse (:def %)) (entity/items w)))))))
+
+(deftest falling-in-bed-keeps-the-bed
+  (testing "somebody whose wounds knock them out in their sleep stays where they are"
+    (let [w   (ward [{} {}] [3 4])
+          bed (:id (first (entity/buildings w)))
+          w   (entity/update-entity w (:id (person w 0)) assoc
+                                    :job (assoc (job/sleep bed) :phase :asleep :state :in-progress)
+                                    :blood 0.3)
+          w   (simulation/tick w)]
+      (is (= :downed (:type (:job (person w 0)))))
+      (is (= bed (rest/bed-of (person w 0))))
+      (is (= (:id (person w 0)) (reservation/claimant w bed))))))
+
+(deftest the-downed-sleep-in-a-bed-but-not-on-the-ground
+  (let [rest-after (fn [& beds]
+                     (-> (apply ward [{:health no-legs :needs {:food 1.0 :rest 0.3}} {}] beds)
+                         (hours 4) (person 0) (get-in [:needs :rest])))]
+    (is (> (rest-after [10 8]) 0.4))
+    (is (< (rest-after) 0.3))))
+
+;; ---------------------------------------------------------------------------
+;; Feeding.
+;; ---------------------------------------------------------------------------
+
+(defn- in-bed
+  "`w` with colonist 0 bedridden in its first bed, as hungry as `level`."
+  [w level]
+  (let [bed (first (entity/buildings w))]
+    (entity/update-entity w (:id (person w 0)) assoc
+                          :pos (:pos bed) :needs {:food level :rest 1.0}
+                          :job (assoc (if (health/downed? (person w 0))
+                                        (job/be-downed (:id bed))
+                                        (assoc (job/lie-up (:id bed)) :phase :asleep))
+                                      :state :in-progress))))
+
+(deftest the-bedridden-are-fed
+  (doseq [[who health] {"cannot walk" no-legs
+                        "should not"  [(assoc open-wound :tended? true :tend-quality 0.5)]}]
+    (testing who
+      (let [w     (in-bed (ward [{:health health} {}] [10 8]) 0.2)
+            [w n] (until w #(> (food (person % 0)) 0.9) 4000)]
+        (is w "somebody brought them a meal")
+        (is (< 375 n) "which took a while to eat")
+        (is (= [10 8] (:pos (person w 0))) "they never got up")
+        (is (= 19 (:count (first (entity/items w)))) "one meal out of the stack")
+        (is (= (:id (person w 1)) (:fed-by (last (log/of-type w :job/eat)))))))))
+
+(deftest nobody-is-fed-who-can-see-to-it-themselves
+  (is (not= :feed (:type (decide (in-bed (ward [{:health no-legs} {}] [10 8]) 0.5) 1))) "not hungry")
+  (is (not= :feed (:type (decide (ward [{:needs {:food 0.2 :rest 1.0}} {}] [10 8]) 1))) "not hurt")
+  (let [w (in-bed (ward [{:health no-legs} {:work-priorities {:doctor 0}}] [10 8]) 0.2)]
+    (is (not= :feed (:type (decide w 1))) "feeding is Doctor work")))
+
+(deftest the-wounded-get-up-to-eat-only-when-nobody-comes
+  (testing "alone, at the last moment, and then back to bed"
+    (let [cut    [(assoc open-wound :severity 25.0 :tended? true :tend-quality 0.0)]
+          w      (in-bed (ward [{:health cut}] [10 8]) 0.05)
+          [w1 _] (until w #(not (health/lying? (person % 0))) 4000)
+          [w2 _] (until w1 #(> (food (person % 0)) 0.8) 4000)
+          [w3 _] (until w2 #(health/lying? (person % 0)) 4000)]
+      (is (= 0.0 (double (food (person w1 0)))))
+      (is w3))))
+
+(deftest a-colonist-who-cannot-walk-gets-through-it
+  (testing "days off their feet, and they live, are fed, and walk again; without help they
+            would starve and never heal"
+    (let [w      (ward [{:health no-legs} {}] [10 8])
+          [w' n] (until w #(not (health/downed? (person % 0))) (* 2 calendar/ticks-per-day))]
+      (is w')
+      (is (> n (* 12 calendar/ticks-per-hour)) "longer than a full stomach lasts")
+      (is (= 2 (count (entity/pawns w'))))))
+  (testing "where nobody does Doctor work, they stay down"
+    (let [w (ward [{:health no-legs} {:work-priorities {:doctor 0}}] [10 8])]
+      (is (nil? (until w #(not (health/downed? (person % 0))) (* 2 calendar/ticks-per-day)))))))
+
+;; ---------------------------------------------------------------------------
+;; The meal.
+;; ---------------------------------------------------------------------------
+
+(deftest a-meal-is-one-helping
+  (let [w     (ward [{:needs {:food 0.1 :rest 1.0}}])
+        [w _] (until w #(> (food (person % 0)) 0.9) 4000)]
+    (is (= 19 (:count (first (entity/items w)))) "the rest of the stack is still there")
+    (is (nil? (:carrying (person w 0))))))
+
+(deftest several-people-eat-from-one-stack
+  (let [w (hours (ward (repeat 5 {:needs {:food 0.1 :rest 1.0}})) 2)]
+    (is (every? #(> (food %) 0.7) (entity/pawns w)))
+    (is (= 15 (reduce + (map :count (entity/items w)))))))
+
+(deftest a-meal-cut-short-is-not-lost
+  (let [w      (ward [{:needs {:food 0.1 :rest 1.0}} {}])
+        [w _]  (until w #(= :consume (:phase (:job (person % 0)))) 4000)
+        w      (ticks (entity/update-entity w (:id (person w 0)) assoc :blood 0.1) 2)]
+    (is (= 20 (reduce + (map :count (entity/items w)))))
+    (is (every? :pos (entity/items w)))))
+
+(deftest nobody-off-their-feet-breaks-down
+  (let [low {:health no-legs :needs {:food 0.0 :rest 0.0 :recreation 0.0}}
+        w   (in-bed (ward [low {:work-priorities {:doctor 0}}] [10 8]) 0.0)]
+    (is (empty? (log/of-type (hours w 6) :mental/break-start)))
+    (testing "and falling ends a breakdown"
+      (let [w (entity/update-entity w (:id (person w 0)) assoc :mental-state {:id :sad-wander :rare-left 50})]
+        (is (nil? (:mental-state (person (hours w 0.2) 0))))))))

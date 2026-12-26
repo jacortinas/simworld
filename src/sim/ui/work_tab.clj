@@ -14,6 +14,7 @@
    [sim.think     :as think]
    [sim.ui-state  :as ui]
    [sim.screens   :as screens]
+   [sim.ui.colonist-bar :as colonist-bar]
    [sim.ui.layout :as layout]
    [sim.ui.panel  :as panel])
   (:import
@@ -29,17 +30,16 @@
 (def ^:const ^:private gap 2)
 
 ;; The toggle button moved into the bottom main-tab bar (sim.ui.main-tabs,
-;; Wave 4): this ns is now the PANE only. The grid still hangs from the
-;; top-left, where the button used to be.
+;; Wave 4): this ns is now the PANE only. The grid hangs from the top-left.
 
 (defn- col-x ^long [j] (+ layout/pad name-w gap (* (long j) (+ cell-w gap))))
 
 (defn- row-y
-  "Bottom-left y of grid row `r` (r=0 is the header row), stacked DOWNWARD from
-   the top edge (where the old toggle button row sat, so the geometry and its
-   tests are unchanged)."
+  "Bottom-left y of grid row `r` (r=0 is the header row), stacked DOWNWARD from just
+   under the colonist bar's first row, so the portraits stay in view."
   ^long [vh r]
-  (- (long vh) layout/pad bh gap (* (inc (long r)) bh) (* (long r) gap)))
+  (- (long vh) layout/pad colonist-bar/chip-h layout/gap panel/ipad
+     (* (inc (long r)) bh) (* (long r) gap)))
 
 (defn panel-layout
   "Pure geometry for the open Work tab. `pawns` is a seq of {:id :name :priorities}.

@@ -2,8 +2,7 @@
   "The alert detectors are pure (world) -> [alert], so they are asserted over
    hand-built worlds, the sim.detail-test discipline. Every trap the detectors
    were written to dodge gets its own case: the tended-wound path, the
-   non-bleeding hediff, the pawn-priorities default merge, and stack :count vs
-   entity count."
+   pawn-priorities default merge, and stack :count vs entity count."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
    [sim.alerts   :as alerts]
@@ -93,11 +92,9 @@
     (is (nil? (alert-by (with-entities [(pawn "Ana" {:health [tended-cut]}) (food 40)])
                         :needs-tending)))))
 
-(deftest a-bruise-raises-nothing
-  (testing "goes through health/needs-tending?, not 'has any hediff': a bruise
-            does not bleed, so nobody bandages it"
-    (is (nil? (alert-by (with-entities [(pawn "Ana" {:health [bruise]}) (food 40)])
-                        :needs-tending)))))
+(deftest a-bruise-wants-a-bandage-too
+  (is (some? (alert-by (with-entities [(pawn "Ana" {:health [bruise]}) (food 40)])
+                       :needs-tending))))
 
 ;; --- starving --------------------------------------------------------------
 

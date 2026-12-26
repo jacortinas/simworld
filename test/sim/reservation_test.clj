@@ -27,6 +27,10 @@
     (is (= [7] (rsv/reserved-targets (job/haul 7 [3 3])))))
   (testing "an eat job claims its food item id"
     (is (= [9] (rsv/reserved-targets (job/eat 9)))))
+  (testing "a bench seats one researcher and a bed sleeps one"
+    (is (= [4] (rsv/reserved-targets (job/research 4 [3 3]))))
+    (is (= [5] (rsv/reserved-targets (job/sleep 5))))
+    (is (nil? (seq (rsv/reserved-targets (job/sleep nil)))) "the ground is anybody's"))
   (testing "a go-to job claims nothing (cell targets are out of scope)"
     (is (nil? (seq (rsv/reserved-targets (job/go-to [3 3])))))))
 

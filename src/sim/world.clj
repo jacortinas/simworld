@@ -10,6 +10,7 @@
    [sim.entity   :as entity]
    [sim.log      :as log]
    [sim.pawngen  :as pawngen]
+   [sim.research :as research]
    [sim.roof     :as roof]
    [sim.schedule :as schedule]
    [sim.tile     :as tile]
@@ -49,7 +50,8 @@
      :log          log/empty-log
      :rng-seed     seed
      :storyteller  {:def :cassandra :last-incident 0}  ; event director pacing state (see sim.storyteller)
-     :active-incidents []}))     ; lingering incidents, {:def :until} (cold snap etc.)
+     :active-incidents []       ; lingering incidents, {:def :until} (cold snap etc.)
+     :research     research/empty-state}))  ; what the colony knows and is learning (see sim.research)
 
 ;; ---------------------------------------------------------------------------
 ;; The atom. `defonce` is critical — it survives ns reloads, so we can
@@ -100,15 +102,16 @@
 (defn seed-colony
   "PURE: add one generated colonist per tile in `tiles` to `world`, from a single
    rng stream seeded by `seed` and threaded across them, so the same seed makes the
-   same colony. Returns world'. sim.app/seed-colony! is the thin atom wrapper that
+   same colony. Each brings the ideas their past gives them. Returns world'. sim.app/seed-colony! is the thin atom wrapper that
    picks the tiles and swaps this in (so the colony-generation LOGIC is headless-
    testable, not buried behind the GL enter-play flow)."
   [world seed tiles]
   (loop [w world, i 0, s (long seed)]
     (if (>= i (count tiles))
       w
-      (let [[p s'] (pawngen/pawn s (nth tiles i))]
-        (recur (entity/add-entity w p) (inc i) (long s'))))))
+      (let [[p s'] (pawngen/pawn s (nth tiles i))
+            [w p]  (entity/spawn w p)]
+        (recur (research/bring-ideas w (:id p)) (inc i) (long s'))))))
 
 (defn snapshot
   "Return the current world value. Equivalent to @world; named for clarity in

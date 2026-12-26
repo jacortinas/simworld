@@ -26,6 +26,14 @@
                                                      :on-ui-click (constantly true)})]
         (.touchDown p 0 0 0 Input$Buttons/RIGHT)))))
 
+(deftest right-press-closes-the-research-tab-before-ordering-anybody
+  (reset! world/world {:clock 0 :grid (tile/make-grid 5 5 :grass) :log []
+                       :entities {1 {:id 1 :kind :pawn :pos [3 3]}}})
+  (swap! ui/ui-state assoc :open-letter nil :mode :select :selected 1 :research-tab-open? true)
+  (right-press!)
+  (is (not (ui/research-tab-open?)))
+  (is (nil? (get-in @world/world [:entities 1 :job])) "no order leaked through the pane"))
+
 (deftest right-press-closes-the-letter-then-disarms-the-tool-then-deselects
   (reset! world/world {:clock 0 :grid (tile/make-grid 5 5 :grass) :log []
                        :entities {1 {:id 1 :kind :tree :pos [3 3]}}})
