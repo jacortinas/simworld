@@ -1,0 +1,96 @@
+(ns sim.written-rules-test
+  "Rules that CLAUDE.md states and nothing else would notice being broken: the game would only
+   get slow, or play another story from the same seed, or have a color of its own somewhere."
+  (:require
+   [clojure.java.io :as io]
+   [clojure.string  :as str]
+   [clojure.test    :refer [deftest is testing]]
+   [sim.entity      :as entity]
+   [sim.simulation  :as simulation]
+   [sim.systems]
+   [sim.world       :as world]
+   [sim.zone        :as zone]))
+
+;; --- a giver never looks through all items or trees itself (sim.think/context) -------------
+
+(defn- busy-colony
+  "`n` idle colonists, every other one hungry, with something to do for each kind of work that
+   has to do with items or trees."
+  [n]
+  (let [w (-> (world/initial-world {:width 60 :height 60})
+              (zone/add-stockpile [50 50] [55 55]))
+        w (reduce (fn [w i]
+                    (entity/add-entity w (assoc-in (entity/make-pawn (str "p" i) [i 0])
+                                                   [:needs :food] (if (even? i) 0.1 1.0))))
+                  w (range n))]
+    (reduce entity/add-entity w
+            (concat (for [i (range 50)] (entity/make-item :food [i 10] 10))
+                    (for [i (range 50)] (entity/make-item :stone [i 12] 75))
+                    (for [i (range 5)]  (entity/make-blueprint :wall [(* 2 i) 20]))
+                    (for [i (range 5)]  (assoc (entity/make-tree [(* 2 i) 24]) :chop? true))))))
+
+(defn- scans
+  "How often all items, and all trees, are gone through while `n` colonists choose a job."
+  [n]
+  (let [calls (atom {:items 0 :trees 0})
+        items entity/items
+        trees entity/trees
+        w     (busy-colony n)]
+    (with-redefs [entity/items (fn [w] (swap! calls update :items inc) (items w))
+                  entity/trees (fn [w] (swap! calls update :trees inc) (trees w))]
+      (let [jobs (into #{} (map (comp :type :job))
+                       (entity/pawns (simulation/redeliberate-idle-system w nil)))]
+        (assoc @calls :jobs jobs)))))
+
+(deftest choosing-jobs-goes-through-the-items-once-however-many-choose
+  (let [few (scans 30) many (scans 60)]                 ; enough to run out of the best work
+    (is (every? (:jobs few) [:eat :deliver]) "the test is about these")
+    (is (= (:items few) (:items many)))
+    (is (= (:trees few) (:trees many)))))
+
+;; --- what the source may not say ----------------------------------------------------------
+
+(defn- forms
+  "Every list, symbol and so on in the code of `file`; comments and docstrings say nothing."
+  [^java.io.File file]
+  (with-open [r (java.io.PushbackReader. (io/reader file))]
+    (doall (mapcat #(tree-seq coll? seq %)
+                   (take-while #(not= ::end %) (repeatedly #(read {:eof ::end} r)))))))
+
+(defn- sources [dir]
+  (filter #(str/ends-with? (str %) ".clj") (file-seq (io/file dir))))
+
+(defn- offenders
+  "[file form] for all in `files` that `bad?` says yes to."
+  [files bad?]
+  (for [f files, form (forms f) :when (bad? form)] [(str f) form]))
+
+(def ^:private not-rules
+  "What may ask the wall clock or be random: the screen, the clock itself, a new game's seed;
+   and sim.rng, which defines a shuffle of its own."
+  #"src/sim/(render|ui|screens|art)/.*|src/sim/(app|clock|core|input|render|rng)\.clj")
+
+(defn- by-chance?
+  "Does `form` give another answer each time the same story is played?"
+  [form]
+  (or (contains? '#{rand rand-int rand-nth random-sample random-uuid shuffle Math/random
+                    System/nanoTime System/currentTimeMillis}
+                 form)
+      (and (seq? form) (= 1 (count form))                ; one with a seed is fine
+           (contains? '#{java.util.Random. Random.} (first form)))))
+
+(deftest the-rules-of-the-game-leave-nothing-to-chance
+  (testing "every roll comes from the seed (sim.rng), and time is the tick count"
+    (let [files (remove #(re-matches not-rules (str %)) (sources "src/sim"))]
+      (is (< 40 (count files)))
+      (is (empty? (offenders files by-chance?))))))
+
+(deftest only-the-panel-mixes-colors
+  (let [files (remove #(str/ends-with? (str %) "panel.clj") (sources "src/sim/ui"))]
+    (is (< 15 (count files)))
+    (is (empty? (offenders files #(and (seq? %) (contains? '#{Color. com.badlogic.gdx.graphics.Color.} (first %))))))))
+
+(deftest the-reader-finds-what-it-looks-for
+  (let [f (java.io.File/createTempFile "rules" ".clj")]
+    (spit f "(ns x) ; (rand)\n(defn f \"(rand-int 3)\" [] (inc (rand-int 3)) (java.util.Random. 4) (java.util.Random.))")
+    (is (= '[rand-int (java.util.Random.)] (map second (offenders [f] by-chance?))))))

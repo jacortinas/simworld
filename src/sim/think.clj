@@ -119,6 +119,8 @@
      :ground     delay of what is in the way of putting things down (entity/ground)
      :storage    delay of the usable stockpile cells
      :loose      delay of the items to be brought to a stockpile, ascending by id
+     :food       delay of the food that lies somewhere, ascending by id
+     :stacks     delay of material -> the items of it that lie somewhere, ascending by id
      :obstacles  delay of blueprint-id -> the trees and items on its site
      :lain-on    delay of the cells somebody lies on
      :marked     delay of the trees to fell and the bushes to pick, ascending by id
@@ -155,6 +157,8 @@
       :loose      (delay (let [stored (zone/stockpile-cells world)]
                            (filterv #(and (:pos %) (not (stored (:pos %))) (not= :corpse (:def %)))
                                     (entity/items world))))
+      :food       (delay (filterv #(and (:pos %) (job/food? %)) (entity/items world)))
+      :stacks     (delay (group-by :material (filter :pos (entity/items world))))
       :obstacles  (delay (obstacles world))
       :lain-on    (delay (into #{} (comp (filter health/lying?) (map :pos)) pawns))
       :marked       (delay (filterv :chop? (entity/trees world)))
@@ -185,6 +189,18 @@
 (defn- manhattan ^long [[ax ay] [bx by]]
   (+ (Math/abs (- (long ax) (long bx)))
      (Math/abs (- (long ay) (long by)))))
+
+(defn- cheapest
+  "The one of `things` with the lowest (cost thing), a whole number, of those that are `ok?`;
+   the first of equals. `ok?` is asked only about one that would win, so it may be dear."
+  [things cost ok?]
+  (loop [things (seq things) best nil lowest Long/MAX_VALUE]
+    (if-let [[thing & more] things]
+      (let [c (long (cost thing))]
+        (if (and (< c lowest) (ok? thing))
+          (recur more thing c)
+          (recur more best lowest)))
+      best)))
 
 (defn nearest-stand
   "Of `cells`, all beside some job, the one for this pawn to do it from, or nil: a cell they
@@ -222,11 +238,9 @@
                  (- (long (manhattan pos (:pos item)))
                     (long (:appeal (defs/thing (:def item)) 0))
                     (if (< (long (:spoils-at item soon)) soon) (long use-it-up) 0)))]
-    (->> (entity/items world)
-         (filter #(and (or raw? (not (:raw? (defs/thing (:def %)))))
-                       (job/edible? world claims pawn %)))
-         (sort-by (juxt walk :id))
-         first)))
+    (cheapest @(:food ctx) walk
+              #(and (or raw? (not (:raw? (defs/thing (:def %)))))
+                    (job/edible? world claims pawn %)))))
 
 (defn give-eat
   "Go and eat."
@@ -296,14 +310,12 @@
                         [b material left]))
         near  #(vector (manhattan pos (:pos %)) (:id %))]
     (when (seq wants)
-      (->> (entity/items world)
-           (filter #(and (:pos %)
-                         (wants (:material %))
-                         (reservation/reservable? claims (:id %) (:id pawn))
-                         (regions/reachable? world pos (:pos %))))
-           (group-by :material)
-           vals
-           (map #(first (sort-by near %)))            ; the nearest stack of each material
+      (->> (keys wants)
+           (keep (fn [material]                       ; the nearest stack of each material
+                   (cheapest (get @(:stacks ctx) material)
+                             #(manhattan pos (:pos %))
+                             #(and (reservation/reservable? claims (:id %) (:id pawn))
+                                   (regions/reachable? world pos (:pos %))))))
            (sort-by near)
            (some (fn [item]
                    (some->> (delivery-round world pawn ctx item (wants (:material item)))

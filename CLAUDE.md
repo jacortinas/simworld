@@ -581,7 +581,9 @@ where we differ and why.
   deliberates EVERY tick, so the next job starts in the tick the last one ended, unless
   `:idle-until` lies ahead (a pause between strolls, a wait after a job that failed); an
   interrupt that clears a job also clears `:idle-until`. So a giver must never scan all
-  pawns, items or trees itself: add a delay to `think/context`.
+  pawns, items or trees itself: add a delay to `think/context`. `sim.written-rules-test` holds
+  that for items and trees, and that no rule of the game rolls without a seed or asks the wall
+  clock, and that only `sim.ui.panel` mixes colors.
 - **`advance` returns a *world*, not a pawn.** Pickup/drop need to touch
   both the pawn AND the item; returning a world makes that natural. Don't
   revert this, every job since haul depends on it.
