@@ -1,23 +1,29 @@
-;; Body defs (sim.health): per body-type, a FLAT coverage table of parts (the
-;; roadmap's open question resolved lean: no nested tree until amputation needs
-;; one). :coverage is the hit-probability weight (normalized at pick time, no
-;; need to sum to 1); :hp is how much summed injury severity destroys the part;
-;; :tags are the capacities the part serves (sim.health/capacity averages the
-;; health of a tag's parts); :vital? parts kill when destroyed; :bleed multiplies
-;; how fast a wound there bleeds (absent is 1; a heart wound is 5x); :internal?
-;; is forward content (armor/temperature skip internal parts in Phase 3).
+;; Body defs (sim.health): per body-type, a FLAT table of parts. The numbers are
+;; RimWorld's, with each part it has and we lack added to the part of ours around it:
+;; the head has the neck and skull in it, the torso its bones and smaller organs, an arm
+;; its shoulder and hand, and the jaw stands for the ears and nose too.
+;;   :coverage  chance to be the part that is hit, against the others'
+;;   :hp        points of wounds that destroy it
+;;   :tags      the capacities it serves (sim.health/capacity)
+;;   :vital?    losing it kills. Losing both lungs does too, which is a rule of its own.
+;;   :bleed     how much faster a wound there bleeds (absent is 1)
+;;   :inside    an organ, and the part around it, which any blow has to go through
+;;   :core?     what all the rest hangs on: it gives way in proportion, like an organ
+;;   :skin?     covered in skin: a crushing blow cuts it open
+;;   :top?      where something falling from above lands
 ;; Pure content: edit + (reload-defs!).
 {:humanlike
  {:parts
-  {:head       {:label "Head"       :coverage 0.07 :hp 25}
-   :brain      {:label "Brain"      :coverage 0.02 :hp 10 :internal? true :vital? true :tags #{:consciousness}}
-   :left-eye   {:label "Left eye"   :coverage 0.01 :hp 10 :tags #{:sight}}
-   :right-eye  {:label "Right eye"  :coverage 0.01 :hp 10 :tags #{:sight}}
-   :torso      {:label "Torso"      :coverage 0.36 :hp 40}
-   :heart      {:label "Heart"      :coverage 0.02 :hp 15 :bleed 5 :internal? true :vital? true}
-   :left-lung  {:label "Left lung"  :coverage 0.02 :hp 15 :internal? true}
-   :right-lung {:label "Right lung" :coverage 0.02 :hp 15 :internal? true}
-   :left-arm   {:label "Left arm"   :coverage 0.10 :hp 30 :tags #{:manipulation}}
-   :right-arm  {:label "Right arm"  :coverage 0.10 :hp 30 :tags #{:manipulation}}
-   :left-leg   {:label "Left leg"   :coverage 0.12 :hp 30 :tags #{:moving}}
-   :right-leg  {:label "Right leg"  :coverage 0.12 :hp 30 :tags #{:moving}}}}}
+  {:head       {:label "Head"       :coverage 0.0346 :hp 25 :bleed 2 :vital? true :skin? true :top? true}
+   :jaw        {:label "Jaw"        :coverage 0.0234 :hp 15 :bleed 0.4 :skin? true :top? true}
+   :left-eye   {:label "Left eye"   :coverage 0.0042 :hp 10 :top? true :tags #{:sight}}
+   :right-eye  {:label "Right eye"  :coverage 0.0042 :hp 10 :top? true :tags #{:sight}}
+   :brain      {:label "Brain"      :coverage 0.0086 :hp 10 :inside :head :vital? true :tags #{:consciousness}}
+   :torso      {:label "Torso"      :coverage 0.335 :hp 40 :core? true :vital? true :skin? true}
+   :heart      {:label "Heart"      :coverage 0.02 :hp 15 :bleed 5 :inside :torso :vital? true :tags #{:blood-pumping}}
+   :left-lung  {:label "Left lung"  :coverage 0.025 :hp 15 :inside :torso :tags #{:breathing}}
+   :right-lung {:label "Right lung" :coverage 0.025 :hp 15 :inside :torso :tags #{:breathing}}
+   :left-arm   {:label "Left arm"   :coverage 0.12 :hp 30 :skin? true :tags #{:manipulation}}
+   :right-arm  {:label "Right arm"  :coverage 0.12 :hp 30 :skin? true :tags #{:manipulation}}
+   :left-leg   {:label "Left leg"   :coverage 0.14 :hp 30 :skin? true :tags #{:moving}}
+   :right-leg  {:label "Right leg"  :coverage 0.14 :hp 30 :skin? true :tags #{:moving}}}}}

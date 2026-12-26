@@ -35,13 +35,22 @@
     (is (some #(= :letter/posted (:type %)) (seq (:log w)))
         "every post leaves a log entry; producers cannot skip it")))
 
-(deftest cap-drops-the-oldest
+(deftest no-letter-is-thrown-away-unread
   (let [w (reduce (fn [w i] (letters/post w {:def :cold-snap :subject (str i)}))
-                  (base-world)
-                  (range (+ letters/max-letters 3)))
-        ls (letters/letters w)]
-    (is (= letters/max-letters (count ls)))
-    (is (= "3" (:subject (first ls))) "subjects 0..2 fell off the front")))
+                  (base-world) (range 200))]
+    (is (= (map str (range 200)) (map :subject (letters/letters w))))))
+
+(deftest a-letter-that-will-not-wait-counts-the-hours-and-then-goes
+  (let [w  (-> (base-world)
+               (letters/post {:def :cold-snap})
+               (letters/post {:def :colonist-died :subject "Bo" :expires 30000}))
+        at (fn [tick] (letters/lapse (assoc w :clock tick)))
+        l  (letters/by-id w 2)]
+    (is (= ["Colonist died: Bo (24h)" "Colonist died: Bo (1h)"]
+           [(letters/heading w l) (letters/heading (at 29000) l)]))
+    (is (= "Cold snap" (letters/heading w (letters/by-id w 1))))
+    (is (= [1 2] (map :id (letters/letters (at 29999)))))
+    (is (= [1] (map :id (letters/letters (at 30000)))) "the other one stays")))
 
 (deftest dismiss-removes-by-id-and-tolerates-absence
   (let [w  (-> (base-world)
@@ -70,7 +79,12 @@
                          (events/event :pawn-died {:pawn-id 9 :name "Mira" :at [1 1]}))
         [l] (letters/letters w)]
     (is (= :colonist-died (:def l)))
-    (is (= "Mira" (:subject l)))))
+    (is (= "Mira" (:subject l)))
+    (is (= [[1 1]] (:targets l)) "it leads to where it happened"))
+  (testing "and one from hunger says so"
+    (let [w (events/handle (base-world)
+                           (events/event :pawn-died {:pawn-id 9 :name "Mira" :at [1 1] :cause :malnutrition}))]
+      (is (= ["Colonist starved: Mira"] (map letters/title (letters/letters w)))))))
 
 (deftest mental-break-posts-a-letter
   (let [pawn  {:kind :pawn :name "Glum" :needs {:food 1.0}}
@@ -85,12 +99,3 @@
 (deftest cold-snap-incident-posts-a-letter
   (let [w (events/handle (base-world) {:type :incident :incident :cold-snap})]
     (is (= [:cold-snap] (map :def (letters/letters w))))))
-
-(deftest wanderer-incident-posts-a-targeted-letter
-  (let [w  (events/handle (base-world) {:type :incident :incident :wanderer-joins})
-        [l] (letters/letters w)]
-    (is (= :wanderer-joins (:def l)))
-    (is (string? (:subject l)) "subject is the generated colonist's name")
-    (let [[pid] (:targets l)]
-      (is (= (:subject l) (:name (entity/entity w pid)))
-          "the target id resolves to the pawn that walked in"))))

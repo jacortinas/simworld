@@ -11,7 +11,8 @@
    [clojure.string :as str]
    [sim.defs   :as defs]
    [sim.mood   :as mood]
-   [sim.roof   :as roof]
+   [sim.fog    :as fog]
+   [sim.rooms  :as rooms]
    [sim.tile   :as tile]
    [sim.zone   :as zone]
    [sim.entity :as entity]))
@@ -54,12 +55,12 @@
 
 (defn- terrain-line
   "Concept line for a terrain keyword: '<Type> <speed>%' when passable, else
-   '<Type> (impassable)'. speed% = round(100 / move-cost)."
+   '<Type> (impassable)'. speed% is an ordinary colonist's, against a bare floor."
   [terrain-key]
-  (let [{:keys [passable? move-cost]} (tile/terrain-info terrain-key)
-        nm (str/capitalize (name terrain-key))]
-    (if passable?
-      (str nm " " (Math/round (/ 100.0 (double move-cost))) "%")
+  (let [ticks (double (:move-ticks (defs/thing :colonist)))
+        nm    (str/capitalize (str/replace (name terrain-key) "-" " "))]
+    (if (tile/passable? terrain-key)
+      (str nm " " (Math/round (/ (* 100.0 ticks) (+ ticks (tile/path-cost terrain-key)))) "%")
       (str nm " (impassable)"))))
 
 (defn- entity-label
@@ -107,13 +108,14 @@
       (seq trs)   (conj (str "  " trs)))))
 
 (defn- pawn-mood-line
-  "Mood sub-line for a pawn: 'Mood NN%' plus the top situational thought driving it
+  "Mood sub-line for a pawn: 'Mood NN%' plus the worst that weighs on them right now
    (e.g. 'Mood 38% (Hungry)'), indented like the identity lines. Shows for every
-   pawn (mood is a pure read; mood/mood handles a bare pawn)."
+   pawn (mood/mood handles a bare one)."
   [world ent]
   (let [pct (long (Math/round (* 100.0 (mood/mood world ent))))
-        top (first (mood/active-thoughts world ent))]
-    (str "  Mood " pct "%" (when top (str " (" (:label top) ")")))))
+        bad (filter #(neg? (double (:offset %))) (mood/active-thoughts world ent))]
+    (str "  Mood " pct "%" (when (seq bad)
+                             (str " (" (:label (apply min-key :offset bad)) ")")))))
 
 (defn- tree-info-lines
   "Sub-line(s) for a tree: its growth ('Mature' or 'Growing N%') when it carries a
@@ -130,14 +132,18 @@
 
 (defn- entity-lines
   "Concept line(s) for one selectable entity: its label, plus sub-lines for a
-   blueprint (build progress), a pawn (its generated identity + mood), or a tree
-   (growth + chop mark). Most non-pawn/tree entities yield one line. Takes `world`
+   blueprint (build progress), a building to be taken down, a pawn (its generated
+   identity + mood), a tree (growth + chop mark), or a bed (its owner). Most other
+   entities yield one line. Takes `world`
    because a pawn's mood line is a pure read over (world, pawn)."
   [world ent]
   (let [label (truncate (entity-label ent))]
     (cond
       (and (= :building (:kind ent)) (entity/blueprint? ent))
       [label (truncate (blueprint-progress-line ent))]
+
+      (:deconstruct? ent)
+      [label "  Marked: deconstruct"]
 
       (= :pawn (:kind ent))
       (into [label] (map truncate) (conj (pawn-identity-lines ent)
@@ -146,20 +152,28 @@
       (= :tree (:kind ent))
       (into [label] (map truncate) (tree-info-lines ent))
 
+      ;; a bed belongs to whoever lay down in it
+      (= :building (:kind ent))
+      (into [label] (keep #(when (= (:id ent) (:own-bed %))
+                             (truncate (str "  Owner: " (:name %)))))
+            (entity/pawns world))
+
       :else [label])))
 
 (defn describe-tile
   "Vector of concept-line strings for tile [x y]: the terrain line first (with
-   an Indoors/Outdoors shelter tag from the roof layer), then the label line(s)
+   an Indoors/Outdoors shelter tag), or that nobody has seen it yet, then the label line(s)
    per selectable entity (by id) -- a blueprint adds a progress sub-line.
    nil if [x y] is off-map."
   [world [x y]]
   (let [{:keys [width height] :as grid} (:grid world)]
     ;; guard: off-map -> nil; also keeps tile-at from handing terrain-line a nil
     (when (tile/in-bounds? width height x y)
-      (into (cond-> [(truncate (terrain-line (tile/tile-at grid x y)))
-                     ;; the shelter signal: what weather/temperature will key on
-                     (if (roof/indoors? world x y) "  Indoors" "  Outdoors")]
+      (into (cond-> (if (fog/fogged? grid x y)
+                      ["Undiscovered"]
+                      [(truncate (terrain-line (tile/tile-at grid x y)))
+                       ;; the shelter signal: what weather/temperature will key on
+                       (if (rooms/indoors? world x y) "  Indoors" "  Outdoors")])
               ;; player designations on the cell, sub-lines like a chop mark
               (zone/cell-zoned? world [x y])        (conj "  Stockpile zone")
               (contains? (:mine-cells world) [x y]) (conj "  Marked: mine"))

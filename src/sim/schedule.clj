@@ -37,6 +37,11 @@
   [^long clock ^long interval ^long id]
   (= (home-bucket id interval) (due-bucket clock interval)))
 
+(defn next-due
+  "The first tick after `clock` on which `due?` holds for id."
+  ^long [^long clock ^long interval ^long id]
+  (+ clock 1 (Math/floorMod (- id clock 1) interval)))
+
 ;; ---------------------------------------------------------------------------
 ;; Bucket index. :normal is every-tick and unbucketed; only :rare/:long get a
 ;; physical index, since that's where avoiding the full-set scan pays off.

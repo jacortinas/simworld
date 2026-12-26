@@ -37,6 +37,10 @@
 
 (def ^:const pad 8)
 (def ^:const gap 4)
+(def ^:const pill-w
+  "Width of the pills in the right column, alerts and letters: the longest name fits, after
+   \"Extreme break risk: \" or before the hours left to answer."
+  252)
 
 (def ^:const hud-bar-h
   "Height of the full-width bottom status bar (sim.ui.hud). It lives HERE rather

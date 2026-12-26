@@ -11,6 +11,7 @@
    The rectangle core (`cells-in-rect`) is payload-agnostic — a future building
    placement tool reuses it; only `add-stockpile`'s 'what to create' differs."
   (:require
+   [sim.fog  :as fog]
    [sim.tile :as tile]))
 
 (set! *warn-on-reflection* true)
@@ -41,12 +42,13 @@
   (contains? (stockpile-cells world) cell))
 
 (defn- zonable?
-  "A cell joins a stockpile only if it's in-bounds, passable, and not already
+  "A cell joins a stockpile only if it's in-bounds, passable, in sight, and not already
    part of another zone (a cell belongs to at most one zone)."
   [world existing [x y :as cell]]
   (let [{:keys [width height] :as grid} (:grid world)]
     (and (tile/in-bounds? width height x y)
          (tile/passable? (tile/tile-at grid x y))
+         (not (fog/fogged? grid x y))
          (not (contains? existing cell)))))
 
 (defn add-stockpile

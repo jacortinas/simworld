@@ -4,8 +4,8 @@
 
    The sim.detail pattern, one level up: a DATA registry of DETECTORS, each a
    pure (world, pawns) -> alert-or-nil, and one dispatcher that runs them in
-   order. sim.ui.alert-stack is the dumb GL interpreter. Nothing here reads GL,
-   ui-state or the clock, so the whole thing is headless-tested.
+   order. sim.ui.alert-stack is the dumb GL interpreter. Nothing here reads GL or
+   ui-state, so the whole thing is headless-tested.
 
    An alert:
      {:id kw :severity :critical|:warn|:note :label s :count n :pawn-id id :tab kw}
@@ -27,7 +27,7 @@
      incident that exists.
 
    The registry order IS the display order and is already severity-descending by
-   construction, so there is no sort. Cost is O(pawns) x 7 per frame with the
+   construction, so there is no sort. Cost is O(pawns) x 9 per frame with the
    health fns' pristine fast paths; low-food is the one detector that walks all
    items, and if item counts ever reach the thousands it memoizes on
    (:kinds :item) identity the way sim.pathgrid memoizes on grid identity. Not
@@ -35,19 +35,24 @@
   (:require
    [sim.entity :as entity]
    [sim.health :as health]
+   [sim.job    :as job]
    [sim.mental :as mental]
    [sim.mood   :as mood]
    [sim.research :as research]
-   [sim.think  :as think]))
+   [sim.rest   :as rest]
+   [sim.think  :as think]
+   [sim.zone   :as zone]))
 
 (set! *warn-on-reflection* true)
 
 (def ^:const low-food-per-colonist
-  "Food units per colonist under which the low-food alert fires. Roughly a day
-   and a half of meals at the current :food decay. The one judgement call in this
-   ns rather than a value derived from something else; it moves into needs.edn
-   only if it earns a second consumer."
+  "Full stomachs in storage per colonist under which the low-food alert fires: two and a
+   half days of eating."
   4)
+
+(def ^:const low-food-silent
+  "Ticks a new colony gets to lay in food before the alert may fire: two and a half days."
+  75000)
 
 ;; --- helpers ---------------------------------------------------------------
 
@@ -74,11 +79,12 @@
 ;; --- detectors -------------------------------------------------------------
 
 (defn downed-alert
-  "Colonists on the ground: alive but under the act thresholds. The most urgent
-   thing in a colony, because a downed pawn cannot feed or tend itself."
+  "Colonists on the ground: alive but unable to act. The most urgent thing in a colony,
+   because a downed pawn cannot feed or tend itself. One in a bed is where they should be,
+   for good if they have no legs left, and one being carried is on the way there."
   [_world pawns]
   (aggregate (living pawns)
-             health/downed?
+             #(and (health/downed? %) (nil? (rest/bed-of %)) (nil? (:carried-by %)))
              #(str "Downed: " (pawn-name %))
              #(str % " colonists downed")))
 
@@ -91,12 +97,17 @@
              #(str % " colonists need treatment")))
 
 (defn starving-alert
-  "Starvation, defined by sim.mood's situational detector and nowhere else."
+  "Starvation, defined by sim.mood's situational detector and nowhere else. Once it is about
+   to kill somebody, the alert is about them alone, so that a click leads there."
   [world pawns]
-  (aggregate (living pawns)
-             (fn [p] (boolean (some #(= :starving (:id %)) (mood/active-thoughts world p))))
-             #(str "Starving: " (pawn-name %))
-             #(str % " colonists starving")))
+  (let [pawns (living pawns)]
+    (or (aggregate pawns health/starving-to-death?
+                   #(str "Starving to death: " (pawn-name %))
+                   #(str % " colonists starving to death"))
+        (aggregate pawns
+                   (fn [p] (boolean (some #(= :starving (:id %)) (mood/active-thoughts world p))))
+                   #(str "Starving: " (pawn-name %))
+                   #(str % " colonists starving")))))
 
 (defn exhausted-alert
   "Colonists about to drop, or who just did, defined by sim.mood's detector."
@@ -143,29 +154,47 @@
              #(str (pawn-name %) ": " (mental/break-label %))
              #(str % " colonists are breaking")))
 
-(defn food-stock
-  "Total GROUNDED food units in the colony. Counts a stack's :count (not one per
-   entity), and skips carried food (:pos nil), which is about to be eaten rather
-   than stock on hand."
-  ^long [world]
-  (reduce (fn [^long acc item]
-            (if (and (:pos item) (= :food (:material item)))
-              (+ acc (long (:count item 1)))
-              acc))
-          0
-          (entity/items world)))
+(defn major-break-risk-alert
+  "Somebody's mood is far under their line: a breakdown is a matter of hours. The label
+   says how deep the worst of them is."
+  [world pawns]
+  (let [risk  #(mental/break-risk world %)
+        pawns (living pawns)
+        level (if (some #(= :extreme (risk %)) pawns) "Extreme" "Major")]
+    (aggregate pawns
+               (comp #{:extreme :major} risk)
+               #(str level " break risk: " (pawn-name %))
+               #(str level " break risk: " % " colonists"))))
+
+(defn minor-break-risk-alert
+  "Somebody's mood is under their line. Quiet while the worse alert is up."
+  [world pawns]
+  (when-not (major-break-risk-alert world pawns)
+    (aggregate (living pawns)
+               #(= :minor (mental/break-risk world %))
+               #(str "Minor break risk: " (pawn-name %))
+               #(str "Minor break risk: " % " colonists"))))
+
+(defn stored-food
+  "The stacks of food lying in a stockpile. Food elsewhere on the map is not laid in: it
+   may be anywhere, and the player should be told to bring it home."
+  [world]
+  (let [stored? (zone/stockpile-cells world)]
+    (filter #(and (= :food (:material %)) (stored? (:pos %))) (entity/items world))))
 
 (defn low-food-alert
-  "Food stock under low-food-per-colonist per living colonist. Reports both
-   numbers, because 'low food' with no scale tells the player nothing."
+  "Too little food in storage for the living colonists. It says how many meals there are,
+   because 'low food' with no scale tells the player nothing."
   [world pawns]
-  (let [colonists (count (living pawns))
-        want      (* colonists (long low-food-per-colonist))
-        have      (food-stock world)]
-    (when (and (pos? colonists) (< have want))
-      {:count   1
-       :pawn-id nil
-       :label   (str "Low food (" have " of " want ")")})))
+  (let [colonists (count (living pawns))]
+    (when (and (pos? colonists) (>= (long (:clock world 0)) (long low-food-silent)))
+      (let [food  (stored-food world)
+            meals (fn [f] (long (:count f 1)))
+            fills (transduce (map #(* (meals %) (job/nutrition %))) + 0.0 food)]
+        (when (< fills (* colonists (long low-food-per-colonist)))
+          {:count   1
+           :pawn-id nil
+           :label   (str "Low food (" (transduce (map meals) + 0 food) " meals stored)")})))))
 
 ;; --- registry (DATA) -------------------------------------------------------
 
@@ -176,8 +205,10 @@
   [{:id :pawn-downed   :severity :critical :tab :health :detect downed-alert}
    {:id :needs-tending :severity :critical :tab :health :detect tending-alert}
    {:id :starving      :severity :critical :tab :needs  :detect starving-alert}
+   {:id :break-risk-major :severity :critical :tab :needs :detect major-break-risk-alert}
    {:id :no-doctor     :severity :warn     :tab :health :detect no-doctor-alert}
    {:id :mental-break  :severity :warn     :tab :needs  :detect break-alert}
+   {:id :break-risk-minor :severity :warn :tab :needs :detect minor-break-risk-alert}
    {:id :exhausted     :severity :warn     :tab :needs  :detect exhausted-alert}
    {:id :low-food      :severity :warn     :tab :needs  :detect low-food-alert}
    ;; not about a colonist: a click opens the Research tab instead (:pane)

@@ -31,7 +31,7 @@
 
 (set! *warn-on-reflection* true)
 
-(def ^:const ^:private entry-w 190)   ; pill width
+(def ^:const ^:private entry-w layout/pill-w)
 (def ^:const ^:private entry-h 22)    ; pill height
 (def ^:const ^:private accent-w 3)    ; severity bar along the left edge
 
@@ -55,11 +55,11 @@
   (+ 0.72 (* 0.28 (Math/sin (* 2.0 Math/PI (/ (double (mod (long now-ms) 900)) 900.0))))))
 
 (defn jump-target
-  "Pure: the world-pixel [wx wy] center of pawn `pawn-id`'s tile in `world`
-   (the render Y-flip against the grid height), or nil when the pawn is gone
+  "Pure: the world-pixel [wx wy] center of `target`, an entity id or a cell [x y], in
+   `world` (the render Y-flip against the grid height), or nil when the entity is gone
    or has no :pos. What ui/center-camera! wants."
-  [world pawn-id tile-size]
-  (when-let [[tx ty] (:pos (get-in world [:entities pawn-id]))]
+  [world target tile-size]
+  (when-let [[tx ty] (if (vector? target) target (:pos (get-in world [:entities target])))]
     (let [ts (double tile-size)
           h  (double (:height (:grid world)))]
       [(+ (* (double tx) ts) (/ ts 2.0))
@@ -72,7 +72,7 @@
   (panel/hit-index rects vh sx sy))
 
 (defn- draw-entry!
-  [^SpriteBatch batch ^BitmapFont font ^Texture pixel {:keys [severity label count]} [x y w h] now-ms]
+  [^SpriteBatch batch ^BitmapFont font ^Texture pixel {:keys [severity label]} [x y w h] now-ms]
   (panel/draw! batch pixel [x y w h] {:fill (panel/severity-wash severity)})
   ;; full-alpha severity bar down the left edge: the categorical read, legible
   ;; even at a glance across a stack of pills. Critical bars breathe (float
@@ -84,9 +84,8 @@
   (.draw batch pixel (float x) (float y) (float accent-w) (float h))
   (.setColor batch Color/WHITE)
   (.setColor font panel/label)
-  (let [cap (.getCapHeight font)
-        txt (str label (when (> (long (or count 1)) 1) (str "  (" count ")")))]
-    (.draw font batch ^String txt
+  (let [cap (.getCapHeight font)]
+    (.draw font batch ^String label
            (float (+ (double x) accent-w 5.0))
            (float (+ (double y) (/ (+ (double h) cap) 2.0))))))
 

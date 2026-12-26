@@ -26,7 +26,7 @@
 
 (def ^:const ^:private bh 22)
 (def ^:const ^:private name-w 96)
-(def ^:const ^:private cell-w 52)
+(def ^:const ^:private cell-w 64)    ; "Research" is the longest heading
 (def ^:const ^:private gap 2)
 
 ;; The toggle button moved into the bottom main-tab bar (sim.ui.main-tabs,

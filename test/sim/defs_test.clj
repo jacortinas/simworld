@@ -13,7 +13,7 @@
 (deftest terrain-lookup-returns-entry
   (testing "a known terrain resolves to its def"
     (let [g (defs/terrain :grass)]
-      (is (= 1.0 (:move-cost g)))
+      (is (= 1 (:path-cost g)))
       (is (true? (:passable? g)))))
   (testing "impassable terrain reports passable? false"
     (is (false? (:passable? (defs/terrain :wall))))))
@@ -26,11 +26,15 @@
   (is (= 0.7 (:weight (defs/material :wood))))
   (is (= \s (:char (defs/material :stone)))))
 
-(deftest need-decay-returns-rate
-  (testing "a known need returns its decay rate"
-    (is (= 0.0125 (defs/need-decay :food))))
+(deftest needs-fall-slower-as-they-run-low
+  (let [day (fn [k level] (* 240 (defs/need-decay k level)))   ; 240 rare ticks
+        near (fn [a b] (< (abs (- a b)) 0.001))]
+    (is (near 1.6 (day :food 1.0)))
+    (is (near 0.8 (day :food 0.2)))
+    (is (near 0.4 (day :food 0.1)))
+    (is (near 0.95 (day :rest 0.28)) "a band ends below its bound"))
   (testing "an unknown need falls back to the default rate"
-    (is (= 0.0125 (defs/need-decay :no-such-need)))))
+    (is (= 0.0125 (defs/need-decay :no-such-need 0.1)))))
 
 (deftest shipped-defs-load-and-validate
   (testing "loading bundled EDN returns a registry with the four categories"
@@ -46,7 +50,7 @@
   (testing "a terrain entry with a non-boolean :passable? throws a useful message"
     (is (thrown-with-msg?
          clojure.lang.ExceptionInfo #"(?i)passable"
-         (defs/load-sources! {:terrain [{:grass {:move-cost 1.0 :passable? "yes"}}]}))))
+         (defs/load-sources! {:terrain [{:grass {:passable? "yes"}}]}))))
   (testing "a need entry with an out-of-range :decay throws"
     (is (thrown-with-msg?
          clojure.lang.ExceptionInfo #"(?i)decay"
@@ -54,7 +58,8 @@
 
 (deftest ids-returns-all-keys-in-a-category
   (testing "ids enumerates the def keys registered under a category"
-    (is (= #{:grass :dirt :gravel :stone :water :wall} (defs/ids :terrain)))
+    (is (= #{:grass :dirt :gravel :rough-stone :stone :collapsed-rocks :water :deep-water :wall}
+           (defs/ids :terrain)))
     (is (= #{:stone :wood :food :corpse} (defs/ids :material))))
   (testing "an unknown category is the empty set"
     (is (= #{} (defs/ids :no-such-category)))))
@@ -79,19 +84,18 @@
   (testing "an unknown terrain falls back to grass's color (terrain falls back to grass)"
     (is (= (defs/terrain-color :grass) (defs/terrain-color :no-such-terrain)))))
 
-(deftest load-rejects-sub-baseline-move-cost
-  (testing "a terrain move-cost below 1.0 fails validation — the octile heuristic
-            floor (sim.pathfinding): faster-than-baseline terrain would break A*
-            consistency, so it must be a deliberate change here, not silent content"
+(deftest load-rejects-a-negative-path-cost
+  (testing "ground can only slow a walker down: a step that cost less than none would break
+            the route planner"
     (is (thrown-with-msg?
-         clojure.lang.ExceptionInfo #"(?i)move-cost"
-         (defs/load-sources! {:terrain [{:road {:move-cost 0.5 :passable? true}}]})))))
+         clojure.lang.ExceptionInfo #"(?i)path-cost"
+         (defs/load-sources! {:terrain [{:road {:path-cost -1 :passable? true}}]})))))
 
 (deftest load-rejects-out-of-range-color
   (testing "a terrain :color component above 1.0 fails validation"
     (is (thrown-with-msg?
          clojure.lang.ExceptionInfo #"(?i)color"
-         (defs/load-sources! {:terrain [{:grass {:move-cost 1.0 :passable? true
+         (defs/load-sources! {:terrain [{:grass {:passable? true
                                                  :color [2.0 0.0 0.0]}}]})))))
 
 (deftest thing-lookup-returns-construction-template
@@ -99,7 +103,7 @@
     (let [c (defs/thing :colonist)]
       (is (= :pawn (:kind c)))
       (is (= :never (:ticker-type c)))
-      (is (= 15 (:move-ticks c)))
+      (is (= 6.5217 (:move-ticks c)))
       (is (= {:food 1.0 :rest 1.0 :recreation 1.0} (:needs c)))))
   (testing "an item thing-def references its material orthogonally"
     (is (= :item (:kind (defs/thing :wood))))

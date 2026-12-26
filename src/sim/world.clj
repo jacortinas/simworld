@@ -28,6 +28,7 @@
       :entities  {id ent}   ; entities by id
       :schedule  {...}      ; derived tick-band bucket index (see sim.schedule)
       :kinds     {...}      ; derived per-kind id index (see sim.entity)
+      :item-cells {...}     ; derived cell -> ids of the items lying there (see sim.entity)
       :zones     []         ; stockpile zones (see sim.zone)
       :events    []         ; pending events (consumed by sim each tick)
       :rng-seed  12345}"
@@ -40,17 +41,19 @@
      :entities     {}
      :schedule     (schedule/empty-index)
      :kinds        (entity/empty-kinds)
+     :item-cells   {}
      :zones        []          ; stockpile zones (see sim.zone); plain saved state
      :next-zone-id 1           ; monotonic zone-id counter
      :next-entity-id 1         ; monotonic entity-id counter (mint-at-add; see sim.entity)
+     :mine-progress {}         ; cell -> mining work done on it so far
      :mine-cells   #{}         ; rock cells designated for mining (see sim.command/sim.job :mine)
      :roof-cells   #{}         ; cells the player forced a roof on (manual roof area; see sim.roof-plan)
      :no-roof-cells #{}        ; cells the player forbids roofing / tears down (no-roof area; see sim.roof-plan)
      :events       []
      :log          log/empty-log
      :rng-seed     seed
-     :storyteller  {:def :cassandra :last-incident 0}  ; event director pacing state (see sim.storyteller)
-     :active-incidents []       ; lingering incidents, {:def :until} (cold snap etc.)
+     :storyteller  {:def :cassandra :last-joined 0 :fired {} :recent []}  ; what the event director remembers (see sim.storyteller)
+     :active-incidents []       ; lingering incidents, {:def :since :until} (cold snap etc.)
      :research     research/empty-state}))  ; what the colony knows and is learning (see sim.research)
 
 ;; ---------------------------------------------------------------------------

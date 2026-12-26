@@ -4,7 +4,7 @@
 ;; sim.research-checks holds the other rules, and a test runs them over this file.
 ;;
 ;;   :tier      which question the node helps answer (tiers.edn)
-;;   :points    work to learn it: one point per tick for a colonist of average skill,
+;;   :points    work to learn it: one point per tick for a colonist with Intellectual 8,
 ;;              so 12000 is about ten hours at the bench
 ;;   :requires  nodes that must be finished first
 ;;   :unlocks   the thing-defs that become buildable
@@ -22,6 +22,6 @@
                     :story "{name} has swung a pick at enough rock to see how it wants to split."}}
  :carpentry {:label "Carpentry" :tier 1 :points 12000
              :unlocks [:bed]
-             :idea {:deed  :exhausted :count 1
-                    :hint  "Somebody works until they drop"
-                    :story "{name} worked until there was nothing left, slept where they fell, and woke up thinking about a proper bed."}}}
+             :idea {:deed  :slept-on-ground :count 1
+                    :hint  "Somebody sleeps on the bare ground"
+                    :story "{name} slept on the bare ground and woke up stiff, thinking about a proper bed."}}}

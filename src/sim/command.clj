@@ -11,10 +11,12 @@
    [sim.ui-state :as ui]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
+   [sim.fog      :as fog]
    [sim.inspect  :as inspect]
    [sim.job      :as job]
    [sim.letters  :as letters]
    [sim.research :as research]
+   [sim.storyteller :as storyteller]
    [sim.think    :as think]
    [sim.tile     :as tile]
    [sim.zone     :as zone]))
@@ -42,7 +44,7 @@
 (defn can-build?
   "True if a building of footprint `size` ([w h], default [1 1]) anchored at
    origin [ox oy] may be placed: EVERY footprint cell is in-bounds, on passable
-   terrain, free of pawns, and free of existing buildings. The rule is
+   terrain, in sight, free of pawns, and free of existing buildings. The rule is
    independent of WHAT is placed (walls and doors share it); can-place? adds whether
    the colony knows how. Pure."
   ([world origin] (can-build? world origin [1 1]))
@@ -52,6 +54,7 @@
      (every? (fn [[x y]]
                (and (in-bounds? grid x y)
                     (tile/passable? (tile/tile-at grid x y))
+                    (not (fog/fogged? grid x y))
                     (nil? (pawn-at world x y))
                     (nil? (building-at world x y))))
              (for [dy (range h) dx (range w)] [(+ ox (long dx)) (+ oy (long dy))])))))
@@ -89,17 +92,19 @@
   "RimWorld right-click. With a tool armed it only disarms the tool. With a PAWN
    selected it is an order: for now the only verb is 'go here', moving to the
    clicked tile if it's in-bounds and passable (else nothing happens, and the
-   pawn stays selected). With neither, there is nobody to order, so it steps back
-   toward the default view (ui/back-out!): deselect the tree or item, then close
-   the build menu. Context actions (haul item, harvest plant) arrive as we
+   pawn stays selected). Somebody in a mental break takes no orders. With neither,
+   there is nobody to order, so it steps back toward the default view (ui/back-out!):
+   deselect the tree or item, then close the build menu. Context actions (haul item, harvest plant) arrive as we
    add job types and a float-menu; today, move is the universal default."
   [tx ty]
   (let [w    @world/world
         grid (:grid w)
-        sel  (ui/selected)]
+        sel  (ui/selected)
+        ent  (entity/entity w sel)]
     (if (and (= :select (ui/mode))
-             (= :pawn (:kind (entity/entity w sel))))
-      (when (and (in-bounds? grid tx ty)
+             (= :pawn (:kind ent)))
+      (when (and (not (:mental-state ent))
+                 (in-bounds? grid tx ty)
                  (tile/passable? (tile/tile-at grid tx ty)))
         (swap! world/world job/assign sel (job/go-to [tx ty]) job/forced-by-player))
       (ui/back-out!)))
@@ -194,26 +199,22 @@
                w))))
   nil)
 
-(defn- remove-building
-  "Remove building `b` from world `w`. If it is a partially-delivered BLUEPRINT,
-   first scatter its :delivered material back onto its cell as ground items, so
-   cancelling a designation REFUNDS the hauled resources (RimWorld's behavior)
-   instead of silently destroying them. (A player command, not the pure tick, so
-   minting item ids from the global counter here is fine.)"
+(defn- take-down
+  "World `w` with building `b` ordered gone. A BLUEPRINT vanishes at once and all that was
+   brought to it lies there, one stack per material. A finished building is only marked: a
+   colonist takes it apart (sim.job :deconstruct)."
   [w b]
-  (-> (if (entity/blueprint? b)
-        (reduce-kv (fn [w material n]
-                     (reduce (fn [w _] (entity/add-entity w (entity/make-item material (:pos b))))
-                             w (range n)))
-                   w (:delivered b {}))
-        w)
-      (entity/remove-entity (:id b))))
+  (if (entity/blueprint? b)
+    (reduce-kv (fn [w material n]
+                 (entity/place w (entity/make-item material (:pos b) n) (:pos b)))
+               (entity/remove-entity w (:id b))
+               (:delivered b {}))
+    (entity/update-entity w (:id b) assoc :deconstruct? true)))
 
 (defn deconstruct-span!
-  "Remove every building intersecting the dragged line (start..current). The
-   shift-drag erase twin of build-door-span!; building-at is footprint-aware, so
-   a multi-cell building is removed from any cell the line touches. A cancelled
-   blueprint refunds its delivered material (see remove-building)."
+  "Order down every building intersecting the dragged line (start..current), see
+   take-down. The shift-drag erase twin of build-door-span!; building-at is
+   footprint-aware, so a multi-cell building is found from any cell the line touches."
   [start current]
   (let [[[ox oy] [w h]] (door-span start current)
         ox (long ox) oy (long oy)
@@ -222,28 +223,32 @@
            (fn [wd]
              (reduce (fn [wd' [x y]]
                        (if-let [b (building-at wd' x y)]
-                         (remove-building wd' b)
+                         (take-down wd' b)
                          wd'))
                      wd
                      cells))))
   nil)
 
 (defn deconstruct-building!
-  "Remove the building at tile [tx ty], if any (wall or door alike). Terrain is
-   untouched (it was never overwritten), so the cell simply becomes passable
-   again."
+  "Order down the building at tile [tx ty], if any (wall or door alike). See take-down."
+  [tx ty]
+  (deconstruct-span! [tx ty] [tx ty]))
+
+(defn cancel-deconstruct!
+  "Let the building at tile [tx ty] stand after all: the shift-click twin of
+   deconstruct-building!."
   [tx ty]
   (swap! world/world
          (fn [w]
            (if-let [b (building-at w tx ty)]
-             (remove-building w b)
+             (entity/update-entity w (:id b) dissoc :deconstruct?)
              w)))
   nil)
 
 (defn mark-chop
   "Pure: set (`on?` true) or clear (`on?` false) the :chop? designation on every
-   tree whose cell falls inside the rectangle spanned by `start`..`current`. World
-   -> world. A chop-marked tree is what give-chop offers to pawns with Chop work;
+   tree whose cell falls inside the rectangle spanned by `start`..`current`; one too
+   young to give anything is passed over. World -> world. A chop-marked tree is what give-chop offers to pawns with Chop work;
    the mark is plain tree state, so it saves for free and a felled tree takes its
    mark with it."
   [w start current on?]
@@ -251,8 +256,9 @@
     (reduce (fn [w t]
               (cond
                 (not (cells (:pos t))) w
-                on?                    (entity/update-entity w (:id t) assoc :chop? true)
-                :else                  (entity/update-entity w (:id t) dissoc :chop?)))
+                (not on?)              (entity/update-entity w (:id t) dissoc :chop?)
+                (job/ripe? t)          (entity/update-entity w (:id t) assoc :chop? true)
+                :else                  w))
             w
             (entity/trees w))))
 
@@ -271,16 +277,16 @@
   nil)
 
 (defn mark-mine
-  "Pure: add (`on?` true) / remove (false) :mine-cells for every ROCK (:stone) cell
-   in the rect spanned by `start`..`current`. Only stone is minable, so non-rock
-   cells in the drag are ignored. World -> world. The mark is plain world state, so
-   it saves for free, and a mined-out cell is cleared by the :mine job."
+  "Pure: add (`on?` true) / remove (false) :mine-cells for every ROCK (tile/mineable?)
+   cell in the rect spanned by `start`..`current`; the others are ignored. World ->
+   world. The mark is plain world state, so it saves for free, and a mined-out cell is
+   cleared by the :mine job."
   [w start current on?]
   (let [{:keys [width height] :as grid} (:grid w)]
     (reduce (fn [w [x y :as cell]]
               (cond
                 (not (and (tile/in-bounds? width height x y)
-                          (= :stone (tile/tile-at grid x y)))) w
+                          (tile/mineable? (tile/tile-at grid x y)))) w
                 on?   (update w :mine-cells (fnil conj #{}) cell)
                 :else (update w :mine-cells (fnil disj #{}) cell)))
             w
@@ -302,14 +308,15 @@
 
 (defn- mark-passable-cells
   "Pure: add (`on?` true) / remove (false) the rect's in-bounds PASSABLE cells in
-   the world-level set at `set-key`. Shared by the roof-area / no-roof designators
-   (a roof sits over a walkable floor, so the gesture ignores walls/rock)."
+   the world-level set at `set-key`. Shared by the roof-area / no-roof designators.
+   The gesture ignores rock, and a cave nobody has found, which it would give away."
   [w set-key start current on?]
   (let [{:keys [width height] :as grid} (:grid w)]
     (reduce (fn [w [x y :as cell]]
               (cond
                 (not (and (tile/in-bounds? width height x y)
-                          (tile/passable? (tile/tile-at grid x y)))) w
+                          (tile/passable? (tile/tile-at grid x y))
+                          (not (fog/fogged? grid x y)))) w
                 on?   (update w set-key (fnil conj #{}) cell)
                 :else (update w set-key (fnil disj #{}) cell)))
             w
@@ -353,16 +360,31 @@
                            (think/next-priority (get-in p [:work-priorities wt-id])))))
   nil)
 
-(defn dismiss-letter!
-  "Remove letter `id` from the world's feed and close the dialog if it was
-   showing that letter. The letter-dialog's Dismiss verb; a world write, so it
-   lives here at the bridge (the letter STACK's open-click is pure view state
-   and calls ui/set-open-letter! directly)."
-  [id]
-  (swap! world/world letters/dismiss id)
+(defn- answer-letter!
+  "Change the world by (f world id), which deals with letter `id`, and close the dialog if
+   it was showing that letter. World writes, so the letter dialog's verbs live here at the
+   bridge (the letter STACK's open-click is pure view state and calls
+   ui/set-open-letter! directly)."
+  [f id]
+  (swap! world/world f id)
   (when (= id (ui/open-letter))
     (ui/set-open-letter! nil))
   nil)
+
+(defn dismiss-letter!
+  "Remove letter `id` from the feed."
+  [id]
+  (answer-letter! letters/dismiss id))
+
+(defn accept-joiner!
+  "The person asking in letter `id` may join."
+  [id]
+  (answer-letter! storyteller/welcome id))
+
+(defn reject-joiner!
+  "The person asking in letter `id` is turned away."
+  [id]
+  (answer-letter! storyteller/turn-away id))
 
 (defn toggle-research!
   "Research `node` from now on, or stop if it is already the one being researched."

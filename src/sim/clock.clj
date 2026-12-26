@@ -39,7 +39,7 @@
 
 ;; Speed is the THIRD time axis (after running? and paused?): a tick-rate
 ;; multiplier, RimWorld's 1x/2x/3x. Because the whole sim is denominated in
-;; ticks (movement segment-cost, needs decay, the schedule bands), one
+;; ticks (movement step-cost, needs decay, the schedule bands), one
 ;; multiplier scales everything uniformly. It changes only how often a tick
 ;; fires in WALL-CLOCK, never the tick SEQUENCE, so same-seed runs stay
 ;; bit-identical. Orthogonal to pause: un-pausing resumes at the last speed.

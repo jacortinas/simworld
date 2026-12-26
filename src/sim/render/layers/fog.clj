@@ -1,11 +1,11 @@
 (ns sim.render.layers.fog
   "Rock fog of war overlay: paints an opaque dark quad over every FOGGED cell in the
-   visible bounds (sim.fog/fogged?), so the interior of natural rock reads as solid
-   black until mining exposes it. Pure `fogged-cells` (the geometry) is headless-
-   tested; the GL fill mirrors mine-overlay and is not unit-tested.
+   visible bounds (sim.fog/fogged?), so the interior of natural rock, and any cave sealed
+   in it, reads as solid black until somebody digs there. Pure `fogged-cells` (the
+   geometry) is headless-tested; the GL fill mirrors mine-overlay and is not unit-tested.
 
-   Drawn just above the rock: nothing else legitimately occupies a solid-rock cell
-   (items/pawns/buildings/blueprints all require passable ground), so painting fog
+   Drawn just above the rock: nothing else is ever in a hidden cell (nothing grows, falls
+   or is laid out where nobody has looked, and nobody can get in), so painting fog
    early is visually equivalent to painting it last, and lets the mine-designation
    overlay, the build cursor, and dev overlays still read on top of the dark."
   (:require

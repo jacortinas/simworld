@@ -7,12 +7,14 @@
    level-up log/thought aren't just asserted in isolation."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
+   [sim.calendar   :as calendar]
    [sim.defs       :as defs]
    [sim.skill      :as skill]
    [sim.log        :as log]
    [sim.world      :as world]
    [sim.entity     :as entity]
    [sim.job        :as job]
+   [sim.simulation :as simulation]
    [sim.tick-delta :as td]))
 
 (use-fixtures :each (fn [t] (defs/load!) (t)))
@@ -35,12 +37,16 @@
     (is (== 1.0 (skill/level-factor {:skills {:construction {:level 10}}} nil))
         "nil skill-id (ungoverned work) is always neutral")))
 
-(deftest level-factor-scales-with-level
-  (testing "0.5 at level 0, 1.0 at 10, 1.5 at 20"
-    (let [pawn (fn [lvl] {:skills {:construction {:level lvl :passion :none :xp 0.0}}})]
-      (is (== 0.5 (skill/level-factor (pawn 0) :construction)))
-      (is (== 1.0 (skill/level-factor (pawn 10) :construction)))
-      (is (== 1.5 (skill/level-factor (pawn 20) :construction))))))
+(deftest each-skill-has-its-own-speed-by-level
+  (let [at (fn [skill-id lvl]
+             (skill/level-factor {:skills {skill-id {:level lvl :passion :none :xp 0.0}}} skill-id))
+        near? (fn [a b] (< (Math/abs (- (double a) (double b))) 1e-9))]
+    (testing "level 8 is the 100% that work amounts are written for"
+      (is (every? #(near? 1.0 (at % 8)) [:construction :mining :plants :intellectual])))
+    (testing "a novice digs at a tenth, but builds at almost a third"
+      (is (near? 0.1 (at :mining 0)))
+      (is (near? 0.3 (at :construction 0))))
+    (is (near? 2.44 (at :mining 20)))))
 
 ;; --- work-speed ------------------------------------------------------------
 
@@ -49,9 +55,20 @@
     (is (== 1.0 (skill/work-speed {} :build)))))
 
 (deftest work-speed-scales-with-skill-level
-  (testing "a level-20 construction pawn works 1.5x speed"
-    (let [pawn {:skills {:construction {:level 20 :passion :none :xp 0.0}}}]
-      (is (== 1.5 (skill/work-speed pawn :build))))))
+  (let [pawn {:skills {:construction {:level 20 :passion :none :xp 0.0}}}]
+    (is (== 2.05 (skill/work-speed pawn :build)))))
+
+(deftest hurt-hands-and-eyes-slow-the-work-that-needs-them
+  (let [near?    (fn [a b] (< (Math/abs (- (double a) (double b))) 1e-9))
+        lost     (fn [part] {:health [{:def :missing :part part :severity 30.0 :age 90000 :tended? true}]})
+        one-arm  (lost :left-arm)
+        one-eyed (lost :left-eye)]
+    (testing "one arm gone: building at half, a researcher only a quarter slower"
+      (is (near? 0.5 (skill/work-speed one-arm :build)))
+      (is (near? 0.75 (skill/work-speed one-arm :research))))
+    (testing "one eye gone: worse for a miner than for a builder"
+      (is (< (skill/work-speed one-eyed :mine) (skill/work-speed one-eyed :build) 1.0)))
+    (is (near? 1.0 (skill/work-speed one-eyed :haul)) "hauling takes no eyes")))
 
 (deftest work-speed-ignores-skills-for-ungoverned-work
   (testing "hauling has no governing skill, so a skilled pawn still runs at 1.0"
@@ -65,32 +82,28 @@
     (is (nil? (skill/gain-xp {} :construction)))
     (is (nil? (skill/gain-xp {:mining {:level 5 :passion :none :xp 0.0}} :construction)))))
 
-(deftest gain-xp-nil-at-cap
-  (testing "a level-20 (max-level) skill has stopped accruing xp"
-    (is (nil? (skill/gain-xp {:construction {:level 20 :passion :major :xp 0.0}} :construction)))))
+(deftest the-top-level-banks-xp-but-never-levels
+  (let [{:keys [skills leveled?]}
+        (skill/gain-xp {:construction {:level 20 :passion :major :xp 29998.9}} :construction)]
+    (is (false? leveled?))
+    (is (= 20 (get-in skills [:construction :level])))
+    (is (== 29999.0 (get-in skills [:construction :xp])))))
 
 (deftest gain-xp-scales-by-passion
-  (testing "passion multiplies the per-tick xp gain: 0.35 / 1.0 / 1.5"
-    (let [skills {:construction {:level 0 :passion :none :xp 0.0}}
-          {:keys [skills leveled?]} (skill/gain-xp skills :construction)]
-      (is (== 0.35 (get-in skills [:construction :xp])))
-      (is (false? leveled?))))
-  (let [skills {:construction {:level 0 :passion :minor :xp 0.0}}
-        {:keys [skills]} (skill/gain-xp skills :construction)]
-    (is (== 1.0 (get-in skills [:construction :xp]))))
-  (let [skills {:construction {:level 0 :passion :major :xp 0.0}}
-        {:keys [skills]} (skill/gain-xp skills :construction)]
-    (is (== 1.5 (get-in skills [:construction :xp])))))
+  (testing "half a point per tick of building, times 0.35 / 1.0 / 1.5"
+    (doseq [[passion xp] {:none 0.175 :minor 0.5 :major 0.75}]
+      (is (== xp (-> {:construction {:level 0 :passion passion :xp 0.0}}
+                     (skill/gain-xp :construction)
+                     (get-in [:skills :construction :xp])))))))
 
 (deftest gain-xp-levels-up-and-carries-remainder
-  (testing "xp crossing the level-0 threshold (100.0) levels up, remainder carries"
-    (let [skills {:construction {:level 0 :passion :minor :xp 99.5}}
+  (testing "xp crossing the level-0 threshold (1000) levels up, remainder carries"
+    (let [skills {:construction {:level 0 :passion :minor :xp 999.75}}
           {:keys [skills leveled? passion]} (skill/gain-xp skills :construction)]
       (is (true? leveled?))
       (is (= :minor passion))
       (is (= 1 (get-in skills [:construction :level])))
-      (is (< (Math/abs (- 0.5 (get-in skills [:construction :xp]))) 1e-9)
-          "99.5 + 1.0 - 100.0 = 0.5 carries into the new level"))))
+      (is (== 0.25 (get-in skills [:construction :xp]))))))
 
 (deftest gain-xp-below-threshold-does-not-level
   (testing "xp short of the threshold: level unchanged, leveled? false"
@@ -98,12 +111,43 @@
           {:keys [skills leveled?]} (skill/gain-xp skills :construction)]
       (is (false? leveled?))
       (is (= 0 (get-in skills [:construction :level])))
-      (is (== 51.0 (get-in skills [:construction :xp]))))))
+      (is (== 50.5 (get-in skills [:construction :xp]))))))
 
-(deftest xp-to-level-ramps-linearly
-  (testing "level 0 needs 100.0, level 19 (the last rung to cap) needs 2000.0"
-    (is (== 100.0 (skill/xp-to-level 0)))
-    (is (== 2000.0 (skill/xp-to-level 19)))))
+(deftest xp-to-level-climbs-in-two-slopes
+  (is (= [1000.0 5000.0 10000.0 12000.0 30000.0]
+         (map skill/xp-to-level [0 4 9 10 19]))))
+
+(deftest a-day-can-only-teach-so-much
+  (testing "past 4000 xp in one skill the rest of the day teaches a fifth, until midnight"
+    (let [gain   (fn [skills] (- (get-in (:skills (skill/gain-xp skills :mining)) [:mining :xp])
+                                 (get-in skills [:mining :xp])))
+          fresh  {:mining {:level 9 :passion :minor :xp 0.0}}
+          sated  {:mining {:level 9 :passion :minor :xp 0.0 :xp-today 4001.0}}]
+      (is (== 0.14 (gain fresh)))
+      (is (< (Math/abs (- 0.028 (double (gain sated)))) 1e-9))
+      (is (== 0.14 (gain (skill/fade sated 0.0 true)))))))
+
+(deftest the-day-of-learning-starts-at-midnight
+  (let [w     (-> (world/initial-world {})
+                  (assoc :clock (- (calendar/tick-of 1 0) 200) :storyteller {:def :nobody})
+                  (entity/add-entity (assoc (entity/make-pawn "P" [2 2]) :skills
+                                            {:mining {:level 5 :passion :none :xp 0.0 :xp-today 4500.0}})))
+        w'    (->> (iterate simulation/tick w)
+                   (drop-while #(get-in (first (entity/pawns %)) [:skills :mining :xp-today]))
+                   first)]
+    (is (<= (calendar/tick-of 1 0) (:clock w') (+ 125 (calendar/tick-of 1 0))))))
+
+(deftest a-high-skill-fades-while-unused
+  (let [day (fn [level xp]
+              (:mining (nth (iterate #(skill/fade % (/ 1.0 240) false)
+                                     {:mining {:level level :passion :none :xp xp}})
+                            240)))]
+    (is (== 500.0 (:xp (day 9 500.0))) "below level 10 nothing is forgotten")
+    (is (< 469.9 (:xp (day 10 500.0)) 470.1))
+    (testing "a day costs an idle master 3600, and 1000 below zero the level goes"
+      (let [{:keys [level xp]} (day 20 0.0)]
+        (is (= 19 level))
+        (is (< 26000.0 xp 28000.0))))))
 
 ;; --- integration: xp lands through a real :construct job tick --------------
 
@@ -130,16 +174,12 @@
     (let [[w0 pid _bid] (build-scene {:construction {:level 0 :passion :major :xp 0.0}})
           w1 (step w0 pid)
           xp (get-in (entity/entity w1 pid) [:skills :construction :xp])]
-      (is (< (Math/abs (- 1.5 xp)) 1e-9) "major passion: 1.5 xp for one work tick"))))
+      (is (== 0.75 xp) "major passion: 0.5 x 1.5 for one work tick"))))
 
-(deftest work-tick-level-up-logs-and-adds-passion-thought
-  (testing "a work tick that crosses the threshold levels the pawn up, logs
-            :skill/level-up, and (since the skill is a passion, not :none)
-            adds a :passion-leveled memory thought"
-    (let [[w0 pid _bid] (build-scene {:construction {:level 0 :passion :major :xp 99.0}})
+(deftest work-tick-level-up-logs
+  (testing "a work tick that crosses the threshold levels the pawn up and logs it"
+    (let [[w0 pid _bid] (build-scene {:construction {:level 0 :passion :major :xp 999.5}})
           w1 (step w0 pid)
           pawn' (entity/entity w1 pid)]
-      (is (= 1 (get-in pawn' [:skills :construction :level])) "99.0 + 1.5 crosses 100.0")
-      (is (some #(= :passion-leveled (:def %)) (:thoughts pawn'))
-          "leveling a passion skill adds the catharsis-style mood thought")
+      (is (= 1 (get-in pawn' [:skills :construction :level])) "999.5 + 0.75 crosses 1000")
       (is (seq (log/of-type w1 :skill/level-up)) ":skill/level-up was logged"))))

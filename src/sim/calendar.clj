@@ -1,16 +1,14 @@
 (ns sim.calendar
   "Time of day, as a PURE read of the world's tick counter.
 
-   Until now `(:clock world)` was a bare tick count with no calendar meaning at
-   all. This ns gives it one: a day is a fixed number of ticks, so any consumer
-   can ask what fraction of the day has elapsed. It stores NOTHING (the same
+   `(:clock world)` is a bare tick count. This ns gives it a meaning: the colony is
+   founded at 06:00 of its first day, and a day is a fixed number of ticks, so any
+   consumer can ask what fraction of the day has elapsed. It stores NOTHING (the same
    discipline as sim.stats and sim.mood: derived numbers are recomputed on read,
    never persisted, so they cannot go stale and cost nothing to save).
 
-   It lives at the SIM level rather than under sim.render even though its only
-   consumer today is a render layer, because time-of-day is a sim concept with
-   obvious consumers coming: the rest need, work schedules, night raids, and the
-   date/time readout in the environment panel. The API is oriented around
+   It lives at the SIM level rather than under sim.render because time of day is a
+   sim concept: bedtime reads it as well as the sky. The API is oriented around
    `day-fraction` so every consumer shares one normalized 0..1 phase rather than
    each deriving its own from the raw tick count.
 
@@ -30,35 +28,54 @@
 
 (def ^:const ticks-per-hour (long (/ ticks-per-day 24)))
 
+(def ^:const ^:private founded-at
+  "Ticks from midnight to tick 0: a colony starts at 06:00, with a whole day before its
+   first night. Added on reading, so that everything paced from the start of the game
+   (the storyteller's grace period) still counts from tick 0."
+  (* 6 ticks-per-hour))
+
+(defn- since-midnight
+  "Ticks from midnight of the first day to raw tick count `clock`."
+  ^long [clock]
+  (+ (long clock) (long founded-at)))
+
+(defn tick-of
+  "The tick count at which it is `hour` o'clock (a fraction will do) on day `day`, 0-based:
+   what to set the clock to. Before 06:00 on the first day it is negative."
+  ^long [day hour]
+  (- (+ (* (long day) (long ticks-per-day))
+        (long (* (double hour) (long ticks-per-hour))))
+     (long founded-at)))
+
 (defn tick-fraction
   "Fraction 0.0..1.0 through the day for raw tick count `clock`, 0.0 = midnight.
    The tick-level entry point; `day-fraction` is the world-level one."
   ^double [clock]
-  (/ (double (mod (long clock) ticks-per-day)) (double ticks-per-day)))
+  (/ (double (mod (since-midnight clock) ticks-per-day)) (double ticks-per-day)))
 
 (defn day-fraction
   "Fraction 0.0..1.0 through the current day, 0.0 = midnight, 0.5 = midday.
-   The one phase value every consumer shares (the tint curve, and later the rest
-   need and work schedules)."
+   The one phase value every consumer shares."
   ^double [world]
   (tick-fraction (:clock world 0)))
 
 (defn hour
   "Hour of the day, 0..23, for the environment readout."
   ^long [world]
-  (long (quot (mod (long (:clock world 0)) ticks-per-day) ticks-per-hour)))
+  (long (quot (mod (since-midnight (:clock world 0)) ticks-per-day) ticks-per-hour)))
 
 (defn day
-  "Day number since world start, 0-based."
+  "Day number since world start, 0-based. It changes at midnight, so the first day is
+   six hours short."
   ^long [world]
-  (quot (long (:clock world 0)) ticks-per-day))
+  (quot (since-midnight (:clock world 0)) (long ticks-per-day)))
 
 (defn minute
   "Minute within the hour, 0..59, for the environment readout. Derived from the
    tick remainder rather than stored: one in-game minute is under 21 ticks, so
    the display ticks over roughly twice a second at 1x."
   ^long [world]
-  (let [in-hour (mod (long (:clock world 0)) ticks-per-hour)]
+  (let [in-hour (mod (since-midnight (:clock world 0)) ticks-per-hour)]
     (quot (* 60 in-hour) ticks-per-hour)))
 
 (defn label
@@ -70,9 +87,8 @@
   (format "Day %d  %02d:%02d" (inc (day world)) (hour world) (minute world)))
 
 (defn night?
-  "Is it dark out? The band the sim side cares about (a future rest need or night
-   raid), kept here rather than derived from the render tint so gameplay never
-   depends on a color curve. Deliberately wider than 'pitch black': 20:00-06:00."
+  "Is it time to sleep? RimWorld's default timetable: 22:00 to 06:00. Kept here rather
+   than derived from the render tint, so gameplay never depends on a color curve."
   [world]
   (let [h (hour world)]
-    (or (>= h 20) (< h 6))))
+    (or (>= h 22) (< h 6))))

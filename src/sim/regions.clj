@@ -12,8 +12,9 @@
    unacceptable bug. So labeling uses the SAME 8-connected adjacency A* steps
    with (sim.pathfinding's corner rule):
      - cardinal neighbor: connect iff both cells passable.
-     - diagonal neighbor: connect iff both cells passable AND both flanking
-       cardinals passable (the corner rule: no slipping past a wall corner).
+     - diagonal neighbor: connect iff both cells passable AND neither flanking
+       cardinal is in the PathGrid's :no-cut (the corner rule: no slipping past a
+       wall corner, or slantwise past a door).
    Then reachable?(a,b) <=> (= component(a) component(b)) is EXACTLY
    'A* finds a path'.
 
@@ -108,11 +109,12 @@
 
 (defn- legal-step?
   "Can A* step from (x,y) to adjacent (nx,ny)? Both passable; a DIAGONAL also
-   needs both flanking cardinals passable (the corner rule). Reads passability
-   from `costs`. Mirrors sim.pathfinding's rule EXACTLY; the oracle test guards
-   the equivalence. Flanks are in-bounds whenever both endpoints are."
-  [costs width height x y nx ny]
-  (let [^doubles costs costs
+   needs neither flanking cardinal in :no-cut (the corner rule). Mirrors
+   sim.pathfinding's rule EXACTLY; the oracle test guards the equivalence. Flanks
+   are in-bounds whenever both endpoints are."
+  [pg width height x y nx ny]
+  (let [^doubles costs (:costs pg)
+        ^booleans no-cut (:no-cut pg)
         width  (long width)
         height (long height)
         x      (long x)
@@ -123,8 +125,8 @@
          (< (aget costs (tile/idx width nx ny)) Double/POSITIVE_INFINITY)
          (let [dx (- nx x) dy (- ny y)]
            (or (zero? dx) (zero? dy)
-               (and (< (aget costs (tile/idx width nx y)) Double/POSITIVE_INFINITY)
-                    (< (aget costs (tile/idx width x ny)) Double/POSITIVE_INFINITY)))))))
+               (not (or (aget no-cut (tile/idx width nx y))
+                        (aget no-cut (tile/idx width x ny)))))))))
 
 ;; 8-neighbor offsets as parallel int-arrays, so the flood pops a cell and visits
 ;; its neighbors with NO per-cell vector-of-vectors allocation: the same zero-alloc
@@ -134,17 +136,17 @@
 (def ^:private ^"[I" flood-dy (int-array [-1 -1 -1  0 0  1 1 1]))
 
 (defn- flood-chunk!
-  "Reset chunk [x0..x1]x[y0..y1] from `costs`/`portals` (blocked -> -1, portal
+  "Reset chunk [x0..x1]x[y0..y1] from the PathGrid `pg` (blocked -> -1, portal
    -> -3, other passable -> -2), then flood its non-portal passable cells into
    region ids (base + local scan-order index), 8-connected with the corner rule,
    never leaving the chunk. Each portal (door) cell becomes its OWN 1-cell region
    (assigned the next local id, no flood) and is never absorbed by a neighbor's
    flood (the flood only consumes -2 cells), so it is a region barrier. Mutates
    `cell->region`."
-  [cell->region costs portals width height x0 y0 x1 y1 base]
+  [cell->region pg width height x0 y0 x1 y1 base]
   (let [^ints  cell->region cell->region
-        ^doubles costs costs
-        ^booleans portals portals
+        ^doubles costs (:costs pg)
+        ^booleans portals (:portals pg)
         width  (long width)
         height (long height)
         x0     (long x0)
@@ -195,7 +197,7 @@
                                   (when (and (>= nx x0) (<= nx x1) (>= ny y0) (<= ny y1))
                                     (let [ni (tile/idx width nx ny)]
                                       (when (and (== (aget cell->region ni) -2)
-                                                 (legal-step? costs width height cx cy nx ny))
+                                                 (legal-step? pg width height cx cy nx ny))
                                         (aset cell->region ni (int rid))
                                         (.push stack (int ni)))))))))
                           (recur (inc x) (inc local)))
@@ -207,7 +209,7 @@
 
 (defn- build-cell->region
   "Fresh int-array (-1 everywhere), then flood every chunk."
-  ^ints [^long width ^long height ^doubles costs ^booleans portals]
+  ^ints [pg ^long width ^long height]
   (let [arr (int-array (* width height) -1)
         nxc (n-chunks width)
         nyc (n-chunks height)]
@@ -217,7 +219,7 @@
               x1 (min (dec (+ x0 chunk-size)) (dec width))
               y1 (min (dec (+ y0 chunk-size)) (dec height))
               base (* (chunk-index cx cy nxc) max-per-chunk)]
-          (flood-chunk! arr costs portals width height x0 y0 x1 y1 base))))
+          (flood-chunk! arr pg width height x0 y0 x1 y1 base))))
     arr))
 
 ;; Forward neighbor offsets (right, down, down-right, down-left): the 4 directions
@@ -227,7 +229,7 @@
 (def ^:private ^"[I" fwd-dy (int-array [0 1  1  1]))
 
 (defn- build-graph
-  "From `cell->region` + `costs`, build {rid {:chunk [cx cy] :neighbors #{rid...}}}.
+  "From `cell->region` and the PathGrid `pg`, build {rid {:chunk [cx cy] :neighbors #{rid...}}}.
    Pass 1 seeds every region node (with its chunk, empty neighbor set). Pass 2
    adds an edge between adjacent cells in DIFFERENT regions when the step is legal
    (corner rule). All such edges are cross-chunk by construction (intra-chunk
@@ -239,8 +241,10 @@
    dominated the incremental rebuild. Region ids are coerced to `long` before they
    enter the HashMap, so keys/values are uniformly Long (a raw HashMap uses Java
    .equals, where Integer != Long), matching region-at's ^long return."
-  [^ints cell->region ^doubles costs ^long width ^long height]
-  (let [nxc  (n-chunks width)
+  [^ints cell->region pg ^long width ^long height]
+  (let [^doubles costs (:costs pg)
+        ^booleans no-cut (:no-cut pg)
+        nxc  (n-chunks width)
         n    (* width height)
         ^java.util.HashMap nbrs (java.util.HashMap.)]   ; rid (long) -> HashSet of rid
     ;; pass 1: seed every region node with an empty neighbor set
@@ -269,8 +273,8 @@
                   (when (and (>= nx 0) (< nx width) (< ny height)
                              (< (aget costs (tile/idx width nx ny)) Double/POSITIVE_INFINITY)
                              (or (zero? dx) (zero? dy)
-                                 (and (< (aget costs (tile/idx width nx y)) Double/POSITIVE_INFINITY)
-                                      (< (aget costs (tile/idx width x ny)) Double/POSITIVE_INFINITY))))
+                                 (not (or (aget no-cut (tile/idx width nx y))
+                                          (aget no-cut (tile/idx width x ny))))))
                     (let [b (long (aget cell->region (tile/idx width nx ny)))]
                       (when (and (>= b 0) (not= a b))
                         (.add ^java.util.HashSet (.get nbrs a) b)
@@ -325,47 +329,42 @@
       (persistent! acc))))
 
 (defn- finalize
-  "Assemble an index from a finished cell->region array. :portal-regions is the
-   set of door-cell region ids, the boundary the rooms layer (sim.rooms) stops
-   its flood at. (width/height are NOT ^long-hinted: this fn takes 5 args, and a
-   primitive arg hint caps a fn at 4, see CLAUDE.md. Rebound inside instead.)"
-  [width height ^ints cell->region ^doubles costs ^booleans portals]
-  (let [width  (long width)
-        height (long height)
-        graph  (build-graph cell->region costs width height)]
+  "Assemble the index of PathGrid `pg` from a finished cell->region array.
+   :portal-regions is the set of door-cell region ids, the boundary the rooms layer
+   (sim.rooms) stops its flood at."
+  [pg ^ints cell->region]
+  (let [width  (long (:width pg))
+        height (long (:height pg))
+        graph  (build-graph cell->region pg width height)]
     {:width width :height height :chunk-size chunk-size
      :cell->region cell->region
      :regions graph
      :region->component (build-components graph)
-     :portal-regions (portal-region-set cell->region portals (* width height))
+     :portal-regions (portal-region-set cell->region (:portals pg) (* width height))
      :count (count graph)}))
 
 (defn- index
   "Full chunked region index from a PathGrid (NO cache). Used for the cold full
    build and as the from-scratch oracle in tests."
   [pg]
-  (let [width   (long (:width pg))
-        height  (long (:height pg))
-        costs   ^doubles (:costs pg)
-        portals ^booleans (:portals pg)]
-    (finalize width height (build-cell->region width height costs portals) costs portals)))
+  (finalize pg (build-cell->region pg (:width pg) (:height pg))))
 
 (defn- dirty-chunks
-  "Set of [cx cy] chunks containing at least one cell whose cost OR portal flag
-   differs between the previous and current PathGrid. Portals must be diffed too:
-   placing a door leaves the cell cost unchanged (a door is passable) and flips
-   only the portal bit, so a cost-only diff would miss it and never re-flood the
-   new portal region. O(cells) linear compare (cold path only)."
-  ;; width is NOT ^long-hinted: this fn already takes 5 args, and a primitive arg
-  ;; hint caps a fn at 4 (see CLAUDE.md). Rebind to a primitive inside instead.
-  [^doubles prev-costs ^doubles costs ^booleans prev-portals ^booleans portals width]
-  (let [width (long width)
-        n (alength costs)]
+  "Set of [cx cy] chunks to flood again: those with a cell that was blocked or a door in
+   the PathGrid `prev` and is not in `pg`, or the other way round. (The corners of a
+   diagonal inside a chunk are in that chunk too.) O(cells) linear compare."
+  [prev pg]
+  (let [width (long (:width pg))
+        ^booleans no-cut   (:no-cut pg)
+        ^booleans portals  (:portals pg)
+        ^booleans no-cut'  (:no-cut prev)
+        ^booleans portals' (:portals prev)
+        n (alength no-cut)]
     (loop [i 0 acc (transient #{})]
       (if (< i n)
         (recur (inc i)
-               (if (and (== (aget prev-costs i) (aget costs i))
-                        (= (aget prev-portals i) (aget portals i)))
+               (if (and (= (aget no-cut i) (aget no-cut' i))
+                        (= (aget portals i) (aget portals' i)))
                  acc
                  (conj! acc [(quot (rem i width) chunk-size)
                              (quot (quot i width) chunk-size)])))
@@ -374,12 +373,10 @@
 (defn- update-cell->region
   "Clone `prev` and re-flood ONLY the dirty chunks. Untouched chunks keep their
    (stable, chunk-canonical) ids unchanged."
-  [prev width height costs portals dirty]
-  (let [^ints   arr     (aclone ^ints prev)
-        ^doubles  costs   costs
-        ^booleans portals portals
-        width  (long width)
-        height (long height)
+  [prev pg dirty]
+  (let [^ints arr (aclone ^ints prev)
+        width  (long (:width pg))
+        height (long (:height pg))
         nxc    (n-chunks width)]
     (doseq [[cx cy] dirty]
       (let [cx (long cx) cy (long cy)
@@ -387,37 +384,29 @@
             x1 (min (dec (+ x0 chunk-size)) (dec width))
             y1 (min (dec (+ y0 chunk-size)) (dec height))
             base (* (chunk-index cx cy nxc) max-per-chunk)]
-        (flood-chunk! arr costs portals width height x0 y0 x1 y1 base)))
+        (flood-chunk! arr pg width height x0 y0 x1 y1 base)))
     arr))
 
-;; Size-1 memo keyed by PathGrid identity. Holds the cost AND portal arrays too,
-;; so the next change can diff against them (the incremental path). A new PathGrid
-;; identity is a new key -> recompute, so the cache CANNOT go stale (no false
-;; negatives).
-(defonce ^:private cache (atom nil))     ; {:pathgrid pg :costs ^doubles :portals ^booleans :index index}
+;; Size-1 memo keyed by PathGrid identity; the next change is diffed against the grid it
+;; holds (the incremental path). A new PathGrid identity is a new key -> recompute, so
+;; the cache CANNOT go stale (no false negatives).
+(defonce ^:private cache (atom nil))     ; {:pathgrid pg :index index}
 
 (defn of-pathgrid
   "Region index for a PathGrid, memoized by IDENTITY. On a miss with a
-   dimension-compatible cached predecessor, re-floods only the chunks whose cost
-   or portal flag changed (found by diffing the cached arrays) and rebuilds the
-   cheap graph + components; otherwise a full build. A new identity always
-   recomputes, so the cache cannot go stale."
+   dimension-compatible cached predecessor, re-floods only the chunks that changed
+   (found by diffing the two grids) and rebuilds the cheap graph + components;
+   otherwise a full build. A new identity always recomputes, so the cache cannot go
+   stale."
   [pg]
-  (let [c @cache]
-    (if (and c (identical? pg (:pathgrid c)))
-      (:index c)
-      (let [w       (long (:width pg))
-            h       (long (:height pg))
-            costs   ^doubles (:costs pg)
-            portals ^booleans (:portals pg)
-            ci      (:index c)
-            new-index
-            (if (and c (= (:width ci) w) (= (:height ci) h))
-              (let [dirty (dirty-chunks (:costs c) costs (:portals c) portals w)
-                    c->r  (update-cell->region (:cell->region ci) w h costs portals dirty)]
-                (finalize w h c->r costs portals))
+  (let [{prev :pathgrid idx :index} @cache]
+    (if (and prev (identical? pg prev))
+      idx
+      (let [new-index
+            (if (and prev (= (:width prev) (:width pg)) (= (:height prev) (:height pg)))
+              (finalize pg (update-cell->region (:cell->region idx) pg (dirty-chunks prev pg)))
               (index pg))]
-        (reset! cache {:pathgrid pg :costs costs :portals portals :index new-index})
+        (reset! cache {:pathgrid pg :index new-index})
         new-index))))
 
 (defn of-grid

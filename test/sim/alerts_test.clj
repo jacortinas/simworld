@@ -8,7 +8,8 @@
    [sim.alerts   :as alerts]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
-   [sim.world    :as world]))
+   [sim.world    :as world]
+   [sim.zone     :as zone]))
 
 (use-fixtures :each (fn [t] (defs/load!) (t)))
 
@@ -69,6 +70,12 @@
     (is (= (:id (first (entity/pawns w))) (:pawn-id a)))
     (is (re-find #"Ana" (:label a)))))
 
+(deftest nobody-needs-to-hear-of-the-downed-who-are-in-bed
+  (let [lying (fn [fields] (with-entities [(pawn "Ana" (merge {:health [crippling]} fields)) (food 40)]))]
+    (is (nil? (alert-by (lying {:job {:type :downed :bed-id 9}}) :pawn-downed)))
+    (is (nil? (alert-by (lying {:carried-by 9}) :pawn-downed)) "or on the way there")
+    (is (some? (alert-by (lying {:job {:type :downed}}) :pawn-downed)) "on the ground they do")))
+
 (deftest two-downed-pawns-aggregate-with-the-lower-id
   (let [w   (with-entities [(pawn "Ana" {:health [crippling]})
                             (pawn "Bo"  {:health [crippling]})
@@ -99,10 +106,18 @@
 ;; --- starving --------------------------------------------------------------
 
 (deftest starving-uses-the-mood-systems-definition
-  (let [starving (with-entities [(pawn "Ana" {:needs {:food 0.05}}) (food 40)])
-        hungry   (with-entities [(pawn "Ana" {:needs {:food 0.20}}) (food 40)])]
-    (is (some? (alert-by starving :starving)) "food 0.05 is :starving")
-    (is (nil? (alert-by hungry :starving))    "food 0.20 is only :hungry, not an alert")))
+  (let [starving (with-entities [(pawn "Ana" {:needs {:food 0.0}}) (food 40)])
+        hungry   (with-entities [(pawn "Ana" {:needs {:food 0.05}}) (food 40)])]
+    (is (some? (alert-by starving :starving)) "nothing left in them")
+    (is (nil? (alert-by hungry :starving))    "ravenous is bad, but not an alert")))
+
+(deftest whoever-is-about-to-starve-comes-first
+  (let [thin   (fn [name m food] (pawn name {:malnutrition m :needs {:food food}}))
+        w      (with-entities [(thin "Ana" 0.1 0.0) (thin "Bo" 0.6 0.0) (thin "Cy" 0.7 0.5) (food 40)])
+        a      (alert-by w :starving)
+        [_ bo] (entity/pawns w)]
+    (is (= ["Starving to death: Bo" 1 (:id bo)] ((juxt :label :count :pawn-id) a))
+        "not Ana, who has days, nor Cy, who has eaten")))
 
 ;; --- no doctor -------------------------------------------------------------
 
@@ -132,7 +147,7 @@
 ;; --- mental break ----------------------------------------------------------
 
 (deftest mental-break-alert-carries-the-break-label
-  (let [w (with-entities [(pawn "Ana" {:mental-state {:id :sad-wander :rare-left 6}})
+  (let [w (with-entities [(pawn "Ana" {:mental-state {:id :sad-wander :age 0}})
                           (food 40)])
         a (alert-by w :mental-break)]
     (is (some? a))
@@ -140,25 +155,46 @@
     (is (re-find #"Ana" (:label a)))
     (is (re-find #"Sad wandering" (:label a)) "the label comes from mental/breaks")))
 
+;; --- break risk ------------------------------------------------------------
+
+(deftest a-low-mood-warns-before-the-breakdown
+  (let [risk (fn [& moods]
+               (->> (with-entities (conj (map-indexed #(pawn (str "P" %1) {:mood %2}) moods) (food 40)))
+                    alerts/alerts
+                    (mapv (juxt :severity :label :pawn-id))))]
+    (is (= [] (risk 0.35 0.6)))
+    (is (= [:warn "Minor break risk: P1"] (take 2 (first (risk 0.6 0.3)))))
+    (is (= [[:critical "Major break risk: 2 colonists"]] (map #(take 2 %) (risk 0.3 0.1 0.1)))
+        "the worse alert speaks for both")
+    (is (= [[:critical "Extreme break risk: P0"]] (map #(take 2 %) (risk 0.01))))
+    (testing "not once they are breaking down"
+      (is (= [:mental-break]
+             (map :id (alerts/alerts (with-entities [(pawn "Ana" {:mood 0.01 :mental-state {:id :sad-wander :age 0}})
+                                                     (food 40)]))))))))
+
 ;; --- low food --------------------------------------------------------------
 
-(deftest low-food-compares-stock-against-colonist-count
-  (let [w (with-entities [(pawn "Ana") (pawn "Bo") (pawn "Cy") (food 6)])
+(defn- settled
+  "A colony old enough to have laid in food, with a stockpile where `food` lies."
+  [ents]
+  (-> (with-entities ents)
+      (assoc :clock alerts/low-food-silent)
+      (zone/add-stockpile [1 1] [1 1])))
+
+(deftest low-food-compares-storage-against-colonist-count
+  (let [w (settled [(pawn "Ana") (pawn "Bo") (pawn "Cy") (food 6)])
         a (alert-by w :low-food)]
-    (is (some? a) "3 colonists want 12, only 6 on hand")
-    (is (= "Low food (6 of 12)" (:label a)))))
+    (is (= "Low food (6 meals stored)" (:label a)))
+    (is (nil? (alert-by (assoc w :clock 0) :low-food)) "a new colony gets time to settle in")))
 
-(deftest low-food-counts-stack-size-not-entity-count
-  (testing "the :count vs entity-count trap: one stack of 20 is 20 units"
-    (let [w (with-entities [(pawn "Ana") (food 20)])]
-      (is (nil? (alert-by w :low-food)))
-      (is (= 20 (alerts/food-stock w))))))
+(deftest low-food-counts-what-fills-a-stomach
+  (testing "one stack of 5 is 5 meals, and a meal fills 0.9 of a stomach"
+    (is (nil? (alert-by (settled [(pawn "Ana") (assoc (food 5) :def :food)]) :low-food)))
+    (is (some? (alert-by (settled [(pawn "Ana") (assoc (food 4) :def :food)]) :low-food)))))
 
-(deftest carried-food-is-not-stock
-  (let [w (with-entities [(pawn "Ana")
-                          (assoc (food 20) :pos nil)])]
-    (is (= 0 (alerts/food-stock w)) "food with no :pos is carried, about to be eaten")
-    (is (some? (alert-by w :low-food)))))
+(deftest food-lying-about-is-not-in-storage
+  (doseq [pos [nil [2 2]]]
+    (is (some? (alert-by (settled [(pawn "Ana") (assoc (food 20) :pos pos)]) :low-food)) pos)))
 
 ;; --- ordering --------------------------------------------------------------
 

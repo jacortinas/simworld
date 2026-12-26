@@ -44,6 +44,33 @@
                       [x y]))
             (str "stale cells after changing " cells))))))
 
+(defn- mountain
+  "A 20x20 grass grid with a mountain in the corner [0 0] to [8 8]; `open` cells in it are not
+   rock."
+  [open]
+  (reduce (fn [g [x y]] (tile/set-tile g x y (if (contains? open [x y]) :rough-stone :stone)))
+          (tile/make-grid 20 20)
+          (for [x (range 9) y (range 9)] [x y])))
+
+(deftest breaking-into-a-cave-repaints-all-of-it
+  (let [cave    (set (for [x (range 1 6) y (range 3 7)] [x y]))
+        g       (mountain cave)
+        g'      (mountain (into cave [[6 4] [7 4] [8 4]]))
+        covered (into #{} (for [[x0 y0 x1 y1] (cache/dirty-rects g g')
+                                x (range x0 (inc x1)) y (range y0 (inc y1))]
+                            [x y]))]
+    (is (fog/fogged? g 1 3))
+    (is (not (fog/fogged? g' 1 3)))
+    (is (empty? (for [x (range 20) y (range 20)
+                      :when (and (not= (picture g x y) (picture g' x y))
+                                 (not (covered [x y])))]
+                  [x y])))))
+
+(deftest a-cave-does-not-show-in-the-rock-around-it
+  (let [seen (fn [g] (for [x (range 20) y (range 20) :when (not (fog/fogged? g x y))]
+                       [x y (when (rock/shows? g x y) (vec (rock/cell-pixels g 7 x y 8)))]))]
+    (is (= (seen (mountain #{})) (seen (mountain #{[7 7]}))))))
+
 (deftest dirty-rects-edge-cases
   (let [g (tile/make-grid 20 20)]
     (is (= [] (cache/dirty-rects g (tile/set-tile g 3 3 (tile/tile-at g 3 3))))

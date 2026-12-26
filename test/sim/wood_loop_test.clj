@@ -21,7 +21,7 @@
   (first (filter #(and (entity/built? %) (= :wood-wall (:def %))) (entity/buildings w))))
 
 (deftest chop-to-wall-loop-closes
-  ;; A fed pawn, a chop-designated mature tree (yields 6 wood >= the wall's bill of
+  ;; A fed pawn, a chop-designated mature tree (yields 46 wood >= the wall's bill of
   ;; 5), and a wood-wall blueprint. With default work priorities the pawn chops
   ;; (Build has no ready/deliverable work yet), then delivers the wood, then builds.
   (let [w0     (world/initial-world {:width 14 :height 14 :seed 7})
@@ -36,12 +36,11 @@
 
 (deftest designated-rock-gets-mined-autonomously
   ;; A fed pawn next to a designated rock cell, no other work: it decides to mine,
-  ;; walks to an adjacent stand cell, digs the rock to floor, and drops stone.
+  ;; walks to an adjacent stand cell and digs the rock to floor.
   (let [w0     (-> (world/initial-world {:width 14 :height 14 :seed 7})
                    (update :grid tile/set-tile 5 5 :stone)
                    (update :mine-cells conj [5 5]))
         [w1 _] (entity/spawn w0 (assoc (entity/make-pawn "Digger" [5 7]) :needs {:food 1.0}))
         wf     (tick-until w1 #(not (contains? (:mine-cells %) [5 5])) 4000)]
-    (is (= :gravel (tile/tile-at (:grid wf) 5 5))   "the rock was mined to floor")
-    (is (not (contains? (:mine-cells wf) [5 5]))    "the designation cleared")
-    (is (some #(= :stone (:material %)) (entity/items wf)) "stone was produced from the dig")))
+    (is (= :rough-stone (tile/tile-at (:grid wf) 5 5)) "the rock was mined to floor")
+    (is (not (contains? (:mine-cells wf) [5 5]))    "the designation cleared")))

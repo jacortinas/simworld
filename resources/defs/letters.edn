@@ -7,14 +7,22 @@
 ;; edit + (reload-defs!). {words in braces} in a :body are filled from the letter's
 ;; :params. An unknown letter def degrades to a neutral envelope
 ;; and an empty body, never a crash.
-{:wanderer-joins {:label "Wanderer joins" :envelope :good
-                  :body "A wanderer has walked in from the wilds and decided to throw in their lot with the colony. Another pair of hands, another mouth to feed."}
- :resource-drop  {:label "Cargo pods" :envelope :neutral
-                  :body "Cargo pods have streaked down from orbit and crashed nearby, scattering salvageable supplies. Haul them in before the weather finds them."}
+{:wanderer-joins {:label "Wanderer" :envelope :good
+                  :body "{name} ({gender}, {age}), {trade}, has come to the edge of the map and asks to join the colony.\n\nBest at: {skill}, level {level}.\n\nTurning somebody away weighs on everyone's mood."}
+ :newcomer       {:label "Newcomer" :envelope :good
+                  :body "{name} has walked in at the edge of the map and is one of the colony now: another pair of hands, another mouth to feed."}
+ :resource-drop  {:label "Cargo pods" :envelope :good
+                  :body "Cargo pods have come down from orbit and burst open. What was in them is yours: haul it to a stockpile."}
  :cold-snap      {:label "Cold snap" :envelope :threat
-                  :body "An unseasonal cold snap has settled over the region. Colonists caught outdoors will be miserable until it passes; keep them under a roof where you can."}
+                  :body "It is getting colder by the hour, and it will stay cold for days. Colonists out under the open sky will be miserable; keep them under a roof where you can."}
+ :cold-snap-over {:label "Cold snap over" :envelope :neutral
+                  :body "The cold has passed. It is as warm as it was before."}
  :colonist-died  {:label "Colonist died" :envelope :threat
-                  :body "A colonist has died. The survivors will carry the grief for a while; see to the body, and to them."}
+                  :body "A colonist has died. The survivors will carry the grief for a while."}
+ :colonist-starved {:label "Colonist starved" :envelope :threat
+                  :body "A colonist has starved to death. That takes about three days without a meal, and for the last hours of it they are too weak to get up: then somebody has to bring them food.\n\nThe survivors will carry the grief for a while. See to it that they are fed."}
+ :roof-collapse  {:label "Roof collapsed" :envelope :threat
+                  :body "A roof with nothing left to hold it up has come down on {names}.\n\nA roof stands only near a wall or solid rock. Before taking away more of either, make sure that something else holds up what is overhead."}
  :mental-break   {:label "Mental break" :envelope :threat
                   :body "A colonist's mood has collapsed and they have stopped taking orders. The episode will pass on its own; keep them out of trouble until it does."}
  :idea           {:label "Idea" :envelope :good

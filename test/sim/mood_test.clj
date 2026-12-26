@@ -1,11 +1,16 @@
 (ns sim.mood-test
-  "The pure mood core: mood is clamp(base + situational offsets + trait shift) in
-   0..1, derived from the pawn, never stored. Asserts the hunger bands, the trait
-   shift, exclusivity of Starving vs Hungry, and the 0..1 clamp."
+  "Mood: what a colonist's life is worth to them (the target), and how their mood follows
+   it over the hours."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [sim.defs :as defs]
-   [sim.mood :as mood]))
+   [sim.calendar   :as calendar]
+   [sim.defs       :as defs]
+   [sim.entity     :as entity]
+   [sim.events     :as events]
+   [sim.job        :as job]
+   [sim.mood       :as mood]
+   [sim.simulation :as simulation]
+   [sim.world      :as world]))
 
 ;; Memory-thought tests resolve thoughts.edn; reload bundled defs each test so a
 ;; sibling ns can't leave the registry partial (mirrors sim.inspect-test).
@@ -13,82 +18,116 @@
 
 (defn- pawn [& {:as fields}] (merge {:kind :pawn} fields))
 
-;; mood reads only the pawn (+ defs); world is unused by the current detectors, so a
-;; nil world is a fine stand-in until a world-reading thought lands.
+;; Only the cold-snap detector reads the world, so nil is a fine stand-in.
 (def ^:private w nil)
 
-(deftest neutral-pawn-sits-at-base
-  (testing "no traits, no hunger -> the 0.5 base midpoint"
-    (is (== 0.5 (mood/mood w (pawn :needs {:food 1.0}))))
-    (is (== 0.5 (mood/mood w (pawn))) "absent needs read as full, so still neutral")))
+(defn- near? [a b] (< (Math/abs (- (double a) (double b))) 1e-9))
+(defn- ids [p] (disj (set (map :id (mood/active-thoughts w p))) :expectations))
 
-(deftest traits-shift-mood
-  (testing ":mood-offset traits nudge mood around the base"
-    (is (< 0.5 (mood/mood w (pawn :traits #{:optimist})))  "optimist is happier")
-    (is (> 0.5 (mood/mood w (pawn :traits #{:pessimist}))) "pessimist is sadder")
-    ;; optimist +0.06 exactly
-    (is (< (Math/abs (- 0.56 (mood/mood w (pawn :traits #{:optimist})))) 1e-9))))
+;; --- the target -----------------------------------------------------------
 
-(deftest hunger-bands-lower-mood
-  (testing "the Hungry band [0.10,0.30) and the deeper Starving band stack one thought"
-    (let [fed      (mood/mood w (pawn :needs {:food 0.9}))
-          hungry   (mood/mood w (pawn :needs {:food 0.2}))
-          starving (mood/mood w (pawn :needs {:food 0.05}))]
-      (is (== 0.5 fed) "above the band: no penalty")
-      (is (< (Math/abs (- 0.38 hungry)) 1e-9)   "0.5 - 0.12 hungry")
-      (is (< (Math/abs (- 0.20 starving)) 1e-9) "0.5 - 0.30 starving")
-      (is (< starving hungry fed) "deeper hunger = lower mood"))))
+(deftest a-colonist-with-no-troubles-is-content
+  (is (near? 0.62 (mood/target w (pawn :needs {:food 1.0}))) "0.32, and 0.30 for expecting little")
+  (is (near? 0.62 (mood/target w (pawn))) "absent needs read as full"))
 
-(deftest bands-are-exclusive
-  (testing "a starving pawn fires Starving only, not Hungry too (no double penalty)"
-    (let [ts (mood/active-thoughts w (pawn :needs {:food 0.05}))]
-      (is (= [:starving] (mapv :id ts))))
-    (let [ts (mood/active-thoughts w (pawn :needs {:food 0.2}))]
-      (is (= [:hungry] (mapv :id ts))))
-    (is (empty? (mood/active-thoughts w (pawn :needs {:food 0.9}))))))
+(deftest traits-shift-the-target
+  (is (near? 0.74 (mood/target w (pawn :traits #{:sanguine}))))
+  (is (near? 0.56 (mood/target w (pawn :traits #{:pessimist})))))
 
-(deftest mood-is-clamped-to-unit-interval
-  (testing "stacked penalties can't push mood below 0 (or a stacked boost above 1)"
-    ;; starving (-0.30) + pessimist (-0.06) = 0.14, still in range; force below by
-    ;; a contrived deep need is impossible (one band), so assert the floor holds at
-    ;; the lowest reachable and that the value never escapes [0,1].
-    (let [m (mood/mood w (pawn :needs {:food 0.0} :traits #{:pessimist}))]
-      (is (<= 0.0 m 1.0))
-      (is (< (Math/abs (- 0.14 m)) 1e-9) "0.5 - 0.30 - 0.06"))))
+(deftest needs-weigh-more-the-worse-they-are
+  (let [offset (fn [needs] (- (mood/target w (pawn :needs needs)) 0.62))]
+    (testing "one band at a time, and nothing yet at the 30% where people go to eat"
+      (doseq [[food id hit] [[0.29 nil 0.0] [0.24 nil 0.0] [0.23 :hungry -0.06] [0.12 :hungry -0.06]
+                             [0.11 :ravenous -0.12] [0.01 :ravenous -0.12] [0.0 :starving -0.20]]]
+        (is (= (if id #{id} #{}) (ids (pawn :needs {:food food}))) (str "food " food))
+        (is (near? hit (offset {:food food})) (str "food " food))))
+    (testing "with nothing left in them it is malnutrition that goes on weighing more"
+      (doseq [[m hit] [[0.0 -0.20] [0.19 -0.20] [0.2 -0.26] [0.4 -0.32] [0.6 -0.38] [0.8 -0.44]]]
+        (let [p (pawn :needs {:food 0.0} :malnutrition m)]
+          (is (= [:starving] (remove #{:expectations} (map :id (mood/active-thoughts w p)))) (str m))
+          (is (near? (max 0.0 (+ 0.62 hit)) (mood/target w p)) (str m))))
+      (is (= #{} (ids (pawn :needs {:food 0.9} :malnutrition 0.7))) "and none of it once they have eaten"))
+    (doseq [[rest id hit] [[0.28 nil 0.0] [0.27 :drowsy -0.06] [0.13 :tired -0.12]
+                           [0.01 :tired -0.12] [0.0 :exhausted -0.18]]]
+      (is (= (if id #{id} #{}) (ids (pawn :needs {:rest rest}))) (str "rest " rest))
+      (is (near? hit (offset {:rest rest})) (str "rest " rest)))))
 
-(deftest active-thoughts-carry-labels
-  (testing "active-thoughts surface the label the inspect panel shows"
-    (is (= "Hungry" (:label (first (mood/active-thoughts w (pawn :needs {:food 0.2}))))))))
+(deftest the-target-stays-within-0-and-1
+  (is (= 0.0 (mood/target w (pawn :needs {:food 0.0 :rest 0.0} :traits #{:depressive}
+                                  :health [{:def :cut :part :torso :severity 70.0}]))))
+  (is (= 1.0 (mood/target w (pawn :traits #{:sanguine} :thoughts [{:def :catharsis :age 0}])))))
 
-;; --- memory thoughts ------------------------------------------------------
+(deftest work-one-loves-lifts-the-mood-while-doing-it
+  (let [builder (fn [passion phase]
+                  (pawn :skills {:construction {:level 5 :passion passion :xp 0.0}}
+                        :job    (assoc (job/construct 9 [0 0]) :phase phase)))]
+    (is (near? 0.76 (mood/target w (builder :major :build))))
+    (is (near? 0.70 (mood/target w (builder :minor :build))))
+    (is (near? 0.62 (mood/target w (builder :none :build))))
+    (is (near? 0.62 (mood/target w (builder :major :go-to-site))) "walking there is not it")
+    (is (near? 0.62 (mood/target w (assoc (builder :major :build) :job nil))))))
 
-(deftest memory-thoughts-shift-mood
-  (testing "a stored memory thought adds its def's mood-offset to the aggregate"
-    ;; 0.5 base + 0.04 ate-food (fed, so no situational penalty)
-    (is (< (Math/abs (- 0.54 (mood/mood w (pawn :needs {:food 1.0}
-                                                 :thoughts [{:def :ate-food :age 0}]))))
-           1e-9))))
+;; --- memories -------------------------------------------------------------
 
-(deftest add-thought-appends-then-refreshes
-  (testing "first add appends {:def :age 0}; re-adding the same def refreshes its age
-            (no unbounded stacking); a different def appends"
-    (let [t0 (mood/add-thought [] :ate-food)
-          t1 (mood/add-thought (assoc-in t0 [0 :age] 99) :ate-food)]
-      (is (= [{:def :ate-food :age 0}] t0))
-      (is (= [{:def :ate-food :age 0}] t1) "same def refreshes to age 0, not a 2nd entry")
-      (is (= 2 (count (mood/add-thought t1 :catharsis))) "a different def appends"))))
+(deftest a-memory-that-does-not-stack-starts-afresh
+  (let [once (mood/add-thought [] :had-idea)]
+    (is (= [{:def :had-idea :age 0}] once))
+    (is (= once (mood/add-thought (assoc-in once [0 :age] 99) :had-idea)))
+    (is (= 2 (count (mood/add-thought once :catharsis))) "another kind is another memory")))
 
-(deftest age-thoughts-ages-and-drops-expired
-  (testing "aging adds `by` to each :age; a thought reaching its :duration is dropped"
-    (is (= [{:def :catharsis :age 1375}]
-           (mood/age-thoughts {:thoughts [{:def :catharsis :age 1250}]} 125))
-        "1250+125=1375 < 1500 duration -> kept, aged")
-    (is (= []
-           (mood/age-thoughts {:thoughts [{:def :catharsis :age 1375}]} 125))
-        "1375+125=1500 reaches its :duration -> dropped")))
+(deftest griefs-add-up-each-a-little-less
+  (let [die    (fn [thoughts n] (nth (iterate #(mood/add-thought % :colonist-died) thoughts) n))
+        weight (fn [n] (- (mood/target w (pawn :thoughts (die [] n))) 0.62))]
+    (is (near? -0.03 (weight 1)))
+    (is (near? (* -0.03 1.75) (weight 2)))
+    (is (near? (* -0.03 (+ 1 0.75 0.5625 0.421875 0.31640625)) (weight 5)))
+    (testing "five is all one can carry: the sixth renews the oldest"
+      (let [aged (map-indexed (fn [i t] (assoc t :age (* 100 i))) (die [] 5))]
+        (is (= [0 100 200 300 0] (map :age (die aged 1))))))
+    (testing "they show as one line"
+      (is (= ["A colonist died x2"] (map :label (mood/memory-thoughts (pawn :thoughts (die [] 2)))))))))
 
-(deftest memory-thoughts-resolve-labels-and-offsets
-  (is (= [{:def :ate-food :age 10 :label "Ate food" :offset 0.04}]
-         (mood/memory-thoughts {:thoughts [{:def :ate-food :age 10}]})))
-  (testing "an unknown thought def is dropped (graceful), contributing nothing"
-    (is (= [] (mood/memory-thoughts {:thoughts [{:def :bogus :age 0}]})))))
+(deftest a-memory-lasts-exactly-its-duration
+  (let [aged (fn [age] (mood/age-thoughts {:thoughts [{:def :catharsis :age age}]} 125))]
+    (is (= [{:def :catharsis :age 90000}] (aged 89875)))
+    (is (= [] (aged 90000)))))
+
+(deftest an-unknown-memory-weighs-nothing
+  (is (near? 0.62 (mood/target w (pawn :thoughts [{:def :bogus :age 0}])))))
+
+;; --- the mood follows -----------------------------------------------------
+
+(defn- alone
+  "A world with one colonist carrying `fields`, their needs met for a day."
+  [fields]
+  (entity/add-entity (world/initial-world {:width 12 :height 12 :seed 3})
+                     (merge (entity/make-pawn "Mira" [5 5]) fields)))
+(defn- mira [world] (first (entity/pawns world)))
+(defn- hours [world h] (nth (iterate simulation/tick world) (* h calendar/ticks-per-hour)))
+(defn- mood-of [world] (mood/mood world (mira world)))
+
+(deftest mood-rises-12-points-an-hour-and-sinks-8
+  (let [w (alone {:mood 0.30})]
+    (is (< 0.409 (mood-of (hours w 1)) 0.421))
+    (testing "and stops where it was heading"
+      (is (near? 0.62 (mood-of (hours w 4))))))
+  (is (< 0.719 (mood-of (hours (alone {:mood 0.80}) 1)) 0.729)))
+
+(deftest somebody-new-is-not-in-a-mood-yet
+  (is (near? 0.62 (mood-of (alone {})))))
+
+(deftest mood-stands-still-in-sleep
+  (let [w (hours (alone {:mood 0.30 :job (assoc (job/sleep nil) :state :in-progress)
+                         :needs {:food 1.0 :rest 0.1}})
+                 2)]
+    (is (= :asleep (:phase (:job (mira w)))))
+    (is (near? 0.30 (mood-of w)))))
+
+(deftest seeing-a-death-is-worse-than-hearing-of-it
+  (let [w (reduce entity/add-entity (world/initial-world {:width 40 :height 40})
+                  [(entity/make-pawn "Near" [5 5])
+                   (entity/make-pawn "Far" [30 30])
+                   (assoc (entity/make-pawn "Asleep" [6 6]) :job (job/sleep nil))])
+        w (events/handle w (events/event :pawn-died {:pawn-id 99 :name "Bo" :at [5 8]}))]
+    (is (= {"Near" [:witnessed-death] "Far" [:colonist-died] "Asleep" [:colonist-died]}
+           (into {} (map (juxt :name #(map :def (:thoughts %)))) (entity/pawns w))))))

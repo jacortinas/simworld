@@ -91,7 +91,7 @@
 
 (deftest a-session-ends-so-that-a-researcher-can-eat
   (let [w (-> (base) with-bench
-              (add (assoc-in (entity/make-pawn "Mira" [5 4]) [:needs :food] 0.5))
+              (add (assoc-in (entity/make-pawn "Mira" [5 4]) [:needs :food] 0.4))
               (add (entity/make-item :food [1 1]))
               (research/choose :stonework)
               (run 1500))]

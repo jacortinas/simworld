@@ -40,7 +40,7 @@
    that some code counts, and a test plays each one out to prove that it is.
      :needs  thing-defs the colony must already have for the deed to be possible"
   {:rock-mined {:needs #{}}      ; sim.job :mine, one per cell dug out
-   :exhausted  {:needs #{}}})    ; sim.rest, a colonist whose rest ran out
+   :slept-on-ground {:needs #{}}})   ; sim.job :sleep, waking up without a bed
 
 ;; --- reading ---------------------------------------------------------------
 

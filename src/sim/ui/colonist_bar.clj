@@ -7,7 +7,7 @@
    A chip shows the colonist's own face: the head of the sprite walking the map.
 
    Reads, all of them already defined elsewhere so the bar can never disagree
-   with the sim: (mental/mood-band (mood/mood ...)) for the tint,
+   with the sim: mental/mood-band of their mood for the tint,
    health/downed?, mental/break-label and health/needs-tending? for the pips
    (the same predicates sim.alerts uses), health/dead? for exclusion.
 
@@ -164,7 +164,7 @@
 (defn- draw-chip!
   [^SpriteBatch batch ^BitmapFont font ^Texture pixel world pawn [x y w h]]
   (let [m    (mood/mood world pawn)
-        band (mental/mood-band m)]
+        band (mental/mood-band pawn m)]
     (panel/draw! batch pixel [x y w h] {:fill (panel/mood-fill band)})
     (draw-face! batch font [x y w h] pawn)
     ;; mood FRACTION along the bottom edge: the categorical tint says which

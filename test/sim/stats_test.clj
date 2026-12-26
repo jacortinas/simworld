@@ -2,7 +2,7 @@
   "Stats are pure derived numbers: base + Sum(trait offsets), floored. A trait-less
    pawn sits at the 1.0 baseline (so movement/construction timing is unchanged),
    traits nudge move-speed / work-speed, and the wiring actually changes play (a
-   nimble pawn crosses cells faster, a hard-worker builds faster)."
+   jogger crosses cells faster, a hard-worker builds faster)."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
    [sim.defs       :as defs]
@@ -23,7 +23,7 @@
 
 (deftest traits-offset-stats
   (testing "trait :stat-offsets add to the base"
-    (is (< 1.0 (stats/stat {:traits #{:nimble}} :move-speed))            "nimble is faster")
+    (is (< 1.0 (stats/stat {:traits #{:fast-walker}} :move-speed))       "fast walker is faster")
     (is (> 1.0 (stats/stat {:traits #{:slowpoke}} :move-speed))          "slowpoke is slower")
     (is (< 1.0 (stats/stat {:traits #{:hard-worker}} :work-speed-global)) "hard-worker works faster")
     (is (> 1.0 (stats/stat {:traits #{:lazy}} :work-speed-global))       "lazy works slower")))
@@ -53,13 +53,13 @@
         (> n 5000) :never
         :else (recur (step w pid) (inc n))))))
 
-(deftest nimble-pawn-walks-faster
-  (testing "a nimble pawn completes a walk in fewer ticks than a baseline pawn"
+(deftest a-jogger-walks-faster
+  (testing "a jogger completes a walk in fewer ticks than a baseline pawn"
     (let [base   (ticks-to-walk #{} [8 0])
-          nimble (ticks-to-walk #{:nimble} [8 0])]
+          jogger (ticks-to-walk #{:jogger} [8 0])]
       (is (number? base))
-      (is (number? nimble))
-      (is (< nimble base) "nimble (move-speed > 1) arrives sooner"))))
+      (is (number? jogger))
+      (is (< jogger base) "arrives sooner"))))
 
 (defn- ticks-to-build
   "Drive a builder (with `traits`) standing adjacent to a ready wall blueprint in

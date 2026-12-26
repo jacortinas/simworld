@@ -27,11 +27,8 @@
 ;; ---------------------------------------------------------------------------
 
 (s/def ::char      char?)
-;; >= 1.0, not merely positive: 1.0 is the move-cost baseline and the octile
-;; heuristic's per-step floor. Sub-1.0 ("faster than baseline") terrain would
-;; break A* consistency (sim.pathfinding) — allowing it must be a deliberate
-;; change (rescale the heuristic), not silent content. See sim.pathfinding.
-(s/def ::move-cost (s/and number? #(<= 1.0 (double %))))
+(s/def ::path-cost  (s/and number? #(<= 0.0 (double %))))   ; extra ticks to step into the cell, whoever walks
+(s/def ::avoid-cost ::path-cost)                            ; terrain: counted when planning a route, not when walking it
 (s/def ::passable? boolean?)
 (s/def ::weight    (s/and number? pos?))
 (s/def ::decay      (s/and number? #(<= 0.0 (double %) 1.0)))
@@ -43,7 +40,11 @@
 ;; stone it yields, and the floor it leaves. ::yield is shared with thing-defs.
 (s/def ::mine-work  (s/and int? pos?))
 (s/def ::mine-floor keyword?)
+(s/def ::drop-chance (s/and number? #(< 0.0 (double %) 1.0)))   ; of a mined cell giving its :yield
 (s/def ::opaque?    boolean?)                   ; rock fog: vision-blocking interior (sim.fog)
+(s/def ::known?     boolean?)                   ; rock fog: but no secret to the colony, nor what is behind it
+(s/def ::holds-roof? boolean?)                  ; terrain or building: a support for the roof (sim.roof-support)
+(s/def ::fertility  (s/and number? #(<= 0.0 (double %))))   ; how well plants grow in it; ordinary soil 1.0
 ;; ground decoration (sim.render.ground), all render-only content baked into the
 ;; terrain cache: green-pulled patch noise, edge-blend rank, and a decal table.
 (s/def ::mottle?        boolean?)
@@ -51,14 +52,22 @@
 (s/def ::density        (s/and number? #(<= 0.0 (double %) 1.0)))   ; expected decals per cell
 (s/def ::graphics       (s/coll-of keyword? :kind vector? :min-count 1))
 (s/def ::clutter        (s/keys :req-un [::density ::graphics]))
-(s/def ::terrain-entry  (s/keys :req-un [::move-cost ::passable?]
-                                :opt-un [::char ::color ::graphic ::mine-work ::yield ::mine-floor ::opaque?
+(s/def ::terrain-entry  (s/keys :req-un [::passable?]
+                                :opt-un [::path-cost ::avoid-cost ::char ::color ::graphic ::mine-work ::yield ::drop-chance ::mine-floor ::opaque?
+                                         ::known? ::holds-roof? ::fertility
                                          ::mottle? ::blend-priority ::clutter]))
 (s/def ::material-entry (s/keys :opt-un [::weight ::char]))
 (s/def ::seek-below-night ::seek-below)          ; rest: the threshold after dark
 (s/def ::feed-below     ::seek-below)            ; food: others bring it to the bedridden from here
 (s/def ::refill         (s/and number? pos?))    ; rest: gained per rare tick asleep in a full-quality bed
-(s/def ::need-entry     (s/keys :req-un [::decay] :opt-un [::seek-below ::seek-below-night ::feed-below ::refill]))
+(s/def ::share          (s/and number? #(<= 0.0 (double %) 1.0)))
+(s/def ::slow           (s/and (s/coll-of (s/tuple ::share ::share) :kind vector?)
+                               #(apply < (map first %))))   ; [below factor], lowest first
+(s/def ::start          (s/tuple ::share ::share))          ; a new colonist's level, lowest and highest
+(s/def ::hidden?        boolean?)                           ; not shown to the player
+(s/def ::need-entry     (s/keys :req-un [::decay]
+                                :opt-un [::seek-below ::seek-below-night ::feed-below ::refill
+                                         ::slow ::start ::hidden?]))
 
 (s/def ::kind        keyword?)                 ; open: adding :building is a data edit
 (s/def ::ticker-type #{:never :rare :long})    ; closed: the scheduler's bands
@@ -73,23 +82,30 @@
 (s/def ::size         (s/tuple (s/and int? pos?) (s/and int? pos?)))   ; building footprint [w h]
 (s/def ::work-to-build (s/and int? pos?))                              ; construction: ticks of labor to finish a blueprint
 (s/def ::cost         (s/map-of keyword? (s/and int? pos?)))           ; construction: material-keyword -> unit count (one item per unit)
-;; --- flora: tree growth/propagation/harvest content (sim.flora, sim.job :chop) ---
-(s/def ::growth-rate      (s/and number? #(<= 0.0 (double %) 1.0)))    ; growth gained per rare tick while immature
-(s/def ::reproduce-chance (s/and number? #(<= 0.0 (double %) 1.0)))    ; per-rare-tick chance a mature tree sprouts
-(s/def ::reproduce-radius (s/and int? pos?))                           ; Chebyshev reach a sprout may land on grass
-(s/def ::crowd-limit      (s/and int? pos?))                           ; max trees within radius before a tree stops sprouting
-(s/def ::sprout-growth    (s/and number? #(<= 0.0 (double %) 1.0)))    ; a new sapling's starting :growth
+;; --- plants: growing, coming up wild and being harvested (sim.flora, sim.job :chop) ---
+(s/def ::grow-days      (s/and number? pos?))                          ; days of growing from nothing to full grown
+(s/def ::fertility-min  ::fertility)                                   ; the poorest soil it grows in
+(s/def ::fertility-sensitivity (s/and number? #(<= 0.0 (double %) 1.0)))   ; how much of the soil's :fertility tells
+(s/def ::cluster-radius (s/and number? pos?))                          ; wild: "near one of its kind", in cells
+(s/def ::cluster-weight (s/and number? pos?))                          ; wild: how much likelier it is there
+(s/def ::wild           (s/keys :req-un [::share] :opt-un [::cluster-radius ::cluster-weight]))
+(s/def ::blocks-roof?   boolean?)                                      ; must go before its cell can be roofed
 (s/def ::yield        (s/map-of keyword? (s/and int? pos?)))           ; harvest: material-keyword -> unit count dropped
+(s/def ::harvest-from (s/and number? #(<= 0.0 (double %) 1.0)))        ; harvest: :growth up to which it yields nothing
 (s/def ::work-to-chop (s/and int? pos?))                              ; harvest: ticks of chop labor to fell a tree
+(s/def ::gather-spot? boolean?)   ; building: people with nothing to do drift to it
 (s/def ::standing?    boolean?)   ; render: join the y-sorted body pass (sim.render.zsort)
 (s/def ::nutrition    (s/and number? pos?))   ; food: share of a full stomach in one unit
+(s/def ::work-to-deconstruct (s/and int? pos?))   ; building: to take it down; absent = :work-to-build
+(s/def ::refund       (s/and number? #(<= 0.0 (double %) 1.0)))   ; building: share of its :cost given back then
+(s/def ::stack-limit  (s/and int? pos?))      ; item: most units on one cell
 (s/def ::category     keyword?)   ; item: resource-readout grouping (sim.readout); open, like ::kind
 (s/def ::label        string?)
 ;; --- buildings that DO something. Any building with the key plays the part, so a new
 ;; bed or bench is a data edit.
 (s/def ::from-start?   boolean?)                                       ; buildable with no research (sim.research)
 (s/def ::bench-for     keyword?)                                       ; the work type done at it
-(s/def ::sleep-quality (s/and number? pos?))                           ; a bed: how fast, and how fully, one rests in it
+(s/def ::sleep-quality (s/and number? pos?))                           ; a bed: how fast one rests in it
 (s/def ::heal-per-day  (s/and number? pos?))                           ; a bed: extra wound points healed a day lying in it
 
 ;; --- light emission: content read at USE time by the render glow pass, and by
@@ -100,9 +116,10 @@
 (s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity]))
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
-                             :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition
-                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::category
-                                      ::growth-rate ::reproduce-chance ::reproduce-radius ::crowd-limit ::sprout-growth ::yield ::work-to-chop]))
+                             :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::stack-limit
+                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
+                                      ::holds-roof? ::blocks-roof?
+                                      ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::yield ::harvest-from ::work-to-chop]))
 
 ;; --- graphic defs: sprite selection as content (the render-side axis) ---
 (s/def ::image       string?)
@@ -132,13 +149,20 @@
 (s/def ::name-pool  (s/keys :req-un [::names]))
 
 ;; (::label is defined with the thing-defs above.)
-(s/def ::conflicts    (s/coll-of keyword? :kind set?))
+(s/def ::scale        keyword?)   ; traits on one scale exclude each other
+(s/def ::damage-factor (s/and number? pos?))   ; the share of a blow that gets through
 (s/def ::mood-offset  (s/and number? #(<= -1.0 (double %) 1.0)))
 (s/def ::stat-offsets (s/map-of keyword? number?))
-(s/def ::trait-entry  (s/keys :req-un [::label] :opt-un [::conflicts ::mood-offset ::stat-offsets]))
+(s/def ::trait-entry  (s/keys :req-un [::label ::weight]
+                              :opt-un [::scale ::mood-offset ::stat-offsets ::damage-factor]))
 
 (s/def ::governs     (s/coll-of keyword? :kind set?))
-(s/def ::skill-entry (s/keys :req-un [::label] :opt-un [::governs]))
+(s/def ::speed       (s/tuple (s/and number? pos?) (s/and number? pos?)))        ; at level 0, and per level
+(s/def ::capacities  (s/map-of keyword? (s/and number? #(<= 0.0 (double %) 1.0))))  ; body capacity -> weight
+(s/def ::xp          (s/and number? pos?))
+(s/def ::by-level    (s/coll-of (s/and number? #(<= 0.0 (double %) 1.0)) :kind vector? :min-count 1))
+(s/def ::success     (s/keys :req-un [::by-level ::capacities]))
+(s/def ::skill-entry (s/keys :req-un [::label] :opt-un [::governs ::speed ::capacities ::xp ::success]))
 
 (s/def ::slot            #{:childhood :adulthood})
 (s/def ::title           string?)
@@ -148,23 +172,39 @@
 
 ;; --- memory thoughts: stored, decaying mood memories (sim.mood) ---
 (s/def ::duration (s/and int? pos?))                                   ; thought lifetime in ticks
-(s/def ::thought-entry (s/keys :req-un [::label ::mood-offset] :opt-un [::duration]))
+(s/def ::stack-limit pos-int?)                                          ; how many of it add up (absent: 1)
+(s/def ::thought-entry (s/keys :req-un [::label ::mood-offset] :opt-un [::duration ::stack-limit]))
 
 ;; --- bodies + hediffs (sim.health) ---
 (s/def ::coverage    (s/and number? pos?))
 (s/def ::hp          pos-int?)
 (s/def ::tags        (s/coll-of keyword? :kind set?))
 (s/def ::part-entry  (s/keys :req-un [::label ::coverage ::hp]
-                             :opt-un [::tags ::vital? ::internal? ::bleed]))
+                             :opt-un [::tags ::vital? ::inside ::core? ::skin? ::top? ::bleed]))
 (s/def ::bleed       (s/and number? #(not (neg? (double %)))))   ; how much faster a wound here bleeds
 (s/def ::vital?      boolean?)
-(s/def ::internal?   boolean?)
+(s/def ::inside      keyword?)                                   ; an organ: the part around it
+(s/def ::core?       boolean?)
+(s/def ::skin?       boolean?)
+(s/def ::top?        boolean?)
 (s/def ::parts       (s/map-of keyword? ::part-entry))
 (s/def ::body-entry  (s/keys :req-un [::parts]))
 (s/def ::pain-per-sev  (s/and number? #(not (neg? (double %)))))
 (s/def ::bleed-per-day (s/and number? #(not (neg? (double %)))))
+(s/def ::on-skin       keyword?)
+(s/def ::overkill      (s/tuple number? number?))
+(s/def ::per-day       (s/and number? pos?))
+(s/def ::from          ::share)
+(s/def ::consciousness (s/and number? #(<= -1.0 (double %) 0.0)))
+(s/def ::at-most       ::share)
+(s/def ::hunger        (s/and number? #(not (neg? (double %)))))
+(s/def ::stages        (s/and (s/coll-of (s/keys :req-un [::from ::label ::hunger]
+                                                 :opt-un [::consciousness ::at-most])
+                                         :kind vector? :min-count 1)
+                              #(apply < (map :from %))))
 (s/def ::hediff-entry  (s/keys :req-un [::label]
-                               :opt-un [::pain-per-sev ::bleed-per-day]))
+                               :opt-un [::pain-per-sev ::bleed-per-day ::on-skin ::overkill
+                                        ::per-day ::stages]))
 
 ;; --- letters: stored event notifications (sim.letters) ---
 (s/def ::body     string?)
@@ -172,15 +212,29 @@
 (s/def ::letter-entry (s/keys :req-un [::label] :opt-un [::body ::envelope]))
 
 ;; --- storyteller pacing + incident pool (sim.storyteller) ---
+(s/def ::curve        (s/coll-of (s/tuple number? number?) :kind vector? :min-count 2))   ; [x y] points, x rising
 (s/def ::grace-ticks  nat-int?)
+(s/def ::first-event  nat-int?)
 (s/def ::mtb-ticks    pos-int?)
-(s/def ::min-interval nat-int?)
+(s/def ::settle-ticks pos-int?)
+(s/def ::wanted-by-colonists ::curve)
+(s/def ::newcomer-share      ::curve)
 (s/def ::storyteller-entry
-  (s/keys :req-un [::label ::mtb-ticks] :opt-un [::grace-ticks ::min-interval]))
-(s/def ::weight   (s/and number? pos?))
-(s/def ::stacks   (s/map-of keyword? pos-int?))
+  (s/keys :req-un [::label ::mtb-ticks ::wanted-by-colonists ::newcomer-share ::settle-ticks]
+          :opt-un [::grace-ticks ::first-event]))
+(s/def ::newcomer?     boolean?)
+(s/def ::min-refire    pos-int?)
+(s/def ::answer-within pos-int?)
+(s/def ::contents      (s/map-of keyword? (s/and number? pos?)))
+(s/def ::budget        (s/tuple (s/and number? pos?) (s/and number? pos?)))
+(s/def ::stack         (s/tuple pos-int? pos-int?))
+(s/def ::max-stacks    pos-int?)
+(s/def ::lasts         (s/tuple pos-int? pos-int?))
+(s/def ::end-letter    keyword?)
 (s/def ::incident-entry
-  (s/keys :req-un [::label] :opt-un [::weight ::duration ::stacks]))
+  (s/keys :req-un [::label ::weight]
+          :opt-un [::newcomer? ::min-refire ::answer-within ::contents ::budget ::stack
+                   ::max-stacks ::lasts ::end-letter]))
 
 ;; --- looks: the parts and colors a colonist is composed from (sim.look rolls,
 ;; sim.art.person draws). Path strings are checked by the art tests, not here.
@@ -359,9 +413,13 @@
   (get-in @db [:need k]))
 
 (defn need-decay
-  "Decay-per-rare-tick for need `k`; falls back to the default rate."
-  ^double [k]
-  (double (:decay (need k) default-decay)))
+  "What need `k` loses per rare tick at `level`: its rate (the default one for a need with
+   no def), or the share of it that its :slow bands leave."
+  ^double [k level]
+  (let [{:keys [decay slow]} (need k)
+        band (first (filter (fn [[below _]] (< (double level) (double below))) slow))]
+    (* (double (or decay default-decay))
+       (double (or (second band) 1.0)))))
 
 (defn thing
   "Thing-def (construction template) for type `k`, or nil. Unlike the terrain/

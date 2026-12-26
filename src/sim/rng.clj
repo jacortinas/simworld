@@ -77,6 +77,22 @@
       (let [[i s'] (next-int state n)]
         [(nth v i) s']))))
 
+(defn pick-weighted
+  "Pick one element x of `coll`, as likely as `(weight x)` is of the total, plus the
+   advanced state. Empty coll -> [nil state], like `pick`."
+  [^long state coll weight]
+  (let [v (vec coll)]
+    (if (empty? v)
+      [nil state]
+      (let [[r s'] (next-double state)
+            total  (reduce + 0.0 (map weight v))
+            last-i (dec (count v))]
+        (loop [i 0, left (* (double r) (double total))]
+          (let [left (- left (double (weight (nth v i))))]
+            (if (or (neg? left) (= i last-i))
+              [(nth v i) s']
+              (recur (inc i) left))))))))
+
 (defn shuffle
   "Fisher-Yates (Durstenfeld) shuffle of `coll` plus the advanced state. Returns
    [shuffled-vector state']. Deterministic for a given seed."

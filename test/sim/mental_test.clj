@@ -1,14 +1,17 @@
 (ns sim.mental-test
-  "Mental breaks: the trigger gate (mood + seeded roll), the start interrupt (drop +
-   clear job + flag), the rare-band countdown, and the reflex that preempts eating.
-   Pure/headless; determinism rides the seeded roll."
+  "Mental breaks: how low and how long before one can happen, how often it does, the
+   interrupt (drop + clear job + flag), the reflex that preempts eating, and how it ends."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
+   [sim.calendar :as calendar]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
+   [sim.health   :as health]
    [sim.log      :as log]
    [sim.mental   :as mental]
    [sim.schedule :as schedule]
+   [sim.rest     :as rest]
+   [sim.simulation :as simulation]
    [sim.think    :as think]
    [sim.world    :as world]))
 
@@ -24,23 +27,61 @@
 
 ;; --- the trigger gate -----------------------------------------------------
 
-(deftest should-break-needs-low-mood
-  (testing "a fed pawn never breaks: the mood gate short-circuits the roll"
-    (let [[w id] (with-pawn {:needs {:food 1.0}})]
-      (is (not (mental/should-break? w (entity/entity w id)))))))
+(defn- due-ticks
+  "Run the break system over `w` for `n` rare ticks of its pawn, nothing else moving.
+   Returns the world after each."
+  [w id n]
+  (->> (iterate (fn [w] (mental/mental-break-system (update w :clock + 125) nil))
+                (assoc w :clock (- (long (first (filter #(schedule/due? % 125 id) (range 125 250)))) 125)))
+       rest
+       (take n)))
 
-(deftest should-break-is-deterministic
-  (testing "the roll is a pure function of (seed, clock, id) -- reproducible"
-    (let [[w id] (with-pawn {:needs {:food 0.05}})           ; starving -> mood 0.20
-          w17    (assoc w :clock 17)
-          p      (entity/entity w id)]
-      (is (= (mental/should-break? w17 p) (mental/should-break? w17 p))))))
+(defn- in-a-break? [id] (fn [w] (:mental-state (entity/entity w id))))
 
-(deftest a-sustained-low-mood-eventually-breaks
-  (testing "over enough rare ticks a starving pawn rolls a break (the roll fires)"
-    (let [[w id] (with-pawn {:needs {:food 0.05}})
-          p      (entity/entity w id)]
-      (is (some #(mental/should-break? (assoc w :clock %) p) (range 1000))))))
+(deftest it-takes-an-hour-under-the-line
+  (let [[w id] (with-pawn {:mood 0.01})
+        low    (fn [w] (get-in (entity/entity w id) [:low-for :extreme]))
+        ws     (due-ticks w id 9)]
+    (is (= [125 250 375 500 625 750 875 1000 1125] (map low ws)))
+    (is (not-any? (in-a-break? id) (butlast ws)))
+    (testing "without a pause"
+      (let [up (first (due-ticks (entity/update-entity (last ws) id assoc :mood 0.36) id 1))]
+        (is (nil? (:low-for (entity/entity up id))))))))
+
+(defn- share-broken-after
+  "Of 400 colonists held at `mood`, the share that has broken down after `days`."
+  [mood days]
+  (let [n     400
+        ticks (* 240 days)
+        broke (count (for [seed (range n)
+                           :let [[w id] (with-pawn {:mood mood})]
+                           :when (some (in-a-break? id) (due-ticks (assoc w :rng-seed seed) id ticks))]
+                       seed))]
+    (/ broke (double n))))
+
+(deftest the-deeper-the-sooner
+  (testing "a mean of 4 days, 0.8 days and half a day: 1 - e^(-days/mean) of them by then"
+    (is (< 0.17 (share-broken-after 0.34 1) 0.27) "22%")
+    (is (< 0.65 (share-broken-after 0.19 1) 0.77) "71%")
+    (is (< 0.82 (share-broken-after 0.04 1) 0.91) "87%"))
+  (is (zero? (share-broken-after 0.35 2)) "never at the line itself"))
+
+(deftest nerves-move-the-line
+  (let [risk (fn [mood & traits] (mental/break-risk nil {:mood mood :traits (set traits)}))]
+    (is (= [nil :minor :minor :major :major :extreme] (map risk [0.35 0.34 0.21 0.19 0.06 0.04])))
+    (is (= :minor (risk 0.42 :nervous)))
+    (is (nil? (risk 0.27 :steadfast)))
+    (is (= :minor (risk 0.25 :steadfast)))))
+
+(deftest nobody-breaks-while-asleep-or-calm
+  (let [[w id] (with-pawn {:mood 0.01 :low-for {:extreme 5000}})
+        breaks (fn [fields n]
+                 (some (in-a-break? id)
+                       (due-ticks (entity/update-entity w id merge fields) id n)))]
+    (is (breaks {} 2000))
+    (is (not (breaks {:job {:type :sleep :phase :asleep}} 2000)))
+    (is (not (breaks {:calm-left 7500} 60)) "six waking hours")
+    (is (breaks {:calm-left 7500} 2000))))
 
 ;; --- starting a break -----------------------------------------------------
 
@@ -50,7 +91,6 @@
           w'     (mental/start-break w (entity/entity w id) (mental/pick-break nil))
           p'     (entity/entity w' id)]
       (is (= :sad-wander (:id (:mental-state p'))))
-      (is (= 6 (:rare-left (:mental-state p'))) "duration in rare ticks")
       (is (nil? (:job p')) "the in-flight job is dropped")
       (is (seq (log/of-type w' :mental/break-start))))))
 
@@ -82,50 +122,81 @@
                                                      {:needs {:food 0.05}} extra))]
                   [w (dec (long (:next-entity-id w)))]))
           [we eid] (add {})
-          [wb bid] (add {:mental-state {:id :sad-wander :rare-left 3}})]
+          [wb bid] (add {:mental-state {:id :sad-wander :age 0}})]
       (is (= :eat   (:type (think/deliberate we (entity/entity we eid))))
           "a hungry pawn eats reachable food")
       (is (= :go-to (:type (think/deliberate wb (entity/entity wb bid))))
           "a BREAKING hungry pawn wanders instead -- the break preempts eating"))))
 
-;; --- the rare-band countdown + end ----------------------------------------
+;; --- how it ends ----------------------------------------------------------
 
-(defn- due-clock
-  "A clock at which pawn `id` is due on the rare band (each id is due at one residue)."
-  [id]
-  (let [interval (long (:rare schedule/bands))]
-    (first (filter #(schedule/due? % interval id) (range interval)))))
+(defn- lengths
+  "How long, in hours, `n` breaks last, seed by seed."
+  [n]
+  (for [seed (range n)
+        :let [[w id] (with-pawn {:mental-state {:id :sad-wander :age 0} :mood 0.5})]]
+    (/ (count (take-while (in-a-break? id) (due-ticks (assoc w :rng-seed seed) id 300))) 10.0)))
 
-(deftest mental-break-system-counts-down-then-ends
-  (testing "on its due tick a break decrements; at zero it clears and logs recovery"
-    (let [[w id] (with-pawn {:mental-state {:id :sad-wander :rare-left 2}})
-          c      (due-clock id)
-          w1     (mental/mental-break-system (assoc w :clock c) nil)
-          w2     (mental/mental-break-system (assoc w1 :clock c) nil)]
-      (is (= 1 (:rare-left (:mental-state (entity/entity w1 id)))) "2 -> 1")
-      (is (nil? (:mental-state (entity/entity w2 id)))            "1 -> 0 clears")
-      (is (= :catharsis (:def (first (:thoughts (entity/entity w2 id)))))
-          "recovery leaves a catharsis memory thought")
-      (is (seq (log/of-type w2 :mental/break-end))))))
+(deftest a-breakdown-takes-most-of-a-day
+  (let [hs (lengths 200)]
+    (is (every? #(<= 15.9 % 24.0) hs))
+    (is (< 18.5 (/ (reduce + hs) (count hs)) 20.5) "sixteen hours and then some")
+    (is (< 1 (count (set hs))) "not always the same")))
 
-(deftest mental-break-system-ignores-non-due-and-content-pawns
-  (testing "a non-due pawn is untouched, and a happy pawn never gains a break"
-    (let [[w id] (with-pawn {:needs {:food 1.0}})
-          c      (due-clock id)
-          w'     (mental/mental-break-system (assoc w :clock c) nil)]
-      (is (nil? (:mental-state (entity/entity w' id))) "fed + due -> still no break"))))
+(deftest afterwards-they-are-relieved-and-choose-anew
+  (let [[w id] (with-pawn {:mood 0.1 :job {:type :go-to :state :in-progress :target [9 9]}
+                           :mental-state {:id :sad-wander :age 29900}})
+        w' (first (due-ticks w id 1))
+        p  (entity/entity w' id)]
+    (is (nil? (:mental-state p)))
+    (is (nil? (:job p)) "the aimless walk stops")
+    (is (= [:catharsis] (map :def (:thoughts p))))
+    (is (= 7500 (:calm-left p)))
+    (is (seq (log/of-type w' :mental/break-end)))))
+
+;; Between two strolls there is nothing for them to do, and that is not a chance to eat.
+(deftest a-wanderer-standing-about-does-not-eat-or-go-to-bed
+  (let [[w id] (with-pawn {:mental-state {:id :sad-wander :age 0} :needs {:food 0.05 :rest 0.05}})
+        w      (-> w
+                   (entity/add-entity (entity/make-built :bed [6 6]))
+                   (entity/add-entity (entity/make-item :food [4 4] 5)))
+        jobs   (->> (iterate simulation/tick w)
+                    (take 3000)
+                    (keep #(:job (entity/entity % id))))]
+    (is (< 1 (count (set (map :target jobs)))) "several strolls, with pauses")
+    (is (= #{:go-to} (set (map :type jobs))))))
+
+(deftest a-wanderer-who-drops-asleep-is-over-it
+  (let [[w id]  (with-pawn {:mood 0.1 :mental-state {:id :sad-wander :age 0}
+                            :needs {:food 1.0 :rest 0.0} :spent-since -22500})
+        pawn    #(entity/entity % id)
+        ;; less than the 20000 ticks after which a break may end by itself
+        asleep  (some #(when (rest/asleep? (pawn %)) %) (take 15000 (iterate simulation/tick w)))
+        p       (some-> asleep (->> (iterate simulation/tick)) (nth 130) pawn)]
+    (is (some? asleep) "they wander until they collapse")
+    (is (nil? (:mental-state p)))
+    (is (rest/asleep? p) "and sleep on")
+    (is (some #{:catharsis} (map :def (:thoughts p))))))
+
+(deftest hunger-breaks-somebody-in-time-and-care-never-does
+  (testing "in the whole simulation the mood of the starving sinks for hours first, and some
+            break down before hunger has them off their feet"
+    (let [[w id] (with-pawn {:mood 0.62 :needs {:food 0.0 :rest 1.0} :traits #{:depressive :nervous}})
+          hours  (keep (fn [seed]
+                         (some #(when ((in-a-break? id) %) (/ (:clock %) (double calendar/ticks-per-hour)))
+                               (take-while #(not (health/downed? (entity/entity % id)))
+                                           (iterate simulation/tick (assoc w :rng-seed seed)))))
+                       (range 8))]
+      (is (seq hours))
+      (is (every? #(< 3.0 %) hours))
+      (let [[w id] (with-pawn {:needs {:food 1.0 :rest 1.0}})
+            fed    (fn [w] (entity/update-entity (simulation/tick w) id assoc :needs {:food 1.0 :rest 1.0}))]
+        (is (not-any? (in-a-break? id) (take calendar/ticks-per-day (iterate fed w))))))))
 
 (deftest mood-band-buckets-a-mood-for-display
-  (testing "the breaking band is keyed off break-threshold, not a repeated 0.3"
-    (is (= :breaking (mental/mood-band mental/break-threshold)) "at the threshold, a break is possible")
-    (is (= :breaking (mental/mood-band 0.05)))
-    (is (not= :breaking (mental/mood-band (+ 0.01 (double mental/break-threshold))))))
-  (testing "the remaining bands"
-    (is (= :low     (mental/mood-band 0.40)))
-    (is (= :content (mental/mood-band 0.50)))
-    (is (= :content (mental/mood-band 0.74)))
-    (is (= :happy   (mental/mood-band 0.80)))
-    (is (= :happy   (mental/mood-band 1.0))))
-  (testing "every mood in 0..1 lands in exactly one bucket"
-    (doseq [m (range 0.0 1.001 0.01)]
-      (is (contains? #{:breaking :low :content :happy} (mental/mood-band m))))))
+  (let [band (fn [m & traits] (mental/mood-band {:traits (set traits)} m))]
+    (is (= [:breaking :breaking :low :low :content :content :happy :happy]
+           (map band [0.0 0.34 0.35 0.44 0.46 0.74 0.75 1.0])))
+    (testing "in trouble means under their OWN line"
+      (is (= :breaking (band 0.40 :nervous)))
+      (is (= :low (band 0.30 :steadfast))))))

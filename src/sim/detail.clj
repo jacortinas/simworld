@@ -73,29 +73,34 @@
 ;; --- Needs tab ------------------------------------------------------------
 
 (def ^:private need-order
-  "Needs shown, in display order (a stable, content-light list for MVP)."
+  "Needs in display order. One whose def says :hidden? is left out."
   [[:food "Food"] [:rest "Rest"] [:recreation "Recreation"]])
 
 (defn needs-rows
-  "Need meters, then a Mood meter, then one dim note per active situational thought
-   ('Hungry  -12%'); 'Content' when nothing is pressing. The RimWorld Needs tab's
-   mood breakdown, in miniature."
+  "Need meters, then a Mood meter that also says where the mood is heading, then one dim
+   note per thought ('Hungry  -6%'). The RimWorld Needs tab's mood breakdown, in miniature."
   [world pawn]
   (let [thoughts (concat (mood/active-thoughts world pawn)   ; situational (current state)
                          (mood/memory-thoughts pawn))        ; memory (decaying past events)
         m        (mood/mood world pawn)
+        pct      (fn [x] (long (Math/round (* 100.0 (double x)))))
+        now      (pct m)
+        goal     (pct (mood/target world pawn))
         breaking (mental/break-label pawn)]
     (vec
      (concat
       ;; a mental break headlines the tab: it is the most urgent thing about a pawn
       (when breaking [(header (str "! Mental break: " breaking))])
       [(header "Needs")]
-      (map (fn [[k label]] (bar label (double (get-in pawn [:needs k] 1.0)))) need-order)
+      (for [[k label] need-order
+            :when (not (:hidden? (defs/need k)))]
+        (bar label (double (get-in pawn [:needs k] 1.0))))
       [(header "Mood")
-       (bar (str "Mood " (long (Math/round (* 100.0 m))) "%") m)]
-      (if (seq thoughts)
-        (map (fn [t] (note (str (:label t) "  " (pct-offset (:offset t))))) thoughts)
-        [(note "Content")])))))
+       (bar (str "Mood " now "%"
+                 (cond (< now goal) (str ", rising to " goal "%")
+                       (> now goal) (str ", falling to " goal "%")))
+            m)]
+      (map (fn [t] (note (str (:label t) "  " (pct-offset (:offset t))))) thoughts)))))
 
 ;; --- Health tab (Phase 2) --------------------------------------------------
 
@@ -105,15 +110,18 @@
    [:manipulation "Manipulation"] [:sight "Sight"]])
 
 (defn- hediff-line
-  "'Cut, left leg (7)' with a trailing '(tended)' once dressed."
-  [{:keys [def part severity tended?]}]
-  (str (:label (defs/hediff def) (name def)) ", "
-       (str/lower-case (:label (get-in (defs/body :humanlike) [:parts part]) (name part)))
-       " (" (long (Math/ceil (double severity))) ")"
-       (when tended? " (tended)")))
+  "'Cut, left leg (7)' with a trailing '(tended)' once dressed. A part that is gone reads
+   'Missing left leg', and '(fresh)' while the stump still wants a bandage."
+  [{:keys [def part severity tended?] :as hediff}]
+  (let [label (:label (defs/hediff def) (name def))
+        part  (str/lower-case (:label (get-in (defs/body :humanlike) [:parts part]) (name part)))]
+    (if (health/missing? hediff)
+      (str label " " part (when (health/needs-tending? {:health [hediff]}) " (fresh)"))
+      (str label ", " part " (" (long (Math/ceil (double severity))) ")"
+           (when tended? " (tended)")))))
 
 (defn health-rows
-  "Capacity meters + blood + pain, then one line per hediff. A pristine pawn
+  "Capacity meters + blood + pain + malnutrition, then one line per hediff. A pristine pawn
    reads 'No injuries'; DOWNED headlines the tab when capacities are under the
    act thresholds (the elastic-failure banner)."
   [_world pawn]
@@ -128,6 +136,10 @@
       (let [p (health/pain pawn)]
         (when (pos? p) [(assoc (bar (str "Pain " (long (Math/round (* 100.0 p))) "%") p)
                                :type :bad-bar)]))
+      (when-let [{:keys [label]} (health/malnutrition-effects pawn)]
+        (let [m (health/malnutrition pawn)]
+          [(assoc (bar (str "Malnutrition " (long (Math/round (* 100.0 m))) "%, " label) m)
+                  :type :bad-bar)]))
       (when (seq (:health pawn))
         (cons (header "Injuries") (map #(note (hediff-line %)) (:health pawn))))))))
 

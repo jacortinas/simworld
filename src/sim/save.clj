@@ -30,13 +30,13 @@
 
 (defn save!
   "Freeze the world to saves/<slot>.npy. Default slot is 'autosave'.
-   The :schedule bucket index and :kinds id index are DERIVED state — stripped
+   The :schedule bucket index, the :kinds id index and :item-cells are DERIVED state, stripped
    before freezing (smaller saves, no drift) and rebuilt on load via
    schedule/reindex and entity/reindex-kinds."
   ([world] (save! world "autosave"))
   ([world slot]
    (ensure-dir!)
-   (nippy/freeze-to-file (path slot) (dissoc world :schedule :kinds))
+   (nippy/freeze-to-file (path slot) (dissoc world :schedule :kinds :item-cells))
    slot))
 
 (defn- before-research

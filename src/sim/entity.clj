@@ -7,17 +7,20 @@
    need 10k+ entities we'll move to column-store, but the public API in this
    namespace is what callers depend on, so it stays stable.
 
-   Two DERIVED indexes ride alongside `(:entities world)`, both rebuilt on load
+   Three DERIVED indexes ride alongside `(:entities world)`, all rebuilt on load
    and stripped on save (the map of entities is the only source of truth):
    `:ticker-type` (:never/:rare/:long) places an entity in the scheduler's
    rare/long bucket index (see sim.schedule); `:kind` (:pawn/:item/:tree) places
-   it in the `:kinds` index — a per-kind sorted set of ids that pawns/items/trees
-   read, turning their O(all-entities) filter into an O(of-that-kind) lookup.
-   add-entity/remove-entity are the lifecycle chokepoint that keeps BOTH in sync;
-   reindex/`reindex-kinds` rebuild them."
+   it in the `:kinds` index, a per-kind sorted set of ids that pawns/items/trees
+   read, turning their O(all-entities) filter into an O(of-that-kind) lookup; and
+   `:item-cells` maps a cell to the ids of the items lying in it, which is asked at
+   every step anybody takes.
+   add-entity/remove-entity are the lifecycle chokepoint that keeps them in sync
+   (update-entity too, for items that move); reindex/`reindex-kinds` rebuild them."
   (:require
    [sim.defs     :as defs]
-   [sim.schedule :as schedule]))
+   [sim.schedule :as schedule]
+   [sim.tile     :as tile]))
 
 (set! *warn-on-reflection* true)
 
@@ -72,22 +75,20 @@
 (defn make-item
   "Construct an item of thing-def `def-id` at [x y], a STACK of `count` units
    (default 1). `def-id` is the item thing-def id (== material keyword for the
-   current 1:1 content: :wood/:food/:stone). The :count is the stack size: a pawn
-   hauls/delivers the whole stack in ONE trip, so a 6-wood stack fills a 5-wood
-   wall in a single haul (RimWorld's stack model). A count-1 item behaves exactly
-   as a pre-stack item, so existing callers and saves are unaffected."
+   current 1:1 content: :wood/:food/:stone). The :count is the stack size:
+   colonists take what they need of it (`pick-up`), and `place` puts it down."
   ([def-id pos] (make-item def-id pos 1))
   ([def-id pos count]
    (assoc (make-thing def-id pos) :carried-by nil :count (long count))))
 
-;; Trees are passable flora: A* reads only terrain, so they never affect
-;; pathfinding (RimWorld's model: walk through, chop later). They GROW and
-;; self-seed (sim.flora) and can be felled for wood (sim.job :chop).
+;; Trees are passable flora: one can push through, at a price (sim.pathgrid), but not
+;; stop there (RimWorld's model: walk through, chop later). They GROW and come up by
+;; themselves (sim.flora) and can be felled for wood (sim.job :chop).
 (defn make-flora
   "Construct flora of thing-def `def-id` (any :kind :tree def: an oak, a
    sunflower) at [x y]. Stamps :growth (runtime state, like a pawn's :job)
-   defaulting to 1.0 = MATURE, so a worldgen forest is established and choppable;
-   sim.flora sprouts saplings at a low :growth. Pure: does NOT insert.
+   defaulting to 1.0 = MATURE; what comes up wild starts low (sim.flora). Pure: does NOT
+   insert.
 
    The def-id parameter is what lets a second species exist at all: the older
    make-tree hardcoded :tree, so a sunflower was unconstructible."
@@ -258,10 +259,9 @@
   (first (filter #(building-covers? % [x y]) (buildings world))))
 
 (defn items-at
-  "Sequence of all items currently at [x y]."
+  "Sequence of all items currently at [x y], ascending by id."
   [world pos]
-  (->> (items world)
-       (filter #(= pos (:pos %)))))
+  (keep #(entity world %) (get-in world [:item-cells pos])))
 
 (defn entity-at
   "Return the first entity at [x y], or nil. Linear scan — fine at toy scale,
@@ -286,24 +286,38 @@
   []
   (zipmap known-kinds (repeat (sorted-set))))
 
+(defn- lay
+  "Note in :item-cells that item `id` lies at `pos` (nil when it is being carried)."
+  [world id pos]
+  (cond-> world pos (update-in [:item-cells pos] (fnil conj (sorted-set)) id)))
+
+(defn- lift
+  "Undo `lay`; an emptied cell leaves the map."
+  [world id pos]
+  (let [left (disj (get-in world [:item-cells pos] #{}) id)]
+    (if (seq left)
+      (assoc-in world [:item-cells pos] left)
+      (update world :item-cells dissoc pos))))
+
 (defn- index-kind
   "Add an entity's id to its kind's set, creating the set if absent."
-  [world entity]
-  (update-in world [:kinds (:kind entity)] (fnil conj (sorted-set)) (:id entity)))
+  [world {:keys [id kind pos]}]
+  (cond-> (update-in world [:kinds kind] (fnil conj (sorted-set)) id)
+    (= :item kind) (lay id pos)))
 
 (defn- unindex-kind
   "Remove an entity's id from its kind's set. No-op on a world without :kinds."
-  [world entity]
-  (if (get-in world [:kinds (:kind entity)])
-    (update-in world [:kinds (:kind entity)] disj (:id entity))
-    world))
+  [world {:keys [id kind pos]}]
+  (cond-> world
+    (get-in world [:kinds kind]) (update-in [:kinds kind] disj id)
+    (= :item kind)               (lift id pos)))
 
 (defn reindex-kinds
-  "Rebuild :kinds from scratch from (:entities world). Idempotent. Used on load
-   and as a repair when the index might be stale or absent."
+  "Rebuild :kinds and :item-cells from scratch from (:entities world). Idempotent. Used
+   on load and as a repair when the index might be stale or absent."
   [world]
   (reduce index-kind
-          (assoc world :kinds (empty-kinds))
+          (assoc world :kinds (empty-kinds) :item-cells {})
           (vals (:entities world))))
 
 ;; max-entity-id is defined BEFORE its caller add-entity so a cold-start compile
@@ -362,20 +376,101 @@
 (defn update-entity
   "Apply f to the entity with the given id; (f entity & args) -> new-entity."
   [world id f & args]
-  (if (get-in world [:entities id])
-    (apply update-in world [:entities id] f args)
+  (if-let [e (get-in world [:entities id])]
+    (let [e' (apply f e args)
+          w  (assoc-in world [:entities id] e')]
+      (if (and (= :item (:kind e)) (not= (:pos e) (:pos e')))
+        (-> w (lift id (:pos e)) (lay id (:pos e')))
+        w))
     world))
 
+;; ---------------------------------------------------------------------------
+;; Stacks on the ground: one to a cell, and no more units than its :stack-limit.
+;; Everything put down goes through `place`, which never loses a unit.
+;; ---------------------------------------------------------------------------
+
+(defn stack-limit
+  "The most units of `item` that one cell holds."
+  ^long [item]
+  (long (:stack-limit (defs/thing (:def item)) 1)))
+
+(defn ground
+  "What is in the way of putting things down, for `room`: :stacks (cell -> the item on it)
+   and :sites (every cell of a building, finished or planned). O(items + buildings), so
+   build it once for many cells."
+  [world]
+  {:stacks (into {} (keep #(when (:pos %) [(:pos %) %])) (items world))
+   :sites  (into #{} (mapcat footprint) (buildings world))})
+
+(defn room
+  "How many more units of `item` fit on `cell`."
+  ^long [{:keys [stacks sites]} item cell]
+  (let [there (stacks cell)]
+    (cond
+      (sites cell)                  0
+      (nil? there)                  (stack-limit item)
+      (= (:id there) (:id item))    0
+      (= (:def there) (:def item))  (max 0 (- (stack-limit item) (long (:count there 1))))
+      :else                         0)))
+
+(defn outward
+  "`cell`, then the cells one can walk to from it, nearest first. Straight steps only, so
+   it never looks past the corner of a wall."
+  [world cell]
+  (let [{:keys [width height] :as grid} (:grid world)
+        walls (into #{} (comp (filter :blocks-path?) (mapcat footprint)) (buildings world))
+        open? (fn [[x y :as c]]
+                (and (tile/in-bounds? width height x y)
+                     (tile/passable? (tile/tile-at grid x y))
+                     (not (walls c))))
+        rings (fn rings [ring seen]
+                (when (seq ring)
+                  (lazy-cat ring
+                            (let [ring' (distinct
+                                         (for [[x y] ring
+                                               [dx dy] [[0 -1] [-1 0] [1 0] [0 1]]
+                                               :let  [c [(+ (long x) (long dx)) (+ (long y) (long dy))]]
+                                               :when (and (not (seen c)) (open? c))]
+                                           c))]
+                              (rings ring' (into seen ring'))))))]
+    (rings [cell] #{cell})))
+
+(defn place
+  "Put `item` on the ground at `cell`: a carried stack, one lying somewhere else, or a new
+   one without an :id. It joins stacks of its kind, and what does not fit goes to the
+   nearest cells with room. With none anywhere it all lies on `cell`."
+  [world item cell]
+  (let [ground (ground world)
+        item   (if (:id item) (entity world (:id item)) item)]
+    (loop [world world
+           left  (long (:count item 1))
+           own   (:id item)                      ; until the item itself has a new place
+           cells (outward world cell)]
+      (let [c     (first cells)
+            n     (if c (min left (room ground item c)) left)
+            there (get-in ground [:stacks c])
+            stack {:count n :pos (or c cell) :carried-by nil}]
+        (cond
+          (nil? item)            world
+          (zero? left)           (if own (remove-entity world own) world)
+          (zero? n)              (recur world left own (rest cells))
+          there                  (recur (update-entity world (:id there) update :count (fnil + 1) n)
+                                        (- left n) own (rest cells))
+          own                    (recur (update-entity world own merge stack) (- left n) nil (rest cells))
+          :else                  (recur (add-entity world (merge (dissoc item :id) stack))
+                                        (- left n) nil (rest cells)))))))
+
 (defn drop-carried
-  "Pawn `id` lets go of whatever it carries, onto the cell it stands on: the clean way
+  "Pawn `id` lets go of whatever they carry, where they stand (see `place`): the clean way
    to interrupt a haul, so the item is left behind rather than orphaned."
   [world id]
-  (let [{:keys [carrying pos]} (entity world id)]
-    (if carrying
-      (-> world
-          (update-entity carrying assoc :carried-by nil :pos pos)
-          (update-entity id assoc :carrying nil))
-      world)))
+  (let [{:keys [carrying pos]} (entity world id)
+        held  (entity world carrying)
+        world (if carrying (update-entity world id assoc :carrying nil) world)]
+    (cond
+      (nil? held)            world
+      (= :item (:kind held)) (place world held pos)
+      :else                  (update-entity world carrying assoc :carried-by nil :pos pos))))   ; somebody
 
 ;; Takes from a stack: `spawn` (below) is what hands back the new half's id.
 (declare spawn)

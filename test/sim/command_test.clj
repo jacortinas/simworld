@@ -5,9 +5,12 @@
    [clojure.test :refer [deftest is testing use-fixtures]]
    [sim.world    :as world]
    [sim.ui-state :as ui]
+   [sim.tools    :as tools]
    [sim.tile     :as tile]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
+   [sim.events   :as events]
+   [sim.letters  :as letters]
    [sim.research :as research]
    [sim.command  :as command]))
 
@@ -74,14 +77,22 @@
 
 (deftest right-click-orders-a-selected-pawn
   (testing "right-clicking a passable tile with a pawn selected assigns a go-to job"
-    (let [pawn {:id 2 :kind :pawn :name "Dave" :pos [3 3]
-                :job nil :carrying nil :path nil}]
+    (let [pawn {:id 2 :kind :pawn :name "Dave" :pos [3 3] :move-ticks 6.5
+                :job nil :carrying nil}]
       (setup! [pawn])
       (command/left-click! 3 3)                 ; select the pawn
       (is (= 2 (ui/selected)))
       (command/right-click! 4 4)                ; order a move to a passable tile
       (is (= :go-to (:type (:job (get-in @world/world [:entities 2]))))
           "pawn receives a go-to job"))))
+
+(deftest somebody-breaking-down-takes-no-orders
+  (setup! [{:id 2 :kind :pawn :name "Dave" :pos [3 3] :job nil
+            :mental-state {:id :sad-wander :age 0}}])
+  (ui/select! 2)
+  (command/right-click! 4 4)
+  (is (nil? (:job (get-in @world/world [:entities 2]))))
+  (is (= 2 (ui/selected)) "but stays selected"))
 
 (deftest right-click-ignores-a-selected-non-pawn
   (testing "right-clicking with a tree selected does NOT stamp a job on the tree"
@@ -192,6 +203,19 @@
   (command/deconstruct-building! 3 3)
   (is (zero? (count (entity/buildings @world/world))) "deconstruct cancels the designation"))
 
+(deftest a-blueprint-goes-at-once-and-a-building-is-marked
+  (let [scene (fn [building]
+                (world/reset-world!)
+                (swap! world/world entity/add-entity building)
+                (command/deconstruct-building! 3 3)
+                [(map :deconstruct? (entity/buildings @world/world))
+                 (map (juxt :def :count) (entity/items @world/world))])]
+    (is (= [[] [[:wood 25]]] (scene (assoc (entity/make-blueprint :bed [3 3]) :delivered {:wood 25})))
+        "with all that was brought to it, as one stack")
+    (is (= [[true] []] (scene (entity/make-building [3 3]))))
+    ((:on-click (tools/tool :deconstruct)) 3 3 true)
+    (is (= [nil] (map :deconstruct? (entity/buildings @world/world))) "a shift-click takes the mark off")))
+
 (deftest door-span-clamps-a-drag-to-a-line
   (is (= [[2 5] [3 1]] (command/door-span [2 5] [4 5])) "horizontal drag -> n-wide line")
   (is (= [[2 5] [1 3]] (command/door-span [2 5] [2 7])) "vertical drag -> n-tall line")
@@ -270,7 +294,7 @@
     (let [bps (entity/blueprints @world/world)]
       (is (= 1 (count bps)))
       (is (= :campfire (:def (first bps))))
-      (is (= {:wood 5} (:cost (defs/thing :campfire))))
+      (is (= {:wood 20} (:cost (defs/thing :campfire))))
       (is (nil? (:light (first bps)))
           "the :light key is content read at USE time, never stamped on the instance"))))
 
@@ -281,10 +305,11 @@
     (swap! world/world #(-> %
                             (entity/add-entity (entity/make-tree [3 3]))
                             (entity/add-entity (entity/make-tree [4 4]))
+                            (entity/add-entity (entity/make-tree [5 5] 0.4))
                             (entity/add-entity (entity/make-tree [9 9]))))
     (command/designate-chop! [2 2] [5 5])
     (let [marked (set (map :pos (filter :chop? (entity/trees @world/world))))]
-      (is (= #{[3 3] [4 4]} marked) "only trees in the rect are marked")
+      (is (= #{[3 3] [4 4]} marked) "only trees in the rect are marked, and no sapling")
       (is (not (contains? marked [9 9])) "a tree outside the rect is untouched"))
     (command/cancel-chop! [2 2] [5 5])
     (is (not-any? :chop? (entity/trees @world/world)) "shift-cancel clears the marks")))
@@ -309,3 +334,14 @@
       (is (= 0 (get-in (entity/entity @world/world pid) [:work-priorities :build])))
       (command/cycle-work-priority! pid :build)        ; off -> 1
       (is (= 1 (get-in (entity/entity @world/world pid) [:work-priorities :build]))))))
+
+(deftest answering-a-wanderer-closes-the-letter
+  (doseq [[answer! people] [[command/accept-joiner! 1] [command/reject-joiner! 0]]]
+    (reset! world/world (events/handle (world/initial-world {})
+                                       {:type :incident :incident :wanderer-joins}))
+    (let [id (:id (first (letters/letters @world/world)))]
+      (ui/set-open-letter! id)
+      (answer! id)
+      (is (nil? (ui/open-letter)))
+      (is (nil? (letters/by-id @world/world id)))
+      (is (= people (count (entity/pawns @world/world)))))))

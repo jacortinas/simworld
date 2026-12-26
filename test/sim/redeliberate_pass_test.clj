@@ -1,5 +1,5 @@
 (ns sim.redeliberate-pass-test
-  "The idle-pawn pass shares ONE deliberation context across the pawns due on a
+  "The idle-pawn pass shares ONE deliberation context across the pawns idle on a
    tick (sim.think/context). These tests pin the two things that sharing must not
    change or lose: every choice matches a pass that rebuilds the context for each
    pawn, and the O(pawns) claims scan runs at most once per tick."
@@ -20,15 +20,13 @@
   "The pass with nothing shared: a fresh context for every pawn."
   [world]
   (reduce (fn [w {:keys [id]}]
-            (if (schedule/due? (:clock world) interval id)
-              (ai/redeliberate w (entity/entity w id))
-              w))
+            (ai/redeliberate w (entity/entity w id)))
           world
           (entity/pawns world)))
 
 (defn- add-pawns
-  "Add `n` idle pawns whose ids are all multiples of the rare interval, so they
-   all deliberate on the SAME tick and compete for the same targets."
+  "Add `n` idle pawns, who all deliberate on the SAME tick and compete for the same
+   targets. Their ids are multiples of `interval`, out of the way of everything else's."
   [world n fields]
   (reduce (fn [w i]
             (entity/add-entity w (merge (entity/make-pawn (str "p" i) [i 0])
@@ -72,7 +70,7 @@
            :mine 2]
    :roof  [(-> base
                (update :grid tile/set-tile 7 7 :stone) ; the holder that supports the roof
-               (assoc :roof-cells #{[8 7] [9 7]})
+               (assoc :roof-cells #{[8 7] [6 7]})
                (add-pawns 5 {}))
            :build-roof 2]
    :tend  [(-> base
@@ -98,10 +96,8 @@
         calls (atom 0)
         scan  reservation/claims]
     (with-redefs [reservation/claims (fn [w] (swap! calls inc) (scan w))]
-      (testing "five idle pawns share one scan"
-        (simulation/redeliberate-idle-system (assoc w0 :clock interval) nil)
-        (is (= 1 @calls)))
-      (testing "a tick with nobody due scans nothing"
+      (let [w (simulation/redeliberate-idle-system (assoc w0 :clock interval) nil)]
+        (is (= 1 @calls) "five idle pawns share one scan")
         (reset! calls 0)
-        (simulation/redeliberate-idle-system (assoc w0 :clock (inc interval)) nil)
-        (is (zero? @calls))))))
+        (simulation/redeliberate-idle-system (update w :clock inc) nil)
+        (is (zero? @calls) "nobody is looking for work on the next tick")))))
