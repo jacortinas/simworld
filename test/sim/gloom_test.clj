@@ -40,6 +40,9 @@
     (is (not (gloom/hidden? w [11 10])) "where the daylight reaches there is nothing to find out")
     (is (not (gloom/hidden? after [15 10])))
     (is (gloom/hidden? after [21 10]) "a light shows no more than two thirds of what it reaches")
+    (is (identical? (get-in after [:gloom :seen])
+                    (get-in (gloom/look-about after nil) [:gloom :seen]))
+        "when a light shows nothing new the set stays the same object, or the dim map is drawn again")
     (testing "also when the fire is out: goods stay known, strangers do not"
       (is (not (gloom/hidden? out [15 10])))
       (let [stranger (assoc (entity/make-pawn "Mo" [15 10]) :faction :someone)]

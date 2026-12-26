@@ -161,8 +161,10 @@
     (let [levels (levels world)
           seen   (get-in world [:gloom :seen] #{})
           more   (reduce (fn [seen l] (into seen (shown-by world seen levels l))) seen (light/lights world))]
+      ;; `into` hands back a new set even when it adds nothing, so compare sizes (`more` only
+      ;; grows from `seen`): the drawing rebuilds the dim map whenever this set is another object.
       (cond-> world
-        (not (identical? seen more)) (assoc-in [:gloom :seen] more)))))
+        (< (count seen) (count more)) (assoc-in [:gloom :seen] more)))))
 
 (defn hidden?
   "Is what is on cell [x y] unknown: shut up in the rock, or in the dark and never seen?"
