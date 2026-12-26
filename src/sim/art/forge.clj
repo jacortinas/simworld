@@ -33,7 +33,6 @@
    {:grass      {:draw t/grass!  :grid [8 1] :fills? true}
     :dirt       {:draw t/dirt!   :grid [8 1] :fills? true}
     :gravel     {:draw t/gravel! :grid [8 1] :fills? true}
-    :water      {:draw t/water!  :grid [8 1] :fills? true}
     :ground-edge   {:draw t/edge!   :grid [4 4] :fills? true}
     :ground-corner {:draw t/corner! :grid [4 4] :fills? true}
     :ground-fillet {:draw t/fillet! :grid [4 4] :fills? true}

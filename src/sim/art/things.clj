@@ -171,13 +171,6 @@
     (dotimes [_ 2]
       (fill! g (oval (between r 6 122) (nth [2 64 126] (.nextInt r 3)) (between r 5 10) 3.4) (mix c moss 0.55)))))
 
-(defn water! [g i]
-  (let [r (rnd 24 i)]
-    (dotimes [_ 4]
-      (let [x (between r 12 72) y (between r 16 112) w (between r 22 42)]
-        (line! g (p "M%.1f %.1f Q%.1f %.1f %.1f %.1f Q%.1f %.1f %.1f %.1f" x y (+ x (* 0.25 w)) (- y 5) (+ x (* 0.5 w)) y
-                    (+ x (* 0.75 w)) (+ y 5) (+ x w) y)
-               (if (.nextBoolean r) [186 214 226] [38 78 122]) 3.0 0.34)))))
 ;; Edge masks: white, tinted when drawn. One terrain creeping over the next. Every edge starts and ends at the same depth, so neighbouring cells meet.
 (def ^:private ^:const creep 40.0)
 

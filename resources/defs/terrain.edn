@@ -51,10 +51,11 @@
  ;; :known? true: people were here before it fell, so what lies behind it is not hidden.
  :collapsed-rocks {:char \# :passable? false :opaque? true :holds-roof? true :known? true
                    :color [0.42 0.40 0.40] :mine-work 650 :mine-floor :rough-stone}
- ;; The rim of a lake can be waded, the deep middle cannot.
- :water  {:char \~ :path-cost 15 :avoid-cost 90 :passable? true  :color [0.25 0.43 0.56] :graphic :water
+ ;; The rim of a lake can be waded, the deep middle cannot. :waves is how strongly the light
+ ;; plays on it (sim.render.layers.water).
+ :water  {:char \~ :path-cost 15 :avoid-cost 90 :passable? true  :color [0.25 0.43 0.56] :waves 1.0
           :blend-priority 0}
- :deep-water {:char \~ :passable? false :color [0.14 0.27 0.42] :graphic :water :blend-priority -10}
+ :deep-water {:char \~ :passable? false :color [0.14 0.27 0.42] :waves 0.8 :blend-priority -10}
  :wall   {:char \# :passable? false :holds-roof? true :color [0.30 0.30 0.32] :graphic :wall}
  ;; What people built here before the colony came (sim.places): smooth paving, and the wall
  ;; of a vault. :hides? is what :opaque? is to rock: nothing behind it is seen until
