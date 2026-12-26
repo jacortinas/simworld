@@ -70,6 +70,7 @@
    [sim.render.layers.debug-rooms       :as debug-rooms-layer]
    [sim.render.layers.debug-hitboxes    :as debug-hitboxes-layer]
    [sim.render.layers.roof              :as roof-layer]
+   [sim.render.layers.roof-shade        :as roof-shade-layer]
    [sim.render.layers.build-cursor      :as build-cursor-layer])
   (:import
    (com.badlogic.gdx.graphics Color OrthographicCamera Texture)
@@ -114,6 +115,7 @@
     ;; cull/LOD computation that used to live here. ensure! must run BEFORE the
     ;; world batch begins (the FBO render pass owns the GL target).
     (terrain-cache/ensure! world tile-size pixel)
+    (roof-shade-layer/ensure! world)
     (people/tidy!)                    ; frees textures, so also before any batch
     ;; --- Sync world cam from ui-state data, then draw world layers ---
     (.set (.position world-cam) (float (:x cam)) (float (:y cam)) (float 0.0))
@@ -155,10 +157,11 @@
     ;; must stay legible under a pawn standing on it. Needs the 1px pixel for the
     ;; progress bar.
     (blueprints-layer/draw world batch tile-size pixel now-ms)
-    ;; Ambient day/night tint over the world, then the additive light glows that
-    ;; punch through it. Both sit ABOVE the world's contents and BELOW every
+    ;; The shade under the roofs, then the ambient day/night tint over the world, then the
+    ;; additive light glows that punch through both. They sit ABOVE the world's contents and BELOW every
     ;; player affordance below, so night dims the world without ever dimming a
     ;; selection box, a path overlay or the build cursor.
+    (roof-shade-layer/draw world batch tile-size)
     (daynight-layer/draw world batch pixel view-rect)
     (glow-layer/draw world batch tile-size bounds)
     ;; Selection box: world-space marker around the selected entity's tile (any
@@ -173,7 +176,7 @@
     (debug-pathgrid-layer/draw world batch tile-size pixel)
     ;; Rooms overlay (F3): per-room tint, enclosed rooms brighter than outdoors.
     (debug-rooms-layer/draw world batch tile-size pixel)
-    ;; Roof overlay (F4): per-cell indoor/outdoor tint (thick mountain vs thin built).
+    ;; Roof overlay (F4, and with a roof tool in hand): which cells have a roof.
     (roof-layer/draw world batch tile-size pixel)
     ;; Hitbox overlay (F5): everything one can click on, by its real shape.
     (debug-hitboxes-layer/draw world batch bounds tile-size pixel)

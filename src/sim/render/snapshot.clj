@@ -22,6 +22,7 @@
    [sim.tile          :as tile]
    [sim.zone          :as zone]
    [sim.render.daynight :as daynight]
+   [sim.render.roof-shade :as roof-shade]
    [sim.render.ground :as ground]
    [sim.render.light  :as light]
    [sim.render.interp :as interp]
@@ -190,8 +191,9 @@
           (let [[px py] (cell-top-left x y ts height)]
             (.fillRect g px py ts ts)))))))
 
-(def ^:private thick-roof-color (Color. 76 87 117 110))   ; cool slate, matches the GL roof layer
-(def ^:private thin-roof-color  (Color. 199 163 102 95))   ; warm tan (constructed)
+(def ^:private roof-colors
+  (update-vals roof-shade/overlay-colors
+               (fn [[r g b a]] (Color. (float r) (float g) (float b) (float a)))))
 
 (defn- draw-roof
   "Roof (indoor/outdoor) overlay: tint roofed cells, :thick vs :thin distinctly.
@@ -204,7 +206,7 @@
         (dotimes [x width]
           (when-let [v (roof/roof-at rg x y)]
             (let [[px py] (cell-top-left x y ts height)]
-              (.setColor g (if (= v :thick) thick-roof-color thin-roof-color))
+              (.setColor g (roof-colors v))
               (.fillRect g px py ts ts))))))))
 
 (defn- draw-zones [^java.awt.Graphics2D g world ts height]

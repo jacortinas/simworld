@@ -15,6 +15,7 @@
    [sim.letters :as letters]
    [sim.mood   :as mood]
    [sim.fog    :as fog]
+   [sim.roof   :as roof]
    [sim.rooms  :as rooms]
    [sim.render.body :as body]
    [sim.tile   :as tile]
@@ -201,21 +202,23 @@
 
 (defn describe-tile
   "Vector of concept-line strings for tile [x y]: the terrain line first (with
-   an Indoors/Outdoors shelter tag), or that nobody has seen it yet, then the label line(s)
+   an Indoors/Outdoors shelter tag, and the roof if there is one), or that nobody has seen it yet, then the label line(s)
    per entity a click there would take (see selectable-at) -- a blueprint adds a progress
    sub-line -- and whoever is there and waits for an answer. nil if [x y] is off-map."
   ([world [x y :as tile]]
    (describe-tile world tile [(+ 0.5 (double x)) (+ 0.5 (double y))] 0.0))
   ([world [x y :as tile] point slack]
    (let [{:keys [width height] :as grid} (:grid world)
-         zone (zone/zone-at world [x y])]
+         zone (zone/zone-at world [x y])
+         roof (some-> (:roof-grid world) (roof/roof-at x y))]
      ;; guard: off-map -> nil; also keeps tile-at from handing terrain-line a nil
      (when (tile/in-bounds? width height x y)
        (into (cond-> (if (fog/fogged? grid x y)
                        ["Undiscovered"]
-                       [(truncate (terrain-line (tile/tile-at grid x y)))
-                        ;; the shelter signal: what weather/temperature will key on
-                        (if (rooms/indoors? world x y) "  Indoors" "  Outdoors")])
+                       (cond-> [(truncate (terrain-line (tile/tile-at grid x y)))
+                                ;; the shelter signal: what weather/temperature will key on
+                                (if (rooms/indoors? world x y) "  Indoors" "  Outdoors")]
+                         roof (conj (if (= :thick roof) "  Overhead mountain" "  Roofed"))))
                ;; player designations on the cell, sub-lines like a chop mark
                zone (conj (str "  " (zone/label zone)
                                (when-let [crop (:crop zone)] (str ": " (defs/thing-label crop)))))

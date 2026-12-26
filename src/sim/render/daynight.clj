@@ -85,7 +85,12 @@
   [world]
   (tint-at (calendar/day-fraction world)))
 
+(def ^:const indoor-glow
+  "How strongly light shows by day on what is under a roof: it is dim there, but not night."
+  0.45)
+
 (defn world-glow-scale
-  "Glow strength for `world`."
-  ^double [world]
-  (glow-scale (calendar/day-fraction world)))
+  "Glow strength for `world`, on what is `dim?`, under a roof, or in the open."
+  ^double [world dim?]
+  (max (glow-scale (calendar/day-fraction world))
+       (if dim? indoor-glow 0.0)))

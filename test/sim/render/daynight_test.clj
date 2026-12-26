@@ -55,4 +55,9 @@
     (is (= (daynight/tint-at 0.0) (daynight/world-tint {:clock (calendar/tick-of 1 0)})))
     (is (= (daynight/tint-at 0.5)
            (daynight/world-tint {:clock (calendar/tick-of 0 12)})))
-    (is (= 1.0 (daynight/world-glow-scale {:clock (calendar/tick-of 1 0)})))))
+    (is (= 1.0 (daynight/world-glow-scale {:clock (calendar/tick-of 1 0)} false))))
+  (testing "a light in the open does not show at noon, one under a roof does, and never more than at night"
+    (let [noon {:clock (calendar/tick-of 0 12)}]
+      (is (zero? (daynight/world-glow-scale noon false)))
+      (is (< 0.0 (daynight/world-glow-scale noon true) 1.0)))
+    (is (= 1.0 (daynight/world-glow-scale {:clock (calendar/tick-of 1 0)} true)))))
