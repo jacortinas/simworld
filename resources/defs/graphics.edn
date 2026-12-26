@@ -6,17 +6,17 @@
 ;; VARIETY. :grid [cols rows] cuts the image into equal cells and :pick says which
 ;; one to draw:
 ;;   :seed   by position, so neighbours differ and nothing flickers (trees, ground)
-;;   :links  by which of the 4 neighbours it joins (walls, rock); always a [4 4] grid
+;;   :links  by which of the 4 neighbours it joins (walls); always a [4 4] grid
 ;;   :stack  by stack size: one, a few, a pile (items)
 ;;   :time   by the clock, at :fps (fire)
 ;; :facings swaps the image per direction (doors).
-;; Colonists have no graphic: sim.art.person composes them from looks.edn.
+;; Colonists have no graphic: sim.art.person composes them from looks.edn. Nor has
+;; mountain rock: sim.render.rock shapes it from the map.
 {:grass    {:image "graphics/grass.png"     :grid [8 1] :pick :seed}
  :dirt     {:image "graphics/dirt.png"      :grid [8 1] :pick :seed}
  :gravel   {:image "graphics/gravel.png"    :grid [8 1] :pick :seed}
  :water    {:image "graphics/water.png"     :grid [8 1] :pick :seed}
- :stone    {:image "graphics/rock-face.png" :grid [4 4] :pick :links}
- ;; White masks, tinted when drawn: one terrain creeping over the next, fog over rock.
+ ;; White masks, tinted when drawn: one terrain creeping over the next.
  ;; Rows are the side (n s w e, or nw ne sw se), columns are variants.
  :ground/edge   {:image "graphics/ground-edge.png"   :grid [4 4] :pick :seed}
  :ground/corner {:image "graphics/ground-corner.png" :grid [4 4] :pick :seed}

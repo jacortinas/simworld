@@ -175,6 +175,20 @@
                       (when-not (or (= v (has a)) (= v (has b))) hit)))))
           corner-dirs)))
 
+(defn surface
+  "The terrain to paint as the GROUND of cell (x, y): its own, except that rock
+   (which is drawn on top, and does not fill its cell) stands on the open ground
+   beside it. nil out of bounds."
+  [grid x y]
+  (let [t (tile/tile-at grid x y) x (long x) y (long y)]
+    (if (and t (tile/opaque? t))
+      (or (some (fn [[dx dy]]
+                  (let [n (tile/tile-at grid (+ x (long dx)) (+ y (long dy)))]
+                    (when (and n (not (tile/opaque? n)) (:blend-priority (defs/terrain n))) n)))
+                [[0 1] [1 0] [-1 0] [0 -1] [1 1] [-1 1] [1 -1] [-1 -1]])
+          t)
+      t)))
+
 (defn- blend-priority
   "Edge-blend rank of a terrain, or nil when it never blends. nil in means nil
    out: an out-of-bounds neighbor must not blend, and defs/terrain would happily
@@ -192,8 +206,8 @@
    grid pass with no double-draw: each border is claimed by exactly one side (the
    lower-priority one) because the comparison is strictly greater. Equal
    priorities (the interior of any field) produce nothing, and a terrain with NO
-   :blend-priority neither paints nor receives, so stone faces and built walls
-   keep their hard silhouette.
+   :blend-priority neither paints nor receives, so a built wall keeps its hard
+   silhouette. Rock counts as the ground it stands on (`surface`).
 
    :cell rides along so the drawing side can jitter the fringe with the NEIGHBOR's
    coordinates: the band has to match the color of the cell it extends, otherwise
@@ -201,11 +215,11 @@
   [grid x y]
   (let [x    (long x)
         y    (long y)
-        mine (blend-priority (tile/tile-at grid x y))]
+        mine (blend-priority (surface grid x y))]
     (if (nil? mine)
       []
       (->> (incoming (fn [nx ny]
-                       (let [nt (tile/tile-at grid nx ny)
+                       (let [nt (surface grid nx ny)
                              np (blend-priority nt)]
                          (when (and np (> (long np) (long mine))) nt)))
                      x y)

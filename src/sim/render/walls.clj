@@ -32,13 +32,18 @@
       (:cells c)
       (:cells (reset! cache {:key k :cells (cells world)})))))
 
+(defn- solid-ground?
+  "Does terrain `t` stand up like a wall: mountain, or wall terrain?"
+  [t]
+  (or (tile/opaque? t) (joins? (:graphic (defs/terrain t)))))
+
 (defn ground-links
-  "The joined-cell index of the TERRAIN at (x, y): rock joins rock, and runs on past
+  "The joined-cell index of the TERRAIN at (x, y): solid joins solid, and runs on past
    the edge of the map. Reads only the grid, so it can be baked with it."
   [grid x y]
   (graphic/links (fn [nx ny]
                    (if-let [t (tile/tile-at grid nx ny)]
-                     (joins? (:graphic (defs/terrain t)))
+                     (solid-ground? t)
                      true))
                  x y))
 
@@ -49,5 +54,5 @@
     (graphic/links (fn [nx ny]
                      (or (contains? walls [nx ny])
                          (when-let [t (tile/tile-at grid nx ny)]
-                           (joins? (:graphic (defs/terrain t))))))
+                           (solid-ground? t))))
                    x y)))

@@ -18,6 +18,7 @@ own art: readable at a glance, one hand throughout, endless variety.
 | `src/sim/art/things.clj` | drawing functions for objects, ground and icons |
 | `src/sim/art/ink.clj` | shapes, colors and THE shading rule, `part!` |
 | `src/sim/art/forge.clj` | the image registry, the automatic review, the sheet |
+| `src/sim/render/rock.clj` | mountain rock, computed per pixel from the map (not in the sheet: judge it in a game frame) |
 | `resources/defs/graphics.edn` | which image a thing uses, and how its variant is picked |
 
 ## The loop

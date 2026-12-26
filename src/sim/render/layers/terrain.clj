@@ -2,7 +2,8 @@
   "Terrain layer: per tile, a base color quad (the terrain's :color, varied by
    sim.render.ground) then the detail sprite on top, resolved through the terrain
    def's :graphic: sparse marks that let the base show for open ground, a joined
-   face for rock and walls. Each cell picks its own variant by position.
+   face for walls. Rock is not here: this paints the ground it stands on, and
+   sim.render.layers.rock goes on top. Each cell picks its own variant by position.
 
    TWO PATHS, chosen by the caller's cull inputs:
 
@@ -56,7 +57,7 @@
     (doseq [y (range y0 (inc y1))
             x (range x0 (inc x1))
             :let [[px py] (anchor x y)]]
-      (sprites/draw-shaded! batch white px py ts (shades (tile/tile-at grid x y) x y)))
+      (sprites/draw-shaded! batch white px py ts (shades (ground/surface grid x y) x y)))
     ;; 2. ragged fringes, where a higher-priority terrain creeps over a lower one
     ;;    (sim.render.ground/blend-edges decides where)
     (doseq [y (range y0 (inc y1))
@@ -72,7 +73,7 @@
     ;; 3. detail sprites last, never smeared by a fringe
     (doseq [y (range y0 (inc y1))
             x (range x0 (inc x1))]
-      (let [t (tile/tile-at grid x y)]
+      (let [t (ground/surface grid x y)]
         ;; joins look one cell out and read the GRID only: a built wall does not
         ;; repaint the ground, so the ground must not depend on it
         (sprites/draw-graphic! batch (:graphic (defs/terrain t)) (anchor x y) ts

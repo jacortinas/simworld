@@ -31,6 +31,7 @@
   (:require
    [sim.render.ground         :as ground]
    [sim.render.layers.fog     :as fog]
+   [sim.render.layers.rock    :as rock]
    [sim.render.layers.terrain :as terrain])
   (:import
    (com.badlogic.gdx Gdx)
@@ -76,8 +77,9 @@
    bake will do (no comparable old grid, or more than max-patches changes).
 
    Each rect is the changed cell and everything within `reach`, clamped to the map.
-   That is exact, not a guess: fringes and rock joins look one cell out, and a rock
-   face looks two (is my neighbor fogged, which asks ITS neighbors). Nothing painted
+   That is exact, not a guess: rock looks one cell out for its shape and two for
+   its dark edge (is my neighbor fogged, which asks ITS neighbors), and so do fringes
+   (what ground does the rock beside me stand on). Nothing painted
    for a cell spills past its own border, so repainting a rect never disturbs the
    cells around it."
   [old new]
@@ -125,9 +127,10 @@
     (doseq [bounds (or rects [[0 0 (dec (long (:width grid))) (dec (long (:height grid)))]])]
       (.setColor batch Color/WHITE)
       (terrain/draw world batch tile-size pixel bounds true 1)
-      ;; clutter sits ON the ground but UNDER the fog: a decal that grew where a
-      ;; mountain now stands stays buried with everything else in that rock.
+      ;; clutter sits ON the ground but UNDER the rock, which leans a little into
+      ;; the open cells of an inner corner.
       (terrain/draw-clutter world batch tile-size bounds)
+      (rock/draw world batch tile-size bounds)
       (fog/draw world batch tile-size pixel bounds))
     (.end batch)
     (.end fbo)

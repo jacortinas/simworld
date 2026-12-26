@@ -25,6 +25,7 @@
    [sim.render.ground :as ground]
    [sim.render.light  :as light]
    [sim.render.interp :as interp]
+   [sim.render.rock   :as rock]
    [sim.render.zsort  :as zsort])
   (:import
    (java.awt Color BasicStroke RadialGradientPaint RenderingHints)
@@ -118,7 +119,8 @@
         depth (max 1 (long (* ts (double ground/fringe-depth))))]
     (dotimes [y height]
       (dotimes [x width]
-        (doseq [{:keys [dir cell terrain]} (ground/blend-edges grid x y)
+        (doseq [{:keys [dir cell terrain]} (when-not (tile/opaque? (tile/tile-at grid x y)) ; rock is a flat square here
+                                             (ground/blend-edges grid x y))
               :when (#{:n :s :w :e} dir)]
           (let [[nx ny] cell
                 rgb     (ground/jitter-color seed nx ny (tile/terrain-color terrain)
@@ -171,7 +173,7 @@
                        (+ py (long (* (double dy) ts)))
                        dot dot)))))))
 
-(def ^:private fog-color (Color. 8 8 12))   ; near-black opaque (matches the GL fog layer)
+(def ^:private fog-color (let [[r g b] rock/fog-rgb] (Color. (int r) (int g) (int b))))
 
 (defn- draw-fog
   "Rock fog of war: paint buried-rock interiors dark (sim.fog/fogged?). No culling
