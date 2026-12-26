@@ -304,6 +304,7 @@
 (schedule/register-system! :normal ::redeliberate   redeliberate-idle-system)
 (schedule/register-system! :normal ::refill         flora/refill-system)
 (schedule/register-system! :rare   ::grow           flora/grow-system)
+(schedule/register-system! :rare   ::frost          flora/frost-system)
 (schedule/register-system! :long   ::spoil          spoil-system)
 
 ;; ---------------------------------------------------------------------------

@@ -12,6 +12,7 @@
    [sim.tile    :as tile]
    [sim.zone    :as zone]
    [sim.entity  :as entity]
+   [sim.world   :as world]
    [sim.inspect :as inspect]))
 
 ;; Reload bundled defs before each test so a sibling ns swapping def sources can't
@@ -78,7 +79,7 @@
 (deftest stockpile-cell-shows-zone-line
   (testing "a zoned cell adds a Stockpile sub-line after the shelter line"
     (let [w (zone/add-stockpile (world-with [] []) [1 1] [1 2])]
-      (is (= ["Grass 87%" "  Outdoors" "  Stockpile zone"]
+      (is (= ["Grass 87%" "  Outdoors" "  Stockpile zone 1"]
              (inspect/describe-tile w [1 1])))
       (is (= ["Grass 87%" "  Outdoors"]
              (inspect/describe-tile w [3 3])) "unzoned cell shows none"))))
@@ -143,8 +144,10 @@
   (let [lines (fn [e] (drop 2 (inspect/describe-tile (assoc (world-with [] [(assoc e :id 1)]) :clock 60000) [2 2])))
         bush  #(entity/make-flora :berry-bush [2 2] %)]
     (is (= ["Berry bush" "  Growing 40%"] (lines (bush 0.4))))
-    (is (= ["Berry bush" "  Growing 80%" "  Ready to harvest" "  Marked: harvest"]
-           (lines (assoc (bush 0.8) :chop? true))))
+    (is (= ["Berry bush" "  Growing 80%" "  Marked: harvest"]
+           (lines (assoc (bush 0.8) :chop? true)))
+        "it can be picked by now, but would give less")
+    (is (= ["Berry bush" "  Mature" "  Ready to harvest"] (lines (bush 1.0))))
     (is (= ["Berries x12" "  Spoils in 3 days"]
            (lines (assoc (entity/make-item :berries [2 2] 12) :spoils-at 150000))))
     (is (= "  Spoils in 1 hour" (last (lines (assoc (entity/make-item :berries [2 2]) :spoils-at 61000)))))))
@@ -202,3 +205,16 @@
           line (nth (inspect/describe-tile w [0 0]) 2)]
       (is (= inspect/max-line-len (count line)))
       (is (clojure.string/ends-with? line "...")))))
+
+(deftest a-field-says-what-grows-there-and-what-stops-it
+  (let [w     (first (zone/paint (world/initial-world {:width 4 :height 4}) :growing [0 0] [1 1]
+                                 :props {:crop :rice-plant}))
+        lines (fn [w growth]
+                (set (inspect/describe-tile (entity/add-entity w (entity/make-flora :rice-plant [1 1] growth)) [1 1])))]
+    (is (some #{"  Growing zone 1: Rice plant"} (inspect/describe-tile w [0 0])))
+    (is (contains? (lines w 1.0) "  Ready to harvest"))
+    (is (not (contains? (lines w 0.8) "  Ready to harvest")))
+    (is (contains? (lines (roof/set-roof-in w 1 1 :thin) 0.5) "  Too dark to grow"))
+    (is (contains? (lines (assoc w :clock 20000 :active-incidents [{:def :cold-snap :since 0 :until 90000}]) 0.5)
+                   "  Too cold to grow"))
+    (is (not-any? #(re-find #"Too" %) (lines w 0.5)))))

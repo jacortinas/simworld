@@ -11,6 +11,7 @@
    [sim.ui-state :as ui]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
+   [sim.farming  :as farming]
    [sim.flora    :as flora]
    [sim.fog      :as fog]
    [sim.inspect  :as inspect]
@@ -75,18 +76,22 @@
 
 (defn left-click!
   "RimWorld left-click: cycle the selection through the selectable entities on
-   the clicked tile. Repeated clicks on one tile advance and wrap; a tile whose
-   current selection isn't present starts at its first entity; an empty tile
-   clears. Entities are sorted by :id (inspect/selectable-at) for a stable
+   the clicked tile, and last the zone it lies in. Repeated clicks on one tile advance and
+   wrap; a tile whose current selection isn't present starts at its first entity; an empty
+   tile clears. Entities are sorted by :id (inspect/selectable-at) for a stable
    cycle order."
   [tx ty]
-  (let [ids (mapv :id (inspect/selectable-at @world/world [tx ty]))
-        idx (.indexOf ^java.util.List ids (ui/selected)) ; -1 when absent / nil
-        nxt (cond
-              (empty? ids) nil
-              (neg? idx)   (first ids)                   ; new tile or nothing selected yet
-              :else        (nth ids (mod (inc idx) (count ids))))]
-    (ui/select! nxt))
+  (let [w    @world/world
+        zone (zone/zone-at w [tx ty])
+        all  (cond-> (mapv (fn [e] [:entity (:id e)]) (inspect/selectable-at w [tx ty]))
+               zone (conj [:zone (:id zone)]))
+        now  (if-let [z (ui/selected-zone)] [:zone z] [:entity (ui/selected)])
+        idx  (.indexOf ^java.util.List all now)          ; -1 when absent / nil
+        [kind id] (cond
+                    (empty? all) nil
+                    (neg? idx)   (first all)             ; new tile or nothing selected yet
+                    :else        (nth all (mod (inc idx) (count all))))]
+    (if (= :zone kind) (ui/select-zone! id) (ui/select! id)))
   nil)
 
 (defn right-click!
@@ -95,7 +100,7 @@
    clicked tile if it's in-bounds and passable (else nothing happens, and the
    pawn stays selected). Somebody in a mental break takes no orders. With neither,
    there is nobody to order, so it steps back toward the default view (ui/back-out!):
-   deselect the tree or item, then close the build menu. Context actions (haul item, harvest plant) arrive as we
+   deselect the tree, item or zone, then close the build menu. Context actions (haul item, harvest plant) arrive as we
    add job types and a float-menu; today, move is the universal default."
   [tx ty]
   (let [w    @world/world
@@ -111,20 +116,70 @@
       (ui/back-out!)))
   nil)
 
-(defn commit-stockpile!
-  "Commit a dragged rectangle (tile coords `start`..`current`) as a stockpile
-   zone. The world-side of placement mode — sim.input handles the drag, this
-   records the result. add-stockpile filters to in-bounds/passable/unzoned cells
-   and no-ops on an empty result."
-  [start current]
-  (swap! world/world zone/add-stockpile start current)
+(defn- deselect-gone-zone!
+  "Nothing is selected any more if that was a zone which is not there now."
+  []
+  (when-let [id (ui/selected-zone)]
+    (when-not (zone/zone @world/world id)
+      (ui/select! nil))))
+
+(defn- paint-zone!
+  "Zone the dragged rectangle (tile coords `start`..`current`) as `kind`, see zone/paint, and
+   select the zone it went to, so that its pane shows what can be set. It is added to the
+   selected zone if it touches that one, and starts a new zone if not, as in RimWorld; with
+   none selected, to one that it touches. One click on a zone of the kind selects that."
+  [kind start current props]
+  (let [paint    #(zone/paint % kind start current :into-id (ui/selected-zone) :props props)
+        [before] (swap-vals! world/world #(first (paint %)))
+        [_ id]   (paint before)
+        clicked  (when (= start current) (zone/zone-at before start))]
+    (when-let [id (or id (when (= kind (:kind clicked)) (:id clicked)))]
+      (ui/select-zone! id)))
   nil)
 
-(defn erase-stockpile!
-  "Erase a dragged rectangle (tile coords) from existing stockpile zones — the
-   shift-drag twin of commit-stockpile!. Zones left empty are dropped."
+(defn commit-stockpile!
+  "Make the dragged rectangle a stockpile, or part of one: see paint-zone!."
   [start current]
-  (swap! world/world zone/remove-cells start current)
+  (paint-zone! :stockpile start current nil))
+
+(defn commit-growing!
+  "Make the dragged rectangle a growing zone, or part of one: see paint-zone!. Nothing
+   happens before the colony knows how to grow anything."
+  [start current]
+  (when-let [crop (farming/first-crop @world/world)]
+    (paint-zone! :growing start current {:crop crop})))
+
+(defn erase-zone!
+  "Take the dragged rectangle out of the zones of `kind`: the shift-drag twin of painting.
+   Zones left empty are dropped."
+  [kind start current]
+  (swap! world/world zone/remove-cells kind start current)
+  (deselect-gone-zone!)
+  nil)
+
+(defn grow!
+  "Have growing zone `id` sown with `crop`, if the colony knows how. What else grows there
+   is cleared."
+  [id crop]
+  (swap! world/world
+         (fn [w]
+           (if (some #{crop} (farming/known-crops w))
+             (zone/change w id {:crop crop})
+             w)))
+  nil)
+
+(defn toggle-field!
+  "Switch `what` of growing zone `id` off, or on again: :sow?, sowing (what is ripe is
+   harvested all the same), or :cut?, cutting the other plants in it."
+  [id what]
+  (swap! world/world #(zone/change % id {what (not (get (zone/zone % id) what true))}))
+  nil)
+
+(defn delete-zone!
+  "Remove zone `id`, leaving all that lies or grows there."
+  [id]
+  (swap! world/world zone/remove-zone id)
+  (ui/select! nil)
   nil)
 
 (defn can-place?
@@ -136,6 +191,14 @@
    (and (nil? (research/locked-by world def-id))
         (can-build? world origin size))))
 
+(defn- add-blueprint
+  "World with `blueprint` in it. No zone goes on under something that will block the way."
+  [w blueprint]
+  (reduce (fn [w cell] (zone/remove-cells w cell cell))
+          (entity/add-entity w blueprint)
+          (when (:blocks-path? (defs/thing (:def blueprint)))
+            (filter #(zone/cell-zoned? w %) (entity/footprint blueprint)))))
+
 (defn build!
   "Designate one `def-id` at tile [tx ty], if can-place?: a BLUEPRINT that colonists
    bring material to and then build. Until it is built it neither blocks paths nor acts
@@ -144,8 +207,9 @@
   (swap! world/world
          (fn [w]
            (if (can-place? w def-id [tx ty])
-             (entity/add-entity w (entity/make-blueprint def-id [tx ty]))
+             (add-blueprint w (entity/make-blueprint def-id [tx ty]))
              w)))
+  (deselect-gone-zone!)
   nil)
 
 (defn build-wall!     "Designate a stone wall. See build!."  [tx ty] (build! :wall tx ty))
@@ -167,10 +231,11 @@
            (fn [wd]
              (reduce (fn [wd' cell]
                        (if (can-place? wd' def-id cell)
-                         (entity/add-entity wd' (entity/make-blueprint def-id cell))
+                         (add-blueprint wd' (entity/make-blueprint def-id cell))
                          wd'))
                      wd
                      cells)))
+    (deselect-gone-zone!)
     nil))
 
 (defn build-wall-line!

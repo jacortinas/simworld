@@ -7,4 +7,7 @@
  :wood   {:char \w :weight 0.7}
  :food   {:char \f :weight 0.3}
  :berries {:char \b :weight 0.03}
+ :rice    {:char \r :weight 0.03}
+ :potatoes {:char \p :weight 0.03}
+ :corn    {:char \n :weight 0.03}
  :corpse {:char \c :weight 2.0}}

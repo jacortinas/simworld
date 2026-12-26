@@ -114,17 +114,24 @@
         it    (:id (first (entity/items w)))
         w     (-> w
                   (entity/update-entity it assoc :pos nil :carried-by id)
-                  (entity/update-entity id assoc :carrying it
-                                        :mental-state {:id :sad-wander :age 0}))
-        spent (run-until w 200 (comp :spent-since mira))
-        down  (run-until w 30000 #(rest/asleep? (mira %)))]
-    (testing "a break keeps them from their bed, until they drop where they are"
+                  (entity/update-entity id assoc :carrying it))
+        ;; sent back and forth without end
+        order (fn [w]
+                (if (or (= :player (:source (:job (mira w)))) (rest/asleep? (mira w)))
+                  w
+                  (entity/update-entity w id assoc :job
+                                        (merge (job/go-to (if (= [8 8] (:pos (mira w))) [1 1] [8 8]))
+                                               job/forced-by-player))))
+        ws    (iterate (comp order simulation/tick) (order w))
+        until (fn [pred cap] (first (filter pred (take cap ws))))
+        spent (until (comp :spent-since mira) 200)
+        down  (until #(rest/asleep? (mira %)) 30000)]
+    (testing "orders keep them from their bed, until they drop where they are"
       (is (some? down))
       (is (> (- (:clock down) (:spent-since (mira spent))) 500) "but not at once")
       (is (nil? (rest/bed-of (mira down)))))
     (is (some? (:pos (entity/entity down it))) "what was in their hands is on the ground")
-    (is (nil? (:mental-state (mira (run down 200)))) "and the break is over")
-    (is (nil? (:spent-since (mira (run down 200)))))))
+    (is (nil? (:spent-since (mira (run down 300)))))))
 
 (deftest hunger-wakes-a-sleeper-who-can-do-something-about-it
   (let [w      (run (colony 0.32 evening [6 6]) 1500)

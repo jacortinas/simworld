@@ -28,7 +28,7 @@
  ;;   :work-to-chop     ticks of chop labor to fell a full-grown one; the younger, the
  ;;                     quicker (sim.job :chop)
  :tree     {:kind :tree :ticker-type :rare :graphic :tree :path-cost 21
-            :grow-days 30 :fertility-min 0.7 :fertility-sensitivity 0.5 :blocks-roof? true
+            :grow-days 30 :fertility-min 0.7 :fertility-sensitivity 0.5 :blocks-roof? true :blocks-sowing? true
             :wild {:share 0.098 :cluster-radius 8 :cluster-weight 35}
             :yield {:wood 46} :harvest-from 0.4 :work-to-chop 700}
  ;; A sunflower: the first flora whose ART is taller than its cell (:sunflower is
@@ -47,6 +47,29 @@
  ;; be built there, and what was ripe on it is not lost then. :delicate? is where the skill of
  ;; the picker comes in (:success of :plants in skills.edn). One can wade through it, stop in
  ;; it and leave things in it, hence :standable?.
+ ;; What makes a plant a CROP, to be sown in a growing zone (sim.farming):
+ ;;   :sow-work       ticks of work to sow one cell
+ ;;   :sow-min-skill  the Plants level it takes to sow it
+ ;;   :frost-kills    [lowest highest]: each plant dies below a temperature of its own
+ ;;                   somewhere between the two, in degrees Celsius
+ ;; A crop gives its :yield once and is gone. Like a building it is either :from-start? or
+ ;; unlocked by a research node. :blocks-sowing? is for what lets nothing be sown beside it.
+ :rice-plant   {:kind :tree :ticker-type :rare :graphic :rice-plant :path-cost 7 :standable? true
+                :grow-days 3 :fertility-min 0.7 :fertility-sensitivity 1.0
+                :sow-work 85 :frost-kills [-18 -10]
+                :yield {:rice 6} :harvest-from 0.65 :delicate? true :work-to-chop 100}
+ :potato-plant {:kind :tree :ticker-type :rare :graphic :potato-plant :path-cost 7 :standable? true
+                :grow-days 5.8 :fertility-min 0.7 :fertility-sensitivity 0.4
+                :sow-work 85 :frost-kills [-18 -10]
+                :yield {:potatoes 11} :harvest-from 0.65 :delicate? true :work-to-chop 100}
+ :corn-plant   {:kind :tree :ticker-type :rare :graphic :corn-plant :path-cost 7 :standable? true
+                :grow-days 11.3 :fertility-min 0.7 :fertility-sensitivity 1.0
+                :sow-work 85 :frost-kills [-18 -10]
+                :yield {:corn 22} :harvest-from 0.65 :delicate? true :work-to-chop 100}
+ :strawberry-plant {:kind :tree :ticker-type :rare :graphic :strawberry-plant :path-cost 7 :standable? true
+                :grow-days 4.6 :fertility-min 0.7 :fertility-sensitivity 1.0
+                :sow-work 85 :sow-min-skill 5 :frost-kills [-18 -10]
+                :yield {:berries 8} :harvest-from 0.65 :delicate? true :work-to-chop 100}
  :berry-bush {:kind :tree :ticker-type :rare :graphic :berry-bush :path-cost 15 :standable? true
               :grow-days 6 :fertility-min 0.5 :fertility-sensitivity 0.5
               :wild {:share 0.0049 :cluster-radius 5 :cluster-weight 250}
@@ -67,6 +90,17 @@
             :category :food :nutrition 0.9 :appeal -5 :stack-limit 10 :path-cost 7}
  :berries  {:kind :item :ticker-type :long :material :berries :graphic :berries :category :food
             :nutrition 0.05 :raw? true :keeps-days 14 :stack-limit 75 :path-cost 7}
+ ;; Crops as they come from the field. :after-eating is the memory it leaves: raw rice is no
+ ;; pleasure, so people go a long way round for anything better.
+ :rice     {:kind :item :ticker-type :long :material :rice :graphic :rice :category :food
+            :nutrition 0.05 :raw? true :appeal -82 :after-eating :ate-raw-food
+            :keeps-days 40 :stack-limit 75 :path-cost 7}
+ :potatoes {:kind :item :ticker-type :long :material :potatoes :graphic :potatoes :category :food
+            :nutrition 0.05 :raw? true :appeal -82 :after-eating :ate-raw-food
+            :keeps-days 30 :stack-limit 75 :path-cost 7}
+ :corn     {:kind :item :ticker-type :long :material :corn :graphic :corn :category :food
+            :nutrition 0.05 :raw? true :appeal -82 :after-eating :ate-raw-food
+            :keeps-days 60 :stack-limit 75 :path-cost 7}
  :stone    {:kind :item :ticker-type :long :material :stone :graphic :rock  :category :resources
             :stack-limit 75 :path-cost 7}
  ;; A corpse is an ITEM (haulable to a stockpile, RimWorld-style) minted by
@@ -112,7 +146,7 @@
  :campfire {:kind :building :ticker-type :long :material :wood :from-start? true
             :graphic :campfire :path-cost 21 :gather-spot? true
             :cost {:wood 20} :work-to-build 59 :refund 0
-            :light {:radius 6 :color [1.0 0.58 0.26] :intensity 0.55}}
+            :light {:radius 10 :color [1.0 0.58 0.26] :intensity 0.55}}
  :door     {:kind :building :ticker-type :long :material :wood :from-start? true
             :graphic :door :blocks-path? false :portal? true :holds-roof? true :open-ticks 19
             :cost {:wood 25} :work-to-build 175}

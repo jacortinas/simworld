@@ -31,16 +31,54 @@
     (let [w0 (-> (world/initial-world {:width 10 :height 10})
                  (update :grid tile/set-tile 1 0 :wall))
           w  (zone/add-stockpile w0 [0 0] [2 0])]
-      (is (= #{[0 0] [2 0]} (:cells (first (zone/zones w)))) "the wall cell is skipped"))))
+      (is (= [#{[0 0]} #{[2 0]}] (map :cells (zone/zones w))) "the wall cell is skipped"))))
 
-(deftest add-stockpile-skips-already-zoned-and-grows-ids
-  (let [w0 (world/initial-world {:width 10 :height 10})
-        w1 (zone/add-stockpile w0 [0 0] [1 0])            ; zone A: {[0 0] [1 0]}
-        w2 (zone/add-stockpile w1 [1 0] [2 0])            ; rect overlaps [1 0]
-        zs (zone/zones w2)]
-    (is (= 2 (count zs)) "two distinct zones")
-    (is (apply distinct? (map :id zs)) "distinct ids")
-    (is (= #{[2 0]} (:cells (second zs))) "the already-zoned [1 0] is skipped")))
+(deftest painting-extends-the-zone-it-touches
+  (let [w0    (world/initial-world {:width 12 :height 12})
+        cells (fn [w] (mapv :cells (zone/zones w)))
+        paint (fn [w kind a b & more] (first (apply zone/paint w kind a b more)))
+        one   (zone/add-stockpile w0 [0 0] [1 0])]
+    (testing "the only one of its kind under the rectangle"
+      (is (= [#{[0 0] [1 0] [2 0]}] (cells (zone/add-stockpile one [1 0] [2 0])))))
+    (testing "a rectangle apart from it is a zone of its own, with an id of its own"
+      (let [w (zone/add-stockpile one [5 5] [5 5])]
+        (is (= [#{[0 0] [1 0]} #{[5 5]}] (cells w)))
+        (is (= [1 2] (map :id (zone/zones w))))))
+    (testing "with two of them under it, neither grows, unless one is chosen"
+      (let [two (zone/add-stockpile one [3 0] [3 0])]
+        (is (= [#{[0 0] [1 0]} #{[3 0]} #{[2 0]}] (cells (zone/add-stockpile two [0 0] [3 0]))))
+        (is (= [#{[0 0] [1 0]} #{[2 0] [3 0]}]
+               (cells (paint two :stockpile [0 0] [3 0] :into-id 2))))))
+    (testing "another kind is left alone, and keeps its cells"
+      (let [w (paint one :growing [0 0] [3 0] :props {:crop :rice-plant})]
+        (is (= [#{[0 0] [1 0]} #{[2 0] [3 0]}] (cells w)))
+        (is (= [nil :rice-plant] (map :crop (zone/zones w))))
+        (is (= #{[0 0] [1 0]} (zone/stockpile-cells w)) "nothing is stored in a field")))
+    (testing "what does not hang together with it becomes another zone"
+      (let [w (update w0 :grid tile/set-tile 2 0 :stone)
+            w (zone/add-stockpile w [0 0] [0 0])]
+        (is (= [#{[0 0] [1 0]} #{[3 0] [4 0]}] (cells (zone/add-stockpile w [0 0] [4 0]))))))))
+
+(deftest every-zone-hangs-together
+  (let [w0    (reduce #(update %1 :grid tile/set-tile 2 %2 :rough-stone) (world/initial-world {:width 6 :height 3}) (range 3))
+        cells (fn [w] (map (juxt :id :crop (comp count :cells)) (zone/zones w)))
+        [w id] (zone/paint w0 :growing [0 0] [5 2] :props {:crop :rice-plant})]
+    (is (= [[1 :rice-plant 9] [2 :rice-plant 6]] (cells w)) "bare rock between two halves makes two zones")
+    (is (= 1 id) "the bigger one being the one to go on with")
+    (testing "one that is cut in two goes on as the bigger part"
+      (is (= [[2 :rice-plant 6] [1 :rice-plant 3] [3 :rice-plant 3]]
+             (sort-by (juxt (comp - last) first) (cells (zone/remove-cells w [4 0] [4 2])))))
+      (is (= [[1 :rice-plant 6] [2 :rice-plant 6]] (cells (zone/remove-cells w [5 0] [5 2]))) "not when only trimmed"))
+    (is (= (:zones w) (:zones (zone/remove-cells w [2 0] [2 2]))) "erasing where nothing is changes nothing")))
+
+(deftest a-zone-is-found-changed-and-removed-by-its-id
+  (let [[w id] (zone/paint (world/initial-world {:width 6 :height 6}) :growing [0 0] [1 1])]
+    (is (= id (:id (zone/zone-at w [1 1]))))
+    (is (nil? (zone/zone-at w [2 2])))
+    (is (= :corn-plant (:crop (zone/zone (zone/change w id {:crop :corn-plant}) id))))
+    (is (empty? (zone/zones (zone/remove-zone w id))))
+    (is (= [w nil] (zone/paint w :growing [0 0] [1 1])) "nothing left to paint")
+    (is (= [id] (map :id (zone/zones (zone/remove-cells w :stockpile [0 0] [5 5])))) "erasing goes by kind")))
 
 (deftest add-stockpile-empty-is-noop
   (testing "a rect with no zonable cells adds no zone"

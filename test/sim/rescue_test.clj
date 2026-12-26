@@ -214,6 +214,14 @@
     (is (not= :feed (feed 0.2)))
     (is (= :feed (feed 0.1)) "however well fed the helper is")))
 
+(deftest raw-food-is-no-treat-in-bed-either
+  (let [w     (in-bed (ward [{:health no-legs} {}] [10 8]) 0.05)
+        w     (-> (entity/remove-entity w (:id (first (entity/items w))))
+                  (entity/add-entity (entity/make-item :potatoes [15 12] 60)))
+        [w _] (until w #(seq (log/of-type % :job/eat)) 4000)]
+    (is (= [:ate-raw-food] (map :def (:thoughts (person w 0)))))
+    (is (empty? (:thoughts (person w 1))) "whoever brought it has not eaten any")))
+
 (deftest the-wounded-get-up-to-eat-only-when-nobody-comes
   (testing "alone, at the last moment, and then back to bed"
     (let [cut    [(assoc open-wound :severity 25.0 :tended? true :tend-quality 0.0)]

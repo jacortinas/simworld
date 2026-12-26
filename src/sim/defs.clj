@@ -90,6 +90,11 @@
 (s/def ::cluster-radius (s/and number? pos?))                          ; wild: "near one of its kind", in cells
 (s/def ::cluster-weight (s/and number? pos?))                          ; wild: how much likelier it is there
 (s/def ::wild           (s/keys :req-un [::share] :opt-un [::cluster-radius ::cluster-weight]))
+;; --- crops: sown by hand (sim.farming, sim.job :sow) ---
+(s/def ::sow-work       (s/and int? pos?))                             ; ticks of labor to sow one cell
+(s/def ::sow-min-skill  (s/int-in 0 21))                               ; the Plants level it takes
+(s/def ::frost-kills    (s/and (s/tuple number? number?) #(<= (double (first %)) (double (second %)))))
+(s/def ::blocks-sowing? boolean?)                                      ; nothing can be sown beside it
 (s/def ::blocks-roof?   boolean?)                                      ; must go before its cell can be roofed
 (s/def ::yield        (s/map-of keyword? (s/and int? pos?)))           ; harvest: material-keyword -> unit count dropped
 (s/def ::harvest-from (s/and number? #(<= 0.0 (double %) 1.0)))        ; harvest: :growth up to which it yields nothing
@@ -102,6 +107,7 @@
 (s/def ::nutrition    (s/and number? pos?))   ; food: share of a full stomach in one unit
 (s/def ::raw?         boolean?)               ; food: eaten only under the need's :raw-below
 (s/def ::appeal       int?)                   ; food: how many cells further somebody goes for it
+(s/def ::after-eating keyword?)               ; food: the memory it leaves, a thoughts.edn id
 (s/def ::keeps-days   (s/and number? pos?))   ; item: days until it has spoiled; absent = for ever
 (s/def ::work-to-deconstruct (s/and int? pos?))   ; building: to take it down; absent = :work-to-build
 (s/def ::refund       (s/and number? #(<= 0.0 (double %) 1.0)))   ; building: share of its :cost given back then
@@ -123,9 +129,10 @@
 (s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity]))
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
-                             :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::keeps-days ::stack-limit
+                             :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
                                       ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
-                                      ::holds-roof? ::blocks-roof?
+                                      ::holds-roof? ::blocks-roof? ::blocks-sowing?
+                                      ::sow-work ::sow-min-skill ::frost-kills
                                       ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::yield ::harvest-from ::regrows-from ::delicate? ::work-to-chop ::standable?]))
 
 ;; --- graphic defs: sprite selection as content (the render-side axis) ---
@@ -169,7 +176,7 @@
 (s/def ::speed       (s/tuple (s/and number? pos?) (s/and number? pos?)))        ; at level 0, and per level
 (s/def ::capacities  (s/map-of keyword? (s/and number? #(<= 0.0 (double %) 1.0))))  ; body capacity -> weight
 (s/def ::xp          (s/and number? pos?))
-(s/def ::by-level    (s/coll-of (s/and number? #(<= 0.0 (double %) 1.0)) :kind vector? :min-count 1))
+(s/def ::by-level    (s/coll-of (s/and number? #(<= 0.0 (double %) 1.5)) :kind vector? :min-count 1))
 (s/def ::success     (s/keys :req-un [::by-level ::capacities]))
 (s/def ::skill-entry (s/keys :req-un [::label] :opt-un [::governs ::speed ::capacities ::xp ::success]))
 
@@ -182,7 +189,8 @@
 ;; --- memory thoughts: stored, decaying mood memories (sim.mood) ---
 (s/def ::duration (s/and int? pos?))                                   ; thought lifetime in ticks
 (s/def ::stack-limit pos-int?)                                          ; how many of it add up (absent: 1)
-(s/def ::thought-entry (s/keys :req-un [::label ::mood-offset] :opt-un [::duration ::stack-limit]))
+(s/def ::stack-falloff (s/and number? #(<= 0.0 (double %) 1.0)))              ; what each weighs against the one before
+(s/def ::thought-entry (s/keys :req-un [::label ::mood-offset] :opt-un [::duration ::stack-limit ::stack-falloff]))
 
 ;; --- bodies + hediffs (sim.health) ---
 (s/def ::coverage    (s/and number? pos?))
@@ -272,10 +280,11 @@
 (s/def ::deed     keyword?)
 (s/def ::hint     string?)
 (s/def ::story    string?)
+(s/def ::how      string?)
 (s/def ::idea     (s/and (s/keys :req-un [::deed ::hint ::story])
                          #(pos-int? (:count %))))
 (s/def ::research-entry
-  (s/keys :req-un [::label ::tier ::points ::unlocks] :opt-un [::requires ::idea]))
+  (s/keys :req-un [::label ::tier ::points ::unlocks] :opt-un [::requires ::idea ::how]))
 
 ;; --- single tuning numbers that belong to no one thing ---
 (s/def ::value      number?)

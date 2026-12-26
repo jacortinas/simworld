@@ -109,7 +109,7 @@
     (is (nil? (research/locked-by w :wall)))
     (is (nil? (research/current w)))
     (is (= "Research done: Stonework" (letters/title l)))
-    (is (str/includes? (letters/body l) "Architect menu: Stone wall."))
+    (is (str/includes? (letters/body l) "New to the colony: Stone wall."))
     (is (not= :research (get-in (pawn w "Mira") [:job :type])) "and the bench is left")))
 
 (deftest switching-keeps-the-work-already-done

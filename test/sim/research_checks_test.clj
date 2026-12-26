@@ -44,7 +44,7 @@
     (only-problem (assoc-in sound [:nodes :c] {:tier 1 :unlocks []}) "unlocks nothing")
     (only-problem (assoc-in sound [:nodes :c] {:tier 1 :unlocks [:moat]}) ":moat"))
   (testing "a building is unlocked by a node or known from the start, and not both"
-    (only-problem (assoc-in sound [:things :barn] {:kind :building}) ":barn can never be built")
+    (only-problem (assoc-in sound [:things :barn] {:kind :building}) ":barn can never be had")
     (only-problem (assoc-in sound [:things :hut :from-start?] true) ":hut is known from the start"))
   (testing "prerequisites exist and do not loop"
     (only-problem (assoc-in sound [:nodes :a :requires] [:zzz]) "requires :zzz")
@@ -72,6 +72,11 @@
      (-> (world/initial-world {:width 8 :height 8})
          (update :grid tile/set-tile 4 4 :stone)
          (assoc :mine-cells #{[4 4]})
+         (entity/add-entity (entity/make-pawn "Mira" [2 4]))))
+   :bush-picked
+   (fn []
+     (-> (world/initial-world {:width 8 :height 8})
+         (entity/add-entity (assoc (entity/make-flora :berry-bush [4 4]) :chop? true))
          (entity/add-entity (entity/make-pawn "Mira" [2 4]))))
    :slept-on-ground
    (fn []

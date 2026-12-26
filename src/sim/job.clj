@@ -22,10 +22,10 @@
    [sim.calendar    :as calendar]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
+   [sim.farming     :as farming]
    [sim.flora       :as flora]
    [sim.health      :as health]
    [sim.log         :as log]
-   [sim.mood        :as mood]
    [sim.movement    :as movement]
    [sim.regions     :as regions]
    [sim.research    :as research]
@@ -239,8 +239,9 @@
 (defn chop
   "A job to FELL tree `tree-id`, or to PICK a bush, from the cell `stand` beside it. The work
    done banks on the JOB, as in RimWorld: somebody called away starts over. It stops when the
-   plant is no longer marked, unless the job is `:clears?`, for one in the way of a building:
-   that takes a bush away too. Reserves the plant, so one worker each."
+   plant is no longer marked, unless the job is `:unasked?`, for a ripe one in a field, or
+   `:clears?`, for one in the way of something: that takes a bush away too. Reserves the
+   plant, so one worker each."
   [tree-id stand]
   {:type       :chop
    :state      :pending
@@ -249,6 +250,21 @@
    :tree-id    tree-id
    :stand      stand
    :phase      :go-to-tree    ; :go-to-tree | :chop
+   :path       nil
+   :path-index 0})
+
+(defn sow
+  "A job to SOW `crop` on `cell`, from `stand` beside it or on it. The work done banks on the
+   JOB, so somebody called away starts over, as in RimWorld. Reserves the cell."
+  [crop cell stand]
+  {:type       :sow
+   :state      :pending
+   :priority   :normal
+   :source     :auto-assigned
+   :crop       crop
+   :cell       cell
+   :stand      stand
+   :phase      :go-to-cell    ; :go-to-cell | :sow
    :path       nil
    :path-index 0})
 
@@ -474,14 +490,15 @@
 
 (defn- harvest
   "What `pawn` gets from `plant` this tick, material -> units: all of its :yield when full
-   grown, down to half of it when only just ripe, and nothing before. Clumsy hands can
-   spoil all there is on a :delicate? one."
+   grown, down to half of it when only just ripe, and nothing before. Skilled hands get some
+   more, and clumsy ones can spoil all there is on a :delicate? one."
   [world pawn plant]
   (let [{:keys [yield delicate?]} (defs/thing (:def plant))
-        share (+ 0.5 (* 0.5 (flora/ripeness plant)))
+        skill (skill/success pawn :plants)
+        share (* (max 1.0 skill) (+ 0.5 (* 0.5 (flora/ripeness plant))))
         luck  (double (roll world pawn (:id plant)))]
     (if (or (not (flora/ripe? plant))
-            (and delicate? (<= (skill/success pawn :plants) (double (roll world pawn (:id plant) 1)))))
+            (and delicate? (<= skill (double (roll world pawn (:id plant) 1)))))
       {}
       (into {}
             (keep (fn [[material base]]
@@ -661,7 +678,9 @@
   [world pawn eater ticks]
   (let [pid  (:id pawn)
         food (entity/entity world (:carrying pawn))
-        done (inc (long (:ticks (:job pawn) 0)))]
+        done (inc (long (:ticks (:job pawn) 0)))
+        self? (= pid (:id eater))
+        after (:after-eating (defs/thing (:def food)))]
     (cond
       (nil? food)            (mark-state-delta pawn :failed)
       (< done (long ticks))  (td/delta [(td/assoc-in-op pid [:job :ticks] done)])
@@ -673,16 +692,17 @@
                                                   (* (nutrition food) (long (:count food 1))))))
                       (td/update-op pid {:carrying nil})
                       (td/remove-op (:id food))]
-               (= pid (:id eater))
-               (conj (td/assoc-in-op pid [:thoughts]
-                                     (mood/add-thought (:thoughts pawn) :ate-without-table))))
+               (or self? after)
+               (conj (td/think-op (:id eater) (cond-> []
+                                                self? (conj :ate-without-table)
+                                                after (conj after)))))
         :log [(cond-> {:type     :job/eat
                        :pawn     (:id eater)
                        :item     (:id food)
                        :material (:material food)
                        :count    (:count food 1)
                        :at       (:pos eater)}
-                (not= pid (:id eater)) (assoc :fed-by pid))]}
+                (not self?) (assoc :fed-by pid))]}
        (mark-state-delta pawn :complete)))))
 
 (defmethod advance-delta :eat
@@ -858,7 +878,7 @@
               before  (double (:work-done bp 0))
               done    (+ before speed)
               ;; the chance to finish, spread evenly over the work
-              safe    (Math/pow (skill/success pawn :construction) (/ speed (double work-to)))]
+              safe    (Math/pow (min 1.0 (skill/success pawn :construction)) (/ speed (double work-to)))]
           (td/cat-delta
            (work-xp-delta pawn :build)
            (cond
@@ -953,7 +973,7 @@
       ;; Tree gone (already felled), or the player cancelled the chop designation
       ;; (:chop? cleared): stop cleanly. A chopper carries nothing, so a plain fail
       ;; suffices (no drop-carried).
-      (or (nil? tree) (not (or (:chop? tree) (:clears? job))))
+      (or (nil? tree) (not (or (:chop? tree) (:unasked? job) (:clears? job))))
       (mark-state-delta pawn :failed)
 
       :else
@@ -982,16 +1002,64 @@
              (td/delta [(td/assoc-in-op pid [:job :chop-progress] done)])
              (let [units (harvest world pawn tree)]
                (td/cat-delta
-                {:ops (into [(if picked?
-                               (td/update-op tree-id {:growth regrows-from :chop? false})
-                               (td/remove-op tree-id))]
-                            (place-ops units (:pos pawn)))
+                {:ops (-> (if picked?
+                            [(td/update-op tree-id {:growth regrows-from :chop? false})
+                             (research/deed-op :bush-picked pid)]
+                            [(td/remove-op tree-id)])
+                          (into (place-ops units (:pos pawn))))
                  :log [{:type  (if picked? :job/picked :job/chopped)
                         :pawn  pid
                         :tree  tree-id
                         :at    (:pos tree)
                         :yield units}]}
                 (mark-state-delta pawn :complete))))))))))
+
+(def ^:private site-check-ticks
+  "How often a sower looks whether something is to be built there, which takes a look at
+   every building."
+  50)
+
+(defmethod advance-delta :sow
+  [world pawn]
+  (let [job  (:job pawn)
+        pid  (:id pawn)
+        {:keys [crop cell]} job]
+    (cond
+      (done? job) td/empty-delta
+
+      ;; Another crop is wanted by now, or none, or something has come up there, or somebody
+      ;; has planned a building.
+      (or (not (farming/wants? world crop cell))
+          (and (schedule/due? (long (:clock world)) (long site-check-ticks) (long pid))
+               (entity/building-at world cell)))
+      (mark-state-delta pawn :failed)
+
+      :else
+      (case (:phase job)
+        :go-to-cell
+        (let [[result d] (movement/walk-toward world pawn (:stand job))]
+          (case result
+            :arrived (td/cat-delta d (next-phase-delta pid :sow))
+            :failed  (td/cat-delta d (mark-state-delta pawn :failed))
+            :walking (td/cat-delta d (mark-in-progress-delta pawn))))
+
+        :sow
+        (let [done (+ (double (:sow-progress job 0)) (skill/work-speed pawn :grow))]
+          (td/cat-delta
+           (work-xp-delta pawn :grow)
+           (cond
+             (< done (double (:sow-work (defs/thing crop))))
+             (td/delta [(td/assoc-in-op pid [:job :sow-progress] done)])
+
+             ;; Since the last look.
+             (entity/building-at world cell)
+             (mark-state-delta pawn :failed)
+
+             :else
+             (td/cat-delta
+              {:ops [(td/add-op (entity/make-flora crop cell 0.0))]
+               :log [{:type :job/sowed :pawn pid :crop crop :at cell}]}
+              (mark-state-delta pawn :complete)))))))))
 
 (defmethod advance-delta :mine
   [world pawn]
@@ -1127,10 +1195,11 @@
 
       (>= clock (long due))
       [(td/assoc-in-op pid [:job :remember-at] (+ clock (long calendar/ticks-per-hour)))
-       (td/assoc-in-op pid [:thoughts]
-                       (cond-> (into [] (remove (comp sleep-thoughts :def)) (:thoughts pawn))
-                         (nil? bed)                        (mood/add-thought :slept-on-ground)
-                         (rest/outside? world (:pos pawn)) (mood/add-thought :slept-outside)))])))
+       (td/think-op pid
+                    (cond-> []
+                      (nil? bed)                        (conj :slept-on-ground)
+                      (rest/outside? world (:pos pawn)) (conj :slept-outside))
+                    sleep-thoughts)])))
 
 (defn- lie-delta
   "One rare tick of lying in `bed` (nil: on the ground), with `lain` from

@@ -54,6 +54,11 @@
       (let [w' (-> w (td/apply-op (td/tally-op id [:delivered :stone] 2))
                      (td/apply-op (td/tally-op id [:delivered :stone] 3)))]
         (is (= 5 (get-in (entity/entity w' id) [:delivered :stone])))))
+    (testing ":think adds to what is remembered by then, so nobody's memory gets lost"
+      (let [w' (-> w (td/apply-op (td/think-op id [:slept-on-ground]))
+                     (td/apply-op (td/think-op id [:ate-raw-food]))
+                     (td/apply-op (td/think-op id [:slept-outside] #{:slept-on-ground})))]
+        (is (= [:ate-raw-food :slept-outside] (map :def (:thoughts (entity/entity w' id)))))))
     (testing ":remove deletes the entity and clears its kind index"
       (let [w' (td/apply-op w (td/remove-op id))]
         (is (nil? (entity/entity w' id)))

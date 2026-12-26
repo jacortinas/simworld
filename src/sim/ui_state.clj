@@ -53,7 +53,17 @@
 (defn select!
   "Set the selection to `id` (or nil to clear)."
   [id]
-  (swap! ui-state assoc :selected id))
+  (swap! ui-state assoc :selected id :selected-zone nil))
+
+(defn selected-zone
+  "Id of the selected zone, or nil. Either an entity is selected or a zone, never both."
+  []
+  (:selected-zone @ui-state))
+
+(defn select-zone!
+  "Select zone `id`."
+  [id]
+  (swap! ui-state assoc :selected-zone id :selected nil))
 
 (defn hover
   "Tile [tx ty] currently under the cursor, or nil. May be off-map: callers
@@ -249,6 +259,7 @@
   (cond
     (not= :select (:mode state :select)) (assoc state :mode :select :drag nil)
     (some? (:selected state))            (assoc state :selected nil)
+    (some? (:selected-zone state))       (assoc state :selected-zone nil)
     (:build-menu-open state)             (assoc state :build-menu-open nil)
     (:architect-open? state)             (assoc state :architect-open? false)))
 

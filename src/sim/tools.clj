@@ -98,8 +98,16 @@
    {:drag?     true
     :on-commit (fn [start current erase?]
                  (if erase?
-                   (command/erase-stockpile! start current)
+                   (command/erase-zone! :stockpile start current)
                    (command/commit-stockpile! start current)))}
+
+   ;; The same for the fields (sim.farming). What grows there is chosen in the zone's pane.
+   :zone-growing
+   {:drag?     true
+    :on-commit (fn [start current erase?]
+                 (if erase?
+                   (command/erase-zone! :growing start current)
+                   (command/commit-growing! start current)))}
 
    ;; Roof area DRAGs a marquee to force a roof over passable cells (beyond the
    ;; auto-roof of enclosed rooms). SHIFT+drag clears it. A Build pawn roofs them.

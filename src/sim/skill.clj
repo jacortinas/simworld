@@ -96,12 +96,13 @@
 
 (defn success
   "The chance that `pawn` gets something done without spoiling it: a building finished, a
-   bush picked. Nobody without the skill (a bare template pawn) ever fails."
+   bush picked. Past 1, who works with plants gets that much more out of them. Nobody
+   without the skill (a bare template pawn) ever fails."
   ^double [pawn skill-id]
   (if-let [entry (get-in pawn [:skills skill-id])]
     (let [{:keys [by-level capacities]} (:success (defs/skill skill-id))]
-      (min 1.0 (* (double (get by-level (:level entry 0) (peek by-level)))
-                  (body-factor pawn capacities))))
+      (* (double (get by-level (:level entry 0) (peek by-level)))
+         (body-factor pawn capacities)))
     1.0))
 
 (defn- learn

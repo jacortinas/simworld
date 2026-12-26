@@ -3,16 +3,17 @@
 ;; on the pawn as {:def :age} (sim.mood), aged on the rare band, dropped at :duration.
 ;; :mood-offset is the nudge it adds while active (read by sim.mood); :duration is its
 ;; lifetime in TICKS (30000 a day; omit for a permanent thought). :stack-limit is how many
-;; of it one can carry at once, each worth 3/4 of the one before (omit: only one, and a
-;; repeat starts it afresh). Distinct from sim.mood's
+;; of it one can carry at once (omit: only one, and a repeat starts it afresh), each worth
+;; :stack-falloff of the one before (omit: 0.75). Distinct from sim.mood's
 ;; SITUATIONAL thoughts (Hungry/Starving), which are code detectors over current state
 ;; and carry no memory. Pure content: edit + (reload-defs!).
 ;; An ordinary meal and a plain bed cheer nobody up: they only spare a colonist the
 ;; thoughts below.
 {:ate-without-table {:label "Ate without a table" :mood-offset -0.03 :duration 30000}  ; a day
+ :ate-raw-food  {:label "Ate raw food"         :mood-offset -0.07 :duration 30000}
  :slept-on-ground {:label "Slept on the ground" :mood-offset -0.04 :duration 30000}
  :slept-outside {:label "Slept outside"        :mood-offset -0.04 :duration 30000}  ; bed or no bed
- :disturbed-sleep {:label "Disturbed sleep"    :mood-offset -0.01 :duration 30000 :stack-limit 3}
+ :disturbed-sleep {:label "Disturbed sleep"    :mood-offset -0.01 :duration 30000 :stack-limit 3 :stack-falloff 1.0}
  :catharsis     {:label "Catharsis"            :mood-offset 0.40 :duration 90000 :stack-limit 5}   ; 3 days of relief after a breakdown
  :had-idea      {:label "Had a bright idea"     :mood-offset 0.08 :duration 15000}  ; half a day of feeling clever
  :turned-away   {:label "Turned somebody away"  :mood-offset -0.03 :duration 180000 :stack-limit 5}   ; 6 days

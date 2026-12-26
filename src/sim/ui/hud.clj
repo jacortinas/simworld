@@ -87,7 +87,7 @@
     ;; visible (the only feedback besides the live drag preview). ASCII only.
     ;; Starts PAST the architect strip, which now occupies the above-bar band
     ;; on the left while the Architect tab is open (zoning is armed from it).
-    (when (= :zone-stockpile (ui/mode))
+    (when-let [zone ({:zone-stockpile "STOCKPILE" :zone-growing "GROWING ZONE"} (ui/mode))]
       (.setColor font panel/label)
-      (.draw font batch "STOCKPILE ZONING  -  drag to place, right-click or Esc to cancel"
+      (.draw font batch (str zone "  -  drag to place, Shift to erase, right-click or Esc to stop")
              (float (+ (build-menu/category-row-width) 12)) (float (+ bar-h 18))))))

@@ -65,7 +65,10 @@
     (is (near? 0.70 (mood/target w (builder :minor :build))))
     (is (near? 0.62 (mood/target w (builder :none :build))))
     (is (near? 0.62 (mood/target w (builder :major :go-to-site))) "walking there is not it")
-    (is (near? 0.62 (mood/target w (assoc (builder :major :build) :job nil))))))
+    (is (near? 0.62 (mood/target w (assoc (builder :major :build) :job nil))))
+    (testing "farming is one of the things to love"
+      (is (near? 0.76 (mood/target w (pawn :skills {:plants {:level 5 :passion :major :xp 0.0}}
+                                           :job    (assoc (job/sow :rice-plant [0 0] [0 1]) :phase :sow))))))))
 
 ;; --- memories -------------------------------------------------------------
 
@@ -74,6 +77,10 @@
     (is (= [{:def :had-idea :age 0}] once))
     (is (= once (mood/add-thought (assoc-in once [0 :age] 99) :had-idea)))
     (is (= 2 (count (mood/add-thought once :catharsis))) "another kind is another memory")))
+
+(deftest every-disturbance-counts-in-full
+  (let [woken (nth (iterate #(mood/add-thought % :disturbed-sleep) []) 3)]
+    (is (near? -0.03 (- (mood/target w (pawn :thoughts woken)) 0.62)))))
 
 (deftest griefs-add-up-each-a-little-less
   (let [die    (fn [thoughts n] (nth (iterate #(mood/add-thought % :colonist-died) thoughts) n))

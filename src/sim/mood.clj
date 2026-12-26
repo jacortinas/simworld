@@ -18,7 +18,8 @@
   (:require [sim.defs   :as defs]
             [sim.health :as health]
             [sim.rooms  :as rooms]
-            [sim.skill  :as skill]))
+            [sim.skill  :as skill]
+            [sim.weather :as weather]))
 
 (set! *warn-on-reflection* true)
 
@@ -32,29 +33,16 @@
   ^double [pawn k]
   (double (get-in pawn [:needs k] 1.0)))
 
-(def ^:const ^:private cold-sets-in
-  "Ticks a cold snap takes to reach its worst, and to ease off again at its end."
-  6000)
-
 (defn- chill
   "How cold `pawn` is, :chilly, :cold or :freezing: under the open sky in a cold snap,
-   by how far it has set in. nil otherwise. (The snap is read straight from the world's
-   :active-incidents, so mood stays decoupled from sim.storyteller.)
-
-   RimWorld goes by degrees below comfort: a snap takes 20 off, and the stages lie 10
-   apart. Without temperatures this takes the middle of the season a snap can come in."
+   by the degrees. nil otherwise. The stages lie 10 degrees apart, as in RimWorld."
   [world pawn]
-  (let [clock (long (:clock world 0))
-        snap  (some (fn [{:keys [def until] :as active}]
-                      (when (and (= :cold-snap def) (< clock (long until))) active))
-                    (:active-incidents world))
-        [x y] (:pos pawn)]
-    (when (and snap x (not (rooms/indoors? world x y)))
-      (let [set-in (min (- clock (long (:since snap 0))) (- (long (:until snap)) clock))
-            depth  (/ (double set-in) (double cold-sets-in))]
-        (cond (< depth 0.08) :chilly
-              (< depth 0.58) :cold
-              :else          :freezing)))))
+  (let [[x y] (:pos pawn)]
+    (when (and x (weather/cold-snap world) (not (rooms/indoors? world x y)))
+      (let [degrees (weather/degrees world)]
+        (cond (< 6.0 degrees)  :chilly
+              (< -4.0 degrees) :cold
+              :else            :freezing)))))
 
 (def ^:private skilled-work
   "Job type -> [the phase in which the hands are at work, the work type it is]. Walking to
@@ -63,6 +51,7 @@
    :build-roof  [:roof :build]
    :remove-roof [:unroof :build]
    :chop        [:chop :chop]
+   :sow         [:sow :grow]
    :mine        [:mine :mine]
    :tend        [:tend :doctor]
    :research    [:work :research]})
@@ -150,12 +139,11 @@
       (conj v {:def def-id :age 0})
       (assoc-in v [(apply max-key #(long (:age (v %))) same) :age] 0))))
 
-(def ^:const ^:private stack-falloff 0.75)
-
 (defn- stacked
-  "What `n` copies of a memory weigh against one: each counts for 3/4 of the one before."
-  ^double [n]
-  (/ (- 1.0 (Math/pow stack-falloff (double n))) (- 1.0 stack-falloff)))
+  "What `n` copies of a memory weigh against one, when each counts for `falloff` of the one
+   before."
+  ^double [^long n ^double falloff]
+  (reduce + 0.0 (take n (iterate #(* falloff (double %)) 1.0))))
 
 (defn memory-thoughts
   "The pawn's memories resolved against thoughts.edn, one {:def :label :offset} per kind:
@@ -168,7 +156,7 @@
               (let [n (long (copies id))]
                 {:def    id
                  :label  (cond-> (:label d) (< 1 n) (str " x" n))
-                 :offset (* (double (:mood-offset d 0.0)) (stacked n))})))
+                 :offset (* (double (:mood-offset d 0.0)) (stacked n (:stack-falloff d 0.75)))})))
           (distinct (map :def (:thoughts pawn))))))
 
 (defn- memory-offset

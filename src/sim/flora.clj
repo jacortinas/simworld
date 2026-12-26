@@ -18,12 +18,34 @@
    [sim.defs     :as defs]
    [sim.entity   :as entity]
    [sim.fog      :as fog]
+   [sim.letters  :as letters]
+   [sim.log      :as log]
    [sim.rng      :as rng]
    [sim.roof     :as roof]
    [sim.schedule :as schedule]
-   [sim.tile     :as tile]))
+   [sim.tile     :as tile]
+   [sim.weather  :as weather]))
 
 (set! *warn-on-reflection* true)
+
+;; ---------------------------------------------------------------------------
+;; Where it stands
+;; ---------------------------------------------------------------------------
+
+(defonce ^:private cells (atom nil))   ; [ids cell->id], for the last set of plants asked about
+
+(defn plant-at
+  "The plant on `cell`, or nil. Plants never move, so the map behind this only changes when
+   one comes up or goes; it is kept until then, however the plants have grown."
+  [world cell]
+  (let [ids        (get-in world [:kinds :tree])
+        [seen m]   @cells
+        by-cell    (if (and (some? ids) (identical? ids seen))
+                     m
+                     (let [m (into {} (map (juxt :pos :id)) (entity/trees world))]
+                       (reset! cells [ids m])
+                       m))]
+    (some->> (by-cell cell) (entity/entity world))))
 
 ;; ---------------------------------------------------------------------------
 ;; What grows wild
@@ -108,45 +130,95 @@
   (boolean (and (:yield (defs/thing (:def plant))) (pos? (ripeness plant)))))
 
 (defn stage
-  "What a plant that gets picked looks like: 0 young, 1 grown but bare, 2 ripe."
+  "What a bush or a crop looks like: 0 young, 1 bigger but bare, 2 ripe."
   ^long [plant]
   (cond (ripe? plant) 2
-        (< (double (:growth plant 1.0)) (double (:regrows-from (defs/thing (:def plant)) 0.0))) 0
+        (< (double (:growth plant 1.0)) (double (:regrows-from (defs/thing (:def plant)) 0.3))) 0
         :else 1))
 
-(defn order
-  "The order that harvests `plant`: :harvest for one that stands there afterwards and grows
-   again, :chop for one that is felled."
+(defn crop?
+  "Is `plant` of a kind that is sown?"
   [plant]
-  (if (:regrows-from (defs/thing (:def plant))) :harvest :chop))
+  (some? (:sow-work (defs/thing (:def plant)))))
+
+(defn order
+  "The order that is for `plant`: :harvest for a crop, or a bush, which stands there
+   afterwards and grows again; :chop for what is felled."
+  [plant]
+  (if (or (crop? plant) (:regrows-from (defs/thing (:def plant)))) :harvest :chop))
+
+(def ^:const ^:private wakes 0.25)   ; plants rest from a little after 19:00 until 06:00
+(def ^:const ^:private rests 0.8)
+
+(defn days-to-grow
+  "How many days a plant of def `id` takes from nothing to full grown in `terrain`, the
+   nights included."
+  ^double [id terrain]
+  (let [{:keys [grow-days fertility-sensitivity] :or {fertility-sensitivity 1.0}} (defs/thing id)
+        s (double fertility-sensitivity)]
+    (/ (double grow-days)
+       (+ (* s (tile/fertility terrain)) (- 1.0 s))
+       (- (double rests) (double wakes)))))
 
 (defn grown
-  "The plant's :growth after one more rare tick of growing in `terrain`."
-  ^double [plant terrain]
-  (let [{:keys [grow-days fertility-sensitivity] :or {fertility-sensitivity 1.0}} (defs/thing (:def plant))
-        s (double fertility-sensitivity)]
-    (min 1.0 (+ (double (:growth plant 1.0))
-                (/ (+ (* s (tile/fertility terrain)) (- 1.0 s))
-                   (* (double grow-days) rare-ticks-a-day))))))
+  "The plant's :growth after one more rare tick of growing in `terrain`, at `warmth` times
+   its full speed."
+  (^double [plant terrain] (grown plant terrain 1.0))
+  (^double [plant terrain warmth]
+   (min 1.0 (+ (double (:growth plant 1.0))
+               (/ (double warmth)
+                  (* (days-to-grow (:def plant) terrain)
+                     (- (double rests) (double wakes))
+                     rare-ticks-a-day))))))
 
-(defn- growing-hours?
-  "Plants rest from a little after 19:00 until 06:00."
-  [world]
-  (<= 0.25 (calendar/day-fraction world) 0.8))
+(defn held-up
+  "What keeps `plant` from growing, whatever the hour: :dark under a roof, :cold, or nil."
+  [world {[x y] :pos :as plant}]
+  (cond (mature? plant)                       nil
+        (roof/roofed? world x y)              :dark
+        (zero? (weather/growth-factor world)) :cold))
 
 (defn grow-system
-  "Rare-band system: the plants among the entities `due` grow, by day and under the open
-   sky."
+  "Rare-band system: the plants among the entities `due` grow, by day, under the open sky,
+   and as far as it is warm enough."
   [world due]
-  (if-not (growing-hours? world)
-    world
-    (reduce (fn [w {[x y] :pos :as plant}]
-              (if (or (not= :tree (:kind plant)) (mature? plant) (roof/roofed? w x y))
-                w
-                (entity/update-entity w (:id plant) assoc
-                                      :growth (grown plant (tile/tile-at (:grid w) x y)))))
-            world
-            due)))
+  (let [warmth (weather/growth-factor world)]
+    (if-not (and (pos? warmth) (<= (double wakes) (calendar/day-fraction world) (double rests)))
+      world
+      (reduce (fn [w {[x y] :pos :as plant}]
+                (if (or (not= :tree (:kind plant)) (mature? plant) (roof/roofed? w x y))
+                  w
+                  (entity/update-entity w (:id plant) assoc
+                                        :growth (grown plant (tile/tile-at (:grid w) x y) warmth))))
+              world
+              due))))
+
+(defn- dies-below
+  "The temperature that kills `plant`, or nil: each has its own within the def's
+   :frost-kills."
+  [plant]
+  (when-let [[lowest highest] (:frost-kills (defs/thing (:def plant)))]
+    (let [[roll _] (rng/next-double (rng/derive-seed (:id plant) 6200))]
+      (+ (double lowest) (* (double roll) (- (double highest) (double lowest)))))))
+
+(defn frost-system
+  "Rare-band system: the crops among the entities `due` that it has become too cold for die.
+   The first of them in a cold snap is told of in a letter."
+  [world due]
+  (if-let [snap (weather/cold-snap world)]
+    (let [degrees (weather/degrees world)
+          dead    (filterv #(some-> (dies-below %) double (> degrees)) due)]
+      (if (empty? dead)
+        world
+        (cond-> (reduce (fn [w {:keys [id def pos]}]
+                          (-> (entity/remove-entity w id)
+                              (log/append {:type :flora/frozen :plant id :def def :at pos})))
+                        world dead)
+          (not (:crops-told? snap))
+          (-> (update :active-incidents
+                      (fn [all] (mapv #(if (= snap %) (assoc % :crops-told? true) %) all)))
+              (letters/post {:def :crops-frozen})))))
+    world))
 
 ;; ---------------------------------------------------------------------------
 ;; Coming back

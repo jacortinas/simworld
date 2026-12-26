@@ -114,12 +114,12 @@
 ;; --- the reflex preempts eating ------------------------------------------
 
 (deftest break-reflex-preempts-eating
-  (testing "a breaking pawn wanders even when hungry food is in reach; an identical
+  (testing "a breaking pawn wanders even when hungry, with food in reach; an identical
             non-breaking pawn eats it -- the in-mental-break? reflex sits above eat"
     (let [wf  (entity/add-entity (world/initial-world {:seed 5}) (entity/make-item :food [6 5]))
           add (fn [extra]
                 (let [w (entity/add-entity wf (merge (entity/make-pawn "P" [5 5])
-                                                     {:needs {:food 0.05}} extra))]
+                                                     {:needs {:food 0.1}} extra))]
                   [w (dec (long (:next-entity-id w)))]))
           [we eid] (add {})
           [wb bid] (add {:mental-state {:id :sad-wander :age 0}})]
@@ -156,7 +156,7 @@
 
 ;; Between two strolls there is nothing for them to do, and that is not a chance to eat.
 (deftest a-wanderer-standing-about-does-not-eat-or-go-to-bed
-  (let [[w id] (with-pawn {:mental-state {:id :sad-wander :age 0} :needs {:food 0.05 :rest 0.05}})
+  (let [[w id] (with-pawn {:mental-state {:id :sad-wander :age 0} :needs {:food 0.24 :rest 0.29}})
         w      (-> w
                    (entity/add-entity (entity/make-built :bed [6 6]))
                    (entity/add-entity (entity/make-item :food [4 4] 5)))
@@ -166,6 +166,26 @@
     (is (< 1 (count (set (map :target jobs)))) "several strolls, with pauses")
     (is (= #{:go-to} (set (map :type jobs))))))
 
+(deftest close-to-dropping-even-a-wanderer-eats-and-sleeps
+  (let [does (fn [food rest]
+               (let [[w id] (with-pawn {:mental-state {:id :sad-wander :age 0} :needs {:food food :rest rest}})
+                     w      (entity/add-entity w (entity/make-item :food [4 4] 5))]
+                 (:type (think/deliberate w (entity/entity w id)))))]
+    (is (= :go-to (does 0.06 0.16)))
+    (is (= :eat (does 0.05 0.16)))
+    (is (= :sleep (does 0.06 0.15)))
+    (is (= :eat (does 0.05 0.15)) "food first")))
+
+(deftest a-wanderer-stays-where-their-feet-have-taken-them
+  (let [far  [(entity/make-built :campfire [35 35])]
+        goal (fn [extra]
+               (let [w (reduce entity/add-entity (world/initial-world {:width 40 :height 40 :seed 5})
+                               (conj far (merge (entity/make-pawn "P" [5 5]) extra)))
+                     [x y] (:target (think/deliberate w (first (entity/pawns w))))]
+                 (< (+ x y) 26)))]
+    (is (goal {:mental-state {:id :sad-wander :age 0}}))
+    (is (not (goal {})) "others stroll around the fire")))
+
 (deftest a-wanderer-who-drops-asleep-is-over-it
   (let [[w id]  (with-pawn {:mood 0.1 :mental-state {:id :sad-wander :age 0}
                             :needs {:food 1.0 :rest 0.0} :spent-since -22500})
@@ -173,7 +193,7 @@
         ;; less than the 20000 ticks after which a break may end by itself
         asleep  (some #(when (rest/asleep? (pawn %)) %) (take 15000 (iterate simulation/tick w)))
         p       (some-> asleep (->> (iterate simulation/tick)) (nth 130) pawn)]
-    (is (some? asleep) "they wander until they collapse")
+    (is (some? asleep) "worn out, they lie down in the end")
     (is (nil? (:mental-state p)))
     (is (rest/asleep? p) "and sleep on")
     (is (some #{:catharsis} (map :def (:thoughts p))))))

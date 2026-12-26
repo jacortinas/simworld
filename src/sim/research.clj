@@ -40,7 +40,8 @@
    that some code counts, and a test plays each one out to prove that it is.
      :needs  thing-defs the colony must already have for the deed to be possible"
   {:rock-mined {:needs #{}}      ; sim.job :mine, one per cell dug out
-   :slept-on-ground {:needs #{}}})   ; sim.job :sleep, waking up without a bed
+   :slept-on-ground {:needs #{}}    ; sim.job :sleep, waking up without a bed
+   :bush-picked {:needs #{}}})      ; sim.job :chop, one per bush
 
 ;; --- reading ---------------------------------------------------------------
 
@@ -89,8 +90,8 @@
     (when (and node (available? world node)) node)))
 
 (defn locked-by
-  "The unfinished node that has to be researched before `thing` can be built, or nil
-   when nothing stands in the way."
+  "The unfinished node that has to be researched before `thing` can be built or sown, or
+   nil when nothing stands in the way."
   [world thing]
   (let [openers (filter #(some #{thing} (:unlocks (defs/research %))) (nodes))]
     (when-not (some #(done? world %) openers)
@@ -192,7 +193,7 @@
 (defn finish
   "`node` is learned: its unlocks are open, and nothing is being researched if it was."
   [world node]
-  (let [{:keys [label unlocks]} (defs/research node)
+  (let [{:keys [label unlocks how]} (defs/research node)
         r (state world)]
     (-> world
         (assoc :research (cond-> (update r :done conj node)
@@ -200,7 +201,8 @@
         (letters/post {:def     :research-done
                        :subject label
                        :params  {:node  label
-                                 :opens (str/join ", " (map defs/thing-label unlocks))}})
+                                 :opens (str/join ", " (map defs/thing-label unlocks))
+                                 :how   (if how (str "\n\n" how) "")}})
         (log/append {:type :research/done :node node}))))
 
 (defn research-system
