@@ -17,9 +17,13 @@
    bit-identical). Trait :stat-offsets nudge around 1.0. Health capacities (Phase 2)
    MULTIPLY in: moving scales :move-speed, so a shot leg is a slow pawn with no extra
    wiring; a pristine pawn's capacity short-circuits to 1.0. What hurt hands and eyes do
-   to work depends on the work, so that is sim.skill/work-speed's."
+   to work depends on the work, so that is sim.skill/work-speed's.
+
+   `stat` is what somebody is capable of, `stat-now` what is left of it where they are: a
+   system slows people down or hurries them at the point :stat."
   (:require [sim.defs   :as defs]
-            [sim.health :as health]))
+            [sim.health :as health]
+            [sim.plug   :as plug]))
 
 (set! *warn-on-reflection* true)
 
@@ -58,3 +62,15 @@
           (if-let [tag (capacity-factor stat-key)]
             (health/capacity pawn tag)
             1.0))))
+
+(defn stat-now
+  "`stat`, times what every system makes of it at the place where `pawn` is. A nil `world`
+   is nowhere in particular."
+  ^double [world pawn stat-key]
+  (let [s (stat pawn stat-key)]
+    (if (nil? world)
+      s
+      (max (double (stat-floors stat-key 0.1))
+           (reduce (fn [^double s {:keys [stats factor]}]
+                     (if (contains? stats stat-key) (* s (double (factor world pawn))) s))
+                   s (plug/entries :stat))))))

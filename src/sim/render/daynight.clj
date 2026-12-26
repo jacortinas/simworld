@@ -1,6 +1,6 @@
 (ns sim.render.daynight
   "The day/night color curve: a pure day-fraction -> overlay color, plus the
-   darkness scalar the glow pass fades lights by.
+   darkness scalar that the butterflies and the headless pictures go by.
 
    BLEND CHOICE. This is an ALPHA-BLENDED overlay, not a true multiply. A
    multiply would need setBlendFunction(GL_DST_COLOR, GL_ZERO) and a matching
@@ -8,7 +8,7 @@
    toward the night color, which is what a STYLIZED night actually wants: it
    preserves silhouette contrast where multiply crushes darks to black. It is
    also the technique the fog, roof and zone layers already use, so blend juggling
-   stays confined to the one place that truly needs it (the additive glow pass).
+   stays confined to the one place that truly needs it (the light, sim.render.layers.lighting).
 
    NIGHT LEGIBILITY. The night alpha is biased LOW on purpose. A tint dark enough
    to feel physically like night makes pawns and items unreadable, which is a
@@ -84,13 +84,3 @@
   "Overlay color for `world` (sim time, so it freezes while paused)."
   [world]
   (tint-at (calendar/day-fraction world)))
-
-(def ^:const indoor-glow
-  "How strongly light shows by day on what is under a roof: it is dim there, but not night."
-  0.45)
-
-(defn world-glow-scale
-  "Glow strength for `world`, on what is `dim?`, under a roof, or in the open."
-  ^double [world dim?]
-  (max (glow-scale (calendar/day-fraction world))
-       (if dim? indoor-glow 0.0)))

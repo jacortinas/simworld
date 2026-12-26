@@ -352,9 +352,10 @@ where we differ and why.
   screen-y desc, id-asc tie-break) so pawns pass behind/in front of tall sprites;
   blob shadows + additive glows share a runtime radial texture; pure
   `sim.calendar` (30000 ticks/day) drives the `sim.render.daynight` tint
-  (alpha-overlay night, warm dawn/dusk, glows scaled by darkness); the buildable
+  (night, warm dawn/dusk); the buildable
   `:campfire` carries `:light {:radius :color :intensity}`, read at USE time from
-  the def (never stamped on the instance) and enumerated by `sim.render.light`.
+  the def (never stamped on the instance) and enumerated by `sim.light`. The tint, the roof
+  shade and the glow are ONE pass since: `sim.render.layers.lighting`.
 - **Visual fidelity arc, Phases C-D (the UI + ambient life).** Phase C:
   `sim.render.fonts` generates FreeType faces (12/15/20, HiDPI supersampled)
   and degrades to the default BitmapFont until a TTF lands in `fonts/ui.ttf`
@@ -377,8 +378,8 @@ where we differ and why.
   with bloom density); alpha fades with daynight darkness (they roost at night).
   Campfire smoke is POOL-FREE: puffs are a closed-form function of (origin,
   now-ms, seed) over emitters from `sim.render.light/lights`, the reservation
-  discipline applied to particles. Particles draw after the standing pass,
-  BELOW tint/glow, below designations. Playtests (A4/B6/C/D live checks) still
+  discipline applied to particles. Particles draw after the standing pass, are
+  lit like bodies, and lie below designations. Playtests (A4/B6/C/D live checks) still
   pending in one in-app session; known polish list lives in the arc memory.
 - **UI campaign Wave 1 (the reference-screenshot decomposition).** The modded-
   RimWorld reference shot is decomposed into 12 named components (spec:
@@ -509,7 +510,7 @@ where we differ and why.
   steps, the rules and the table of POINTS: `:state`, `:tick/normal|rare|long`, `:event`,
   `:incident`, `:think/state|reflex|idle|view`, `:work/type|giver|skilled`, `:command`,
   `:mood`, `:alert`, `:detail-tab`, `:main-tab`, `:architect`, `:tool`, `:image`, `:minimap`,
-  `:layer`. The core's own parts come in by the same door. Order is a NUMBER (the core's
+  `:layer`, `:light`, `:stat`, `:worldgen`. The core's own parts come in by the same door. Order is a NUMBER (the core's
   are 10, 20, 30...), never the order of loading; an id belongs to the file that added it.
   Where there is exactly one answer per kind of thing it is a multimethod instead:
   `job/advance-delta`, `reservation/reserved-targets`, `trigger/act`. If a system needs
@@ -524,6 +525,22 @@ where we differ and why.
   What neither could see is how the two MEET (a brawler was told a tale, a patient waited for a
   doctor who was brawling): `sim.together-test` asks that. To know whether somebody is free to
   do as they like ask `think/state-of`, never `:mental-state` or `downed?` alone.
+- **Light, the dark, caves, torches.** Three questions, one namespace each, all pure.
+  `sim.light`: how light a cell is for the RULES (RimWorld's numbers: dark under 0.3, a lamp at
+  most 0.5, straight lines of sight). `sim.gloom`: whether anybody KNOWS what is inside a
+  mountain (a cell 3 or more steps from daylight is `hidden?` until a light has fallen on it;
+  that is kept in `(:seen (:gloom world))`). `sim.fog`: what is shut up in rock altogether.
+  Every tool, click, label and dot asks `gloom/hidden?` or `out-of-sight?`, which cover the fog
+  too: ask only the fog, and a dragged plan shows a cave by the hole in it.
+  ANYTHING MAY SHINE: plug `{:id :lights (fn [world] [light ...])}` in at the point `:light`
+  (a building needs only `:light` in its def). It is then drawn, throws shadows, shows the dark
+  and counts for speed, without a word to any of them. `:carrier` makes it go with a pawn.
+  `sim.torches` (`torches.edn`): in the dark people walk and work a fifth slower and mind it after
+  a while (RimWorld). OURS: whoever has a hand free lights a torch, unasked and for nothing, and
+  works a tenth slower for it; who carries something walks in the dark. `:torch` is a lamp that
+  stands. `sim.caves` (`caves.edn`): tunnels in every mountain with room, roofed but for the
+  mouth, with mushrooms that glow until picked and a crate at the end of the longest.
+  A factor on speed is the point `:stat` (`stats/stat-now`); a pass of worldgen is `:worldgen`.
 - **Sides and minds.** `:faction` on a pawn is its side, absent for ours; `:mind` decides
   which states, reflexes and pastimes it has, absent for a colonist. Only a colonist works.
   `entity/pawns` is EVERYBODY (who is hurt, who stands in the way), `entity/colonists` is ours
@@ -1097,8 +1114,7 @@ old compiled loop body until `start!` respawns it.
   death from the blow thinks again ONCE, there (`think-again`), never per tick: a job
   cleared on every tick freezes anybody the bleeding reflex has no place for.
 - `src/sim/render/roof_shade.clj`: PURE: `shaded?`, `levels` (the shade, sampled every half
-  cell, rebuilt when `made-from` is another object), `overlay`. `layers/roof_shade.clj` is its
-  GL edge: one small texture stretched over the map, so the card does the softening.
+  cell, rebuilt when `made-from` is another object), `overlay`. Drawn by `layers/lighting.clj`.
 - `src/sim/render/layers/roof.clj`: the roof overlay (`shown?`);
   `src/sim/render/layers/roof_designation.clj`: roof-area (tan) / no-roof (red) tints.
 - `src/sim/ui/overlay_toggles.clj`: top-right overlay toggle-button row
@@ -1122,11 +1138,25 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/calendar.clj`: PURE sim-time calendar (30000 ticks/day, tick 0 is 06:00 of day
   1; `tick-of`, `day-fraction`, `hour`, `day`, `night?`); read by sleep, the tint, the HUD.
 - `src/sim/render/zsort.clj`: PURE y-sort core (`standing?`/`sort-key`/
-  `standing-entities`/`shadow-rect`); `layers/standing.clj` is its GL edge.
-- `src/sim/render/{daynight,light}.clj` + `layers/{daynight,glow,shadows}.clj`:
-  tint curve, light-emitter enumeration (`:light` on thing defs), and the
-  overlay/additive/shadow passes (glow draws AFTER the tint, scaled by darkness). Light stops
-  at whatever holds a roof up (`light/runs`), and under a roof it shows by day as well.
+  `standing-entities`), `size` (how large a plant is drawn) and `shadow-rect` (the blob under it,
+  its MIDDLE at the drawn foot; `:foot` in a graphic moves it); `layers/standing.clj` is its GL edge.
+- `src/sim/render/sight.clj`: PURE: how far a light gets in 1024 directions, as the bytes of one
+  row of a texture (wall, its thickness, body); a mountain ends where it is DRAWN to
+  (`rock/outline`), not at the side of a cell, or its shadow comes loose. `lighting.clj`: PURE: the dim map (shade + gloom),
+  the lights and bodies of a frame. `layers/lighting.clj`: the shaders and buffers. One square per
+  light asks its row for every pixel (soft shadows, sharp at the feet); the ground is dimmed and
+  lit by two full-screen quads, bodies while the batch draws them, so nobody lies in their own
+  shadow. `ensure!` before the batch, then `over-ground!`, `on-bodies!`, `plain!`. About 3 ms a
+  frame with 3 torches, 9 with 60; at most 128 lights. A light's row is made again only when it,
+  a wall or a body near it moved.
+- `src/sim/render/{daynight,light}.clj`: the color of the hour; which lights are in sight.
+  `layers/{shadows,torch}.clj`: the blob under a plant and the soft edge round furniture, goods and people, the torch
+  in a hand.
+- `src/sim/render/contact.clj`: PURE: ambient occlusion, the dark edge on the ground beside what
+  stands on it. Walls and doors: `cover` (one byte a cell), blurred per pixel in the ground shader
+  of `layers/lighting.clj`. Furniture, stacks and people: where they touch the ground
+  (`furniture-box`, `stack-box`, `person-box`), measured from the picture, so a new def needs
+  nothing. Rock paints its own (`rock.clj`). Outside of the map counts as a wall, and is one plain dark.
 - `src/sim/ui/panel.clj` + `src/sim/ui/layout.clj`: the UI vocabulary (theme,
   pure geometry, chrome, buttons, tooltips) and the column/corner-band layout
   registry; every widget draws through them, no bespoke colors elsewhere.

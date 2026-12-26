@@ -1,6 +1,6 @@
 (ns sim.render.daynight-test
   "The ambient tint curve: a pure day-fraction -> overlay color, plus the darkness
-   scalar the glow pass fades lights by. The wrap at midnight is the one place a
+   scalar that says how dark it is. The wrap at midnight is the one place a
    keyframe table usually breaks, so it gets its own test."
   (:require
    [clojure.test :refer [deftest is testing]]
@@ -54,10 +54,4 @@
   (testing "keyed to the sim clock, which is why the sky freezes while paused"
     (is (= (daynight/tint-at 0.0) (daynight/world-tint {:clock (calendar/tick-of 1 0)})))
     (is (= (daynight/tint-at 0.5)
-           (daynight/world-tint {:clock (calendar/tick-of 0 12)})))
-    (is (= 1.0 (daynight/world-glow-scale {:clock (calendar/tick-of 1 0)} false))))
-  (testing "a light in the open does not show at noon, one under a roof does, and never more than at night"
-    (let [noon {:clock (calendar/tick-of 0 12)}]
-      (is (zero? (daynight/world-glow-scale noon false)))
-      (is (< 0.0 (daynight/world-glow-scale noon true) 1.0)))
-    (is (= 1.0 (daynight/world-glow-scale {:clock (calendar/tick-of 1 0)} true)))))
+           (daynight/world-tint {:clock (calendar/tick-of 0 12)})))))

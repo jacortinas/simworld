@@ -13,7 +13,7 @@
 
 (set! *warn-on-reflection* true)
 
-(defn- interp-cell
+(defn interp-cell
   "The entity's logical cell as a (possibly fractional) [x y]: lerp :from -> :to
    by elapsed/cost when a :move is in flight, else the plain integer :pos."
   [entity]

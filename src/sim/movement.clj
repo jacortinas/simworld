@@ -37,7 +37,7 @@
    :move-speed, and barely more than half that speed with somebody in their arms."
   ^double [world pawn]
   (/ (double (:move-ticks pawn))
-     (cond-> (double (stats/stat pawn :move-speed))
+     (cond-> (double (stats/stat-now world pawn :move-speed))
        (= :pawn (:kind (entity/entity world (:carrying pawn)))) (* (double carrying-somebody)))))
 
 (def ^:const ^:private slowest-stroll

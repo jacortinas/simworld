@@ -24,12 +24,11 @@
    a whole 200x200 map), and the memo above.
 
    COMPOSITOR SLOT: immediately after the y-sorted standing pass and BEFORE the
-   designation overlays, the ambient tint and the glow. Two reasons. Particles are
-   airborne, so they must pass OVER pawns and walls, which puts them above the
-   sort. But they are still objects IN the world, so the sky has to dim them
-   exactly as it dims a pawn: drawn above the tint, a white butterfly would be the
-   brightest thing on a midnight map, and campfire smoke would sit as a grey
-   smudge over the fire's own glow instead of being lit warm by it. Player
+   designation overlays. Two reasons. Particles are airborne, so they must pass OVER
+   pawns and walls, which puts them above the sort. But they are still objects IN the
+   world, so the sky has to dim them and the fires have to light them exactly as they do
+   a pawn (sim.render.layers.lighting): a white butterfly would else be the brightest
+   thing on a midnight map, and campfire smoke a grey smudge over its own fire. Player
    affordances (chop marks, blueprints, selection, cursors) stay above everything,
    unchanged."
   (:require
@@ -153,16 +152,15 @@
                 (Color. (float r) (float g) (float b) (float alpha))))))))
 
 (defn- draw-smoke
-  "One rising column per lit emitter. Emitters come from sim.render.light/lights,
-   the SAME query the glow pass uses, so smoke and firelight can never drift apart:
-   anything that glows smokes, and a blueprint (an unbuilt fire) does neither."
+  "One rising column per light in sight that says :smoke?. They come from the same list as the
+   light itself, so a fire that is out does neither."
   [world ^SpriteBatch batch tile-size bounds now-ms]
   (let [ts     (double tile-size)
         h      (double (:height (:grid world)))
         base   (rng/derive-seed (ground/ground-seed world) layer-salt)
         ;; a puff is half a tile at scale 1; the pure core's scale grows it
         size   (* 0.5 ts)]
-    (doseq [l (light/lights world bounds)]
+    (doseq [l (filter :smoke? (light/lights world bounds))]
       (let [[cx cy] (:pos l)
             ;; the fire's cell centre, a little above the flame's base
             origin  [(+ (double cx) 0.5) (+ (- h (double cy) 1.0) 0.7)]

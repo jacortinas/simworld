@@ -63,12 +63,30 @@
 ;; The body.
 ;; ---------------------------------------------------------------------------
 
+(defn lying-rect
+  "[x y w h] of the body of whoever lies across the cell whose corner is [px py]."
+  [[px py] ts]
+  (let [[iw ih]       person/image-size
+        [bx by bw bh] person/body-box
+        [w h]         (map #(* (double ts) (double %)) person/draw-size)
+        unit          (/ (double w) (double iw))
+        mx            (+ (double px) (* 0.5 (double ts)))
+        my            (+ (double py) (* 0.5 (double ts)))
+        left          (* unit (double bx))
+        foot          (* unit (- (double ih) (double by) (double bh)))
+        bw            (* unit (double bw))
+        bh            (* unit (double bh))]
+    ;; a quarter turn to the left: up becomes left, right becomes up
+    [(- (+ mx (* 0.5 (double h))) foot bh)
+     (+ (- my (* 0.5 (double w))) left)
+     bh bw]))
+
 (defn rect
   "[x y w h] of `pawn`'s body as drawn right now, on a map `height` cells high."
   [world pawn ts height]
   (let [[iw ih]       person/image-size
         [bx by bw bh] person/body-box
-        [w h]         (map #(* (double ts) (double %)) person/draw-size)
+        [w _]         (map #(* (double ts) (double %)) person/draw-size)
         unit          (/ (double w) (double iw))
         ;; the body in the upright picture, from its bottom-left corner
         left          (* unit (double bx))
@@ -81,13 +99,7 @@
       :standing  (upright (standing-corner (cell) ts))
       :tucked-in (upright (tucked-in-corner
                            (bed-corner (entity/entity world (rest/bed-of pawn)) ts height) ts))
-      :lying     (let [[px py] (cell)
-                       mx      (+ (double px) (* 0.5 (double ts)))
-                       my      (+ (double py) (* 0.5 (double ts)))]
-                   ;; a quarter turn to the left: up becomes left, right becomes up
-                   [(- (+ mx (* 0.5 (double h))) foot bh)
-                    (+ (- my (* 0.5 (double w))) left)
-                    bh bw]))))
+      :lying     (lying-rect (cell) ts))))
 
 (defn- miss
   "How far the point lies outside the rect; 0 within."

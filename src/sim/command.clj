@@ -13,7 +13,7 @@
    [sim.entity   :as entity]
    [sim.farming  :as farming]
    [sim.flora    :as flora]
-   [sim.fog      :as fog]
+   [sim.gloom    :as gloom]
    [sim.inspect  :as inspect]
    [sim.job      :as job]
    [sim.letters  :as letters]
@@ -57,7 +57,7 @@
      (every? (fn [[x y]]
                (and (in-bounds? grid x y)
                     (tile/passable? (tile/tile-at grid x y))
-                    (not (fog/fogged? grid x y))
+                    (not (gloom/hidden? world [x y]))
                     (nil? (pawn-at world x y))
                     (nil? (building-at world x y))))
              (for [dy (range h) dx (range w)] [(+ ox (long dx)) (+ oy (long dy))])))))
@@ -343,6 +343,7 @@
     (reduce (fn [w b]
               (cond
                 (not (and (entity/sealed? b) (some cells (entity/footprint b)))) w
+                (gloom/out-of-sight? w b) w     ; or a drag across the mountain would find it
                 on?   (entity/update-entity w (:id b) assoc :open? true)
                 :else (entity/update-entity w (:id b) dissoc :open? :deconstruct?)))
             w
@@ -372,6 +373,7 @@
     (reduce (fn [w t]
               (cond
                 (not (and (cells (:pos t)) (= order (flora/order t)))) w
+                (gloom/out-of-sight? w t) w
                 (not on?)       (entity/update-entity w (:id t) dissoc :chop?)
                 (flora/ripe? t) (entity/update-entity w (:id t) assoc :chop? true)
                 :else           w))
@@ -407,14 +409,14 @@
 
 (defn mark-mine
   "Pure: add (`on?` true) / remove (false) :mine-cells for every cell of the rect spanned by
-   `start`..`current` that an order to mine can stand on (fog/diggable?); the others are
+   `start`..`current` that an order to mine can stand on (gloom/diggable?); the others are
    ignored. World -> world. The mark is plain world state, so it saves for free, and a
    mined-out cell is cleared by the :mine job. One that turns out not to be rock shows no
    more and is nobody's work."
   [w start current on?]
   (let [cells (zone/cells-in-rect start current)]
     (if on?
-      (update w :mine-cells (fnil into #{}) (filter (fn [[x y]] (fog/diggable? (:grid w) x y))) cells)
+      (update w :mine-cells (fnil into #{}) (filter (fn [[x y]] (gloom/diggable? w x y))) cells)
       (update w :mine-cells #(reduce disj (or % #{}) cells)))))
 
 (defn designate-mine!
@@ -441,7 +443,7 @@
               (cond
                 (not (and (tile/in-bounds? width height x y)
                           (tile/passable? (tile/tile-at grid x y))
-                          (not (fog/fogged? grid x y)))) w
+                          (not (gloom/hidden? w cell)))) w
                 on?   (update w set-key (fnil conj #{}) cell)
                 :else (update w set-key (fnil disj #{}) cell)))
             w

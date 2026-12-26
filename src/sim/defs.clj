@@ -42,6 +42,7 @@
 (s/def ::mine-floor keyword?)
 (s/def ::drop-chance (s/and number? #(< 0.0 (double %) 1.0)))   ; of a mined cell giving its :yield
 (s/def ::opaque?    boolean?)                   ; rock fog: vision-blocking interior (sim.fog)
+(s/def ::underground? boolean?)                 ; found only inside a mountain, so it is dark there (sim.gloom)
 (s/def ::known?     boolean?)                   ; rock fog: but no secret to the colony, nor what is behind it
 (s/def ::hides?     boolean?)                   ; rock fog: cannot be seen past, though it is no rock
 (s/def ::holds-roof? boolean?)                  ; terrain or building: a support for the roof (sim.roof-support)
@@ -55,7 +56,7 @@
 (s/def ::clutter        (s/keys :req-un [::density ::graphics]))
 (s/def ::terrain-entry  (s/keys :req-un [::passable?]
                                 :opt-un [::path-cost ::avoid-cost ::char ::color ::graphic ::mine-work ::yield ::drop-chance ::mine-floor ::opaque?
-                                         ::known? ::hides? ::holds-roof? ::fertility
+                                         ::known? ::hides? ::underground? ::holds-roof? ::fertility
                                          ::mottle? ::blend-priority ::clutter]))
 (s/def ::material-entry (s/keys :opt-un [::weight ::char]))
 (s/def ::seek-below-night ::seek-below)          ; rest: the threshold after dark
@@ -128,19 +129,22 @@
 (s/def ::sleep-quality (s/and number? pos?))                           ; a bed: how fast one rests in it
 (s/def ::heal-per-day  (s/and number? pos?))                           ; a bed: extra wound points healed a day lying in it
 
-;; --- light emission: content read at USE time by the render glow pass, and by
+;; --- light emission: content read at USE time by the drawing (sim.render.lighting), and by
 ;; Phase D's smoke emitter, never copied onto an instance (nothing about a lit
 ;; thing changes per instance, so it has no business on every entity map).
 (s/def ::radius    (s/and number? pos?))                          ; glow reach in CELLS
 (s/def ::intensity (s/and number? #(< 0.0 (double %) 2.0)))       ; additive strength at full darkness
-(s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity]))
+(s/def ::flame?    boolean?)                                      ; a fire: it flickers
+(s/def ::smoke?    boolean?)                                      ; and smokes
+(s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity ::flame? ::smoke?]))
+(s/def ::cave      (s/keys :req-un [::share ::group ::radius]))   ; a plant of caves (sim.caves)
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
                              :opt-un [::label ::architect ::from-start? ::found-only? ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
                                       ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
                                       ::holds-roof? ::blocks-roof? ::blocks-sowing?
                                       ::sow-work ::sow-min-skill ::frost-kills
-                                      ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::yield ::harvest-from ::regrows-from ::delicate? ::work-to-chop ::standable?]))
+                                      ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::cave ::yield ::harvest-from ::regrows-from ::delicate? ::work-to-chop ::standable?]))
 
 ;; --- graphic defs: sprite selection as content (the render-side axis) ---
 (s/def ::image       string?)
@@ -150,6 +154,7 @@
 ;; How one of those cells is chosen (sim.render.graphic/cell-index).
 (s/def ::pick        #{:seed :links :stack :stage :time :opened})
 (s/def ::steps       (s/tuple pos-int? pos-int?))        ; :stack: from how many on it is a few, and a pile
+(s/def ::foot ::share)                                   ; how far up its cell it touches the ground
 (s/def ::sprout-size ::share)                            ; a plant: how big a sprout is drawn, to a grown one
 (s/def ::fps         (s/and number? pos?))
 ;; Does this decal bear nectar? The ambient-life layer (sim.render.particles)
@@ -163,7 +168,7 @@
 
 (s/def ::graphic-entry
   (s/and (s/keys :req-un [::image]
-                 :opt-un [::draw-size ::draw-offset ::grid ::pick ::steps ::sprout-size ::fps ::facings ::nectar?
+                 :opt-un [::draw-size ::draw-offset ::grid ::pick ::steps ::foot ::sprout-size ::fps ::facings ::nectar?
                           ::whole? ::cover])
          #(= (contains? % :grid) (contains? % :pick))))   ; a grid needs a chooser, and only a grid does
 

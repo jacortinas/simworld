@@ -10,6 +10,8 @@
    [sim.finds]                           ; crates and caskets, and what is in them
    [sim.travelers]                       ; people from elsewhere, who pass by or stay a while
    [sim.social]                          ; talk, friends, rivals and brawls
+   [sim.torches]                         ; torches against the dark
+   [sim.caves]                           ; caves, and the mushrooms that shine in them
    ))
 
 (set! *warn-on-reflection* true)

@@ -63,6 +63,12 @@
 (deftest idle-people-do-not-hang-about-in-ruins
   (is (= [] @(:walls (think/context (ruin :old-house 1))))))
 
+(defn- of-places
+  "The triggers of `world` that belong to a place: systems have some of their own."
+  [world]
+  (let [scripts (set (mapcat #(map :script (:scripts (defs/place %))) (defs/ids :place)))]
+    (filterv (comp scripts :script) (:triggers world))))
+
 (deftest a-new-map-with-all-its-places
   (doseq [{:keys [seed w bare]} (pmap (fn [seed]
                                         {:seed seed
@@ -71,7 +77,7 @@
                                       [11 222 3333 44444])]
     (testing (str "seed " seed)
       (let [grid    (:grid w)
-            rects   (distinct (map :place (:triggers w)))
+            rects   (distinct (map :place (of-places w)))
             vault   (:place (first (filter #(= :vault-breached (:script %)) (:triggers w))))
             brought (:bring (first (filter :bring (:triggers w))))
             covered (into #{} (mapcat trigger/cells) rects)
@@ -93,7 +99,7 @@
           (is (apply distinct? (mapcat entity/footprint brought))))
         (testing "one thing to a cell, and none where nobody could see it"
           (is (apply distinct? (mapcat pos (entity/all-entities w))))
-          (is (not-any? hidden? (mapcat pos (entity/all-entities w)))))
+          (is (not-any? hidden? (mapcat pos (remove (comp :cave defs/thing :def) (entity/all-entities w))))))
         (is (empty? (roof-support/unsupported-roof-cells w)) "no roof falls on its own")))))
 
 (deftest the-same-seed-has-the-same-past
@@ -101,7 +107,7 @@
     (is (= (:triggers (gen)) (:triggers (gen))))))
 
 (deftest a-small-map-has-no-room-for-any-of-it
-  (is (= [] (:triggers (wg/generate (world/initial-world {:width 40 :height 30}) {:width 40 :height 30 :seed 3})))))
+  (is (= [] (of-places (wg/generate (world/initial-world {:width 40 :height 30}) {:width 40 :height 30 :seed 3})))))
 
 (deftest every-place-is-made-of-things-that-exist
   (doseq [id (defs/ids :place)

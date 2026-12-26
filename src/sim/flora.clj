@@ -150,15 +150,20 @@
 (def ^:const ^:private wakes 0.25)   ; plants rest from a little after 19:00 until 06:00
 (def ^:const ^:private rests 0.8)
 
+(defn- cave?
+  "Does `plant` grow in the dark, and nowhere else?"
+  [plant]
+  (some? (:cave (defs/thing (:def plant)))))
+
 (defn days-to-grow
   "How many days a plant of def `id` takes from nothing to full grown in `terrain`, the
-   nights included."
+   nights included. What grows in a cave knows no nights."
   ^double [id terrain]
-  (let [{:keys [grow-days fertility-sensitivity] :or {fertility-sensitivity 1.0}} (defs/thing id)
+  (let [{:keys [grow-days fertility-sensitivity cave] :or {fertility-sensitivity 1.0}} (defs/thing id)
         s (double fertility-sensitivity)]
     (/ (double grow-days)
        (+ (* s (tile/fertility terrain)) (- 1.0 s))
-       (- (double rests) (double wakes)))))
+       (if cave 1.0 (- (double rests) (double wakes))))))
 
 (defn grown
   "The plant's :growth after one more rare tick of growing in `terrain`, at `warmth` times
@@ -168,30 +173,35 @@
    (min 1.0 (+ (double (:growth plant 1.0))
                (/ (double warmth)
                   (* (days-to-grow (:def plant) terrain)
-                     (- (double rests) (double wakes))
+                     (if (cave? plant) 1.0 (- (double rests) (double wakes)))
                      rare-ticks-a-day))))))
 
 (defn held-up
-  "What keeps `plant` from growing, whatever the hour: :dark under a roof, :cold, or nil."
+  "What keeps `plant` from growing, whatever the hour: :dark under a roof, :cold, or nil. A
+   plant of caves wants the :roof, and no weather gets in there."
   [world {[x y] :pos :as plant}]
   (cond (mature? plant)                       nil
+        (cave? plant)                         (when-not (roof/roofed? world x y) :roof)
         (roof/roofed? world x y)              :dark
         (zero? (weather/growth-factor world)) :cold))
 
 (defn grow-system
   "Rare-band system: the plants among the entities `due` grow, by day, under the open sky,
-   and as far as it is warm enough."
+   and as far as it is warm enough; those of caves always, and only under a roof."
   [world due]
-  (let [warmth (weather/growth-factor world)]
-    (if-not (and (pos? warmth) (<= (double wakes) (calendar/day-fraction world) (double rests)))
-      world
-      (reduce (fn [w {[x y] :pos :as plant}]
-                (if (or (not= :tree (:kind plant)) (mature? plant) (roof/roofed? w x y))
-                  w
-                  (entity/update-entity w (:id plant) assoc
-                                        :growth (grown plant (tile/tile-at (:grid w) x y) warmth))))
-              world
-              due))))
+  (let [warmth (weather/growth-factor world)
+        day?   (<= (double wakes) (calendar/day-fraction world) (double rests))]
+    (reduce (fn [w {[x y] :pos :as plant}]
+              (if (or (not= :tree (:kind plant)) (mature? plant))
+                w
+                (let [roofed? (roof/roofed? w x y)
+                      cave?   (cave? plant)]
+                  (if (if cave? roofed? (and day? (pos? warmth) (not roofed?)))
+                    (entity/update-entity w (:id plant) assoc
+                                          :growth (grown plant (tile/tile-at (:grid w) x y) (if cave? 1.0 warmth)))
+                    w))))
+            world
+            due)))
 
 (defn- dies-below
   "The temperature that kills `plant`, or nil: each has its own within the def's

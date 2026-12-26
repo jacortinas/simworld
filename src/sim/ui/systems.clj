@@ -5,4 +5,5 @@
    [sim.plug]
    ;; one to a line, with nothing else on it: git then merges two new ones by itself
    [sim.render.layers.speech]
+   [sim.render.layers.torch]
    ))

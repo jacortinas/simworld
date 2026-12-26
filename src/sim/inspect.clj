@@ -13,8 +13,10 @@
    [sim.defs   :as defs]
    [sim.flora  :as flora]
    [sim.letters :as letters]
+   [sim.light  :as light]
    [sim.mood   :as mood]
    [sim.fog    :as fog]
+   [sim.gloom  :as gloom]
    [sim.roof   :as roof]
    [sim.rooms  :as rooms]
    [sim.render.body :as body]
@@ -38,18 +40,20 @@
   "What a click takes, in the order repeated clicks go through it: first the people whose
    drawn BODY is at `point`, or within `slack` tiles of it, the nearest first
    (sim.render.body/under); then what else is on tile [x y], by :id. A building is on every
-   cell of its footprint. Carried items (:pos nil) are on none.
+   cell of its footprint. Carried items (:pos nil) are on none. What nobody can see for the
+   dark is not to be had (sim.gloom).
    `point` is [x y] in tiles with fractions; without one it is the middle of the tile."
   ([world [x y :as tile]]
    (selectable-at world tile [(+ 0.5 (double x)) (+ 0.5 (double y))] 0.0))
   ([world tile point slack]
-   (concat (body/under world point slack)
+   (concat (remove #(gloom/out-of-sight? world %) (body/under world point slack))
            (->> (entity/all-entities world)
                 (filter (fn [e]
                           (case (:kind e)
                             :pawn     false
                             :building (entity/building-covers? e tile)
                             (and (selectable-kinds (:kind e)) (= tile (:pos e))))))
+                (remove #(gloom/out-of-sight? world %))
                 (sort-by :id)))))
 
 (defn asker-at
@@ -146,6 +150,7 @@
       (some? g)    (into (case (flora/held-up world ent)
                            :dark ["  Too dark to grow"]
                            :cold ["  Too cold to grow"]
+                           :roof ["  Grows only in the dark"]
                            nil))
       (and (= :harvest (flora/order ent)) (flora/mature? ent)) (conj "  Ready to harvest")
       (:chop? ent) (conj (str "  Marked: " (name (flora/order ent)))))))
@@ -203,7 +208,8 @@
 
 (defn describe-tile
   "Vector of concept-line strings for tile [x y]: the terrain line first (with
-   an Indoors/Outdoors shelter tag, and the roof if there is one), or that nobody has seen it yet, then the label line(s)
+   an Indoors/Outdoors shelter tag, the roof if there is one, and how light it is), or that
+   nobody has seen it yet, then the label line(s)
    per entity a click there would take (see selectable-at) -- a blueprint adds a progress
    sub-line -- and whoever is there and waits for an answer. nil if [x y] is off-map."
   ([world [x y :as tile]]
@@ -214,16 +220,19 @@
          roof (some-> (:roof-grid world) (roof/roof-at x y))]
      ;; guard: off-map -> nil; also keeps tile-at from handing terrain-line a nil
      (when (tile/in-bounds? width height x y)
-       (into (cond-> (if (fog/fogged? grid x y)
-                       ["Undiscovered"]
+       (into (cond-> (cond
+                       (fog/fogged? grid x y)        ["Undiscovered"]
+                       (gloom/hidden? world [x y])   ["Too dark to see"]
+                       :else
                        (cond-> [(truncate (terrain-line (tile/tile-at grid x y)))
                                 ;; the shelter signal: what weather/temperature will key on
                                 (if (rooms/indoors? world x y) "  Indoors" "  Outdoors")]
-                         roof (conj (if (= :thick roof) "  Overhead mountain" "  Roofed"))))
+                         roof (conj (if (= :thick roof) "  Overhead mountain" "  Roofed"))
+                         (tile/passable? (tile/tile-at grid x y)) (conj (str "  " (light/describe world tile)))))
                ;; player designations on the cell, sub-lines like a chop mark
                zone (conj (str "  " (zone/label zone)
                                (when-let [crop (:crop zone)] (str ": " (defs/thing-label crop)))))
-               (and (contains? (:mine-cells world) [x y]) (fog/diggable? grid x y)) (conj "  Marked: mine"))
+               (and (contains? (:mine-cells world) [x y]) (gloom/diggable? world x y)) (conj "  Marked: mine"))
              (concat (mapcat #(entity-lines world %) (selectable-at world tile point slack))
                      (when-let [letter (asker-at world point slack)]
                        [(truncate (:subject letter)) "  Waits for an answer"])))))))

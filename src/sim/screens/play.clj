@@ -4,14 +4,14 @@
 
    World order (Phase B's depth pass replaced the old flora -> items ->
    buildings -> pawns stack):
-     terrain+fog (FBO cache) -> zones -> mine/roof designation tints -> items
-     -> SHADOWS -> the y-SORTED bodies (pawns/flora/built structures)
-     -> chop overlay -> blueprints -> day/night tint -> light glows
-     -> selection box -> debug overlays -> roof -> build cursor.
+     terrain+fog (FBO cache) -> zones -> mine/roof designation tints -> shadows
+     of items -> items -> shadows of bodies -> night, shade and light on all of that (sim.render.layers.lighting)
+     -> the y-SORTED bodies (pawns/flora/built structures), each lit as it is drawn
+     -> chop overlay -> blueprints -> selection box -> debug overlays -> roof -> build cursor.
    Three rules hold that order together: flat ground things draw below the sort,
    DESIGNATIONS (chop marks, blueprints) draw above it so a body can never hide
-   them, and the ambient tint sits above the world but below every player
-   affordance, so night dims the world and never the UI.
+   them, and the light is done before the first player affordance, so night dims the
+   world and never the UI.
 
    UI order (Phase C's overhaul): the HUD bar, then the top-right column
    (overlay toggles, alert stack), the top-center colonist bar, the bottom-left
@@ -74,8 +74,7 @@
    [sim.render.layers.standing          :as standing-layer]
    [sim.render.layers.particles         :as particles-layer]
    [sim.render.layers.blueprints        :as blueprints-layer]
-   [sim.render.layers.daynight          :as daynight-layer]
-   [sim.render.layers.glow              :as glow-layer]
+   [sim.render.layers.lighting          :as lighting-layer]
    [sim.render.zsort                    :as zsort]
    [sim.render.layers.selection         :as selection-layer]
    [sim.render.layers.debug             :as debug-layer]
@@ -84,7 +83,6 @@
    [sim.render.layers.debug-rooms       :as debug-rooms-layer]
    [sim.render.layers.debug-hitboxes    :as debug-hitboxes-layer]
    [sim.render.layers.roof              :as roof-layer]
-   [sim.render.layers.roof-shade        :as roof-shade-layer]
    [sim.render.layers.build-cursor      :as build-cursor-layer])
   (:import
    (com.badlogic.gdx.graphics Color OrthographicCamera Texture)
@@ -122,13 +120,11 @@
         vw     (.viewportWidth world-cam)
         vh     (.viewportHeight world-cam)
         ;; Viewport geometry, computed ONCE per frame and shared: `bounds` is the
-        ;; clamped tile rect the item and standing passes cull against; `view-rect` is the
-        ;; unclamped world-pixel rect the full-screen tint quad covers.
+        ;; clamped tile rect the item and standing passes cull against.
         bounds (cull/visible-bounds cam vw vh tile-size (:width grid) height)
-        view-rect (cull/visible-world-rect cam vw vh)
-        ;; The frame's depth-sorted bodies, computed ONCE and consumed by both the
-        ;; shadow sub-pass and the body pass.
-        standing (zsort/standing-entities world bounds tile-size height)
+        ;; The frame's depth-sorted bodies, computed ONCE and consumed by the lighting, the
+        ;; shadow sub-pass and the body pass. Nobody sees what is in the dark.
+        standing (lighting-layer/in-sight world (zsort/standing-entities world bounds tile-size height))
         frame    {:batch batch :pixel pixel :world world :now-ms now-ms
                   :tile-size tile-size :bounds bounds
                   :font font :font-small (or font-small font) :font-title (or font-title font)}]
@@ -138,12 +134,13 @@
     ;; cull/LOD computation that used to live here. ensure! must run BEFORE the
     ;; world batch begins (the FBO render pass owns the GL target).
     (terrain-cache/ensure! world tile-size pixel)
-    (roof-shade-layer/ensure! world)
     (people/tidy!)                    ; frees textures, so also before any batch
     ;; --- Sync world cam from ui-state data, then draw world layers ---
     (.set (.position world-cam) (float (:x cam)) (float (:y cam)) (float 0.0))
     (set! (.zoom world-cam) (float (:zoom cam)))
     (.update world-cam)
+    ;; The light on the screen is added up in a buffer of its own, so before the batch too.
+    (lighting-layer/ensure! world standing world-cam tile-size bounds now-ms)
     (.setProjectionMatrix batch (.combined world-cam))
     (.begin batch)
     (.setColor batch Color/WHITE)
@@ -159,20 +156,26 @@
     (draw-plugged! :ground frame)
     ;; Ground items stay a FLAT layer below the bodies: an item lies on the floor
     ;; and has no silhouette to occlude with (see sim.render.zsort).
+    (shadows-layer/draw-under-goods world batch tile-size bounds)
     (items-layer/draw world batch tile-size bounds)
     ;; The depth-sorted bodies: pawns, flora and built structures in ONE pass,
     ;; far-to-near, so a tall plant occludes what stands behind it. The sort runs
     ;; once per frame and feeds two passes: shadows first (so a blob can never
     ;; land on a body already drawn), then the bodies themselves.
-    (shadows-layer/draw batch standing tile-size height)
+    (shadows-layer/draw world batch standing tile-size)
+    ;; Night, shade and firelight over all that lies flat; from here on the bodies are lit
+    ;; one by one, as they do not lie in their own shadow.
+    (lighting-layer/over-ground! batch)
+    (lighting-layer/on-bodies! batch)
     (standing-layer/draw world batch standing tile-size height now-ms)
     ;; Ambient life (render-only): butterflies over the flower decals
     ;; and smoke off the fires. ABOVE the bodies, because they are airborne and
-    ;; pass over pawns and walls; BELOW the designations, the tint and the glow,
-    ;; because they are still objects in the world and must dim with it (and a
-    ;; puff of smoke should be lit warm by its own fire, not smeared over it).
+    ;; pass over pawns and walls; and lit like them, because they are still objects in the
+    ;; world (a puff of smoke should be lit warm by its own fire).
     (particles-layer/draw world batch tile-size bounds now-ms)
     (draw-plugged! :air frame)
+    ;; Everything below is a sign for the player, and as easy to read by night as by day.
+    (lighting-layer/plain! batch)
     ;; Chop and deconstruct tint: a translucent marker on every tree and building that
     ;; is to come down. ABOVE the bodies, for the blueprint reason: a designation must
     ;; stay readable, and trees and walls draw over their own cells.
@@ -182,13 +185,6 @@
     ;; must stay legible under a pawn standing on it. Needs the 1px pixel for the
     ;; progress bar.
     (blueprints-layer/draw world batch tile-size pixel now-ms)
-    ;; The shade under the roofs, then the ambient day/night tint over the world, then the
-    ;; additive light glows that punch through both. They sit ABOVE the world's contents and BELOW every
-    ;; player affordance below, so night dims the world without ever dimming a
-    ;; selection box, a path overlay or the build cursor.
-    (roof-shade-layer/draw world batch tile-size)
-    (daynight-layer/draw world batch pixel view-rect)
-    (glow-layer/draw world batch tile-size bounds)
     (draw-plugged! :marks frame)
     ;; Selection box: world-space marker around the selected entity's tile (any
     ;; kind), reusing the 1px texture. Before the debug overlay so a debug path

@@ -32,6 +32,7 @@
    [sim.ui.hud        :as hud]
    [sim.world         :as world]
    [sim.render.fonts     :as fonts]
+   [sim.render.layers.lighting :as lighting-layer]
    [sim.render.people    :as people]
    [sim.render.sprites   :as sprites])
   (:import
@@ -152,6 +153,7 @@
         (clock/stop!)
         (sprites/dispose!)
         (people/dispose!)
+        (lighting-layer/dispose!)
         ;; sim.render.fonts owns all three fonts; disposing @font here too would
         ;; double-free the :body handle.
         (fonts/dispose!)

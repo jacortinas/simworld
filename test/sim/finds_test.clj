@@ -16,7 +16,7 @@
    [sim.render.body :as body]
    [sim.render.graphic :as graphic]
    [sim.render.layers.chop-overlay :as chop-overlay]
-   [sim.render.light :as light]
+   [sim.light :as light]
    [sim.render.zsort :as zsort]
    [sim.research    :as research]
    [sim.simulation  :as simulation]
@@ -214,10 +214,10 @@
 
 (deftest what-the-player-reads-about-it
   (let [w (camp crate (assoc (entity/make-built :gravestone [3 3]) :epitaph {:dead "Ida Holt" :line "Never once burned the stew."}))]
-    (is (= ["Old crate" "  Sealed"] (drop 2 (inspect/describe-tile w [10 10]))))
-    (is (= ["Old crate" "  Marked: open"] (drop 2 (inspect/describe-tile (marked w) [10 10]))))
-    (is (= ["Old crate"] (drop 2 (inspect/describe-tile (update w :entities update 2 dissoc :holds) [10 10]))))
-    (is (= "  Ida Holt" (nth (inspect/describe-tile w [3 3]) 3)))))
+    (is (= ["Old crate" "  Sealed"] (drop 3 (inspect/describe-tile w [10 10]))))
+    (is (= ["Old crate" "  Marked: open"] (drop 3 (inspect/describe-tile (marked w) [10 10]))))
+    (is (= ["Old crate"] (drop 3 (inspect/describe-tile (update w :entities update 2 dissoc :holds) [10 10]))))
+    (is (= "  Ida Holt" (nth (inspect/describe-tile w [3 3]) 4)))))
 
 (deftest what-was-here-before-cannot-be-built
   (doseq [id [:old-wall :old-crate :casket :gravestone]]

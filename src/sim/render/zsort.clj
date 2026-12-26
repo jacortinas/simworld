@@ -26,8 +26,10 @@
   (:require
    [sim.defs          :as defs]
    [sim.entity        :as entity]
+   [sim.health        :as health]
    [sim.letters       :as letters]
    [sim.render.cull   :as cull]
+   [sim.render.graphic :as graphic]
    [sim.render.interp :as interp]))
 
 (set! *warn-on-reflection* true)
@@ -128,27 +130,44 @@
    view of a puddle, not a circle."
   0.30)
 
-(def ^:const shadow-lift
-  "How far up the cell (in tile fractions) the shadow's BOTTOM sits. A shadow
-   centered on the cell's bottom edge looks detached; nudging it up plants the
-   body's feet in the middle of the blob."
-  0.06)
+(defn- foot
+  "How far up its cell, in tiles, `e` touches the ground. The MIDDLE of the shadow lies here,
+   or it hangs behind the trunk. Pictures leave a small margin under a trunk or a shoe; one of
+   several stalks, some further back, says where their middle is with :foot in its graphic.
+   Whoever lies down does so across the middle of the cell."
+  ^double [e graphic]
+  (double (if (and (= :pawn (:kind e)) (or (:carried-by e) (health/lying? e)))
+            0.2
+            (:foot graphic 0.05))))
+
+(defn size
+  "How large `e` is drawn, 1.0 being its whole picture: plants differ a little by their cell,
+   and a young one is small, from the graphic's :sprout-size up."
+  ^double [e]
+  (if (= :tree (:kind e))
+    (let [[x y]  (:pos e)
+          jitter (+ 0.86 (* 0.02 (rem (quot (graphic/cell-seed x y) 64) 8)))        ; 0.86 .. 1.00
+          growth (min 1.0 (double (:growth e 1.0)))
+          sprout (double (:sprout-size (defs/graphic (:graphic e)) 0.35))]
+      (* jitter (+ sprout (* (- 1.0 sprout) growth))))
+    1.0))
 
 (defn shadow-rect
-  "World-pixel [x y w h] of `e`'s blob shadow: centered horizontally on the drawn
-   sprite, sitting at the base cell's foot. Width scales with the graphic's
-   :draw-size width, so a 2-wide plant casts a 2-wide shadow while its HEIGHT
-   (which grows upward, away from the ground) never widens the blob. Follows a
-   glider, since the anchor comes from interp/draw-pos."
+  "World-pixel [x y w h] of `e`'s blob shadow, its middle where the drawn foot meets the
+   ground. It is as large as `e` is drawn, and scales with the graphic's :draw-size width, so a
+   2-wide plant casts a 2-wide shadow while its HEIGHT (which grows upward, away from the
+   ground) never widens the blob. Follows a glider, since the anchor comes from
+   interp/draw-pos."
   [e tile-size grid-height]
   (let [ts      (double tile-size)
         [px py] (interp/draw-pos e tile-size grid-height)
         gr      (defs/graphic (:graphic e))
         [sw _]  (:draw-size gr [1 1])
         [ox _]  (:draw-offset gr [0 0])
-        w       (* (double sw) ts shadow-width)
-        h       (* ts shadow-height)
+        k       (size e)
+        w       (* k (double sw) ts shadow-width)
+        h       (* k ts shadow-height)
         cx      (+ (double px) (* (double ox) ts) (/ (* (double sw) ts) 2.0))]
     [(- cx (/ w 2.0))
-     (+ (double py) (* ts shadow-lift))
+     (- (+ (double py) (* k ts (foot e gr))) (/ h 2.0))
      w h]))

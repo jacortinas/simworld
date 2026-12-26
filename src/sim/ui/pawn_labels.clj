@@ -21,6 +21,7 @@
    draw is the dumb GL edge."
   (:require
    [sim.entity        :as entity]
+   [sim.gloom         :as gloom]
    [sim.health        :as health]
    [sim.letters       :as letters]
    [sim.render.interp :as interp]
@@ -70,7 +71,8 @@
             vh (.getHeight Gdx/graphics)
             gh (:height (:grid world))]
         (doseq [p (concat (entity/pawns world) (letters/waiting world))
-                :when (and (:pos p) (not (:carried-by p)) (not (health/dead? p)))]
+                :when (and (:pos p) (not (:carried-by p)) (not (health/dead? p))
+                           (not (gloom/out-of-sight? world p)))]
           (let [[wx wy] (label-anchor p tile-size gh)
                 [sx sy] (world->screen cam vw vh wx wy)]
             ;; cull with a margin so a label straddling the edge still draws
