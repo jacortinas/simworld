@@ -1004,7 +1004,7 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/social.clj`: plugs relationships in: specs, gratitude, grief by opinion, founders,
   daily forgetting. `src/sim/social/opinion.clj`: PURE: `fit`, `remember`, `forget`, `reasons`,
   `opinion`, `standing`, `circle`, `thoughts`. `social/talk.clj`: `talk-system` (one round a
-  second, neighbours by 6-cell squares), `sees?`, `weight`, `talk`. `social/words.clj`: the
+  second, neighbours by 6-cell squares; who sees whom is `light/sees?`), `weight`, `talk`. `social/words.clj`: the
   sentence told of a talk, and the last 12 each colonist keeps. `social/brawl.clj`: `chance`,
   `start`, `foe`, the `:brawl` job, how it ends, the alert. `social/tab.clj`: PURE rows of the
   tab. `render/layers/speech.clj`: bubbles, dust and blows,

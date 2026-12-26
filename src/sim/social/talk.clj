@@ -17,11 +17,11 @@
    [sim.defs           :as defs]
    [sim.entity         :as entity]
    [sim.health         :as health]
+   [sim.light          :as light]
    [sim.log            :as log]
    [sim.plug           :as plug]
    [sim.rest           :as rest]
    [sim.rng            :as rng]
-   [sim.roof-support   :as roof-support]
    [sim.skill          :as skill]
    [sim.social.brawl   :as brawl]
    [sim.social.opinion :as opinion]
@@ -44,25 +44,6 @@
        (not (rest/asleep? pawn))
        (nil? (brawl/foe world (:id pawn)))))
 
-(defn sees?
-  "Is there nothing between the cells `from` and `to` that one cannot see through: rock, a
-   wall, or a door, open or not? (That is also what holds a roof up.)"
-  [world [x0 y0] [x1 y1]]
-  (let [x0 (long x0) y0 (long y0) x1 (long x1) y1 (long y1)
-        dx (Math/abs (- x1 x0))
-        dy (Math/abs (- y1 y0))
-        sx (if (< x0 x1) 1 -1)
-        sy (if (< y0 y1) 1 -1)]
-    (loop [x x0, y y0, off (- dx dy)]
-      (cond
-        (and (= x x1) (= y y1))                                                   true
-        (and (not (and (= x x0) (= y y0))) (roof-support/holds? world x y)) false
-        :else (let [e2  (* 2 off)
-                    x?  (> e2 (- dy))
-                    y?  (< e2 dx)]
-                (recur (if x? (+ x sx) x) (if y? (+ y sy) y)
-                       (cond-> off x? (- dy) y? (+ dx))))))))
-
 (defn- block [[x y]] [(quot (long x) (long earshot)) (quot (long y) (long earshot))])
 
 (defn- company
@@ -78,7 +59,7 @@
                 :when (and (not= id (:id other))
                            (<= (+ (* ox ox) (* oy oy)) (* (long earshot) (long earshot)))
                            (nil? (brawl/foe world (:id other)))
-                           (sees? world pos (:pos other)))]
+                           (light/sees? world pos (:pos other)))]
             (:id other)))))
 
 ;; ---------------------------------------------------------------------------
