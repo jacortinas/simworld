@@ -69,6 +69,12 @@
    :floor  (fn [_ a _] (some #(= :slept-on-ground (:def %)) (:thoughts a)))
    :death  (fn [w _ _] (lately-lost w))})
 
+(defn moment?
+  "Is `k` something people can talk about under :when? The spec of social.edn asks, so that a
+   mistyped key fails when the content loads, not in the middle of a tick."
+  [k]
+  (contains? moments k))
+
 (def ^:const ^:private of-the-moment
   "How often they talk about what is going on, when something is."
   0.4)

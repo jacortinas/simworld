@@ -1,9 +1,11 @@
 (ns sim.social.talk-test
   "Who talks to whom, how often, and what comes of it."
   (:require
+   [clojure.spec.alpha :as s]
    [clojure.string     :as str]
    [clojure.test       :refer [deftest is testing use-fixtures]]
    [sim.defs           :as defs]
+   [sim.social]
    [sim.entity         :as entity]
    [sim.simulation     :as simulation]
    [sim.social.brawl   :as brawl]
@@ -33,6 +35,11 @@
   "Would they ever? Half a day of rounds."
   [w]
   (boolean (some #(seq (:log (:social %))) (entity/colonists (rounds w 500)))))
+
+(deftest a-subject-of-the-moment-must-be-one-the-game-knows
+  (is (s/valid? :sim.social/when {:cold ["the cold"] :death ["{lost}"]}))
+  (is (not (s/valid? :sim.social/when {:rain ["the rain"]}))
+      "a mistyped key fails when the content loads, not when somebody first talks"))
 
 (deftest people-near-each-other-talk
   (let [w (rounds (camp (pawn "Ana" [5 5]) (pawn "Bo" [8 5])) 500)]

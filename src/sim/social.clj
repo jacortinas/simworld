@@ -46,7 +46,7 @@
 (s/def ::texts     (s/coll-of string? :kind vector? :min-count 1))
 (s/def ::lines     ::texts)
 (s/def ::about     ::texts)
-(s/def ::when      (s/map-of keyword? ::texts))
+(s/def ::when      (s/map-of words/moment? ::texts))   ; only what sim.social.words knows
 (s/def ::label     string?)
 (s/def ::talk      (s/keys :req-un [::label ::weight ::leaves ::picture ::lines ::about]
                            :opt-un [::by-fit ::tone ::xp ::fight ::when]))
