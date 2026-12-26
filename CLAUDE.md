@@ -906,7 +906,10 @@ old compiled loop body until `start!` respawns it.
   and who grieves for whom (listeners of `:pawn-died`)
 - `src/sim/schedule.clj`: tick-band scheduler: bucket math, the derived bucket
   index, `run`/`run*`, `reindex`
-- `src/sim/clock.clj`: the simulation clock (fixed-timestep tick driver), which
+- `src/sim/clock.clj`: the simulation clock. A tick that throws stops it and leaves the last
+  good world in `saves/crash-<tick>.npy` (`crash`; the player is told by
+  `src/sim/ui/crash_notice.clj`): `(sim.save/load! "crash-<tick>")` and one tick throws the
+  same again. Fixed-timestep tick driver, which
   runs slow under overload rather than banking owed ticks;
   `start!`/`stop!` (liveness, one stop flag PER thread), `pause!`/`resume!`/`toggle-pause!` (sim-time)
 - `src/sim/job.clj`: defmulti `advance`, haul phases, `assign` (+ `prime-path`:

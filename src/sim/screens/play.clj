@@ -43,6 +43,7 @@
    [sim.screens                         :as screens]
    [sim.ui-state                        :as ui]
    [sim.ui.hud                          :as hud]
+   [sim.ui.crash-notice                 :as crash-notice]
    [sim.ui.time-controls                :as time-controls]
    [sim.ui.overlay-toggles              :as overlay-toggles]
    [sim.ui.alert-stack                  :as alert-stack]
@@ -265,6 +266,8 @@
     ;; The Research tab, centered: it covers the map, so it draws over every widget
     ;; except a letter.
     (research-tab/draw batch font (or font-small font) pixel world)
+    ;; Why time has stopped, when a tick has crashed.
+    (crash-notice/draw batch font (or font-small font) pixel (clock/crash))
     ;; The letter dialog LAST: it is modal, so it must draw over every widget
     ;; (its click handler is likewise first in the click chain).
     (letter-dialog/draw batch font (or font-small font) pixel world tile-size)
@@ -287,6 +290,7 @@
     :on-ui-click        (fn [x y] (or ;; the letter dialog is MODAL: while a
                                       ;; letter is open it consumes everything
                                       (letter-dialog/click! x y tile-size)
+                                      (crash-notice/click! x y (clock/crash))
                                       (research-tab/click! x y)
                                       (some (fn [{:keys [click!]}] (when click! (click! x y)))
                                             (rseq (plug/entries :layer)))

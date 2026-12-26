@@ -72,13 +72,15 @@
           rects)))
 
 (defn- active-id
-  "Which button is highlighted right now: :pause when paused, else the speed
-   button whose :speed matches the live multiplier. Derived from `specs` (not a
+  "Which button is highlighted right now: none when the clock has
+   crashed, :pause when paused, else the speed button whose :speed matches the live multiplier. Derived from `specs` (not a
    hardcoded 1/2/3 case), so changing the speed values needs no edit here. Reads
    sim.clock (a draw-side helper, not pure geometry)."
   []
-  (if (clock/paused?*)
-    :pause
+  (cond
+    (clock/crash)    nil
+    (clock/paused?*) :pause
+    :else
     (let [s (double (clock/speed*))]
       (some (fn [{:keys [id speed]}] (when (and speed (= s (double speed))) id)) specs))))
 
@@ -91,8 +93,10 @@
         rects  (button-rects vw vh)
         active (active-id)]
     (doseq [{:keys [id label rect]} rects]
-      (let [lbl (if (= id :pause) (if (clock/paused?*) ">" "||") label)]
-        (panel/button! batch font pixel rect lbl (if (= id active) :active :idle))))
+      (let [lbl (if (= id :pause) (if (or (clock/crash) (clock/paused?*)) ">" "||") label)]
+        (panel/button! batch font pixel rect lbl (cond (clock/crash)  :disabled
+                                                      (= id active)  :active
+                                                      :else          :idle))))
     ;; Hand cursor over the cluster. Several play-screen widgets call this each
     ;; frame and the LAST one drawn wins, so the cursor is decided by draw order;
     ;; harmless while the widgets do not overlap (they occupy different corners).

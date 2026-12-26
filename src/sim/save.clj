@@ -25,7 +25,8 @@
 (defn- ensure-dir! []
   (.mkdirs (java.io.File. ^String *save-dir*)))
 
-(defn- path
+(defn path
+  "The file of a slot."
   ^String [slot]
   (str *save-dir* "/" slot ".npy"))
 

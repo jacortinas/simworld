@@ -6,6 +6,7 @@
    [clojure.test   :refer [deftest is testing]]
    [sim.clock      :as clock]
    [sim.letters    :as letters]
+   [sim.save       :as save]
    [sim.simulation :as simulation]
    [sim.world      :as world]))
 
@@ -90,6 +91,85 @@
           (clock/stop!)
           (clock/pause!)
           (reset! world/world saved))))))
+
+(defn- crash-at
+  "Run the clock on `w` until its tick throws, at the clock of `w` plus two, with the saves
+   going to `dir`. Returns what `f` gives while the crash is known."
+  [w dir f]
+  (let [saved @world/world
+        last  (+ 2 (:clock w))]
+    (clock/stop!)
+    (try
+      (reset! world/world w)
+      (binding [save/*save-dir* dir
+                *err*           (java.io.StringWriter.)]
+        (with-redefs [simulation/tick (fn [w] (if (= last (:clock w))
+                                                (throw (ex-info "boom" {:clock (:clock w)}))
+                                                (update w :clock inc)))]
+          (clock/start!)
+          (clock/resume!)
+          (loop [n 0] (when (and (clock/running?*) (< n 5000)) (Thread/sleep 1) (recur (inc n))))
+          (f (str *err*))))
+      (finally (clock/stop!) (clock/pause!) (reset! world/world saved)))))
+
+(defn- temp-dir []
+  (str (java.nio.file.Files/createTempDirectory "crash" (make-array java.nio.file.attribute.FileAttribute 0))))
+
+(deftest a-crash-leaves-a-save-that-crashes-again
+  (let [dir (temp-dir)
+        w   (assoc (world/initial-world {:width 10 :height 10}) :clock 40)]
+    (crash-at w dir
+      (fn [told]
+        (is (not (clock/running?*)))
+        (is (clock/paused?*) "and whoever starts it again finds it paused, as ever")
+        (is (= {:tick 42 :file (str dir "/crash-42.npy")} (dissoc (clock/crash) :error)))
+        (is (re-find #"boom" (:error (clock/crash))))
+        (is (re-find #"boom" told))
+        (let [loaded (save/load! "crash-42")]
+          (is (= (dissoc @world/world :schedule :kinds :item-cells)
+                 (dissoc loaded :schedule :kinds :item-cells)))
+          (is (thrown-with-msg? Exception #"boom" (simulation/tick loaded)) "the same again"))))
+    (testing "a new start forgets it"
+      (clock/start!)
+      (is (nil? (clock/crash)))
+      (clock/stop!))))
+
+(deftest a-clock-that-was-stopped-does-not-crash-the-next-game
+  (testing "its last tick outlives stop! and then throws, when another colony is there already"
+    (let [saved @world/world
+          dir   (temp-dir)
+          began (promise)
+          throw? (promise)
+          err   (java.io.StringWriter.)]
+      (clock/stop!)
+      (try
+        (binding [save/*save-dir* dir, *err* err]
+          (with-redefs [simulation/tick (fn [w] (if (realized? began)
+                                                  (update w :clock inc)
+                                                  (do (deliver began true) @throw? (throw (ex-info "late" {})))))]
+            (clock/start!)
+            (clock/resume!)
+            @began
+            (clock/stop!)
+            (clock/start!)
+            (deliver throw? true)
+            (loop [n 0] (when (and (not (re-find #"late" (str err))) (< n 3000)) (Thread/sleep 1) (recur (inc n))))
+            (Thread/sleep 50)
+            (is (re-find #"late" (str err)) "it is told")
+            (is (nil? (clock/crash)))
+            (is (clock/running?*))
+            (is (not (clock/paused?*)))
+            (is (empty? (.list (java.io.File. ^String dir))))))
+        (finally (clock/stop!) (clock/pause!) (reset! world/world saved))))))
+
+(deftest a-crash-that-cannot-be-saved-is-still-told
+  (let [file (str (java.io.File/createTempFile "not-a-folder" ""))]
+    (crash-at (world/initial-world {:width 10 :height 10}) file
+      (fn [told]
+        (is (re-find #"boom" told))
+        (is (re-find #"could not be saved" told))
+        (is (= 2 (:tick (clock/crash))))
+        (is (nil? (:file (clock/crash))))))))
 
 (deftest the-worlds-own-time-is-its-tick-count
   (is (= 0 (clock/world-ms {})))
