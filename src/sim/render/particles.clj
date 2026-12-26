@@ -3,12 +3,8 @@
    rising off a campfire. Render-only garnish. Nothing here is a sim entity: no
    ticks, no world writes, no saves, no determinism budget spent.
 
-   THE REAL-TIME RULE. Every motion fn takes wall-clock `now-ms` and nothing else
-   time-like. The sim clock is pausable, wall-clock is not, so particles keep
-   drifting while the game is paused, which is exactly the sim-time / real-time
-   split the engine already draws for sprite animation and camera tweens. No fn
-   here may read (:clock world); a paused butterfly frozen mid-air would read as a
-   bug, not as a pause.
+   TIME. Every motion fn takes `now-ms` and nothing else time-like. The layer passes the
+   world's own time (sim.clock/world-ms), so all of it stops while the game is paused.
 
    THE ANCHOR RULE (spec, 2026-07-25). Butterflies are TIED TO THE FLOWERS: they
    hover at, and flit between, the nectar decals sim.render.ground scatters. They
@@ -163,7 +159,7 @@
 ;; ---------------------------------------------------------------------------
 
 (defn hover-offset
-  "Idle bob for particle `i` of stream `seed` at wall-clock `now-ms`, as an
+  "Idle bob for particle `i` of stream `seed` at `now-ms`, as an
    [dx dy] tile-unit offset. Two sinusoids at incommensurate frequencies with
    per-particle phase, so no two butterflies bob in lockstep and a single one
    never traces a visible loop."
@@ -214,9 +210,8 @@
 (defn particle-pos
   "Drawn position of particle `p` at `now-ms`, in tile units: its hop position (or
    its resting flower once the hop is done) plus the idle bob. The hop uses
-   ABSOLUTE timestamps and clamps progress at 1.0, so a window that was
-   backgrounded for a minute resumes with every in-flight hop simply completed:
-   no dt accumulator, nothing to catch up."
+   ABSOLUTE timestamps and clamps progress at 1.0, so after a stretch when nothing was
+   drawn every hop in flight is simply complete: no dt accumulator, nothing to catch up."
   [p now-ms]
   (let [{:keys [seed i anchor from hop-start hop-dur]} p
         now  (long now-ms)
@@ -286,16 +281,18 @@
    (step pool now anchors seed) is a value function of its arguments.
 
    Three jobs, in order: RETIRE particles whose flower left the visible set (the
-   camera panned away, or the terrain changed under them); HOP anyone past their
-   :hop-at; and SPAWN into free slots up to what the flower count supports. The
-   result is slot-ordered, so the draw order is stable frame to frame."
+   camera panned away, or the terrain changed under them) and those from the future (an
+   earlier game was loaded: they would sit until its clock caught up with them); HOP
+   anyone past their :hop-at; and SPAWN into free slots up to what the flower count
+   supports. The result is slot-ordered, so the draw order is stable frame to frame."
   [pool now-ms anchors seed]
   (let [now    (long now-ms)
         av     (vec anchors)
         want   (target-count (count av))
         live   (set av)
         alive  (->> pool
-                    (filterv #(contains? live (:anchor %)))
+                    (filterv #(and (contains? live (:anchor %))
+                                   (<= (long (:hop-start %)) now)))
                     (sort-by :i)
                     (take want)                       ; the cap is an invariant,
                     vec)                              ; not merely a spawn limit
@@ -365,7 +362,7 @@
      (+ oy (* (double puff-rise) f))]))
 
 (defn smoke-puffs
-  "The live puffs above a fire at `origin` (tile units, y-up) at wall-clock
+  "The live puffs above a fire at `origin` (tile units, y-up) at
    `now-ms`, oldest first, as [{:pos [x y] :alpha :scale :variant} ...]. `:variant`
    is a 0..2 index into the layer's puff sprites, seeded per puff: a column of one
    repeated silhouette reads as a chain of dots rather than as smoke.

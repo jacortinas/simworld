@@ -13,6 +13,7 @@
   (:require
    [sim.art.person :as person]
    [sim.look       :as look]
+   [sim.render.body    :as body]
    [sim.render.graphic :as graphic]
    [sim.render.interp  :as interp])
   (:import
@@ -140,33 +141,29 @@
   "Blit `pawn` at its interpolated anchor, facing the way it is walking."
   [^SpriteBatch batch pawn tile-size height]
   (when-let [r (region (look-of pawn) (graphic/facing-for (:move pawn)))]
-    (let [ts      (double tile-size)
-          [px py] (interp/draw-pos pawn tile-size height)
-          [w h]   person/draw-size]
-      (.setColor batch Color/WHITE)
-      (.draw batch r (float (- (double px) (* 0.5 ts (- (double w) 1.0)))) (float (- (double py) (* 0.06 ts)))
-             (float (* ts (double w))) (float (* ts (double h)))))))
-
-(defn draw-tucked-in!
-  "Blit `pawn` asleep in a bed whose bottom-left corner is world-pixel [px py], placed
-   so that the head lies on the pillow of a two-tile bed."
-  [^SpriteBatch batch pawn [px py] tile-size]
-  (when-let [r (region (look-of pawn) :asleep)]
     (let [ts    (double tile-size)
+          [x y] (body/standing-corner (interp/draw-pos pawn tile-size height) ts)
           [w h] person/draw-size]
       (.setColor batch Color/WHITE)
-      (.draw batch r (float (- (double px) (* 0.5 ts (- (double w) 1.0)))) (float (+ (double py) (* 0.72 ts)))
-             (float (* ts (double w))) (float (* ts (double h)))))))
+      (.draw batch r (float x) (float y) (float (* ts (double w))) (float (* ts (double h)))))))
+
+(defn draw-tucked-in!
+  "Blit `pawn` asleep in a bed whose bottom-left corner is world-pixel `corner`."
+  [^SpriteBatch batch pawn corner tile-size]
+  (when-let [r (region (look-of pawn) :asleep)]
+    (let [ts    (double tile-size)
+          [x y] (body/tucked-in-corner corner ts)
+          [w h] person/draw-size]
+      (.setColor batch Color/WHITE)
+      (.draw batch r (float x) (float y) (float (* ts (double w))) (float (* ts (double h)))))))
 
 (defn draw-lying!
   "Blit `who` on their back across their cell, drawn at `facing` and tinted `tint`."
   [^SpriteBatch batch who facing ^Color tint tile-size height]
   (when-let [r (region (look-of who) facing)]
-    (let [ts      (double tile-size)
-          [px py] (interp/draw-pos who tile-size height)
-          [w h]   (map #(* ts (double %)) person/draw-size)
-          x       (- (+ (double px) (/ ts 2.0)) (/ (double w) 2.0))
-          y       (- (+ (double py) (/ ts 2.0)) (/ (double h) 2.0))]
+    (let [ts    (double tile-size)
+          [w h] (map #(* ts (double %)) person/draw-size)
+          [x y] (body/lying-corner (interp/draw-pos who tile-size height) ts)]
       (.setColor batch tint)
       (.draw batch r (float x) (float y) (float (/ (double w) 2.0)) (float (/ (double h) 2.0))
              (float w) (float h) (float 1.0) (float 1.0) (float 90.0))

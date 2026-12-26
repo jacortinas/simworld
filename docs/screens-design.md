@@ -84,7 +84,9 @@ not `-main`, not the user directly.
 MainMenu, a worldgen progress bar, menu hover/animation, camera tweens — all
 run on the **render/frame loop (real-time)** while the **clock is stopped**.
 This is the first place "render runs even when the sim doesn't" stops being
-theoretical, so keep any menu/animation timing off the clock.
+theoretical, so keep any menu/animation timing off the clock. Pictures IN the
+world (flames, smoke, butterflies) are the opposite case: they go by
+`sim.clock/world-ms` and stop on pause.
 
 ## YAGNI notes
 

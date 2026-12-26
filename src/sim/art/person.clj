@@ -22,6 +22,13 @@
   "Tiles covered by one composed image. A little larger than life: people are what the
    player looks for."
   [1.2 1.5])
+(def image-size
+  "[w h] in PIXELS of one composed image."
+  [(int (* width px-per-unit)) (int (* height px-per-unit))])
+(def body-box
+  "[x y w h] in PIXELS of the body in any upright image: the middle course between a bald
+   head and a big hat, a thin coat and a wide one. What a click has to hit."
+  [17 20 46 74])
 (def face-box
   "[x y w h] in PIXELS of the head and shoulders in a :south image: the portrait."
   [14 11 52 52])

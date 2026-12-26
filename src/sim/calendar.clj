@@ -13,8 +13,7 @@
    each deriving its own from the raw tick count.
 
    Because the clock only advances when the sim does, time of day FREEZES while
-   the game is paused. That is the deliberate sim-time / real-time split: sprite
-   animation rides the wall clock and keeps moving, the sky does not.")
+   the game is paused, together with everything else in the world (clock/world-ms).")
 
 (set! *warn-on-reflection* true)
 

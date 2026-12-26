@@ -3,7 +3,7 @@
    motion fns, the pool step, and the derived smoke column.
 
    Pure and headless: no GL, no window, no world. Motion is a function of a
-   wall-clock stamp, so every test pins the timestamp rather than sampling time,
+   time stamp, so every test pins the timestamp rather than sampling time,
    which is also the reason the plan skips snapshot parity for this phase: fixed
    timestamps pin the math harder than a dot in a PNG."
   (:require
@@ -199,6 +199,17 @@
                 later)
         "and nobody has drifted off into empty airspace")))
 
+(deftest step-starts-afresh-when-an-earlier-game-is-loaded
+  (let [late  (particles/step [] 9000000 patch seed)
+        early (particles/step late 2000 patch seed)]
+    (is (seq late))
+    (is (= (count late) (count early)) "as many as the flowers support, all the same")
+    (is (every? #(<= 2000 (long (:hop-at %)) 8000) early)
+        "and none that waits for the clock of the other game")))
+
+(deftest a-smoke-column-stands-over-a-fire-from-the-first-tick
+  (is (<= 3 (count (particles/smoke-puffs [10.0 10.0] 0 seed)) 5)))
+
 (deftest step-is-pure
   (let [pool (run-pool patch 3000)]
     (is (= (particles/step pool 3500 patch seed)
@@ -241,7 +252,7 @@
     (testing "oldest first, so the column reads bottom-to-top in draw order"
       (let [ys (map #(second (:pos %)) puffs)]
         (is (= ys (reverse (sort ys))))))
-    (testing "pure, and the column advances with the wall clock"
+    (testing "pure, and the column advances with time"
       (is (= puffs (particles/smoke-puffs origin 1000000 seed)))
       (is (not= puffs (particles/smoke-puffs origin 1000350 seed))))
     (testing "two fires do not puff in lockstep"

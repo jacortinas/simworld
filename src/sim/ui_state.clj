@@ -37,6 +37,7 @@
          :debug-pathgrid? false
          :debug-rooms?    false
          :debug-roof?     false
+         :debug-hitboxes? false
          :mode            :select   ; :select | :zone-stockpile | :build | :build-door | :deconstruct
          :drag            nil        ; in-progress placement rect {:start [tx ty] :current [tx ty]}
          :build-menu-open nil        ; expanded build-menu category id (nil = collapsed)
@@ -71,10 +72,25 @@
   []
   (:hover @ui-state))
 
+(defn hover-point
+  "Where in that tile the cursor is: [x y] in tiles, with fractions, or nil."
+  []
+  (:hover-point @ui-state))
+
 (defn set-hover!
-  "Store the hovered tile [tx ty] (or nil). Called from sim.input/mouseMoved."
-  [pos]
-  (swap! ui-state assoc :hover pos))
+  "Store the hovered tile [tx ty] (or nil) and the point in it, by default its middle.
+   Called from sim.input/mouseMoved."
+  ([pos] (set-hover! pos (when pos (mapv #(+ 0.5 (double %)) pos))))
+  ([pos point]
+   (swap! ui-state assoc :hover pos :hover-point point)))
+
+(def ^:const ^:private click-slack-px 4.0)
+
+(defn click-slack
+  "How far beside a drawn body a click still counts, in tiles of `tile-size` pixels: always
+   the same few pixels on screen, so that people can be hit from far away too."
+  ^double [tile-size]
+  (/ (* (double click-slack-px) (double (:zoom (camera)))) (double tile-size)))
 
 (defn debug?
   "Is the debug overlay currently shown? Falsey by default — and because the
@@ -128,6 +144,16 @@
   "Flip the roof overlay on/off. Returns the NEW boolean."
   []
   (:debug-roof? (swap! ui-state update :debug-roof? not)))
+
+(defn debug-hitboxes?
+  "Is the overlay of everything one can click on shown?"
+  []
+  (:debug-hitboxes? @ui-state))
+
+(defn toggle-debug-hitboxes?
+  "Flip the hitbox overlay on/off. Returns the NEW boolean."
+  []
+  (:debug-hitboxes? (swap! ui-state update :debug-hitboxes? not)))
 
 ;; ---------------------------------------------------------------------------
 ;; Interaction mode + in-progress placement drag. Both VIEW state — the mode is

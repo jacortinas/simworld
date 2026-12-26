@@ -8,7 +8,8 @@
    see sim.render.gdx.
 
    RimWorld mapping:
-     left-click   → UI hit-test first; if nothing caught it, select a pawn
+     left-click   → UI hit-test first; if nothing caught it, select who or what is
+                    under the mouse (people by their drawn body)
                     (in zoning mode: left-DRAG paints a stockpile rectangle;
                      SHIFT+left-DRAG erases cells from existing stockpiles)
      right-click  → disarm the active tool; else order the selected pawn; else
@@ -56,19 +57,25 @@
   (or (.isKeyPressed Gdx/input (int Input$Keys/SHIFT_LEFT))
       (.isKeyPressed Gdx/input (int Input$Keys/SHIFT_RIGHT))))
 
-(defn- screen->tile
-  "Unproject a screen click through the world camera to a tile [tx ty].
+(defn- screen->point
+  "Unproject a screen click through the world camera to a point [x y] in tiles, y down.
    This is the inverse of rendering: the same camera matrix that placed the
-   tile on screen, run backwards, tells us which tile the pixel belongs to —
-   so it stays correct under any pan/zoom. The (height-1-row) term undoes
-   the Y-flip the layers apply when drawing."
+   tile on screen, run backwards, tells us which spot the pixel shows, so it stays
+   correct under any pan/zoom. The (height - y) term undoes the Y-flip the layers apply
+   when drawing."
   [^OrthographicCamera camera tile-size height screen-x screen-y]
   (let [v (Vector3. (float screen-x) (float screen-y) (float 0))]
     (.unproject camera v)
-    (let [ts (double tile-size)
-          tx (long (Math/floor (/ (.x v) ts)))
-          ty (- (long height) 1 (long (Math/floor (/ (.y v) ts))))]
-      [tx ty])))
+    (let [ts (double tile-size)]
+      [(/ (.x v) ts) (- (double height) (/ (.y v) ts))])))
+
+(defn- point->tile
+  "The tile [tx ty] a point lies in."
+  [[x y]]
+  [(long (Math/floor (double x))) (dec (long (Math/ceil (double y))))])
+
+(defn- screen->tile [camera tile-size height screen-x screen-y]
+  (point->tile (screen->point camera tile-size height screen-x screen-y)))
 
 (defn make-processor
   "Build the InputProcessor from an opts map:
@@ -97,9 +104,9 @@
       ;; sim.ui-state), same precedent as backtick->debug. Stores raw,
       ;; possibly off-map coords; sim.inspect bounds-checks.
       (mouseMoved [screen-x screen-y]
-        (let [height  (long (:height (:grid (world-fn))))
-              [tx ty] (screen->tile (camera-fn) tile-size height screen-x screen-y)]
-          (ui/set-hover! [tx ty]))
+        (let [height (long (:height (:grid (world-fn))))
+              point  (screen->point (camera-fn) tile-size height screen-x screen-y)]
+          (ui/set-hover! (point->tile point) point))
         false)
 
       (keyDown [keycode]
@@ -122,6 +129,7 @@
               Input$Keys/F2     (do (ui/toggle-debug-pathgrid?) true)    ; toggle pathgrid overlay
               Input$Keys/F3     (do (ui/toggle-debug-rooms?) true)       ; toggle rooms overlay
               Input$Keys/F4     (do (ui/toggle-debug-roof?) true)        ; toggle roof (indoor/outdoor) overlay
+              Input$Keys/F5     (do (ui/toggle-debug-hitboxes?) true)    ; toggle hitbox overlay
               ;; Escape is context-sensitive (RimWorld backs out a level at a time):
               ;; close the Research tab (it covers the map), disarm the active tool,
               ;; collapse an open build-menu category, close the Work tab, and only
@@ -143,7 +151,8 @@
           true                        ; HUD consumed the click — no world cmd
           (do
             (let [height  (long (:height (:grid (world-fn))))
-                  [tx ty] (screen->tile (camera-fn) tile-size height screen-x screen-y)]
+                  point   (screen->point (camera-fn) tile-size height screen-x screen-y)
+                  [tx ty] (point->tile point)]
               (condp = (int button)
                 ;; Left press: if a placement tool owns this mode, a drag tool
                 ;; begins a rectangle and a click tool fires immediately; with no
@@ -156,7 +165,7 @@
                     ;; sticks for the whole drag (drives preview color + commit).
                     (ui/set-drag! {:start [tx ty] :current [tx ty] :erase? (shift-down?)})
                     ((:on-click t) tx ty (shift-down?)))
-                  (command/left-click! tx ty))
+                  (command/left-click! tx ty point (ui/click-slack tile-size)))
 
                 Input$Buttons/RIGHT
                 (cond

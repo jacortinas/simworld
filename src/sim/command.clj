@@ -75,24 +75,25 @@
       [[sx (min sy cy)] [1 (inc dy)]])))   ; vertical line at column sx
 
 (defn left-click!
-  "RimWorld left-click: cycle the selection through the selectable entities on
-   the clicked tile, and last the zone it lies in. Repeated clicks on one tile advance and
-   wrap; a tile whose current selection isn't present starts at its first entity; an empty
-   tile clears. Entities are sorted by :id (inspect/selectable-at) for a stable
-   cycle order."
-  [tx ty]
-  (let [w    @world/world
-        zone (zone/zone-at w [tx ty])
-        all  (cond-> (mapv (fn [e] [:entity (:id e)]) (inspect/selectable-at w [tx ty]))
-               zone (conj [:zone (:id zone)]))
-        now  (if-let [z (ui/selected-zone)] [:zone z] [:entity (ui/selected)])
-        idx  (.indexOf ^java.util.List all now)          ; -1 when absent / nil
-        [kind id] (cond
-                    (empty? all) nil
-                    (neg? idx)   (first all)             ; new tile or nothing selected yet
-                    :else        (nth all (mod (inc idx) (count all))))]
-    (if (= :zone kind) (ui/select-zone! id) (ui/select! id)))
-  nil)
+  "RimWorld left-click: cycle the selection through what is under the mouse, people by their
+   drawn body and the rest by tile (inspect/selectable-at), and last the zone the tile lies
+   in. Repeated clicks on one spot advance and wrap; where the current selection isn't
+   present it starts at the first; an empty spot clears. `point` is where in the tile the
+   click fell, by default the middle, and `slack` how close a miss still counts, in tiles."
+  ([tx ty] (left-click! tx ty [(+ 0.5 (double tx)) (+ 0.5 (double ty))] 0.0))
+  ([tx ty point slack]
+   (let [w    @world/world
+         zone (zone/zone-at w [tx ty])
+         all  (cond-> (mapv (fn [e] [:entity (:id e)]) (inspect/selectable-at w [tx ty] point slack))
+                zone (conj [:zone (:id zone)]))
+         now  (if-let [z (ui/selected-zone)] [:zone z] [:entity (ui/selected)])
+         idx  (.indexOf ^java.util.List all now)          ; -1 when absent / nil
+         [kind id] (cond
+                     (empty? all) nil
+                     (neg? idx)   (first all)             ; new tile or nothing selected yet
+                     :else        (nth all (mod (inc idx) (count all))))]
+     (if (= :zone kind) (ui/select-zone! id) (ui/select! id)))
+   nil))
 
 (defn right-click!
   "RimWorld right-click. With a tool armed it only disarms the tool. With a PAWN

@@ -15,6 +15,7 @@
    [sim.mood   :as mood]
    [sim.fog    :as fog]
    [sim.rooms  :as rooms]
+   [sim.render.body :as body]
    [sim.tile   :as tile]
    [sim.zone   :as zone]
    [sim.entity :as entity]))
@@ -23,8 +24,7 @@
 
 ;; Things worth selecting/labelling. Base terrain is NEVER here. Future kinds
 ;; (:animal :monster) append for free: describe-tile/selectable-at pick them up.
-;; :building is selectable so a wall/door can be inspected and selected; it is
-;; matched by FOOTPRINT (any of its cells), not just its origin (selectable-at).
+;; :building is selectable so a wall/door can be inspected and selected.
 (def selectable-kinds #{:pawn :item :tree :building})
 
 ;; Char cap per concept line. Default font isn't monospace, so this is a rough
@@ -33,19 +33,22 @@
 (def ^:const max-line-len 28)
 
 (defn selectable-at
-  "Entities at tile [x y] whose :kind is selectable, SORTED BY :id (stable
-   cycle order). A building matches by FOOTPRINT (any cell of its :size rect), so
-   a multi-cell wall/door is selectable from any of its cells; everything else
-   matches its single :pos. Carried items (:pos nil) never match a tile, so
-   they're excluded naturally."
-  [world [x y]]
-  (->> (entity/all-entities world)
-       (filter (fn [e]
-                 (and (selectable-kinds (:kind e))
-                      (if (= :building (:kind e))
-                        (entity/building-covers? e [x y])
-                        (= [x y] (:pos e))))))
-       (sort-by :id)))
+  "What a click takes, in the order repeated clicks go through it: first the people whose
+   drawn BODY is at `point`, or within `slack` tiles of it, the nearest first
+   (sim.render.body/under); then what else is on tile [x y], by :id. A building is on every
+   cell of its footprint. Carried items (:pos nil) are on none.
+   `point` is [x y] in tiles with fractions; without one it is the middle of the tile."
+  ([world [x y :as tile]]
+   (selectable-at world tile [(+ 0.5 (double x)) (+ 0.5 (double y))] 0.0))
+  ([world tile point slack]
+   (concat (body/under world point slack)
+           (->> (entity/all-entities world)
+                (filter (fn [e]
+                          (case (:kind e)
+                            :pawn     false
+                            :building (entity/building-covers? e tile)
+                            (and (selectable-kinds (:kind e)) (= tile (:pos e))))))
+                (sort-by :id)))))
 
 (defn- truncate
   "Cap `s` at max-line-len chars; if cut, the last 3 chars become '...' so the
@@ -184,21 +187,23 @@
 (defn describe-tile
   "Vector of concept-line strings for tile [x y]: the terrain line first (with
    an Indoors/Outdoors shelter tag), or that nobody has seen it yet, then the label line(s)
-   per selectable entity (by id) -- a blueprint adds a progress sub-line.
-   nil if [x y] is off-map."
-  [world [x y]]
-  (let [{:keys [width height] :as grid} (:grid world)
-        zone (zone/zone-at world [x y])]
-    ;; guard: off-map -> nil; also keeps tile-at from handing terrain-line a nil
-    (when (tile/in-bounds? width height x y)
-      (into (cond-> (if (fog/fogged? grid x y)
-                      ["Undiscovered"]
-                      [(truncate (terrain-line (tile/tile-at grid x y)))
-                       ;; the shelter signal: what weather/temperature will key on
-                       (if (rooms/indoors? world x y) "  Indoors" "  Outdoors")])
-              ;; player designations on the cell, sub-lines like a chop mark
-              zone (conj (str "  " (zone/label zone)
-                              (when-let [crop (:crop zone)] (str ": " (defs/thing-label crop)))))
-              (contains? (:mine-cells world) [x y]) (conj "  Marked: mine"))
-            (mapcat #(entity-lines world %))
-            (selectable-at world [x y])))))
+   per entity a click there would take (see selectable-at) -- a blueprint adds a progress
+   sub-line. nil if [x y] is off-map."
+  ([world [x y :as tile]]
+   (describe-tile world tile [(+ 0.5 (double x)) (+ 0.5 (double y))] 0.0))
+  ([world [x y :as tile] point slack]
+   (let [{:keys [width height] :as grid} (:grid world)
+         zone (zone/zone-at world [x y])]
+     ;; guard: off-map -> nil; also keeps tile-at from handing terrain-line a nil
+     (when (tile/in-bounds? width height x y)
+       (into (cond-> (if (fog/fogged? grid x y)
+                       ["Undiscovered"]
+                       [(truncate (terrain-line (tile/tile-at grid x y)))
+                        ;; the shelter signal: what weather/temperature will key on
+                        (if (rooms/indoors? world x y) "  Indoors" "  Outdoors")])
+               ;; player designations on the cell, sub-lines like a chop mark
+               zone (conj (str "  " (zone/label zone)
+                               (when-let [crop (:crop zone)] (str ": " (defs/thing-label crop)))))
+               (contains? (:mine-cells world) [x y]) (conj "  Marked: mine"))
+             (mapcat #(entity-lines world %))
+             (selectable-at world tile point slack))))))

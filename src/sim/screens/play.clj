@@ -68,6 +68,7 @@
    [sim.render.layers.debug-regions     :as debug-regions-layer]
    [sim.render.layers.debug-pathgrid    :as debug-pathgrid-layer]
    [sim.render.layers.debug-rooms       :as debug-rooms-layer]
+   [sim.render.layers.debug-hitboxes    :as debug-hitboxes-layer]
    [sim.render.layers.roof              :as roof-layer]
    [sim.render.layers.build-cursor      :as build-cursor-layer])
   (:import
@@ -92,11 +93,9 @@
            tile-size
            world]}]
   (let [cam    (ui/camera)
-        ;; Wall-clock stamp for this frame: drives real-time sprite animation
-        ;; (graphic-region, sim.render.graphic/frame). On real-time, NOT the sim
-        ;; clock, so water ripples while paused; captured once so all animated
-        ;; tiles share one frame.
-        now-ms (System/currentTimeMillis)
+        ;; Every picture that moves goes by the world's own time, so a paused world
+        ;; stands still, and so do the same pictures on buttons.
+        now-ms (clock/world-ms world)
         grid   (:grid world)
         height (long (:height grid))
         vw     (.viewportWidth world-cam)
@@ -141,7 +140,7 @@
     ;; land on a body already drawn), then the bodies themselves.
     (shadows-layer/draw batch standing tile-size height)
     (standing-layer/draw world batch standing tile-size height now-ms)
-    ;; Ambient life (render-only, real-time): butterflies over the flower decals
+    ;; Ambient life (render-only): butterflies over the flower decals
     ;; and smoke off the fires. ABOVE the bodies, because they are airborne and
     ;; pass over pawns and walls; BELOW the designations, the tint and the glow,
     ;; because they are still objects in the world and must dim with it (and a
@@ -159,8 +158,7 @@
     ;; Ambient day/night tint over the world, then the additive light glows that
     ;; punch through it. Both sit ABOVE the world's contents and BELOW every
     ;; player affordance below, so night dims the world without ever dimming a
-    ;; selection box, a path overlay or the build cursor. Keyed to SIM time, so
-    ;; the sky freezes while paused (deliberate: sprite animation is real-time).
+    ;; selection box, a path overlay or the build cursor.
     (daynight-layer/draw world batch pixel view-rect)
     (glow-layer/draw world batch tile-size bounds)
     ;; Selection box: world-space marker around the selected entity's tile (any
@@ -177,6 +175,8 @@
     (debug-rooms-layer/draw world batch tile-size pixel)
     ;; Roof overlay (F4): per-cell indoor/outdoor tint (thick mountain vs thin built).
     (roof-layer/draw world batch tile-size pixel)
+    ;; Hitbox overlay (F5): everything one can click on, by its real shape.
+    (debug-hitboxes-layer/draw world batch bounds tile-size pixel)
     ;; Build cursor: single-cell indicator on top of all world layers so the
     ;; placement preview is never obscured.
     (build-cursor-layer/draw world batch tile-size pixel)
@@ -194,15 +194,15 @@
     ;; frame. Panes it opens are the widgets below.
     (main-tabs/draw batch font pixel now-ms)
     ;; Top-right overlay toggles, flush with the corner: clickable buttons for the
-    ;; path/region/grid/room/roof overlays (also on backtick/F1-F4).
+    ;; path/region/grid/room/roof/hitbox overlays (also on backtick/F1-F5).
     (overlay-toggles/draw batch font pixel)
     ;; Minimap under the toggles: the terrain FBO blitted small, entity dots,
     ;; and the camera's viewport rectangle. Click warps the camera.
     (minimap/draw batch pixel world tile-size)
     ;; Top-right alert stack, under the toggles: one severity-colored pill per
     ;; firing alert (sim.alerts). Nothing is drawn for a healthy colony;
-    ;; critical accent bars breathe on now-ms (real-time, alive under pause).
-    (alert-stack/draw batch font pixel world now-ms)
+    ;; critical accent bars breathe by the wall clock, so they do under pause too.
+    (alert-stack/draw batch font pixel world (System/currentTimeMillis))
     ;; Right-edge letter stack, below the alert corner: pending event letters
     ;; (sim.letters), newest at the bottom. Quiet when the feed is empty.
     (letter-stack/draw batch font pixel world)
@@ -234,7 +234,7 @@
     (time-controls/draw batch font pixel)
     (environment/draw batch font font-title pixel world)
     ;; Hover inspect panel: reads (ui/hover). No-op when nothing is hovered.
-    (inspect-panel/draw batch font pixel world)
+    (inspect-panel/draw batch font pixel world tile-size)
     ;; The Research tab, centered: it covers the map, so it draws over every widget
     ;; except a letter.
     (research-tab/draw batch font (or font-small font) pixel world)

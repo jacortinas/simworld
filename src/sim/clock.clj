@@ -27,6 +27,14 @@
 (def ^:const tick-hz             30)
 (def ^:const ^long tick-nanos    (long (/ 1e9 tick-hz)))
 
+(defn world-ms
+  "How long `world` has been running, in milliseconds at normal speed: its tick count and
+   nothing else. Whatever moves IN the world is animated by this (flames, smoke,
+   butterflies), so it stands still on pause and hurries at a higher speed, as people do.
+   What belongs to the player's screen (a blinking alert) goes by the wall clock."
+  ^long [world]
+  (quot (* 1000 (long (:clock world 0))) (long tick-hz)))
+
 ;; The live clock's handle, {:alive? (atom bool) :done (promise)}, or nil when
 ;; stopped. Each thread owns its OWN :alive? flag: with one shared flag, a stop!
 ;; that timed out on a slow tick followed by a start! would flip the flag back on

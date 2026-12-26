@@ -31,9 +31,11 @@ where we differ and why.
   is DERIVED, not persisted; `schedule/reindex` rebuilds it on load. (RimWorld's
   TickManager model, see `docs/rimworld-engine-internals.md` §1.1.)
 - **sim-time vs real-time**: pause freezes *sim-time* (pawns/jobs/needs);
-  *real-time* (render, input, future animations/menus) keeps running. Anything
-  that must animate while paused (sprite frames, camera tweens, menus) lives on
-  real-time, not the clock.
+  *real-time* (render, input, menus) keeps running. Whatever moves IN the world is
+  animated by `clock/world-ms` (the tick count in milliseconds) and so stops on pause and
+  hurries at a higher speed, as in RimWorld: flames, smoke, butterflies, the sky. Only
+  what belongs to the player's screen (alert pulse, double click, camera, menus) lives on
+  the wall clock.
 - **Liveness vs sim-time**: `running?` (clock thread alive: `start!`/`stop!`)
   is a different axis from `paused?` (clock advancing: `pause!`/`resume!`).
 - **Screens (implemented):** `sim.app` is the app state machine ABOVE the clock
@@ -96,17 +98,23 @@ where we differ and why.
   as concept lines (terrain `Grass 87%`, the walking speed there, / `Stone (impassable)`, then one line
   per selectable entity), and a world-space selection box
   (`sim.render.layers.selection`, drawn between pawns and the debug overlay).
-  Left-click cycles `:selected` through a tile's selectable entities (any kind,
+  Left-click cycles `:selected` through what is under the mouse (any kind,
   not just pawns); selection is the substrate future right-click action menus
   will read. Same pure-core / untested-`draw` split as the debug layer.
+  WHAT YOU SEE IS WHAT YOU HIT: a person is hit by their DRAWN body, never by their `:pos`
+  cell. `sim.render.body` alone knows where that is, in every pose, and drawing, clicking,
+  hover, the selection box and the hitbox overlay (`F5`) all ask it; `person/body-box` is
+  the body in the picture, and a test holds it against what is really drawn. People come
+  first in the cycle, then whatever else is on the cell, by id. OURS, not RimWorld's: it
+  also takes a pawn up to a whole cell away; we allow 4 screen pixels (`ui/click-slack`).
 - **Input, RimWorld grammar.** `sim.input` proxies an InputAdapter:
-  left-click cycles selection through a tile's selectable entities
-  (pawns/items/trees, by id; empty tile clears), right-click disarms an
+  left-click cycles selection through what is under the mouse (people by their drawn
+  body, then the rest of the tile by id; an empty spot clears), right-click disarms an
   active tool, else issues a forced `:go-to` to a selected PAWN, else steps back
   one level toward the default view (`ui/back-out`: selection, open build
   category, Architect strip). Double-clicking a colonist chip centers the camera
   on them at `ui/standard-zoom` (where the game starts), mouse-move records the
-  hovered tile (`ui/set-hover!`) for the inspect panel, middle-drag pans, wheel zooms, WASD/arrows pan (polled per frame),
+  hovered tile and the point in it (`ui/set-hover!`) for the inspect panel, middle-drag pans, wheel zooms, WASD/arrows pan (polled per frame),
   backtick (`) toggles the debug overlay. `sim.command` is the one namespace
   that touches BOTH the world and ui-state atoms. (Space→pause is injected to
   avoid an `input→clock` dep; backtick→debug and mouse-move→hover call `ui/…`
@@ -307,8 +315,8 @@ where we differ and why.
   (calendar date/time, FPS/TPS) with the time controls beneath it; the architect
   bar is icon-READY (`:icon` ids + `icon-button!` with text fallback + hover
   tooltips; icon art not yet forged). Phase D: `sim.render.particles` (pure) +
-  its GL layer: render-only butterflies (max 12, real-time `now-ms`, animate
-  while paused, NEVER sim entities) hover/flit between `:nectar?`-flagged
+  its GL layer: render-only butterflies (max 12, moved by `clock/world-ms`, so
+  they stop on pause; NEVER sim entities) hover/flit between `:nectar?`-flagged
   clutter decal positions derived live from `ground/clutter-at` (density scales
   with bloom density); alpha fades with daynight darkness (they roost at night).
   Campfire smoke is POOL-FREE: puffs are a closed-form function of (origin,
@@ -857,8 +865,8 @@ old compiled loop body until `start!` respawns it.
   something to do) + `redeliberate` (walks `sim.think`, then `job/assign`s the result)
 - `src/sim/log.clj`: debug log helpers (append/recent/of-type/for-pawn)
 - `src/sim/inspect.clj`: PURE tile inspection: `describe-tile` (concept-line
-  strings incl. a pawn mood line), `selectable-at` (entities on a tile, sorted by
-  id). Headless-tested.
+  strings incl. a pawn mood line), `selectable-at` (what a click takes: people by drawn
+  body, then the tile's things by id). Headless-tested.
 - `src/sim/pawngen.clj`: PURE deterministic colonist generation (`generate`/`pawn`):
   rolls name/gender/age/backstory/traits/skills+passions over a seeded `sim.rng`
   stream, so a same-seed colony reproduces. Draws over SORTED def ids.
@@ -899,7 +907,7 @@ old compiled loop body until `start!` respawns it.
   and ui-state atoms. left-click = cycle-select; right-click = move order
   (pawns only); `can-build-wall?`/`build-wall!`/`deconstruct-wall!` (build mode)
 - `src/sim/input.clj`: InputAdapter proxy (mouse/keys → commands + pause +
-  backtick→debug + `F1`/`F2`/`F3`/`F4`→region/pathgrid/rooms/roof overlays (also a
+  backtick→debug + `F1`..`F5`→region/pathgrid/rooms/roof/hitbox overlays (also a
   top-right toggle-button row, `sim.ui.overlay-toggles`) + mouse-move→hover).
   Placement modes are NOT hand-branched here anymore: a `tool-keys` map enters a
   mode and the left-press/drag/commit/cancel all dispatch through the `sim.tools`
@@ -946,6 +954,10 @@ old compiled loop body until `start!` respawns it.
   float; render-only, never stored). Used by the pawns + selection layers.
 - `src/sim/render/layers/{terrain,items,pawns}.clj`: pure sprite-draw layers
   (`pawns` draws at `interp/draw-pos`, so walkers glide)
+- `src/sim/render/body.clj`: PURE: `pose`, where the picture goes in each pose, `rect` (the
+  body as drawn), `under` (the people at a point, nearest first).
+- `src/sim/render/layers/debug_hitboxes.clj`: `F5`, all that can be clicked on, by its real
+  shape. A new kind of shape (say, an area that sets something off) is one entry in `shapes`.
 - `src/sim/render/layers/selection.clj`: world-space selection box; pure
   `selection-box-rects` (world-pixel based; follows the glide via `draw-pos`) +
   the GL `draw`
@@ -984,7 +996,7 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/layers/roof.clj`: `F4` roof overlay (thick = slate, thin = tan);
   `src/sim/render/layers/roof_designation.clj`: roof-area (tan) / no-roof (red) tints.
 - `src/sim/ui/overlay_toggles.clj`: top-right overlay toggle-button row
-  (paths/regions/grid/rooms/roof); the backtick/F1-F4 keys stay as shortcuts. Pure
+  (paths/regions/grid/rooms/roof/hitboxes); the backtick/F1-F5 keys stay as shortcuts. Pure
   `button-rects`/`hit-id` core (headless-tested), GL `draw`/`click!` edge.
 - `src/sim/render.clj`: terminal renderer (REPL path-viz only now)
 - `src/sim/render/ground.clj`: PURE Phase A ground math: `jitter-color` (two-
@@ -1017,7 +1029,7 @@ old compiled loop body until `start!` respawns it.
   `fonts/ui.ttf` is absent); `fonts/README.md` documents the drop-in.
 - `src/sim/render/particles.clj` + `layers/particles.clj`: pure ambient-particle
   core (flower-anchored butterflies, closed-form campfire smoke) + the
-  real-time GL layer (16px early-out, 48x48 anchor window memo).
+  GL layer (16px early-out, 48x48 anchor window memo).
 - `dev/user.clj`: REPL helpers (`go!`/`halt!`/`restart!`, `status`,
   spawn-*, assign-*, log, `debug!`, `recache!`, `spawn-flora!`,
   `set-clock!`/`time-of-day!`, `snap-ui!`, `art!`, etc.)
