@@ -20,6 +20,7 @@
    hold both flags so REPL reloads don't lose track of a running clock."
   (:require
    [sim.letters    :as letters]
+   [sim.save       :as save]
    [sim.simulation :as simulation]
    [sim.world      :as world]))
 
@@ -41,6 +42,9 @@
 ;; that timed out on a slow tick followed by a start! would flip the flag back on
 ;; and revive the old thread beside the new one.
 (defonce ^:private clock-thread (atom nil))
+
+;; What stopped the clock, when a tick threw: {:tick :error :file}; nil when all is well.
+(defonce ^:private last-crash (atom nil))
 
 ;; Boots PAUSED: the clock thread comes up alive but idle, so the first
 ;; action is to press play. Nothing in the world moves until then.
@@ -99,18 +103,42 @@
           (Thread/sleep 1)
           (recur now (long sim-acc')))))))
 
+(defn- tell! [^Throwable e]
+  (binding [*out* *err*]
+    (println "[sim.clock] crashed:" (.getMessage e))
+    (.printStackTrace e (java.io.PrintWriter. ^java.io.Writer *err* true))))
+
+(defn- black-box!
+  "Save the world a tick threw on, as crash-<tick>, for the crash to be played again: a tick
+   is pure, so the atom still holds the last good world, and the next tick of that one throws
+   the same. :file is nil if it could not be saved."
+  [e]
+  (let [world @world/world
+        tick  (:clock world 0)
+        file  (try (save/path (save/save! world (str "crash-" tick)))
+                   (catch Throwable t
+                     (binding [*out* *err*]
+                       (println "[sim.clock] and the world could not be saved:" (str t)))
+                     nil))]
+    (when file
+      (binding [*out* *err*] (println "[sim.clock] the world before it is in" file)))
+    (reset! paused? true)
+    (reset! last-crash {:tick tick :error (str e) :file file})))
+
 (defn start!
   "Start the simulation clock on a background thread. Idempotent: does nothing
    if already running."
   []
   (let [{:keys [alive? done] :as handle} {:alive? (atom true) :done (promise)}]
     (when (compare-and-set! clock-thread nil handle)
+      (reset! last-crash nil)
       (future
         (try (run-loop! alive?)
              (catch Throwable e
-               (binding [*out* *err*]
-                 (println "[sim.clock] crashed:" (.getMessage e))
-                 (.printStackTrace e)))
+               (tell! e)                       ; first, so that nothing below can hide it
+               ;; A clock that was stopped in its last tick has no world any more: the one in
+               ;; the atom may be the next game.
+               (when @alive? (black-box! e)))
              (finally
                ;; a crash leaves the clock stopped; a no-op if stop! already
                ;; cleared the handle (or a newer clock owns the slot)
@@ -130,6 +158,12 @@
 
 (defn running?* []
   (some? @clock-thread))
+
+(defn crash
+  "What stopped the clock, as {:tick :error :file}, or nil: :tick is the last good one, :file
+   where the world is as it was then (nil if it could not be saved)."
+  []
+  @last-crash)
 
 ;; ---------------------------------------------------------------------------
 ;; Pause control. These only flip an atom — instant and thread-safe, so the

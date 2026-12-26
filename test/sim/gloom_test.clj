@@ -40,6 +40,9 @@
     (is (not (gloom/hidden? w [11 10])) "where the daylight reaches there is nothing to find out")
     (is (not (gloom/hidden? after [15 10])))
     (is (gloom/hidden? after [21 10]) "a light shows no more than two thirds of what it reaches")
+    (is (identical? (get-in after [:gloom :seen])
+                    (get-in (gloom/look-about after nil) [:gloom :seen]))
+        "when a light shows nothing new the set stays the same object, or the dim map is drawn again")
     (testing "also when the fire is out: goods stay known, strangers do not"
       (is (not (gloom/hidden? out [15 10])))
       (let [stranger (assoc (entity/make-pawn "Mo" [15 10]) :faction :someone)]
@@ -62,4 +65,14 @@
     (is (= [225 0] (map #(count (:mine-cells (command/mark-mine % [0 0] [14 14] true))) [w seen]))
         "an order to dig has no hole where the cave is")
     (is (= [false true] (map #(command/can-build? % [3 3]) [w seen])))
-    (is (= [0 1] (map #(count (:zones (first (zone/paint % :stockpile [0 0] [4 4])))) [w seen])))))
+    (is (= [0 1] (map #(count (:zones (first (zone/paint % :stockpile [0 0] [4 4])))) [w seen])))
+    (is (= [0 1] (map #(marks (command/take-down-span % [0 7] [14 7])) [w seen]))
+        "nor does an order to take down what stands there")
+    (testing "a right-click on the crate in the dark is an order to go there, not to open it"
+      (let [pawn    (entity/make-pawn "Ana" [6 7])
+            order   (fn [w] (let [w (entity/add-entity w pawn)
+                                  id (:id (first (entity/pawns w)))]
+                              (#'command/order-to w id [7 7])))
+            ordered (fn [w] [(marks w) (get-in (first (entity/pawns w)) [:job :type])])]
+        (is (= [0 :go-to] (ordered (order w))))
+        (is (= [1 :open] (ordered (order seen))))))))

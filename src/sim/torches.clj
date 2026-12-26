@@ -44,11 +44,43 @@
   [pawn]
   (boolean (and (:lit? (:torch pawn)) (hand-free? pawn))))
 
-(defn- torch-in-hand [{:keys [id pos]}]
-  (merge (defs/entry :torch :in-hand) {:id id :pos pos :carrier id :flame? true}))
+(defn- torch-in-hand
+  "The light of the torch `pawn` holds, or nil. `entry` is the :in-hand def."
+  [entry {:keys [id pos] :as pawn}]
+  (when (holds-torch? pawn)
+    (merge entry {:id id :pos pos :carrier id :flame? true})))
 
-(defn- torches [world]
-  (into [] (comp (filter holds-torch?) (map torch-in-hand)) (entity/pawns world)))
+(defonce ^:private in-hand (atom nil))    ; {:entry :by-pawn {id [pawn light]} :lights}
+
+(defn- torches
+  "The torches in people's hands. sim.light asks for them in every world a tick makes, and in
+   each of those nearly everybody is the very same object as in the last, so a torch is worked
+   out again only for somebody who is not. A light that comes out equal is the old one, and so
+   is the whole list when no light changed: sim.light then knows by `=` at once that nothing did."
+  [world]
+  (let [entry (defs/entry :torch :in-hand)
+        c     @in-hand
+        old   (if (identical? entry (:entry c)) (:by-pawn c) {})
+        ids   (get-in world [:kinds :pawn])
+        ents  (:entities world)]    ; entity/entity, hoisted: this runs for everybody many times a tick
+    (loop [s (seq ids), by old, out (transient []), changed? false]
+      (if s
+        (let [pawn  (get ents (first s))
+              memo  (get old (first s))
+              same? (identical? pawn (nth memo 0 nil))
+              light (nth memo 1 nil)
+              now   (if same? light (torch-in-hand entry pawn))
+              now   (if (= now light) light now)]
+          (recur (next s)
+                 (if same? by (assoc by (first s) [pawn now]))
+                 (cond-> out now (conj! now))
+                 (or changed? (not (identical? now light)))))
+        (let [out    (persistent! out)
+              lights (if (and c (not changed?) (= (count out) (count (:lights c)))) (:lights c) out)
+              ;; who has left the map is forgotten now and then, not looked for every time
+              by     (if (< (+ 32 (* 2 (count ids))) (count by)) (select-keys by ids) by)]
+          (reset! in-hand {:entry entry :by-pawn by :lights lights})
+          lights)))))
 
 (defn- see-to-torch
   "What becomes of `pawn`'s torch. `world` is as it was before anybody lit theirs this tick."

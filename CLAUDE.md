@@ -188,7 +188,7 @@ where we differ and why.
   any cave sealed in it, which is seen all at once when somebody breaks in. One flood per
   terrain grid, memoized by its identity, so nothing is stored. Nothing may be built, grown,
   dropped or zoned on a fogged cell. A dig plan takes unseen cells as well as rock
-  (`fog/diggable?`), since a hole in it would show the cave; marks on cells that turn out open
+  (`gloom/diggable?`), since a hole in it would show the cave; marks on cells that turn out open
   show no more. The give-mine reachability gate digs the reachable rim first, revealing inward.
   The debug overlays leave fogged cells out for the same reason.
 - **What was here before (`sim.places`, content in `places.edn`).** A new map has 3 to 7
@@ -581,7 +581,9 @@ where we differ and why.
   deliberates EVERY tick, so the next job starts in the tick the last one ended, unless
   `:idle-until` lies ahead (a pause between strolls, a wait after a job that failed); an
   interrupt that clears a job also clears `:idle-until`. So a giver must never scan all
-  pawns, items or trees itself: add a delay to `think/context`.
+  pawns, items or trees itself: add a delay to `think/context`. `sim.written-rules-test` holds
+  that for items and trees, and that no rule of the game rolls without a seed or asks the wall
+  clock, and that only `sim.ui.panel` mixes colors.
 - **`advance` returns a *world*, not a pawn.** Pickup/drop need to touch
   both the pawn AND the item; returning a world makes that natural. Don't
   revert this, every job since haul depends on it.
@@ -906,7 +908,10 @@ old compiled loop body until `start!` respawns it.
   and who grieves for whom (listeners of `:pawn-died`)
 - `src/sim/schedule.clj`: tick-band scheduler: bucket math, the derived bucket
   index, `run`/`run*`, `reindex`
-- `src/sim/clock.clj`: the simulation clock (fixed-timestep tick driver), which
+- `src/sim/clock.clj`: the simulation clock. A tick that throws stops it and leaves the last
+  good world in `saves/crash-<tick>.npy` (`crash`; the player is told by
+  `src/sim/ui/crash_notice.clj`): `(sim.save/load! "crash-<tick>")` and one tick throws the
+  same again. Fixed-timestep tick driver, which
   runs slow under overload rather than banking owed ticks;
   `start!`/`stop!` (liveness, one stop flag PER thread), `pause!`/`resume!`/`toggle-pause!` (sim-time)
 - `src/sim/job.clj`: defmulti `advance`, haul phases, `assign` (+ `prime-path`:
@@ -1090,7 +1095,7 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/layers/{debug_regions,debug_pathgrid}.clj`: gated transparent
   overlays: per-region tint (`F1`) and blocked-cell wash (`F2`); pure
   `region->color` + untested GL fill
-- `src/sim/fog.clj`: PURE fog of war (`seen`, `fogged?`, `diggable?`), one flood from the map centre,
+- `src/sim/fog.clj`: PURE fog of war (`seen`, `fogged?`), one flood from the map centre,
   memoized by grid identity. Depends only on `sim.tile`.
 - `src/sim/flora.clj`: plants: `plant-at`, `soil`, `wild-plant` (what comes up on a cell),
   `days-to-grow`, `held-up` (dark, cold), `mature?`, `ripe?`, `ripeness`, `stage`, `crop?`,
