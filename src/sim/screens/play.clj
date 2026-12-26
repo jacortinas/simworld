@@ -156,12 +156,13 @@
     (draw-plugged! :ground frame)
     ;; Ground items stay a FLAT layer below the bodies: an item lies on the floor
     ;; and has no silhouette to occlude with (see sim.render.zsort).
+    (shadows-layer/draw-under-goods world batch tile-size bounds)
     (items-layer/draw world batch tile-size bounds)
     ;; The depth-sorted bodies: pawns, flora and built structures in ONE pass,
     ;; far-to-near, so a tall plant occludes what stands behind it. The sort runs
     ;; once per frame and feeds two passes: shadows first (so a blob can never
     ;; land on a body already drawn), then the bodies themselves.
-    (shadows-layer/draw batch standing tile-size height)
+    (shadows-layer/draw world batch standing tile-size)
     ;; Night, shade and firelight over all that lies flat; from here on the bodies are lit
     ;; one by one, as they do not lie in their own shadow.
     (lighting-layer/over-ground! batch)

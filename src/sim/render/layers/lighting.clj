@@ -23,7 +23,10 @@
 
    BESIDE A WALL the ground is darker (sim.render.contact), by day and night, and a light
    takes only some of that away: how much of a blurred wall lies on a pixel can be told from
-   the four cells nearest to it, so the shader asks for those and there is nothing to bake."
+   the four cells nearest to it, so the shader asks for those and there is nothing to bake.
+
+   OUTSIDE OF THE MAP there is nothing: one color, that of rock nobody has seen, by day and
+   night. For the ground beside it that is a wall like any other."
   (:require
    [sim.gloom             :as gloom]
    [sim.render.contact    :as contact]
@@ -148,9 +151,9 @@
   (str dim-and-light
        "uniform float u_add; uniform sampler2D u_cover;
         uniform vec2 u_cells; uniform vec2 u_cellScale; uniform vec2 u_cellFrom; uniform vec2 u_wall;
-        float solid(vec2 cell) { return texture2D(u_cover, (cell + 0.5) / u_cells).r; }
-        float besideWalls() {
-          vec2 at = gl_FragCoord.xy * u_cellScale + u_cellFrom;
+        bool outside(vec2 at) { return at.x < 0.0 || at.y < 0.0 || at.x >= u_cells.x || at.y >= u_cells.y; }
+        float solid(vec2 cell) { return outside(cell) ? 1.0 : texture2D(u_cover, (cell + 0.5) / u_cells).r; }
+        float besideWalls(vec2 at) {
           vec2 cell = floor(at);
           if (texture2D(u_cover, (cell + 0.5) / u_cells).g < 0.5) return 0.0;
           vec2 in_ = at - cell - 0.5;
@@ -163,9 +166,11 @@
                              + near.x * near.y * solid(cell + side));
         }
         void main() {
+          vec2 at = gl_FragCoord.xy * u_cellScale + u_cellFrom;
+          if (outside(at)) { gl_FragColor = vec4(u_add > 0.5 ? u_rock : vec3(0.0), 1.0); return; }
           vec3 keep; vec3 add; dimAndLight(keep, add);
           // what is hidden in the dark stays hidden, and light reaches into a corner
-          float dark = besideWalls() * (1.0 - g_gloom * (1.0 - g_light)) * (1.0 - 0.3 * g_light);
+          float dark = besideWalls(at) * (1.0 - g_gloom * (1.0 - g_light)) * (1.0 - 0.3 * g_light);
           vec3 left = 1.0 - dark * vec3(1.0, 0.98, 0.90);
           gl_FragColor = vec4((u_add > 0.5 ? add : keep) * left, 1.0);
         }"))

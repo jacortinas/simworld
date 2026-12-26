@@ -133,13 +133,16 @@
                        (let [src (Pixmap. file)
                              w   (quot (.getWidth src) (long cols))
                              h   (quot (.getHeight src) (long rows))
-                             part (contact/drawn w h (fn [x y] (bit-and 255 (.getPixel src (int x) (int y)))))]
+                             part (fn [i]
+                                    (let [ox (* w (rem (long i) (long cols))) oy (* h (quot (long i) (long cols)))]
+                                      (contact/drawn w h (fn [x y] (bit-and 255 (.getPixel src (int (+ ox (long x))) (int (+ oy (long y)))))))))
+                             parts (mapv part (range (* (long cols) (long rows))))]
                          (dotimes [i (* (long cols) (long rows))]
                            (let [c (cell-pixmap src (rem i (long cols)) (quot i (long cols)) w h)]
                              (.pack packer (str path "#" i) c)
                              (.dispose c)))
                          (.dispose src)
-                         [path {:cells (* (long cols) (long rows)) :drawn part}])))
+                         [path {:cells (* (long cols) (long rows)) :drawn parts}])))
         ^TextureAtlas ta (.generateTextureAtlas packer Texture$TextureFilter/MipMapLinearLinear
                                                 Texture$TextureFilter/Linear true)
         trim   (fn [^TextureRegion r]
@@ -155,10 +158,11 @@
              :drawn (update-vals loaded :drawn)})))
 
 (defn drawn
-  "What the picture of graphic `id` fills of its place, see sim.render.contact/drawn. It is
-   its first cell that counts."
-  [id]
-  (get-in @atlas [:drawn (:image (defs/graphic id))]))
+  "What the picture of graphic `id` fills of its place, see sim.render.contact/drawn. `which`
+   picks the cell, see graphic-region; the first one if it says nothing."
+  [id which]
+  (let [gr (defs/graphic id)]
+    (get-in @atlas [:drawn (:image gr) (graphic/cell-index gr which)])))
 
 (defn load!
   "Load all art. MUST run on the GL thread (gdx `create`)."

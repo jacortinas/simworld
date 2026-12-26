@@ -1149,12 +1149,13 @@ old compiled loop body until `start!` respawns it.
   frame with 3 torches, 9 with 60; at most 128 lights. A light's row is made again only when it,
   a wall or a body near it moved.
 - `src/sim/render/{daynight,light}.clj`: the color of the hour; which lights are in sight.
-  `layers/{shadows,torch}.clj`: the blob under a body and the soft edge round furniture, the torch
+  `layers/{shadows,torch}.clj`: the blob under a plant and the soft edge round furniture, goods and people, the torch
   in a hand.
 - `src/sim/render/contact.clj`: PURE: ambient occlusion, the dark edge on the ground beside what
   stands on it. Walls and doors: `cover` (one byte a cell), blurred per pixel in the ground shader
-  of `layers/lighting.clj`. Furniture: `box?`, `patches`, measured from its picture, so a new def
-  needs nothing. Rock paints its own (`rock.clj`).
+  of `layers/lighting.clj`. Furniture, stacks and people: where they touch the ground
+  (`furniture-box`, `stack-box`, `person-box`), measured from the picture, so a new def needs
+  nothing. Rock paints its own (`rock.clj`). Outside of the map counts as a wall, and is one plain dark.
 - `src/sim/ui/panel.clj` + `src/sim/ui/layout.clj`: the UI vocabulary (theme,
   pure geometry, chrome, buttons, tooltips) and the column/corner-band layout
   registry; every widget draws through them, no bespoke colors elsewhere.

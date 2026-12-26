@@ -16,9 +16,11 @@
    pixel from the four cells nearest to it. So it is as smooth at any zoom, and nothing has to
    be made again but `cover`, when something was built.
 
-   FURNITURE has any size and mostly stands alone. It gets the picture of one blurred square
-   (`softness`), pulled to the size it is drawn at in `patches`, for sim.render.layers.shadows.
-   That size is measured from its picture (`drawn`), so new furniture needs no numbers."
+   FURNITURE, STACKS OF GOODS AND PEOPLE have any size and mostly stand alone. They get the
+   picture of one blurred square (`softness`), pulled in `patches` to where they touch the
+   ground (`furniture-box`, `stack-box`, `person-box`), for sim.render.layers.shadows. That is
+   measured from their picture (`drawn`), so new ones need no numbers. Plants stand on a point
+   and have a round shadow, see sim.render.zsort/shadow-rect."
   (:require
    [sim.defs         :as defs]
    [sim.entity       :as entity]
@@ -37,6 +39,9 @@
   0.84)
 (def ^:const box-reach "The same for furniture, which is lower." 0.20)
 (def ^:const box-strength "How dark it is at the edge of furniture, and between its legs." 0.36)
+(def ^:const ^:private foot-depth
+  "How far back a stack of goods reaches on the ground, in tiles, as one sees only its front."
+  0.30)
 (def ^:const ^:private door-cover
   "A door counts for less than a wall, 0 to 1: it is thinner, and stands open now and then."
   0.7)
@@ -86,13 +91,18 @@
 
 ;; --- furniture ----------------------------------------------------------------
 
+(defn wall?
+  "Is `e` a wall or a door, whose shadow is made by the light and not one by one?"
+  [e]
+  (boolean (and (= :building (:kind e))
+                (or (:portal? e) (walls/joins? (:graphic e))))))
+
 (defn box?
   "Is `e` a piece of furniture that sits flat on the floor: any building that is no wall, no
    door and no fire?"
   [e]
   (boolean (and (= :building (:kind e))
-                (not (:portal? e))
-                (not (walls/joins? (:graphic e)))
+                (not (wall? e))
                 (not (:flame? (:light (defs/thing (:def e))))))))
 
 (defn- below
@@ -112,37 +122,68 @@
 
 (defn drawn
   "The part of a picture of `w` by `h` pixels that has anything in it, [x0 y0 x1 y1] in
-   fractions of it from its top left, or nil. (alpha x y) is 0 to 255."
+   fractions of it from its top left, or nil; and after that [from to], how wide the lowest
+   third of that is: a mushroom stands on its stalk. (alpha x y) is 0 to 255."
   [w h alpha]
   (let [w (long w) h (long h)
-        [x0 y0 x1 y1] (reduce (fn [[x0 y0 x1 y1] [x y]] [(min (long x0) (long x)) (min (long y0) (long y))
-                                                         (max (long x1) (inc (long x))) (max (long y1) (inc (long y)))])
-                              [w h 0 0]
-                              (for [y (range h) x (range w) :when (< 127 (long (alpha x y)))] [x y]))]
-    (when (< (long x0) (long x1))
-      [(/ (double x0) w) (/ (double y0) h) (/ (double x1) w) (/ (double y1) h)])))
+        there? (fn [x y] (< 127 (long (alpha x y))))
+        row?   (fn [y] (some #(there? % y) (range w)))
+        col?   (fn [x ys] (some #(there? x %) ys))
+        across (fn [ys] [(/ (double (first (filter #(col? % ys) (range w)))) w)
+                         (/ (inc (double (first (filter #(col? % ys) (range (dec w) -1 -1))))) w)])]
+    ;; from every side up to the first line with something in it
+    (when-let [y0 (first (filter row? (range h)))]
+      (let [y1 (first (filter row? (range (dec h) -1 -1)))
+            [x0 x1] (across (range y0 (inc (long y1))))]
+        [x0 (/ (double y0) h) x1 (/ (inc (double y1)) h)
+         (across (range (- (long y1) (quot (- (long y1) (long y0)) 3)) (inc (long y1))))]))))
 
-(defn patches
-  "The shadow of furniture `e`, in world pixels: nine [x y w h u0 v0 u1 v1], the picture of
-   `softness` in every corner, turned to it, and its edge drawn out in between. `part` is what
-   its picture fills of its cells, see `drawn`."
+(defn furniture-box
+  "Where furniture `e` is drawn, [x0 y0 x1 y1] in world pixels, y up. `part` is what its
+   picture fills of its cells, see `drawn`."
   [e part tile-size grid-height]
   (let [ts       (double tile-size)
         [tx ty]  (:pos e)
         [sw sh]  (:size e [1 1])
-        r        (* ts (double box-reach))
         wide     (* ts (double sw))
         high     (* ts (double sh))
         left     (* ts (double tx))
         top      (* ts (- (double grid-height) (double ty)))
-        [px0 py0 px1 py1] (or part [0.0 0.0 1.0 1.0])
-        x0       (+ left (* wide (double px0)))
-        x1       (+ left (* wide (double px1)))
-        y0       (- top (* high (double py1)))
-        y1       (- top (* high (double py0)))
+        [px0 py0 px1 py1] (or part [0.0 0.0 1.0 1.0])]
+    [(+ left (* wide (double px0))) (- top (* high (double py1)))
+     (+ left (* wide (double px1))) (- top (* high (double py0)))]))
+
+(defn stack-box
+  "Where a stack that is drawn at [x y w h] touches the ground, as in `furniture-box`. One sees
+   it from the front, so that is only the foot of the picture."
+  [[x y w h] part tile-size]
+  (let [[_ py0 _ py1 [from to]] (or part [0.0 0.0 1.0 1.0 [0.0 1.0]])
+        x (double x) y (double y) w (double w) h (double h)
+        foot (+ y (* h (- 1.0 (double py1))))]
+    [(+ x (* w (double from))) foot
+     (+ x (* w (double to))) (min (+ foot (* (double foot-depth) (double tile-size)))
+                                   (+ y (* h (- 1.0 (double py0)))))]))
+
+(defn person-box
+  "The same for somebody whose body is drawn at [x y w h]: their shoes, or all of them if they
+   are `lying?`. Shoes stand closer together than shoulders."
+  [[x y w h] lying? tile-size]
+  (let [x (double x) y (double y) w (double w) h (double h)]
+    (if lying?
+      [x y (+ x w) (+ y (* 0.5 h))]
+      [(+ x (* 0.12 w)) y (+ x (* 0.88 w)) (+ y (* 0.5 (double foot-depth) (double tile-size)))])))
+
+(defn patches
+  "The shadow round a box [x0 y0 x1 y1] on the ground, in world pixels: nine
+   [x y w h u0 v0 u1 v1], the picture of `softness` in every corner, turned to it, and its edge
+   drawn out in between. A box too small for the whole picture gets less of its inside."
+  [[x0 y0 x1 y1] tile-size]
+  (let [r     (* (double tile-size) (double box-reach))
         ;; along one axis: [from to texture-from texture-to]
-        along    (fn [a b] (let [a (double a) b (double b)]
-                             [[(- a r) (+ a r) 0.0 1.0] [(+ a r) (- b r) 1.0 1.0] [(- b r) (+ b r) 1.0 0.0]]))]
+        along (fn [a b] (let [a (double a) b (double b)
+                              in  (min r (* 0.5 (- b a)))
+                              far (+ 0.5 (* 0.5 (/ in r)))]
+                          [[(- a r) (+ a in) 0.0 far] [(+ a in) (- b in) far far] [(- b in) (+ b r) far 0.0]]))]
     (for [[ya yb va vb] (along y0 y1)
           [xa xb ua ub] (along x0 x1)]
       [xa ya (- (double xb) (double xa)) (- (double yb) (double ya)) ua va ub vb])))
