@@ -188,7 +188,7 @@ where we differ and why.
   any cave sealed in it, which is seen all at once when somebody breaks in. One flood per
   terrain grid, memoized by its identity, so nothing is stored. Nothing may be built, grown,
   dropped or zoned on a fogged cell. A dig plan takes unseen cells as well as rock
-  (`fog/diggable?`), since a hole in it would show the cave; marks on cells that turn out open
+  (`gloom/diggable?`), since a hole in it would show the cave; marks on cells that turn out open
   show no more. The give-mine reachability gate digs the reachable rim first, revealing inward.
   The debug overlays leave fogged cells out for the same reason.
 - **What was here before (`sim.places`, content in `places.edn`).** A new map has 3 to 7
@@ -1090,7 +1090,7 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/layers/{debug_regions,debug_pathgrid}.clj`: gated transparent
   overlays: per-region tint (`F1`) and blocked-cell wash (`F2`); pure
   `region->color` + untested GL fill
-- `src/sim/fog.clj`: PURE fog of war (`seen`, `fogged?`, `diggable?`), one flood from the map centre,
+- `src/sim/fog.clj`: PURE fog of war (`seen`, `fogged?`), one flood from the map centre,
   memoized by grid identity. Depends only on `sim.tile`.
 - `src/sim/flora.clj`: plants: `plant-at`, `soil`, `wild-plant` (what comes up on a cell),
   `days-to-grow`, `held-up` (dark, cold), `mature?`, `ripe?`, `ripeness`, `stage`, `crop?`,

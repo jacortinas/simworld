@@ -3,7 +3,9 @@
    takes to be in the game; how one plugs itself in is in sim.plug. What draws is listed in
    sim.ui.systems, and pictures in sim.art.systems.
 
-   The core never requires a system, and one system never another."
+   The core never requires a system, and one system never another, but for sim.finds: what a
+   crate or casket holds is asked of it by sim.places (core) and sim.caves. What a system draws
+   may require the system itself."
   (:require
    [sim.plug :as plug]
    ;; one to a line, with nothing else on it: git then merges two new ones by itself
