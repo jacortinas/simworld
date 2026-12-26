@@ -1138,7 +1138,8 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/calendar.clj`: PURE sim-time calendar (30000 ticks/day, tick 0 is 06:00 of day
   1; `tick-of`, `day-fraction`, `hour`, `day`, `night?`); read by sleep, the tint, the HUD.
 - `src/sim/render/zsort.clj`: PURE y-sort core (`standing?`/`sort-key`/
-  `standing-entities`/`shadow-rect`); `layers/standing.clj` is its GL edge.
+  `standing-entities`), `size` (how large a plant is drawn) and `shadow-rect` (the blob under it,
+  its MIDDLE at the drawn foot; `:foot` in a graphic moves it); `layers/standing.clj` is its GL edge.
 - `src/sim/render/sight.clj`: PURE: how far a light gets in 1024 directions, as the bytes of one
   row of a texture (wall, its thickness, body); a mountain ends where it is DRAWN to
   (`rock/outline`), not at the side of a cell, or its shadow comes loose. `lighting.clj`: PURE: the dim map (shade + gloom),

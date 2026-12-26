@@ -4,8 +4,8 @@
 
    World order (Phase B's depth pass replaced the old flora -> items ->
    buildings -> pawns stack):
-     terrain+fog (FBO cache) -> zones -> mine/roof designation tints -> items
-     -> SHADOWS -> night, shade and light on all of that (sim.render.layers.lighting)
+     terrain+fog (FBO cache) -> zones -> mine/roof designation tints -> shadows
+     of items -> items -> shadows of bodies -> night, shade and light on all of that (sim.render.layers.lighting)
      -> the y-SORTED bodies (pawns/flora/built structures), each lit as it is drawn
      -> chop overlay -> blueprints -> selection box -> debug overlays -> roof -> build cursor.
    Three rules hold that order together: flat ground things draw below the sort,
