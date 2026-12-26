@@ -107,7 +107,7 @@
    away."
   [w {:keys [id] :as pawn} cell]
   (let [c (entity/building-at w cell)]
-    (when (entity/sealed? c)
+    (when (and (entity/sealed? c) (not (gloom/out-of-sight? w c)))   ; else the click finds it
       (when-let [open (think/open-job w pawn (think/context w) c)]
         (-> (entity/update-entity w (:id c) assoc :open? true)
             (job/assign id open job/forced-by-player))))))
@@ -299,22 +299,28 @@
     (entity/update-entity w (:id b) merge
                           (cond-> {:deconstruct? true} (entity/sealed? b) (assoc :open? true)))))
 
-(defn deconstruct-span!
-  "Order down every building intersecting the dragged line (start..current), see
-   take-down. The shift-drag erase twin of build-span!; building-at is
-   footprint-aware, so a multi-cell building is found from any cell the line touches."
-  [start current]
+(defn take-down-span
+  "Pure: world `wd` with every building intersecting the dragged line (start..current)
+   ordered down, see take-down. building-at is footprint-aware, so a multi-cell building is
+   found from any cell the line touches. One nobody can see is left alone, or a drag across
+   the mountain would find it."
+  [wd start current]
   (let [[[ox oy] [w h]] (line-span start current)
         ox (long ox) oy (long oy)
         cells (for [dy (range h) dx (range w)] [(+ ox (long dx)) (+ oy (long dy))])]
-    (swap! world/world
-           (fn [wd]
-             (reduce (fn [wd' [x y]]
-                       (if-let [b (building-at wd' x y)]
-                         (take-down wd' b)
-                         wd'))
-                     wd
-                     cells))))
+    (reduce (fn [wd' [x y]]
+              (let [b (building-at wd' x y)]
+                (if (and b (not (gloom/out-of-sight? wd' b)))
+                  (take-down wd' b)
+                  wd')))
+            wd
+            cells)))
+
+(defn deconstruct-span!
+  "Order down every building intersecting the dragged line (start..current), see
+   take-down-span. The shift-drag erase twin of build-span!."
+  [start current]
+  (swap! world/world take-down-span start current)
   nil)
 
 (defn deconstruct-building!

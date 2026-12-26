@@ -65,4 +65,14 @@
     (is (= [225 0] (map #(count (:mine-cells (command/mark-mine % [0 0] [14 14] true))) [w seen]))
         "an order to dig has no hole where the cave is")
     (is (= [false true] (map #(command/can-build? % [3 3]) [w seen])))
-    (is (= [0 1] (map #(count (:zones (first (zone/paint % :stockpile [0 0] [4 4])))) [w seen])))))
+    (is (= [0 1] (map #(count (:zones (first (zone/paint % :stockpile [0 0] [4 4])))) [w seen])))
+    (is (= [0 1] (map #(marks (command/take-down-span % [0 7] [14 7])) [w seen]))
+        "nor does an order to take down what stands there")
+    (testing "a right-click on the crate in the dark is an order to go there, not to open it"
+      (let [pawn    (entity/make-pawn "Ana" [6 7])
+            order   (fn [w] (let [w (entity/add-entity w pawn)
+                                  id (:id (first (entity/pawns w)))]
+                              (#'command/order-to w id [7 7])))
+            ordered (fn [w] [(marks w) (get-in (first (entity/pawns w)) [:job :type])])]
+        (is (= [0 :go-to] (ordered (order w))))
+        (is (= [1 :open] (ordered (order seen))))))))
