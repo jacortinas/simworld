@@ -6,6 +6,7 @@
    [sim.defs            :as defs]
    [sim.entity          :as entity]
    [sim.research        :as research]
+   [sim.text            :as text]
    [sim.ui.layout       :as layout]
    [sim.ui.panel        :as panel]
    [sim.ui.research-tab :as tab]
@@ -84,3 +85,12 @@
                         :when (and (< i j) (overlap? a b))]
                     [a b]))
           (str sizes)))))
+
+(deftest no-card-says-more-than-it-has-room-for
+  (let [ideas (into {} (map (fn [n] [n {:by "Hassan Greaves" :pawn 1}])) (research/nodes))
+        [_ _ w h] (panel/content-rect (:rect (first (:cards (tab/layout 800 600 [[:a]])))) false)]
+    (doseq [world [(base) (assoc-in (base) [:research :ideas] ideas)]
+            card  (mapcat :cards (tab/tiers world))
+            :let  [rows (tab/lines (:rows card))]]
+      (is (<= (* 18 (count rows)) h) (str (:node card) " is not too high"))
+      (is (every? #(<= (text/width %) (- w 4)) (keep :s rows)) (str (:node card) " is not too wide")))))

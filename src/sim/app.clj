@@ -14,6 +14,7 @@
   (:require
    [sim.clock    :as clock]
    [sim.pathgrid :as pathgrid]
+   [sim.ui-state :as ui]
    [sim.world    :as world]
    [sim.worldgen :as worldgen])
   (:import
@@ -200,13 +201,17 @@
 
 (defn enter-play!
   "Called by the :worldgen screen on the GL thread when it observes
-   :status :done. Atomically: install generated world, seed pawns, start
-   clock (boots paused), swap to :play and matching input processor.
+   :status :done. Atomically: install generated world, seed pawns, look at the
+   middle of the map (where they are; `tile-size` world units to a cell), start
+   clock (boots paused, at normal speed), swap to :play and matching input processor.
    On any failure: log to *err*, reset to a blank world, return to :main-menu."
-  [world']
+  [{:keys [grid] :as world'} tile-size]
   (try
     (reset! world/world world')
     (seed-colony!)
+    (ui/start-over! (* 0.5 (long (:width grid)) (long tile-size))
+                    (* 0.5 (long (:height grid)) (long tile-size)))
+    (clock/set-speed! 1.0)
     (clock/start!)
     (transition! :enter-play)
     (catch Throwable t

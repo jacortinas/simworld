@@ -4,10 +4,11 @@
    resulting :zones without any input/rendering."
   (:require
    [clojure.test :refer [deftest is testing]]
-   [sim.world :as world]
-   [sim.tile  :as tile]
-   [sim.save  :as save]
-   [sim.zone  :as zone]))
+   [sim.entity :as entity]
+   [sim.world  :as world]
+   [sim.tile   :as tile]
+   [sim.save   :as save]
+   [sim.zone   :as zone]))
 
 (deftest cells-in-rect-inclusive-and-normalized
   (testing "inclusive rectangle, independent of drag direction"
@@ -32,6 +33,16 @@
                  (update :grid tile/set-tile 1 0 :wall))
           w  (zone/add-stockpile w0 [0 0] [2 0])]
       (is (= [#{[0 0]} #{[2 0]}] (map :cells (zone/zones w))) "the wall cell is skipped"))))
+
+(deftest no-zone-goes-under-a-wall
+  (testing "one that stands, an old one, or one that is only ordered; a door is no obstacle"
+    (let [w0 (reduce entity/add-entity (world/initial-world {:width 10 :height 10})
+                     [(entity/make-built :wall [1 0]) (entity/make-built :old-wall [3 0])
+                      (entity/make-blueprint :wood-wall [5 0]) (entity/make-built :door [7 0])])]
+      (doseq [[kind props] [[:stockpile nil] [:growing {:crop :rice-plant}]]
+              :let [[w _] (zone/paint w0 kind [0 0] [8 0] :props props)]]
+        (is (= #{#{[0 0]} #{[2 0]} #{[4 0]} #{[6 0] [7 0] [8 0]}} (set (map :cells (zone/zones w)))) kind))
+      (is (= [w0 nil] (zone/paint w0 :stockpile [1 0] [1 0])) "a click on a wall paints nothing"))))
 
 (deftest painting-extends-the-zone-it-touches
   (let [w0    (world/initial-world {:width 12 :height 12})

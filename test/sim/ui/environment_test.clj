@@ -55,7 +55,10 @@
         (is (= 30 (:last-tick s)))
         (is (< (Math/abs (- 30.0 (double (:tps s)))) 1e-9) "30 ticks in 1.0 s = 30 tps")))
     (testing "a paused sim reads zero rather than going stale"
-      (is (== 0.0 (double (:tps (env/sample-tps primed 2000 0))))))))
+      (is (== 0.0 (double (:tps (env/sample-tps primed 2000 0))))))
+    (testing "another world, whose clock is back at the start, is no negative speed"
+      (is (= {:last-ms 9000 :last-tick 0 :tps 0.0}
+             (env/sample-tps {:last-ms 1000 :last-tick 8000 :tps 90.0} 9000 0))))))
 
 (deftest panel-rect-sits-in-its-column-slot
   (let [[x y w h] (env/panel-rect 800 600)]

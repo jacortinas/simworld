@@ -96,11 +96,6 @@
           (.setToOrtho uc false (double screen-w) (double screen-h))
           (reset! world-cam wc)
           (reset! ui-cam uc))
-        ;; Center the world camera on the map's midpoint.
-        (let [grid (:grid @world-atom)
-              cx   (/ (* (long (:width grid))  tile-size) 2.0)
-              cy   (/ (* (long (:height grid)) tile-size) 2.0)]
-          (ui/center-camera! cx cy))
         ;; Build all input processors and register them in sim.app/processors.
         ;; Screen transition fns swap them via setInputProcessor when :screen changes.
         (let [play-proc (sim.screens.play/make-processor

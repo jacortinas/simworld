@@ -76,11 +76,12 @@
   "Pure: fold a new observation into the tick-rate sampler state
    {:last-ms :last-tick :tps}. Returns the state unchanged inside the sampling
    window, and a freshly computed rate once it elapses. A first call (no
-   :last-ms) just primes the baseline."
+   :last-ms) just primes the baseline, and so does a clock that went back: that is
+   another world."
   [{:keys [last-ms last-tick] :as state} now-ms clock]
   (let [now-ms (long now-ms) clock (long clock)]
     (cond
-      (nil? last-ms) {:last-ms now-ms :last-tick clock :tps 0.0}
+      (or (nil? last-ms) (< clock (long last-tick))) {:last-ms now-ms :last-tick clock :tps 0.0}
       (< (- now-ms (long last-ms)) (long tps-window-ms)) state
       :else (let [secs (/ (double (- now-ms (long last-ms))) 1000.0)]
               {:last-ms   now-ms

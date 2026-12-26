@@ -11,6 +11,7 @@
    [sim.entity     :as entity]
    [sim.research   :as research]
    [sim.screens    :as screens]
+   [sim.text       :as text]
    [sim.ui-state   :as ui]
    [sim.ui.layout  :as layout]
    [sim.ui.panel   :as panel]
@@ -89,9 +90,17 @@
 
 (def ^:const ^:private card-w 316)
 (def ^:const ^:private row-h 18)
-(def ^:const ^:private card-rows 5)
+(def ^:const ^:private card-rows 6)
 (def ^:const ^:private columns 2)
 (def ^:const ^:private gap 8)
+
+(defn lines
+  "Pure: `rows` of a card, broken where they would leave it."
+  [rows]
+  (let [[_ _ w _] (panel/content-rect [0 0 card-w 0] false)]
+    (mapcat (fn [{:keys [s] :as row}]
+              (if s (map #(assoc row :s %) (text/wrap s (- (long w) 4))) [row]))
+            rows)))
 
 (defn- card-h ^long [] (long (second (panel/outer-rect [0 (* (long card-rows) (long row-h))] false))))
 
@@ -157,11 +166,13 @@
         (panel/draw-row! batch font pixel {:type :header :s (:title t)} rect))
       (doseq [{:keys [index rect]} cards
               :let [{:keys [status rows]} (by-id index)
-                    [head & body] rows
-                    [r0 & rs] (panel/row-rects (panel/content-rect rect false) row-h card-rows)]]
+                    [head & body] (lines rows)
+                    [bar notes]   ((juxt filter remove) #(= :progress (:type %)) body)
+                    [r0 & rs]     (panel/row-rects (panel/content-rect rect false) row-h card-rows)]]
         (panel/draw! batch pixel rect {:fill (fill-for status)})
         (panel/draw-row! batch font pixel head r0)
-        (panel/draw-rows! batch small pixel body rs))
+        (panel/draw-rows! batch small pixel notes rs)
+        (panel/draw-rows! batch small pixel bar [(last rs)]))
       (when-let [s (footnote world)]
         (panel/draw-row! batch small pixel {:type :text :s s} foot))
       (screens/hover-cursor! (for [{:keys [index rect]} cards
