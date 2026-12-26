@@ -167,7 +167,7 @@ where we differ and why.
   (`Z` for stockpiles), erased with SHIFT, `Esc`/right-click puts the tool away. A stroke
   extends the selected zone if it touches that, and starts a new one if not. Every zone hangs
   together: one cut in two becomes two. A thing that `:blocks-path?` takes its cells out of
-  any zone when it is ordered (`command/add-blueprint`). A click selects a zone after whatever stands on the cell
+  any zone when it is ordered (`command/add-blueprint`), and none is painted under one. A click selects a zone after whatever stands on the cell
   (`ui/selected-zone`; an entity or a zone is selected, never both) and opens
   `sim.ui.zone-pane`.
 - **Buildings + reachability (the spatial spine, Stages 1-2).** Walls are `:building`

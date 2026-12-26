@@ -9,9 +9,10 @@
    nothing new sown there, and :cut? false to keep other plants there from being cut. A cell belongs to at most one zone. :next-zone-id is a monotonic
    counter, so each zone keeps its identity."
   (:require
-   [sim.defs  :as defs]
-   [sim.gloom :as gloom]
-   [sim.tile  :as tile]))
+   [sim.defs   :as defs]
+   [sim.entity :as entity]
+   [sim.gloom  :as gloom]
+   [sim.tile   :as tile]))
 
 (set! *warn-on-reflection* true)
 
@@ -59,13 +60,20 @@
 
 ;; --- painting --------------------------------------------------------------
 
+(defn- blocked-cells
+  "The cells under whatever blocks the way, or will once it is built: walls, but no doors."
+  [world]
+  (into #{} (comp (filter #(:blocks-path? (defs/thing (:def %)))) (mapcat entity/footprint))
+        (entity/buildings world)))
+
 (defn- zonable?
-  "Can `cell` join a zone of `kind`: walkable ground in sight, in no zone yet, and for
-   growing, soil that crops grow in."
-  [world kind [x y :as cell]]
+  "Can `cell` join a zone of `kind`: walkable ground in sight, in no zone yet, not one of the
+   `blocked` cells, and for growing, soil that crops grow in."
+  [world kind blocked [x y :as cell]]
   (let [{:keys [width height] :as grid} (:grid world)]
     (and (tile/in-bounds? width height x y)
          (tile/passable? (tile/tile-at grid x y))
+         (not (blocked cell))
          (or (not= :growing kind)
              (>= (tile/fertility (tile/tile-at grid x y)) (double (defs/rule :farm-fertility))))
          (not (gloom/hidden? world cell))
@@ -108,7 +116,8 @@
    to, else of the biggest new one, or nil when nothing was painted."
   [world kind a b & {:keys [into-id props]}]
   (let [rect    (cells-in-rect a b)
-        cells   (into #{} (filter #(zonable? world kind %)) rect)
+        blocked (blocked-cells world)
+        cells   (into #{} (filter #(zonable? world kind blocked %)) rect)
         same    (zones world kind)
         touched (filter #(some (:cells %) rect) same)
         old     (or (first (filter #(= into-id (:id %)) same))
