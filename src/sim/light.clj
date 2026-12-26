@@ -71,26 +71,36 @@
 
 (plug/add! :light {:id :buildings :order 10 :lights of-buildings})
 
-(defonce ^:private last-asked (atom nil))    ; {:world :entries :lights :standing :carried}
+(defonce ^:private last-asked (atom nil))    ; {:world :entries :grid :given :lights :standing :carried :hands}
 
 (defn- found
   "The lights of `world`, worked out once for it, but none that shine where nobody has seen
    the land yet: {:lights all, :standing those that stay where
-   they are, :carried the others, :hands {cell [those carried there]}}."
+   they are, :carried the others, :hands {cell [those carried there]}}.
+   A tick makes many worlds, and in most of them every light is where it was: then what
+   each entry gives is `=` to what it gave last time, and the rest is not worked out again."
   [world]
   (let [entries (plug/entries :light)
         c       @last-asked]
     (if (and c (identical? world (:world c)) (identical? entries (:entries c)))
       c
-      (let [seen?  (fn [{[x y] :pos}] (not (fog/fogged? (:grid world) x y)))
-            lights (into [] (comp (mapcat (fn [e] ((:lights e) world))) (filter seen?)) entries)
-            carried (filterv :carrier lights)]
-        (reset! last-asked {:world    world
-                            :entries  entries
-                            :lights   lights
-                            :standing (filterv (complement :carrier) lights)
-                            :carried  carried
-                            :hands    (group-by :pos carried)})))))
+      (let [grid  (:grid world)
+            given (mapv (fn [e] ((:lights e) world)) entries)]
+        (reset! last-asked
+                (if (and c (identical? entries (:entries c)) (identical? grid (:grid c))
+                         (= given (:given c)))
+                  (assoc c :world world)
+                  (let [seen?   (fn [{[x y] :pos}] (not (fog/fogged? grid x y)))
+                        lights  (into [] (comp cat (filter seen?)) given)
+                        carried (filterv :carrier lights)]
+                    {:world    world
+                     :entries  entries
+                     :grid     grid
+                     :given    given
+                     :lights   lights
+                     :standing (filterv (complement :carrier) lights)
+                     :carried  carried
+                     :hands    (group-by :pos carried)})))))))
 
 (defn lights
   "Every light on the map, from all who have some."

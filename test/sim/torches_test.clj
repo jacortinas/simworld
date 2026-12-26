@@ -50,6 +50,21 @@
     (is (not (minds? (pass (night (entity/make-pawn "Ana" [5 5])) 200))) "nor with a torch")
     (is (not (minds? (pass (assoc w :clock 7500) 20))) "nor in daylight")))
 
+(deftest the-torches-are-worked-out-again-only-for-who-changed
+  (let [held   (fn [w] (set (keep #(when (torches/holds-torch? %) [(:id %) (:pos %)]) (entity/pawns w))))
+        shown  (fn [w] (set (map (juxt :carrier :pos) (filter :carrier (light/lights w)))))
+        w      (pass (night (entity/make-pawn "Ana" [5 5]) (entity/make-pawn "Bea" [20 20])) 20)
+        bea    (first (remove #(= "Ana" (:name %)) (entity/pawns w)))
+        moved  (entity/update-entity w (:id (ana w)) assoc :pos [6 5])
+        full   (entity/update-entity moved (:id bea) assoc :carrying 99)
+        gone   (entity/remove-entity full (:id (ana w)))
+        joined (entity/add-entity gone (entity/make-pawn "Cid" [10 10]))]
+    (is (= 2 (count (held w))))
+    (doseq [w [w moved full gone joined moved w]]
+      (is (= (held w) (shown w))))
+    (testing "and a world in which no light changed has the very same lights"
+      (is (identical? (light/lights w) (light/lights (assoc w :clock (inc midnight))))))))
+
 (deftest a-torch-that-stands-can-be-built-from-the-start
   (is (command/can-place? (night) :torch [5 5]))
   (is (= 20 (:wood (:cost (defs/thing :torch))))))
