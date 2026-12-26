@@ -51,13 +51,6 @@
 
 ;; --- opening ---------------------------------------------------------------
 
-(defn- in-words
-  "\"a, b and c\"."
-  [parts]
-  (if (< 1 (count parts))
-    (str (str/join ", " (butlast parts)) " and " (last parts))
-    (or (first parts) "nothing but dust")))
-
 (defn- empty-out
   "World with container `id` open, and nothing in it."
   [world id]
@@ -84,7 +77,7 @@
     (cond-> (letters/post world {:def     :crate-opened
                                  :targets [id]
                                  :params  {:name (:name (entity/entity world pawn-id) "Somebody")
-                                           :what (in-words what)}})
+                                           :what (if (seq what) (letters/in-words what) "nothing but dust")}})
       notes (read-notes crate notes pawn-id))))
 
 (defn- beside

@@ -117,15 +117,15 @@
         ab  (some-> (defs/backstory (get-in ent [:backstory :adulthood])) :title)
         trs (->> (:traits ent) (keep #(:label (defs/trait %))) sort (str/join ", "))]
     (cond-> []
-      (not (entity/ours? ent)) (conj (str "  " (:label (defs/entry :faction (entity/faction ent)) "Stranger")))
+      (entity/side ent) (conj (str "  " (entity/side ent)))
       (and g age) (conj (str "  " g ", " age))
       (or cb ab)  (conj (str "  " (str/join " / " (remove nil? [cb ab]))))
       (seq trs)   (conj (str "  " trs)))))
 
 (defn- pawn-mood-line
-  "Mood sub-line for a pawn: 'Mood NN%' plus the worst that weighs on them right now
-   (e.g. 'Mood 38% (Hungry)'), indented like the identity lines. Shows for every
-   pawn (mood/mood handles a bare one)."
+  "Mood sub-line for one of ours: 'Mood NN%' plus the worst that weighs on them right now
+   (e.g. 'Mood 38% (Hungry)'), indented like the identity lines. Nobody tells us how a
+   stranger feels."
   [world ent]
   (let [pct (long (Math/round (* 100.0 (mood/mood world ent))))
         bad (filter #(neg? (double (:offset %))) (mood/active-thoughts world ent))]
@@ -184,8 +184,8 @@
       [label (truncate (str "  " (:dead (:epitaph ent)))) (truncate (str "  " (:line (:epitaph ent))))]
 
       (= :pawn (:kind ent))
-      (into [label] (map truncate) (conj (pawn-identity-lines ent)
-                                         (pawn-mood-line world ent)))
+      (into [label] (map truncate) (cond-> (pawn-identity-lines ent)
+                                     (entity/ours? ent) (conj (pawn-mood-line world ent))))
 
       (= :tree (:kind ent))
       (into [label] (map truncate) (tree-info-lines world ent))

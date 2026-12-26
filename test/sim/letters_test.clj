@@ -19,6 +19,10 @@
 
 ;; --- the model -------------------------------------------------------------
 
+(deftest a-list-in-words
+  (is (= ["" "Ana" "Ana and Bo" "Ana, Bo and Cy"]
+         (map letters/in-words [[] ["Ana"] ["Ana" "Bo"] ["Ana" "Bo" "Cy"]]))))
+
 (deftest post-mints-ids-and-stamps-ticks
   (let [w (-> (assoc (base-world) :clock 42)
               (letters/post {:def :cold-snap})

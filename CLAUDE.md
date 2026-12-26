@@ -248,7 +248,8 @@ where we differ and why.
   ends in `:catharsis`. Fed, with beds: about none. Without: about one per
   colonist in two weeks.
   All of it shows in the tabbed **details pane** (`sim.ui.detail-pane` + the pure
-  `sim.detail`): Bio / Needs / Health / Gear, and what systems add; Gear is a stub.
+  `sim.detail`): Bio / Needs / Health / Gear, and what systems add; Gear is a stub. An entry
+  with `:shown? (fn [world pawn])` is there only for some: strangers show no needs.
 - **Roofs + indoors (the shelter layer).** A stored, saved `:roof-grid` (`nil`/`:thin`/
   `:thick`, mirroring the tile grid; see the decision below). Worldgen roofs rock by its
   height: open at the rim, then thin, then overhead mountain (`:thick`). AUTO-ROOF
@@ -314,6 +315,30 @@ where we differ and why.
   spot), `:cold-snap` (1.5 to 3.5 days; `sim.weather` puts it in degrees, `mood/chill`
   grades those chilly / cold / freezing under the open sky). Every roll derives from `(:rng-seed, clock, salt)`, so same-seed
   runs replay the same story. A dangling def degrades to a quiet sandbox.
+  An incident with `:own-rate {:from :mtb-ticks}` instead of a `:weight` is rolled for by itself:
+  a new system adds its beats without making the others rarer.
+- **Relationships (`sim.social`, content in `social.edn`).** Colonists within 6 cells and in
+  sight talk about ten times a day each, which stops nobody from anything. Which kind of talk
+  it is hangs on how the two fit (`opinion/fit`) and on what the speaker thinks of the other.
+  What one remembers is stored on the pawn (`:social :about`), by the other's id, with their
+  name (they may be dead) and the TICK, never an age. An OPINION, -100 to 100 and one way only,
+  is worked out from it and never stored; over 20 is a friend, under -20 a rival. It touches
+  mood (insults, praise, a friend's death), and being nursed or carried to bed is remembered.
+  A BRAWL is one entry in `(:brawls (:social world))` for the two of them, so it starts and ends
+  for both; it is a `:think/state`, and a blow is an event. A new kind of talk, feeling or
+  dislike is EDN; a new subject is a line in `:about` or `:when`.
+  OURS, not RimWorld's: unkind words are commoner (a colony of six would see no brawl in
+  weeks), a brawl ends before a blow that could kill, and the fit shows in the opinion.
+  NOT built: love, family, prisoners.
+- **Travelers (`sim.travelers`, content in `travelers.edn`).** Three peoples (`:faction` defs)
+  cross the map or come to sit for some hours. A group is a PARTY (`sim.party`), saved in
+  `(:travelers world)`, with ONE plan for all of them and a stage (`:coming :staying :leaving`);
+  a pawn of it only knows `:travel {:party id :meals n}` and has the mind `:traveler`. They wait
+  for the slowest, eat what they brought and sleep on the ground; cold, a death or somebody
+  downed sends them home; walled in, they ask by letter to be let out.
+  OURS, not RimWorld's: they come to a CAMPFIRE if there is one, and tell a tale to whoever of
+  ours is near and awake, which cheers and may hold an idea for research. NOT built: trade,
+  goodwill, sitting down. Raiders are meant to be a party with another plan.
 - **Visual fidelity arc, Phases A-B (kill the grid, add depth).**
   Phase A: `sim.render.ground` (pure, headless-tested) bakes two-octave tint
   jitter (sampled at cell CORNERS and blended across, so no cell shows),
@@ -491,7 +516,14 @@ where we differ and why.
   something the core cannot do, add a point to the core, not the system. `sim.plug-test`
   plugs a pretend system into every point; keep it that way when you add one.
   Still closed (one file for all): `research/deeds`, the bases in `sim.stats`, the ops of
-  `sim.tick-delta`.
+  `sim.tick-delta`, what the hover panel and the colonist bar say of a plugged-in state.
+  PROVEN by building Relationships and Travelers at the same time, by two builders who did not
+  see each other's code: no line in conflict, and one collision, a core function
+  (`detail/tabs`) that one of them gave another argument. So: change what a core function takes
+  or returns in a commit of its own, early, and no core test may list ALL entries of a point.
+  What neither could see is how the two MEET (a brawler was told a tale, a patient waited for a
+  doctor who was brawling): `sim.together-test` asks that. To know whether somebody is free to
+  do as they like ask `think/state-of`, never `:mental-state` or `downed?` alone.
 - **Sides and minds.** `:faction` on a pawn is its side, absent for ours; `:mind` decides
   which states, reflexes and pastimes it has, absent for a colonist. Only a colonist works.
   `entity/pawns` is EVERYBODY (who is hurt, who stands in the way), `entity/colonists` is ours
@@ -947,6 +979,18 @@ old compiled loop body until `start!` respawns it.
   `pick-incident`, `storyteller-system`, what the core's incidents do,
   `ask-to-join`/`welcome`/`turn-away` (the letter of somebody who waits for a yes, at the
   map's edge or `:at` a cell, maybe `:hurt?`), `active?` (is an incident lingering).
+- `src/sim/social.clj`: plugs relationships in: specs, gratitude, grief by opinion, founders,
+  daily forgetting. `src/sim/social/opinion.clj`: PURE: `fit`, `remember`, `forget`, `reasons`,
+  `opinion`, `standing`, `circle`, `thoughts`. `social/talk.clj`: `talk-system` (one round a
+  second, neighbours by 6-cell squares), `sees?`, `weight`, `talk`. `social/words.clj`: the
+  sentence told of a talk, and the last 12 each colonist keeps. `social/brawl.clj`: `chance`,
+  `start`, `foe`, the `:brawl` job, how it ends, the alert. `social/tab.clj`: PURE rows of the
+  tab (`wrap` measures the default font). `render/layers/speech.clj`: bubbles, dust and blows,
+  lines to friends and rivals. `art/social.clj`: the pictures.
+- `src/sim/party.clj`: a group of strangers with one plan: `come-in`, `way`, `gathered?`,
+  `call-off`, the `:depart` job. `src/sim/travel_plans.clj`: PURE: where they go in, stop, sit
+  and leave. `src/sim/travelers.clj`: the two incidents, `look-after` (one party's stages), what
+  they do meanwhile (their `:think` entries), tale and present.
 - `src/sim/trigger.clj`: `trigger-system`, `act` (the actions), and the rectangle helpers
   `cells`/`grow`/`inside?`/`middle` that places share.
 - `src/sim/places.clj`: PURE: `settle` (worldgen's pass), `put-ruin`, `put-vault`.

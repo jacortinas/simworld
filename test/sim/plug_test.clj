@@ -7,6 +7,7 @@
    refers to something refers to something that is there."
   (:require
    [clojure.set         :as set]
+   [clojure.string      :as str]
    [clojure.test        :refer [deftest is testing use-fixtures]]
    [sim.alerts          :as alerts]
    [sim.command         :as command]
@@ -17,6 +18,7 @@
    [sim.health          :as health]
    [sim.inspect         :as inspect]
    [sim.job             :as job]
+   [sim.look            :as look]
    [sim.letters         :as letters]
    [sim.mood            :as mood]
    [sim.plug            :as plug]
@@ -72,7 +74,8 @@
    [:alert        {:id :pretend/raid :severity :critical
                    :detect (fn [w _] (when (some (complement entity/ours?) (entity/pawns w))
                                        {:count 1 :pawn-id nil :label "A raid"}))}]
-   [:detail-tab   {:id :pretend/loot :label "Loot" :rows (constantly [{:type :note :s "Nothing yet"}])}]
+   [:detail-tab   {:id :pretend/loot :label "Loot" :rows (constantly [{:type :note :s "Nothing yet"}])
+                   :shown? (fn [_ pawn] (not (entity/ours? pawn)))}]
    [:architect    {:id :magic :label "Magic"}]
    [:tool         {:id :pretend/hex :in :magic :order 20 :label "Hex" :icon :icon/open
                    :drag? false :on-click (constantly nil)}]])
@@ -117,7 +120,9 @@
     (is (not-any? #{:pretend/raider} (map :mind (entity/colonists w))))
     (is (= ["Ana" "Bo"] (map :name (colonist-bar/colonists w))))
     (is (= ["Ana" "Bo"] (map :label (:names (work-tab/panel-layout 600 (entity/colonists w))))))
-    (is (some #{"  Raider"} (inspect/describe-tile (entity/add-entity (colony) (raider "Grub" [1 1])) [1 1])))
+    (let [lines (inspect/describe-tile (entity/add-entity (colony) (raider "Grub" [1 1])) [1 1])]
+      (is (some #{"  Raider"} lines))
+      (is (not-any? #(str/includes? % "Mood") lines) "and their mood is their own business"))
     (is (= :pretend/raid (:def (last (letters/letters w)))))
     (testing "our alerts are not about them"
       (let [hurt (entity/update-entity w (:id grub) assoc :health [{:def :cut :part :torso :severity 9.0 :age 0 :tended? false}])]
@@ -175,8 +180,10 @@
   (let [magic (first (filter #(= :magic (:id %)) (build-menu/categories)))]
     (is (= [:build/totem :pretend/hex] (map :id (:items magic))) "a building needs no more than its def")
     (is (= :totem (:builds (tools/tool :build/totem))))
-    (is (= [{:type :note :s "Nothing yet"}] (detail/rows (colony) {} :pretend/loot)))
-    (is (= :pretend/loot (last (map :id (detail/tabs)))) "after the core's own")))
+    (let [grub (raider "Grub" [1 1])]
+      (is (= [{:type :note :s "Nothing yet"}] (detail/rows (colony) grub :pretend/loot)))
+      (is (= :pretend/loot (last (map :id (detail/tabs (colony) grub)))) "after the core's own")
+      (is (not-any? #{:pretend/loot} (map :id (detail/tabs (colony) (named (colony) "Ana")))) "only raiders loot"))))
 
 ;; --- the rules -------------------------------------------------------------
 
@@ -215,6 +222,13 @@
     (is (= n (view)))))
 
 ;; --- what is really there --------------------------------------------------
+
+(deftest a-people-wears-and-gives-what-there-is
+  (doseq [[id {:keys [dress goods]}] (defs/all :faction)]
+    (doseq [[k part] dress]
+      (is (= (look/layers k :no-such-key) (:layer (defs/look part))) [id k part]))
+    (doseq [item (keys goods)]
+      (is (= :item (:kind (defs/thing item))) [id item]))))
 
 (deftest everything-plugged-in-refers-to-something
   (let [ids    (fn [point] (set (map :id (plug/entries point))))

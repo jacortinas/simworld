@@ -45,7 +45,7 @@
    :event        [#{:on :hear} "(hear world event) -> world, for every event of type :on"]
    :incident     [#{:happen} "(happen world) -> world: the storyteller's incident :id, whose content is an :incident def. (room? world), if given, says whether it can happen now"]
 
-   :think/state  [#{:when :give} "What has somebody wholly in its grip: if (when world pawn), then (give world pawn ctx), a job or nil, and nothing else. :minds as for a reflex"]
+   :think/state  [#{:when :give} "What has somebody wholly in its grip: if (when world pawn), then (give world pawn ctx), a job or nil, and nothing else, and no orders are taken. :minds as for a reflex"]
    :think/reflex [#{:when :give} "What comes before all work. :minds is the set of minds that have it, #{:colonist} if not given, or :all"]
    :think/idle   [#{:give} "What to do when there is nothing else to do. :minds as for a reflex"]
    :think/view   [#{:view} "(view world), worked out once a tick and only if asked for, is @(:id ctx) for every giver. A giver never goes through all the pawns, items or trees itself"]
@@ -56,7 +56,7 @@
 
    :mood         [#{:thoughts} "(thoughts world pawn) -> [{:id :label :offset} ...], what weighs on somebody or cheers them right now. What lasts is a memory instead (mood/add-thought)"]
    :alert        [#{:severity :detect} "(detect world colonists) -> an alert or nil, see sim.alerts"]
-   :detail-tab   [#{:label :rows} "A tab of the details pane: (rows world pawn) -> rows, see sim.detail"]
+   :detail-tab   [#{:label :rows} "A tab of the details pane: (rows world pawn) -> rows, see sim.detail. (shown? world pawn), if given, says whether they have it at all: not everybody is ours"]
 
    :main-tab     [#{:label :icon :open? :on-click} "A tab on the bottom bar"]
    :architect    [#{:label} "A category of the Architect menu"]

@@ -30,6 +30,7 @@
    [sim.ui.build-menu    :as build-menu]
    [sim.ui.colonist-bar  :as colonist-bar]
    [sim.ui.alert-stack   :as alert-stack]
+   [sim.detail           :as detail]
    [sim.ui.detail-pane   :as detail-pane]
    [sim.ui.environment   :as environment]
    [sim.ui.overlay-toggles :as overlay-toggles]
@@ -206,7 +207,7 @@
            (colonist-bar/chip-rects vw vh (if (seq pawn-ids) pawn-ids [1 2 3])))
       (map #(spec cool (name (:id %)) (:rect %)) (main-tabs/tab-rects))
       (map #(spec warm (str (:label %)) (:rect %)) (build-menu/all-rects build-menu-open))
-      [(spec cool "detail" (:pane (detail-pane/layout [] :bio)))]
+      [(spec cool "detail" (:pane (detail-pane/layout (detail/tabs @world/world {}) [] :bio)))]
       (map #(spec live (:label %) (:rect %)) (time-controls/button-rects vw vh))
       [(spec hud "environment" (environment/panel-rect vw vh))
        ;; The hover panel measures its own text, so a nominal size stands in for
