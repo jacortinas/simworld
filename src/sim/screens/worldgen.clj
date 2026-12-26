@@ -58,7 +58,7 @@
 (defn draw
   [{:keys [^SpriteBatch batch ^BitmapFont font ^Texture pixel
            ^com.badlogic.gdx.graphics.OrthographicCamera ui-cam
-           app]}]
+           app tile-size]}]
   (let [vw      (.getWidth  Gdx/graphics)
         vh      (.getHeight Gdx/graphics)
         wg      (:worldgen app)
@@ -94,7 +94,7 @@
     ;; flip to :play. enter-play! handles seed-colony!, clock/start!, and
     ;; the screen + processor swap.
     (when (= status :done)
-      (app/enter-play! (:result wg)))))
+      (app/enter-play! (:result wg) tile-size))))
 
 (defmethod screens/draw-screen :worldgen [_ ctx]
   (draw ctx))

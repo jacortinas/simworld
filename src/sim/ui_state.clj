@@ -26,23 +26,25 @@
    returns to. Below 1.0 is zoomed IN (OrthographicCamera semantics)."
   0.8)
 
-(defonce ui-state
-  ;; gdx `create` recenters :x/:y on the map midpoint, so those are just an
-  ;; initial placeholder.
-  (atom {:camera          {:x 400.0 :y 200.0 :zoom standard-zoom}
-         :selected        nil
-         :hover           nil
-         :debug?          false
-         :debug-regions?  false
-         :debug-pathgrid? false
-         :debug-rooms?    false
-         :debug-roof?     false
-         :debug-hitboxes? false
-         :mode            :select   ; :select, or the :id of the tool in hand (sim.tools)
-         :drag            nil        ; in-progress placement rect {:start [tx ty] :current [tx ty]}
-         :build-menu-open nil        ; expanded build-menu category id (nil = collapsed)
-         :work-tab-open?  false       ; is the Work-priorities tab showing?
-         :detail-tab      :bio}))     ; active tab of the selection detail pane
+(def ^:private at-first
+  "The view before anybody has touched it. The camera is a placeholder until a game starts
+   (start-over!)."
+  {:camera          {:x 400.0 :y 200.0 :zoom standard-zoom}
+   :selected        nil
+   :hover           nil
+   :debug?          false
+   :debug-regions?  false
+   :debug-pathgrid? false
+   :debug-rooms?    false
+   :debug-roof?     false
+   :debug-hitboxes? false
+   :mode            :select     ; :select, or the :id of the tool in hand (sim.tools)
+   :drag            nil         ; in-progress placement rect {:start [tx ty] :current [tx ty]}
+   :build-menu-open nil         ; expanded build-menu category id (nil = collapsed)
+   :work-tab-open?  false       ; is the Work-priorities tab showing?
+   :detail-tab      :bio})      ; active tab of the selection detail pane
+
+(defonce ui-state (atom at-first))
 
 (defn camera [] (:camera @ui-state))
 
@@ -322,7 +324,9 @@
   ([x y zoom]
    (swap! ui-state update :camera assoc :x (double x) :y (double y) :zoom (double zoom))))
 
-(defn reset-camera!
-  "Center on [x y] at zoom 1.0."
+(defn start-over!
+  "The view a game opens with: the camera over world coordinate [x y], and nothing selected,
+   open or in hand. Whatever the last game left behind points into a map that is gone."
   [x y]
-  (reset! ui-state {:camera {:x (double x) :y (double y) :zoom 1.0}}))
+  (reset! ui-state at-first)
+  (center-camera! x y standard-zoom))
