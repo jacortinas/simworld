@@ -244,6 +244,38 @@
     (dotimes [k 26]
       (let [[x y] (pt hx hy (* 3.5 (Math/sqrt k)) (* 137.5 k))] (fill! g (oval x y 1.5 1.5) [58 40 32])))))
 
+(def ^:private berry [206 50 84])
+
+(defn- berry! "One berry, big enough to see from afar." [g x y r]
+  (part! g (oval x y r r) berry {:line 3 :depth (* 0.4 (double r)) :light 0.1})
+  (fill! g (oval (- (double x) (* 0.32 (double r))) (- (double y) (* 0.34 (double r))) (* 0.3 (double r)) (* 0.3 (double r)))
+         [255 226 222] 0.9))
+
+(defn berry-bush!
+  "160 x 144 units. Four individuals across, by stage down: young, grown, with ripe berries."
+  [^java.awt.Graphics2D g i]
+  (let [i (long i) row (quot i 4) k (rem i 4)
+        r    (rnd 33 k)
+        leaf (nth [[70 106 66] [78 112 62] [64 100 70] [74 104 58]] k)
+        old  (.getTransform g)]
+    (if (zero? row)
+      (doseq [[x y w deg] [[80 134 44 -90] [78 132 46 -142] [82 132 46 -38] [80 134 40 -114] [80 134 40 -66]]]
+        (leaf! g x y (+ (double w) (between r -5 5)) (+ (double deg) (between r -8 8)) (light leaf 0.14)))
+      (do
+        (line! g "M80 136 L66 112 M80 136 L94 112 M80 136 L80 108" ink/ink 11)
+        (line! g "M80 136 L66 112 M80 136 L94 112 M80 136 L80 108" bark 5)
+        (.translate g 80.0 74.0) (.scale g (double (nth [0.80 0.84 0.76 0.82] k)) (double (nth [0.66 0.60 0.70 0.62] k)))
+        (.translate g -96.0 -116.0)
+        (canopy! g r leaf (+ 7 (rem k 2)) 46)
+        (.setTransform g old)
+        (when (= 2 row)
+          (doseq [[x y] (nth [[[48 74] [82 52] [112 78] [74 96]]
+                              [[42 82] [66 54] [102 58] [118 86] [80 90]]
+                              [[52 60] [90 46] [110 72] [60 94] [92 94]]
+                              [[44 70] [78 60] [112 60] [98 92] [62 94]]] k)]
+            (let [x (+ (long x) (between r -3 3)) y (+ (long y) (between r -3 3))]
+              (berry! g (- x 6.5) y 7) (berry! g (+ x 6.5) (- y 2) 7) (berry! g x (+ y 8) 7))))))))
+
 ;; --- buildings ----------------------------------------------------------------
 
 (defn door! "Face-on, set in an east-west wall." [g _]
@@ -388,19 +420,27 @@
               [[5 38 94 25] [6 88 96 26] [7 63 100 24] [8 50 68 24] [9 78 70 23] [10 64 46 20]]]
            (fn [seed x y s] (chunk! g seed x y s))))
 
-(defn- apple! [g x y]
-  (let [x (double x) y (double y) c [176 62 52]]
-    (part! g (p "M%.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f Z"
-                x (- y 11) (+ x 8) (- y 19) (+ x 20) (- y 13) (+ x 18) (+ y 1)
-                (+ x 17) (+ y 12) (+ x 8) (+ y 19) x (+ y 15)
-                (- x 8) (+ y 19) (- x 17) (+ y 12) (- x 18) (+ y 1)
-                (- x 20) (- y 13) (- x 8) (- y 19) x (- y 11)) c {:depth 6 :line 4})
-    (fill! g (oval (- x 9) (- y 5) 3 4.4) [255 226 206] 0.75)
-    (line! g (p "M%.1f %.1f Q%.1f %.1f %.1f %.1f" x (- y 10) x (- y 17) (+ x 4) (- y 21)) [72 50 40] 3.4)
-    (part! g (turned (oval (+ x 11) (- y 19) 7 3.6) (+ x 11) (- y 19) -18) [112 142 70] {:line 3 :depth 2})))
-(defn food! [g i]
-  (each-of i [[[64 76]] [[44 86] [84 88] [64 66]] [[36 96] [92 98] [64 100] [49 72] [79 73] [64 50]]]
-           (fn [x y] (apple! g x y))))
+(defn- tin! "A lidded tin with a paper label: one packaged meal." [g x y]
+  (let [x (double x) y (double y) c [72 126 146] paper [228 214 178]
+        label (box (- x 11) (- y 3) 22 21)]
+    (part! g (round (- x 23) (- y 10) 46 32 8) c {:depth 6 :line 4})
+    (fill! g label paper)
+    (fill! g (box (- x 11) (+ y 12) 22 6) (dark paper 0.22))
+    (fill! g (oval x (+ y 5.5) 5.4 5.4) [196 112 56])
+    (part! g (round (- x 26) (- y 19) 52 14 8) (light c 0.16) {:depth 4 :line 4})))
+(defn meals! [g i]
+  (each-of i [[[64 76]] [[36 96] [92 98] [64 62]] [[36 98] [92 100] [36 66] [92 68] [64 34]]]
+           (fn [x y] (tin! g x y))))
+
+(defn berries! "A handful, a heap, a big heap." [g i]
+  (let [rows (nth [[[92 [46 64 82]] [80 [55 73]]]
+                   [[100 [32 50 68 86 98]] [87 [40 58 76 90]] [74 [50 68 82]] [62 [60 74]]]
+                   [[108 [20 38 56 74 92 108]] [94 [27 45 63 81 99]] [80 [35 53 71 89]] [66 [44 62 80]] [53 [54 72]] [41 [63]]]]
+                  (long i))
+        r    (rnd 34 i)]
+    (doseq [[y xs] (reverse rows) x xs]
+      (berry! g (+ (long x) (between r -2 2)) (+ (long y) (between r -2 2)) 10.5))
+    (leaf! g (nth [76 88 78] i) (nth [72 58 40] i) 24 -24 [104 142 74])))
 
 ;; --- decals: 32 x 32 units, drawn at a quarter tile ---------------------------
 
@@ -483,6 +523,11 @@
    :roof-area     (fn [g _] (house! g))
    :no-roof       (fn [g _] (house! g) (line! g "M20 108 L108 20" ink/ink 21) (line! g "M20 108 L108 20" [206 66 54] 13))
    :chop          (fn [g _] (handle! g 88 44 34 114) (part! g "M58 40 C52 24 58 10 72 6 L112 38 C110 54 98 64 82 62 C80 52 70 42 58 40 Z" steel))
+   :harvest       (fn [g _]
+                    (line! g "M30 66 C30 8 98 8 98 66" ink/ink 13) (line! g "M30 66 C30 8 98 8 98 66" timber 6)
+                    (doseq [[x y] [[36 58] [58 52] [80 54] [98 60] [47 66] [70 64] [88 68]]] (berry! g x y 11))
+                    (part! g "M18 68 L110 68 L98 112 C96 116 92 118 88 118 L40 118 C36 118 32 116 30 112 Z" [176 132 84])
+                    (line! g "M24 86 L104 86 M29 102 L99 102 M46 70 L50 116 M64 70 L64 116 M82 70 L78 116" (dark [176 132 84] 0.4) 3.4))
    :mine          (fn [g _] (handle! g 64 34 64 110) (part! g "M12 58 C22 28 43 14 64 14 C85 14 106 28 116 58 C102 42 83 34 64 34 C45 34 26 42 12 58 Z" steel))
    :deconstruct   (fn [g _]
                     (clipped g (minus (box 10 30 88 86) "M60 26 L74 48 L60 62 L80 78 L70 96 L104 100 L104 26 Z") #(stone-wall! g 0))

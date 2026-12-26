@@ -328,7 +328,7 @@
 
 (defn spawn-item!
   "Drop a new item of thing-def `def-id` on the ground at [x y]. `def-id` is the
-   item thing-def id (== material keyword for the 1:1 content: :wood/:food/:stone).
+   item thing-def id (== material keyword for the 1:1 content: :wood/:food/:berries/:stone).
    Returns the item."
   [def-id pos]
   ;; make-item is id-less (mint-at-add); recover the minted id atomically from
@@ -337,7 +337,7 @@
     (get-in w' [:entities (dec (long (:next-entity-id w')))])))
 
 (defn spawn-flora!
-  "Plant flora of thing-def `def-id` (:tree, :sunflower, ...) at [x y], mature by
+  "Plant flora of thing-def `def-id` (:tree, :berry-bush, ...) at [x y], mature by
    default. The scene-building twin of spawn-item!, for eyeballing the depth sort
    against taller-than-one-tile art. Returns the entity."
   ([def-id pos] (spawn-flora! def-id pos 1.0))

@@ -49,6 +49,22 @@
         j        (think/deliberate w (entity/entity w pid))]
     (is (= (:id near) (:item-id j)) "targets the nearer food by Manhattan distance")))
 
+(deftest berries-are-for-the-very-hungry
+  (let [eats (fn [food & items]
+               (let [[w0 pid] (world+pawn {:food food} [0 0])
+                     w        (reduce entity/add-entity w0 items)
+                     j        (think/deliberate w (entity/entity w pid))]
+                 (when (= :eat (:type j)) (:def (entity/entity w (:item-id j))))))
+        meal    #(entity/make-item :food [% 0])
+        berries #(entity/make-item :berries [% 0] 20)]
+    (is (= :food (eats 0.2 (berries 1) (meal 9))) "the merely hungry walk past them to a meal")
+    (is (nil? (eats 0.2 (berries 1))) "or wait")
+    (is (= :berries (eats 0.1 (berries 1))))
+    (is (= :berries (eats 0.1 (berries 6) (meal 2))) "then berries are the nicer of the two")
+    (is (= :food (eats 0.1 (berries 9) (meal 2))) "but not by much")
+    (is (= :berries (eats 0.1 (assoc (berries 11) :spoils-at 10000) (meal 0)))
+        "what will not keep is eaten first")))
+
 (deftest eat-giver-skips-reserved-food
   (testing "food already claimed by another pawn is not offered -> wander"
     (let [[w0 a]  (world+pawn {:food 0.1} [0 0])

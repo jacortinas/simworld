@@ -11,6 +11,7 @@
    [sim.ui-state :as ui]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
+   [sim.flora    :as flora]
    [sim.fog      :as fog]
    [sim.inspect  :as inspect]
    [sim.job      :as job]
@@ -245,20 +246,20 @@
              w)))
   nil)
 
-(defn mark-chop
-  "Pure: set (`on?` true) or clear (`on?` false) the :chop? designation on every
-   tree whose cell falls inside the rectangle spanned by `start`..`current`; one too
-   young to give anything is passed over. World -> world. A chop-marked tree is what give-chop offers to pawns with Chop work;
-   the mark is plain tree state, so it saves for free and a felled tree takes its
-   mark with it."
-  [w start current on?]
+(defn mark-plants
+  "Pure: set (`on?` true) or clear (`on?` false) the :chop? mark on every plant in the
+   rectangle spanned by `start`..`current` that `order` is for (flora/order: :chop fells
+   trees, :harvest picks bushes); one too young to give anything is passed over. A marked
+   plant is what give-chop offers; the mark is plain plant state, so it saves for free, and
+   goes when the work is done."
+  [w order start current on?]
   (let [cells (zone/cells-in-rect start current)]
     (reduce (fn [w t]
               (cond
-                (not (cells (:pos t))) w
-                (not on?)              (entity/update-entity w (:id t) dissoc :chop?)
-                (job/ripe? t)          (entity/update-entity w (:id t) assoc :chop? true)
-                :else                  w))
+                (not (and (cells (:pos t)) (= order (flora/order t)))) w
+                (not on?)       (entity/update-entity w (:id t) dissoc :chop?)
+                (flora/ripe? t) (entity/update-entity w (:id t) assoc :chop? true)
+                :else           w))
             w
             (entity/trees w))))
 
@@ -266,14 +267,27 @@
   "Mark every tree in the dragged rectangle for chopping. The world-side of the
    chop designator tool (a drag marquee, like stockpile zoning)."
   [start current]
-  (swap! world/world mark-chop start current true)
+  (swap! world/world mark-plants :chop start current true)
   nil)
 
 (defn cancel-chop!
   "Clear the chop designation on every tree in the dragged rectangle: the shift-
    drag erase twin of designate-chop!."
   [start current]
-  (swap! world/world mark-chop start current false)
+  (swap! world/world mark-plants :chop start current false)
+  nil)
+
+(defn designate-harvest!
+  "Mark every ripe bush in the dragged rectangle for picking, once."
+  [start current]
+  (swap! world/world mark-plants :harvest start current true)
+  nil)
+
+(defn cancel-harvest!
+  "Clear the mark on every bush in the dragged rectangle: the shift-drag twin of
+   designate-harvest!."
+  [start current]
+  (swap! world/world mark-plants :harvest start current false)
   nil)
 
 (defn mark-mine

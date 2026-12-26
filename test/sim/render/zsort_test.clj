@@ -84,13 +84,18 @@
         "far to near, across kinds"))
   (testing "two entities on the SAME row come back id-ascending"
     (let [[w ids] (add-all (w0) [(entity/make-pawn "a" [1 5])
-                                 (entity/make-tree [8 5])
+                                 (entity/make-building [8 5])
                                  (entity/make-pawn "b" [4 5])])]
       (is (= (vec (sort ids)) (order w)))))
   (testing "whoever is on a bed draws over it, whichever of them is older"
     (let [[w [pawn-id bed-id]] (add-all (w0) [(entity/make-pawn "P" [4 5])
                                               (entity/make-built :bed [4 5])])]
       (is (= [bed-id pawn-id] (order w)))))
+  (testing "and what lies in a bush shows on top of it"
+    (let [[w [berries bush _]] (add-all (w0) [(entity/make-item :berries [4 5] 10)
+                                              (entity/make-flora :berry-bush [4 5])
+                                              (entity/make-item :berries [6 5] 10)])]
+      (is (= [bush berries] (order w)))))
   (testing "ground items and blueprints never enter the pass"
     (let [[w [pawn-id _ _]] (add-all (w0) [(entity/make-pawn "P" [4 4])
                                            (entity/make-item :wood [5 4])

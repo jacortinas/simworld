@@ -4,7 +4,8 @@
 ;; :seek-below is the threshold under which a pawn will act to satisfy the need
 ;; (food: go eat; rest: go to bed).
 ;; Food: a full stomach is down to :seek-below in ten and a half hours, so two meals a
-;; day. :feed-below is when somebody else brings food to those who cannot get up for it.
+;; day. :feed-below is when somebody else brings food to those who cannot get up for it, and
+;; :raw-below is when they will eat it :raw?.
 ;; Rest is paced to the day. After dark (sim.calendar/night?) :seek-below-night applies
 ;; instead, which is what sends everybody to bed in the evening rather than at any odd
 ;; hour; it is also when somebody lying awake dozes off. :refill is what a rare tick asleep
@@ -12,7 +13,7 @@
 ;; Recreation is :hidden? from the Needs tab: nothing refills it yet.
 ;; :start is the range a new colonist's level is rolled from.
 {:food       {:decay 0.0066667 :slow [[0.12 0.25] [0.24 0.5]]
-              :seek-below 0.3 :feed-below 0.26 :start [0.8 0.8]}
+              :seek-below 0.3 :feed-below 0.26 :raw-below 0.12 :start [0.8 0.8]}
  :rest       {:decay 0.0039583 :slow [[0.01 0.6] [0.14 0.3] [0.28 0.7]]
               :seek-below 0.3 :seek-below-night 0.75 :refill 0.0095238 :start [0.9 1.0]}
  :recreation {:decay 0.0025 :slow [[0.01 1.0] [0.15 0.4] [0.3 0.7]]

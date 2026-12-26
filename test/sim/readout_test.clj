@@ -60,14 +60,14 @@
 (deftest graphic-and-label-come-from-the-def
   (let [w    (with-items [(entity/make-item :food [1 1] 2)])
         row  (first (:rows (group (readout/counts w) :food)))]
-    (is (= "Food" (:label row)))
-    (is (= :apple (:graphic row)) "graphic resolves through the thing def")))
+    (is (= "Packaged meal" (:label row)))
+    (is (= :meal (:graphic row)) "graphic resolves through the thing def")))
 
 ;; --- rows-model ------------------------------------------------------------
 
 (def ^:private groups
   [{:category :food :label "Food" :total 4
-    :rows [{:def :food :graphic :apple :label "Food" :count 4 :category :food}]}
+    :rows [{:def :food :graphic :meal :label "Food" :count 4 :category :food}]}
    {:category :resources :label "Resources" :total 8
     :rows [{:def :wood :graphic :wood :label "Wood" :count 8 :category :resources}]}])
 

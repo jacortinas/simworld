@@ -11,6 +11,7 @@
    [sim.roof    :as roof]
    [sim.tile    :as tile]
    [sim.zone    :as zone]
+   [sim.entity  :as entity]
    [sim.inspect :as inspect]))
 
 ;; Reload bundled defs before each test so a sibling ns swapping def sources can't
@@ -137,6 +138,16 @@
              (inspect/describe-tile (world-with [] [mature]) [2 2])))
       (is (= ["Grass 87%" "  Outdoors" "Tree" "  Mature" "  Marked: chop"]
              (inspect/describe-tile (world-with [] [marked]) [2 2]))))))
+
+(deftest a-bush-says-when-it-can-be-picked-and-berries-how-long-they-keep
+  (let [lines (fn [e] (drop 2 (inspect/describe-tile (assoc (world-with [] [(assoc e :id 1)]) :clock 60000) [2 2])))
+        bush  #(entity/make-flora :berry-bush [2 2] %)]
+    (is (= ["Berry bush" "  Growing 40%"] (lines (bush 0.4))))
+    (is (= ["Berry bush" "  Growing 80%" "  Ready to harvest" "  Marked: harvest"]
+           (lines (assoc (bush 0.8) :chop? true))))
+    (is (= ["Berries x12" "  Spoils in 3 days"]
+           (lines (assoc (entity/make-item :berries [2 2] 12) :spoils-at 150000))))
+    (is (= "  Spoils in 1 hour" (last (lines (assoc (entity/make-item :berries [2 2]) :spoils-at 61000)))))))
 
 (deftest selectable-at-filters-and-sorts
   (testing "only selectable kinds, at the tile, sorted by id; carried items excluded"

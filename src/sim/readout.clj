@@ -39,7 +39,7 @@
   (let [d (defs/thing def-id)]
     {:def      def-id
      :graphic  (:graphic d)
-     :label    (str/capitalize (name def-id))
+     :label    (defs/thing-label def-id)
      :count    n
      :category (:category d :misc)}))
 

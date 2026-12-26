@@ -49,6 +49,7 @@
             {:id :no-roof-area :label "No Roof" :mode :no-roof-area :icon :icon/no-roof}]}
    {:id :orders :label "Orders"
     :items [{:id :chop :label "Chop" :mode :chop :icon :icon/chop}
+            {:id :harvest :label "Harvest" :mode :harvest :icon :icon/harvest}
             {:id :mine :label "Mine" :mode :mine :icon :icon/mine}
             {:id :deconstruct :label "Deconstruct" :mode :deconstruct :icon :icon/deconstruct}]}])
 

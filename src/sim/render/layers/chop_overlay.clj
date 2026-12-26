@@ -1,9 +1,9 @@
 (ns sim.render.layers.chop-overlay
-  "Translucent marker over everything that is to come down: every chop-DESIGNATED tree
-   (:chop?) and every building to be deconstructed (:deconstruct?), so the player sees
-   what is queued (RimWorld's designation tint). Drawn just above the bodies, so the
-   mark sits on them. The pure cell readers are headless-tested; the GL fill mirrors
-   build-cursor/zones and is not unit-tested."
+  "Translucent marker over every tree to be felled and bush to be picked (:chop?), and
+   every building to be deconstructed (:deconstruct?), so the player sees what is queued
+   (RimWorld's designation tint). Drawn just above the bodies, so the mark sits on them.
+   The pure cell readers are headless-tested; the GL fill mirrors build-cursor/zones and
+   is not unit-tested."
   (:require
    [sim.entity :as entity])
   (:import
@@ -16,7 +16,7 @@
 (def ^:private condemned-color (Color. 0.90 0.20 0.15 0.40))  ; translucent red
 
 (defn marked-cells
-  "Cells [x y] of every chop-designated tree. Pure."
+  "Cells [x y] of every marked plant. Pure."
   [world]
   (->> (entity/trees world)
        (filter :chop?)

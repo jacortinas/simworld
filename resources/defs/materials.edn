@@ -6,4 +6,5 @@
 {:stone  {:char \s :weight 1.0}
  :wood   {:char \w :weight 0.7}
  :food   {:char \f :weight 0.3}
+ :berries {:char \b :weight 0.03}
  :corpse {:char \c :weight 2.0}}

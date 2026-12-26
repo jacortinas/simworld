@@ -53,7 +53,8 @@
 (def ^:private material-colors
   {:wood  (Color. 139 90 43)
    :stone (Color. 130 130 138)
-   :food  (Color. 205 60 55)})
+   :food  (Color. 72 126 146)
+   :berries (Color. 205 60 55)})
 
 (def ^:private unknown-color (Color. 220 40 200))   ; magenta: a content gap shows
 

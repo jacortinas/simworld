@@ -70,7 +70,8 @@ where we differ and why.
   (a) OBJECTS: `sim.art.things` draws, `sim.art.forge` builds `graphics/*.png`
   (committed; a test fails when they are stale). A graphic def's `:grid` + `:pick`
   chooses the cell: `:seed` by position, `:links` by joined neighbours
-  (`sim.render.walls`), `:stack` by count, `:time` for animation. `:whole?` is one
+  (`sim.render.walls`), `:stack` by count, `:stage` by how far a plant is, `:time` for
+  animation. `:whole?` is one
   picture over a building's whole footprint (bench, bed); `:cover` names the graphic
   drawn over a bed's sleeper.
   (c) MOUNTAINS: `sim.render.rock` computes rock pixels from the map itself (blur
@@ -124,8 +125,16 @@ where we differ and why.
   (`sim.reservation`) keep two pawns off the same target. A meal is ONE helping: the
   `:take` op (`entity/pick-up`) splits it off the stack, and the rest is free again at
   once. Eating with no table (there are none yet) costs a little mood.
+- **Two foods.** `:food` is the packaged meal (0.9 of a stomach, keeps for ever), `:berries`
+  are 0.05 each, `:raw?`, and spoil. Food is whatever has `:nutrition` (`job/food?`): never
+  test for `:material :food`. `think/food-for` chooses for whoever will EAT it: raw food
+  only below `:raw-below` (12%), then the nearest, give or take `:appeal` and what is about
+  to spoil. `:keeps-days` dates a new stack (`:spoils-at`, a tick; merged stacks average it),
+  and `simulation/spoil-system` throws it out on the `:long` band. NOT built: farming,
+  cooking, hunting, food poisoning; wild berries feed about three people on a 160x160 map.
 - **Items lie one stack to a cell**, at most `:stack-limit` units (75 wood or stone, 10
-  meals, 1 corpse). Put things down ONLY through `entity/place` (ops `place-op`,
+  meals, 1 corpse). The picture says one, some, or full (`:steps` in `graphics.edn`; a test
+  keeps it equal to the limit). Put things down ONLY through `entity/place` (ops `place-op`,
   `drop-op`): it joins stacks and spills to the nearest cells with room. A pawn carries 75
   units times the use of their hands. `:haul` claims the item AND the destination cell.
 - **Stockpile zoning + placement mode.** `Z` enters zoning mode; left-DRAG
@@ -160,6 +169,11 @@ where we differ and why.
   cells every hour. So a new plant is a def, and it has to be `:kind :tree` and
   `:ticker-type :rare`. Plants grow by day only (`grow-system`), and never under a roof. A
   160x160 map has about 1,240 trees; an oak takes 47 days, and a felled forest is back in 60.
+  A plant with `:regrows-from` (the `:berry-bush`) is PICKED: it stays, bare, and is ripe again
+  some days later. `flora/order` says which order it takes, `:harvest` or `:chop`; both set the
+  `:chop?` mark and share the `:chop` job and work type (labelled "Plants"). One order is one
+  picking; only clearing a site (`:clears?`) takes a bush away. `:standable?` ones do not
+  stop anybody from standing, or a stack from lying, in them.
 - **Living Colonists: identity, stats, skills, mood, mental breaks.** Pawns are PEOPLE.
   `sim.pawngen` rolls a deterministic identity (name/gender/age/backstory/traits/
   skills+passions) from the defs. `sim.stats` derives numbers as pure `base + trait
@@ -432,7 +446,7 @@ where we differ and why.
   `states` (downed, mental break: the first that holds decides ALONE, even when it has
   nothing for them), `reflexes` (bleeding to death, on call for somebody who is, hungry,
   tired), the pawn's work types by priority then column (patient, doctor, bed rest, build,
-  mine, chop, haul, research; within build: roofs, clear, construct, deliver,
+  mine, plants, haul, research; within build: roofs, clear, construct, deliver,
   deconstruct), and a stroll near home. Nodes name predicates and job-givers by KEYWORD
   (`preds`/`givers`), so the order is data and behavior is code. `deliberate` is pure
   `(world,pawn) -> job-or-nil`; `sim.ai/redeliberate` routes the job through
@@ -921,7 +935,8 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/fog.clj`: PURE fog of war (`seen`, `fogged?`), one flood from the map centre,
   memoized by grid identity. Depends only on `sim.tile`.
 - `src/sim/flora.clj`: wild plants: `soil`, `wild-plant` (what comes up on a cell), `grown`,
-  `mature?`, `grow-system` (rare band) and `refill-system` (hourly).
+  `mature?`, `ripe?`, `ripeness`, `stage`, `order`, `grow-system` (rare band) and
+  `refill-system` (hourly).
 - `src/sim/worldgen.clj`: the pipeline: base, clearing, way-out (one can always walk from the
   start to the map's edge), scatter (stone, plants, `:supplies`), roof, name.
 - `src/sim/render/layers/fog.clj`: opaque-dark overlay over the fogged cells in the

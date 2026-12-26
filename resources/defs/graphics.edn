@@ -7,7 +7,9 @@
 ;; one to draw:
 ;;   :seed   by position, so neighbours differ and nothing flickers (trees, ground)
 ;;   :links  by which of the 4 neighbours it joins (walls); always a [4 4] grid
-;;   :stack  by stack size: one, a few, a pile (items)
+;;   :stack  by stack size, from the numbers in :steps, or 2 and 6: one, some, and a full
+;;           stack, so that it shows where there is still room (items)
+;;   :stage  by how far a plant is (a row each: young, grown, ripe), and then by position
 ;;   :time   by the clock, at :fps (fire)
 ;; :facings swaps the image per direction (doors).
 ;; Colonists have no graphic: sim.art.person composes them from looks.edn. Nor has
@@ -35,10 +37,12 @@
 
  :tree      {:image "graphics/tree.png"      :grid [8 1] :pick :seed :draw-size [1.5 2.25] :draw-offset [-0.25 0]}
  :sunflower {:image "graphics/sunflower.png" :grid [4 1] :pick :seed :draw-size [0.8 1.6] :draw-offset [0.1 0]}
+ :berry-bush {:image "graphics/berry-bush.png" :grid [4 3] :pick :stage :draw-size [1.25 1.125] :draw-offset [-0.125 0] :sprout-size 0.6}
 
- :wood     {:image "graphics/wood.png"  :grid [3 1] :pick :stack}
- :rock     {:image "graphics/stone.png" :grid [3 1] :pick :stack}
- :apple    {:image "graphics/food.png"  :grid [3 1] :pick :stack}
+ :wood     {:image "graphics/wood.png"  :grid [3 1] :pick :stack :steps [2 75]}
+ :rock     {:image "graphics/stone.png" :grid [3 1] :pick :stack :steps [2 75]}
+ :meal     {:image "graphics/food.png"  :grid [3 1] :pick :stack :steps [2 10]}
+ :berries  {:image "graphics/berries.png" :grid [3 1] :pick :stack :steps [11 75]}
 
  ;; Ground decals, a quarter tile each, scattered by the terrain :clutter tables.
  ;; :nectar? marks the ones butterflies visit (sim.render.ground/flower?).
@@ -66,5 +70,6 @@
  :icon/roof-area     {:image "graphics/icon-roof-area.png"}
  :icon/no-roof       {:image "graphics/icon-no-roof.png"}
  :icon/chop          {:image "graphics/icon-chop.png"}
+ :icon/harvest       {:image "graphics/icon-harvest.png"}
  :icon/mine          {:image "graphics/icon-mine.png"}
  :icon/deconstruct   {:image "graphics/icon-deconstruct.png"}}

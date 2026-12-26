@@ -59,6 +59,7 @@
 (s/def ::material-entry (s/keys :opt-un [::weight ::char]))
 (s/def ::seek-below-night ::seek-below)          ; rest: the threshold after dark
 (s/def ::feed-below     ::seek-below)            ; food: others bring it to the bedridden from here
+(s/def ::raw-below      ::seek-below)            ; food: hungry enough to eat it :raw?
 (s/def ::refill         (s/and number? pos?))    ; rest: gained per rare tick asleep in a full-quality bed
 (s/def ::share          (s/and number? #(<= 0.0 (double %) 1.0)))
 (s/def ::slow           (s/and (s/coll-of (s/tuple ::share ::share) :kind vector?)
@@ -66,7 +67,7 @@
 (s/def ::start          (s/tuple ::share ::share))          ; a new colonist's level, lowest and highest
 (s/def ::hidden?        boolean?)                           ; not shown to the player
 (s/def ::need-entry     (s/keys :req-un [::decay]
-                                :opt-un [::seek-below ::seek-below-night ::feed-below ::refill
+                                :opt-un [::seek-below ::seek-below-night ::feed-below ::raw-below ::refill
                                          ::slow ::start ::hidden?]))
 
 (s/def ::kind        keyword?)                 ; open: adding :building is a data edit
@@ -92,10 +93,16 @@
 (s/def ::blocks-roof?   boolean?)                                      ; must go before its cell can be roofed
 (s/def ::yield        (s/map-of keyword? (s/and int? pos?)))           ; harvest: material-keyword -> unit count dropped
 (s/def ::harvest-from (s/and number? #(<= 0.0 (double %) 1.0)))        ; harvest: :growth up to which it yields nothing
+(s/def ::regrows-from (s/and number? #(< 0.0 (double %) 1.0)))         ; harvest: it is picked, not felled, and left at this :growth
+(s/def ::delicate?    boolean?)                                       ; harvest: the unskilled may spoil it
 (s/def ::work-to-chop (s/and int? pos?))                              ; harvest: ticks of chop labor to fell a tree
+(s/def ::standable?   boolean?)   ; plant: one may stop in it, and store things there, whatever its :path-cost
 (s/def ::gather-spot? boolean?)   ; building: people with nothing to do drift to it
 (s/def ::standing?    boolean?)   ; render: join the y-sorted body pass (sim.render.zsort)
 (s/def ::nutrition    (s/and number? pos?))   ; food: share of a full stomach in one unit
+(s/def ::raw?         boolean?)               ; food: eaten only under the need's :raw-below
+(s/def ::appeal       int?)                   ; food: how many cells further somebody goes for it
+(s/def ::keeps-days   (s/and number? pos?))   ; item: days until it has spoiled; absent = for ever
 (s/def ::work-to-deconstruct (s/and int? pos?))   ; building: to take it down; absent = :work-to-build
 (s/def ::refund       (s/and number? #(<= 0.0 (double %) 1.0)))   ; building: share of its :cost given back then
 (s/def ::stack-limit  (s/and int? pos?))      ; item: most units on one cell
@@ -116,10 +123,10 @@
 (s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity]))
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
-                             :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::stack-limit
+                             :opt-un [::label ::from-start? ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::keeps-days ::stack-limit
                                       ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
                                       ::holds-roof? ::blocks-roof?
-                                      ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::yield ::harvest-from ::work-to-chop]))
+                                      ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::yield ::harvest-from ::regrows-from ::delicate? ::work-to-chop ::standable?]))
 
 ;; --- graphic defs: sprite selection as content (the render-side axis) ---
 (s/def ::image       string?)
@@ -127,7 +134,9 @@
 (s/def ::draw-offset (s/tuple number? number?))
 (s/def ::grid        (s/tuple pos-int? pos-int?))        ; [cols rows] of equal cells in the image
 ;; How one of those cells is chosen (sim.render.graphic/cell-index).
-(s/def ::pick        #{:seed :links :stack :time})
+(s/def ::pick        #{:seed :links :stack :stage :time})
+(s/def ::steps       (s/tuple pos-int? pos-int?))        ; :stack: from how many on it is a few, and a pile
+(s/def ::sprout-size ::share)                            ; a plant: how big a sprout is drawn, to a grown one
 (s/def ::fps         (s/and number? pos?))
 ;; Does this decal bear nectar? The ambient-life layer (sim.render.particles)
 ;; anchors butterflies at :nectar? clutter, so which art attracts them is
@@ -140,7 +149,7 @@
 
 (s/def ::graphic-entry
   (s/and (s/keys :req-un [::image]
-                 :opt-un [::draw-size ::draw-offset ::grid ::pick ::fps ::facings ::nectar?
+                 :opt-un [::draw-size ::draw-offset ::grid ::pick ::steps ::sprout-size ::fps ::facings ::nectar?
                           ::whole? ::cover])
          #(= (contains? % :grid) (contains? % :pick))))   ; a grid needs a chooser, and only a grid does
 
