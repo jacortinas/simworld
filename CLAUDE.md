@@ -242,7 +242,18 @@ where we differ and why.
   for its dice, and any indoor ground takes it, as nobody can lay a floor yet. `sim.render.dirt/marks` says which
   mark lies where; the pictures and the layer are stand-ins. The hover panel says
   how dirty a room is (point `:tile-note`). NOT built: cleaning, minding it, trash, blood.
-  Who has just begun a step: `movement/stepped?`, for all who care.
+- **Where people walk (`sim.traffic`, content in `traffic.edn`).** Every step of ours is counted
+  on its cell, work and strolls apart (half of all steps are strolls), and half of it is
+  forgotten in five days. Plain whole numbers in `(:traffic world)`, saved, today's folded into the
+  past one row a tick. OURS, RimWorld has none. The player sees it with the Traffic button or `F6`:
+  "People" is every step, "Ways" only those that lead somewhere; the hover panel says how many a
+  day. EVENTS ask it where to put things, by the point `:place`: cargo comes down where people
+  pass a hundred times a day, so that somebody is there within the day in 82 to 87 cases of 100
+  (17 before), and anywhere open where nobody has walked yet. For dangers there is
+  `traffic/out-of-reach` (so many ticks on foot from anywhere we live or work); nobody asks it
+  yet, as there is no combat. Worn trails must NOT read this map: they are only to look at.
+- **Who has begun a step** is looked up once a tick (`movement/walkers`) and handed to all who
+  plugged in at `:step`: trails, dirt, traffic, footsteps. Never look for it again in a system.
 - **Living Colonists: identity, stats, skills, mood, mental breaks.** Pawns are PEOPLE.
   `sim.pawngen` rolls a deterministic identity (name/gender/age/backstory/traits/
   skills+passions) from the defs. `sim.stats` derives numbers as pure `base + trait
@@ -326,7 +337,7 @@ where we differ and why.
   testable. World state: `:storyteller` + `:active-incidents [{:def :since :until}]`.
   Incidents: `:wanderer-joins` (someone ASKS by letter: `welcome` / `turn-away`, or it
   lapses), `:resource-drop` (cargo pods worth 150 to 600 silver, in stacks, near one open
-  spot), `:cold-snap` (1.5 to 3.5 days; `sim.weather` puts it in degrees, `mood/chill`
+  spot that people pass, if traffic knows one), `:cold-snap` (1.5 to 3.5 days; `sim.weather` puts it in degrees, `mood/chill`
   grades those chilly / cold / freezing under the open sky). Every roll derives from `(:rng-seed, clock, salt)`, so same-seed
   runs replay the same story. A dangling def degrades to a quiet sandbox.
   An incident with `:own-rate {:from :mtb-ticks}` instead of a `:weight` is rolled for by itself:
@@ -521,8 +532,8 @@ where we differ and why.
   own: `src/sim/<name>.clj`, one content file (`defs/add-content!`), a test, and one line in
   `sim.systems` (`sim.ui.systems` for what draws, `sim.art.systems` for pictures; the three
   lists merge by union). Read the docstring of `sim.plug` before you start one: it has the
-  steps, the rules and the table of POINTS: `:state`, `:tick/normal|rare|long`, `:event`,
-  `:incident`, `:think/state|reflex|idle|view`, `:work/type|giver|skilled`, `:command`,
+  steps, the rules and the table of POINTS: `:state`, `:tick/normal|rare|long`, `:step`, `:event`,
+  `:incident`, `:place`, `:think/state|reflex|idle|view`, `:work/type|giver|skilled`, `:command`,
   `:mood`, `:alert`, `:detail-tab`, `:tile-note`, `:main-tab`, `:architect`, `:tool`, `:image`, `:minimap`,
   `:layer`, `:light`, `:stat`, `:worldgen`. The core's own parts come in by the same door. Order is a NUMBER (the core's
   are 10, 20, 30...), never the order of loading; an id belongs to the file that added it.
@@ -1033,13 +1044,21 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/places.clj`: PURE: `settle` (worldgen's pass), `put-ruin`, `put-vault`.
 - `src/sim/finds.clj`: what containers hold (`roll-goods`, `roll-sleepers`) and the
   listener of `:opened`. `src/sim/cargo.clj`: `roll`, goods for so much silver.
-- `src/sim/trails.clj`: `worn` (0 to 1 for a cell), `trails-system` (who begins a step wears the
+- `src/sim/trails.clj`: `worn` (0 to 1 for a cell), `wear-down` (who begins a step wears the
   cell; what has healed is forgotten once a day). `render/layers/trails.clj` draws it: one quad
   after the water, from one byte a cell (`wear`), looked at anew every 250 ticks.
 - `src/sim/dirt.clj`: `ways` and `units` (what lies on a cell), `cleanliness`, `describe`,
-  `doorsteps`, `dirt-system`. `src/sim/render/dirt.clj`: PURE: `marks` (all on one cell, from its
+  `doorsteps`, `tread-in`. `src/sim/render/dirt.clj`: PURE: `marks` (all on one cell, from its
   ways), `floor` (all cells, looking only at what changed). `render/layers/dirt.clj` draws them,
   `art/dirt.clj` is their pictures.
+- `src/sim/traffic.clj`: `count-steps`, and PURE questions: `steps`, `visits` (steps a day within 8
+  cells), `heat` (both for the whole map), `haunts`, `far` (ticks on foot from those), `spots` (by
+  a range of walk and of visits), `within-sight`, `out-of-reach`, `crossings`, `ways`. Its memos hang
+  on the identity of what they were made from, never on time, or an overlay could change the
+  story. `render/layers/traffic.clj`: the overlay: PURE `level` (by doublings), `picture` (one pixel
+  a cell, anew every 250 ticks), `opacity` (thin from close by); one quad.
+- `src/sim/distance.clj`: PURE: `from`, ticks on foot from the nearest of many cells to every cell
+  of the map, by the costs that planning uses; 1.4 ms on 160x160.
 - `src/sim/text.clj`: PURE: `width` and `wrap`, a line measured by the default font without a window.
 - `src/sim/curve.clj`: `at`, a value on a line through `[from to]` points; for content curves.
 - `src/sim/letters.clj`: the letter feed: stored event notifications
@@ -1056,7 +1075,7 @@ old compiled loop body until `start!` respawns it.
   (ours only: the point `:command`, `:open` first and `:go` last); `can-place?`, `build!`,
   `build-line!`, `build-span!`
 - `src/sim/input.clj`: InputAdapter proxy (mouse/keys → commands + pause +
-  backtick→debug + `F1`..`F5`→region/pathgrid/rooms/roof/hitbox overlays (also a
+  backtick→debug + `F1`..`F6`→region/pathgrid/rooms/roof/hitbox/traffic overlays (also a
   top-right toggle-button row, `sim.ui.overlay-toggles`) + mouse-move→hover).
   Placement modes are NOT hand-branched here anymore: a `tool-keys` map enters a
   mode and the left-press/drag/commit/cancel all dispatch through the `sim.tools`
@@ -1153,7 +1172,8 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/layers/roof.clj`: the roof overlay (`shown?`);
   `src/sim/render/layers/roof_designation.clj`: roof-area (tan) / no-roof (red) tints.
 - `src/sim/ui/overlay_toggles.clj`: top-right overlay toggle-button row
-  (paths/regions/grid/rooms/roof/hitboxes); the backtick/F1-F5 keys stay as shortcuts. Pure
+  (paths/regions/grid/rooms/roof/hitboxes/traffic); the backtick/F1-F6 keys stay as shortcuts. One
+  with more than on and off says with `:shows` what it shows now, and with `:tooltip` why. Pure
   `button-rects`/`hit-id` core (headless-tested), GL `draw`/`click!` edge.
 - `src/sim/render.clj`: terminal renderer (REPL path-viz only now)
 - `src/sim/render/ground.clj`: PURE Phase A ground math: `jitter-color` (two-
