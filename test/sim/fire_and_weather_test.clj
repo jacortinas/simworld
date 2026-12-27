@@ -5,9 +5,13 @@
    [clojure.test       :refer [deftest is testing use-fixtures]]
    [sim.burning-ground :refer [after cells light mean plot room stack with-steady-weather]]
    [sim.elements       :as elements]
+   [sim.entity         :as entity]
    [sim.events         :as events]
    [sim.field          :as field]
    [sim.fire           :as fire]
+   [sim.health         :as health]
+   [sim.refuge         :as refuge]
+   [sim.simulation     :as simulation]
    [sim.weather        :as weather]
    [sim.wet            :as wet]))
 
@@ -74,3 +78,38 @@
     (is (= (rain w) (rain (light w 1.0 [5 5]))) "a small one does not")
     (is (= (* 15.0 (rain w)) (rain great)))
     (is (= (:fog (weather/odds w)) (:fog (weather/odds great))))))
+
+(defn- with-ana
+  "`w` with Ana on `cell`, who is badly cold and has `priorities` for her work."
+  [w cell priorities]
+  (entity/add-entity w (-> (entity/make-pawn "Ana" cell)
+                           (assoc :needs {:food 1.0 :rest 1.0} :work-priorities priorities)
+                           (health/with-condition :hypothermia 0.3))))
+
+(defn- ana [w] (first (entity/pawns w)))
+(defn- in-there? [[x y]] (and (<= 9 x 15) (<= 9 y 15)))
+
+(defn- warm-house
+  "A wooden house with a stack of wood in it, at 20 degrees while it is -19 outside."
+  []
+  (let [w (-> (plot 25 :gravel -19) (assoc :storyteller {:def :nobody}) (in :clear)
+              (room [9 9] 7 :wood-wall) (stack :wood [15 15]))]
+    (elements/pour w (cells [9 9] 7) {:warmth 39})))
+
+(deftest a-house-that-burns-is-no-refuge
+  (let [w     (with-ana (warm-house) [12 3] {:fire 0})
+        goal  #(let [{:keys [type cell]} (:job (ana (simulation/tick %)))] (and (= :shelter type) cell))
+        burns (light w 1.0 [15 15])]
+    (is (in-there? (goal w)))
+    (is (not (goal burns)) "not into the warmth of a fire")
+    (is (not (goal (light w 1.0 [8 12]))) "nor when it is the wall that burns")
+    (is (in-there? (goal (light w 1.0 [3 20]))) "a fire elsewhere is no reason to freeze")
+    (is (not (fire/burning-room? burns [12 3])) "out of doors is no room")))
+
+(deftest whoever-is-in-from-the-cold-fights-for-the-house
+  (let [w      (with-ana (warm-house) [10 10] nil)
+        inside (entity/update-entity w (:id (ana w)) assoc :job (refuge/shelter [10 10]))
+        jobs   (fn [w] (set (map (comp :type :job ana) (take 130 (iterate simulation/tick w)))))]
+    (is (= #{:shelter} (jobs inside)))
+    (is (contains? (jobs (light inside 0.5 [15 15])) :fight-fire))
+    (is (= #{:shelter} (jobs (light inside 0.5 [3 20]))) "but does not go out into the frost for one on the grass")))

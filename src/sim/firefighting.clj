@@ -153,13 +153,15 @@
   (or (seq (:fires world)) (some :burning (entity/colonists world))))
 
 (def ^:private goes-on "What nobody leaves for a fire: a life hangs on it, or theirs does."
-  #{:fight-fire :tend :rescue :get-out :shelter})
+  #{:fight-fire :tend :rescue :get-out})
 
 (defn- stays?
   "Has `pawn` something to do that comes before a fire?"
   [world {:keys [pos job] :as pawn}]
   (or (nil? pos)
       (goes-on (:type job))
+      ;; whoever is in from the cold stays in, unless it is that house that burns
+      (and (= :shelter (:type job)) (not (fire/burning-room? world pos)))
       (:patient? job)
       (= :forced (:priority job))
       (some? (think/state-of world pawn))))

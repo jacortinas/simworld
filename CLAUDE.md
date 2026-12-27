@@ -381,7 +381,9 @@ where we differ and why.
   live through that, at 9% heatstroke; a room in the rock stays at 23 or less while it is 38 outside.
   Outside is what has no roof over the cell. NOT built: sounds.
   WHERE IT MEETS FIRE: rain is an entry at `:wet`, lying snow counts as wet (`wet/share`), sparks go with the wind, and
-  a great fire (`fire/danger`) makes whatever falls 15 times as likely, by `:weather-odds`. `sim.fire-and-weather-test` holds it.
+  a great fire (`fire/danger`) makes whatever falls 15 times as likely, by `:weather-odds`.
+  A closed room on fire is no refuge from cold or rain and has no bed to go to (`fire/burning-room?`): whoever
+  chooses a place for somebody because it is warm or dry asks that. `sim.fire-and-weather-test` holds it.
 - **Health: body parts, wounds, capacities, bleeding, downed, dead, tend.** Plain pawn
   fields: `:health [{:def :cut :part :left-leg :severity 7.0 :age 250 :tended? false}
   ...]` + `:blood` 0..1 + `:malnutrition` 0..1 (each absent = pristine, the fast path every

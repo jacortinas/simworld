@@ -34,6 +34,7 @@
    [sim.plug     :as plug]
    [sim.rng      :as rng]
    [sim.roof     :as roof]
+   [sim.rooms    :as rooms]
    [sim.schedule :as schedule]
    [sim.tile     :as tile]
    [sim.weather  :as weather]
@@ -357,6 +358,26 @@
                           (aset out (int i) Double/POSITIVE_INFINITY))
                         out))))))
 
+(defonce ^:private alight (atom nil))
+
+(defn- burning-rooms
+  "The ids of the closed rooms with a fire in them or in their walls, a set."
+  [{:keys [fires] :as world}]
+  (let [index (rooms/for-world world)]
+    (derived/kept alight [fires index]
+                  (fn [_]
+                    (into #{}
+                          (comp (mapcat #(cons % (beside world %)))
+                                (filter (fn [[x y]] (rooms/enclosed? index x y)))
+                                (map (fn [[x y]] (rooms/room-at index x y))))
+                          (keys fires))))))
+
+(defn burning-room?
+  "Is `cell` in a closed room that is on fire? It is warm and dry there, and no place to go to for it."
+  [world [x y]]
+  (and (seq (:fires world))
+       (contains? (burning-rooms world) (rooms/room-at (rooms/for-world world) x y))))
+
 (defn danger
   "How much is on fire, all told."
   ^double [world]
@@ -444,6 +465,7 @@
 (plug/add! :state {:id :burnt :fresh (constantly {})})
 (plug/add! :weather-odds {:id :fires :factor brings-rain})
 (plug/add! :shun {:id :fires :ticks shun})
+(plug/add! :unfit-bed {:id :on-fire :unfit? burning-room?})
 (plug/add! :heat {:id :fires :order 30 :gives warmth})
 (plug/add! :light {:id :fires :order 30 :lights shine})
 (plug/add! :element {:id :flame :order 30

@@ -24,6 +24,7 @@
    [sim.health     :as health]
    [sim.heat       :as heat]
    [sim.field      :as field]
+   [sim.fire       :as fire]
    [sim.job        :as job]
    [sim.movement   :as movement]
    [sim.pathgrid   :as pathgrid]
@@ -101,12 +102,12 @@
   [:standing-room cell])
 
 (defn- open-to?
-  "Can `pawn` go to `cell`, and would they: known, safe, and nobody else's place?"
+  "Can `pawn` go to `cell`, and would they: known, safe, not on fire, and nobody else's place?"
   [world pawn ctx cell]
   (and (regions/goes-to? world (:pos pawn) cell)
        (reservation/reservable? (:claims ctx) (standing-room cell) (:id pawn))
        (or (= cell (:pos pawn))
-           (not (or (contains? @(:taken ctx) cell) (contains? (:new-goals ctx) cell))))
+           (not (or (contains? @(:taken ctx) cell) (contains? (:new-goals ctx) cell) (fire/burning-room? world cell))))
        (not (gloom/hidden? world cell))
        (not (trigger/unsafe? world cell))
        (not (pathgrid/portal? (pathgrid/for-world world) (first cell) (second cell)))))
