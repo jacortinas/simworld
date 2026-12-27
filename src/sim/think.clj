@@ -189,11 +189,11 @@
                 (update :deliveries note-delivery pawn))
       goal (update :new-goals conj goal))))
 
-(defn- manhattan ^long [[ax ay] [bx by]]
+(defn manhattan ^long [[ax ay] [bx by]]
   (+ (Math/abs (- (long ax) (long bx)))
      (Math/abs (- (long ay) (long by)))))
 
-(defn- cheapest
+(defn cheapest
   "The one of `things` with the lowest (cost thing), a whole number, of those that are `ok?`;
    the first of equals. `ok?` is asked only about one that would win, so it may be dear."
   [things cost ok?]
@@ -722,9 +722,11 @@
 
 (defn bed-for
   "The bed this pawn would lie down in, or nil: their own, else the best one that is
-   nobody's, and of those the nearest. It must be free and within reach."
+   nobody's, and of those the nearest. It must be free and within reach. One that is unfit to
+   lie in, as things are now (point :unfit-bed), comes after all others."
   [world pawn ctx]
   (let [pos    (:pos pawn)
+        unfit? (fn [bed] (some #((:unfit? %) world (:pos bed)) (plug/entries :unfit-bed)))
         owner  #(get @(:bed-owners ctx) (:id %))
         taken? #(some-> (owner %) (not= (:id pawn)))]
     (->> (entity/buildings world)
@@ -732,7 +734,8 @@
                        (not (taken? %))
                        (reservation/reservable? (:claims ctx) (:id %) (:id pawn))
                        (regions/reachable? world pos (:pos %))))
-         (sort-by (juxt #(if (owner %) 0 1)
+         (sort-by (juxt #(if (unfit? %) 1 0)
+                        #(if (owner %) 0 1)
                         #(- (rest/quality %))
                         #(manhattan pos (:pos %))
                         :id))

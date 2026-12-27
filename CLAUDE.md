@@ -138,7 +138,8 @@ where we differ and why.
   test for `:material :food`. `think/food-for` chooses for whoever will EAT it: raw food
   only below `:raw-below` (12%), then the nearest, give or take `:appeal` and what is about
   to spoil. `:keeps-days` dates a new stack (`:spoils-at`, a tick; merged stacks average it),
-  and `simulation/spoil-system` throws it out on the `:long` band. `:after-eating` is a
+  and `simulation/spoil-system` throws it out on the `:long` band. `sim.larder` puts that tick
+  off in the cold: slower under 10 degrees where it lies, not at all from 0 down. `:after-eating` is a
   memory a food leaves: raw crops cost 7 points of mood for a day, berries none. NOT built:
   cooking, hunting, food poisoning. Wild berries feed about three people on a 160x160 map.
 - **Farming (`sim.farming`, RimWorld's rules).** A growing zone is sown with its `:crop`,
@@ -153,8 +154,8 @@ where we differ and why.
   OURS, not RimWorld's: crops wait for the node Planting (asked in `sim.command` only, when a
   zone is painted or its crop chosen), and nothing is sown under a roof (no lamps yet).
   32 cells of rice feed one colonist; a field sown on day 2 is harvested on day 6.
-  COLD (`sim.weather`): there is no temperature but the cold snap, put in degrees (7.6 mild;
-  at the worst -5 in the afternoon and -19 before dawn). Growth stops from 6 down to 0,
+  COLD goes by the temperature outside (`sim.weather`): 14 on an ordinary day, 7 more or less by
+  the hour; at the worst of a cold snap -5 in the afternoon and -19 before dawn. Growth stops from 6 down to 0,
   nothing is sown at 0 or below, and each crop dies somewhere between -10 and -18
   (`flora/frost-system`, one letter per snap): a full snap takes the field.
 - **Items lie one stack to a cell**, at most `:stack-limit` units (75 wood or stone, 10
@@ -286,7 +287,7 @@ where we differ and why.
   build menu); No Roof suppresses auto-roof and has thin roof taken down (`:remove-roof`); thin roof
   that this leaves loose comes away with it and hurts nobody (`roof-support/take-down`).
   SHELTER is a question about a room: `sim.rooms/indoors?` is true in a closed one with less
-  than a quarter of it open to the sky, so a roof on posts keeps no cold out.
+  than a quarter of it open to the sky. How warm it is goes by the cell and not by this.
   `roof/roofed?` answers for one cell (what falls, what grows).
   COLLAPSE: a roof that loses its hold falls. Thin roof wounds those below, 15 to 30 points on
   whatever is uppermost. Overhead mountain kills whoever is there, buries the cell in
@@ -296,12 +297,39 @@ where we differ and why.
   button, and by itself with a roof tool in hand) is RimWorld's green, darker under an overhead
   mountain, and orange where a roof is still to come down.
 
+- **Heat (`sim.heat`, content in `heat.edn`).** Every cell has a temperature, `(:heat world)`, whole
+  thousandths of a degree, saved, one step every 10 ticks (0.3 ms on 250x250). Ask
+  `heat/degrees`; outside is `weather/degrees`. RimWorld has one number for a room; OURS is by the
+  cell with its rates, so a closed room settles where it does there, but it is warmest by the fire,
+  an open door is felt, and nothing has to know what a room is. Through a shut door and a wall a
+  little gets out, through rock hardly any; through the roof some, where there is none much, under
+  an overhead mountain nothing (15 degrees at the start). WHAT GIVES WARMTH plugs in at `:heat`
+  (`:gives (fn [world] [{:cell :degrees :until} ...])`; a building needs only `:heat` in its def);
+  below nothing it would cool. `sim.field` is the flow itself and knows nothing of warmth: smoke can use it.
+  Who stands on this (`exposure`, `refuge`, `larder`) ASKS `sim.heat`, as one asks `sim.light`.
+  FUEL (`sim.fuel`): what says `:fuel` in its def burns it. A campfire holds 20 wood, burns 10 a day and
+  goes out (`:out?`: no light, no warmth); below a third somebody hauls more, unasked, and in a
+  frost before they eat or sleep. OURS: torches need none.
+  PEOPLE (`sim.exposure`, `exposure.edn`, RimWorld's numbers): 8.4 to 26 suits everybody, as there are no
+  clothes; beyond it they mind, and from 10 degrees beyond it they get `:hypothermia` or `:heatstroke`,
+  which weakens, lays low at 62% and kills at 100. At -19 that takes about a day.
+  WHERE THEY GO (`sim.refuge`): from 20% (RimWorld: 35%) they drop what they do and go to the best warm
+  place, stay until they are over it, leave a freezing bed for a warm floor (`:unfit-bed`), and spend
+  idle time by a fire. Warm places are looked for once per heat step for all (`refuge/havens`).
+  A cold snap (often the first event, day 4.4) KILLS a colony without a warm room within 2 to 3 days, so its
+  letter stops the game. One campfire in a closed 7x5 room holds 23 degrees at -19 and all live.
+  Seen with `F7`, in the note of a cell, on the bottom bar, in the Health tab, and by alerts. NOT built:
+  clothes, frostbite, coolers, anything hot enough for a heatstroke, fire that spreads, smoke.
 - **Health: body parts, wounds, capacities, bleeding, downed, dead, tend.** Plain pawn
   fields: `:health [{:def :cut :part :left-leg :severity 7.0 :age 250 :tended? false}
   ...]` + `:blood` 0..1 + `:malnutrition` 0..1 (each absent = pristine, the fast path every
   derived read guards on). MALNUTRITION is a state of the whole body and never a wound: it
   grows 0.45 a day at exactly 0 food, weakens by the `:stages` in `hediffs.edn` and kills at 1
-  (`health/starving?`, `malnutrition-stage`, `starving-to-death?`).
+  (`health/starving?`, `malnutrition-stage`, `starving-to-death?`). Whatever else is wrong with the
+  whole body is `:conditions {id 0..1}` and content: a hediff with `:stages` (what it takes off the
+  capacities, `:at-most`, `:pain`) and a `:death-letter`. `health/ailments` is all of it as noticed.
+  A cold snap gives EVERYBODY a condition at once, so what `capacity` does for somebody without
+  wounds has to stay cheap.
   Parts are `bodies.edn` (`:inside`, `:core?`, `:skin?`, `:top?`, `:vital?`, `:bleed`),
   kinds of wound `hediffs.edn` (`:overkill`, `:on-skin`, pain and bleeding per point).
   A part that is gone is ONE `{:def :missing}` entry in place of its wounds and never
@@ -339,8 +367,7 @@ where we differ and why.
   testable. World state: `:storyteller` + `:active-incidents [{:def :since :until}]`.
   Incidents: `:wanderer-joins` (someone ASKS by letter: `welcome` / `turn-away`, or it
   lapses), `:resource-drop` (cargo pods worth 150 to 600 silver, in stacks, near one open
-  spot that people pass, if traffic knows one), `:cold-snap` (1.5 to 3.5 days; `sim.weather` puts it in degrees, `mood/chill`
-  grades those chilly / cold / freezing under the open sky). Every roll derives from `(:rng-seed, clock, salt)`, so same-seed
+  spot that people pass, if traffic knows one), `:cold-snap` (1.5 to 3.5 days; `sim.weather` puts it in degrees). Every roll derives from `(:rng-seed, clock, salt)`, so same-seed
   runs replay the same story. A dangling def degrades to a quiet sandbox.
   An incident with `:own-rate {:from :mtb-ticks}` instead of a `:weight` is rolled for by itself:
   a new system adds its beats without making the others rarer.
@@ -501,9 +528,9 @@ where we differ and why.
   `sim.systems` (`sim.ui.systems` for what draws, `sim.art.systems` for pictures; the three
   lists merge by union). Read the docstring of `sim.plug` before you start one: it has the
   steps, the rules and the table of POINTS: `:state`, `:tick/normal|rare|long`, `:step`, `:event`,
-  `:incident`, `:place`, `:think/state|reflex|idle|view`, `:work/type|giver|skilled`, `:command`,
+  `:incident`, `:place`, `:think/state|reflex|idle|view`, `:unfit-bed`, `:work/type|giver|skilled`, `:command`,
   `:mood`, `:alert`, `:doing`, `:under-way`, `:detail-tab`, `:tile-note`, `:pane`, `:main-tab`, `:architect`, `:tool`,
-  `:image`, `:minimap`, `:layer`, `:light`, `:stat`, `:worldgen`. The core's own parts come in by the same door. Order is a NUMBER (the core's
+  `:image`, `:minimap`, `:layer`, `:light`, `:heat`, `:stat`, `:worldgen`. The core's own parts come in by the same door. Order is a NUMBER (the core's
   are 10, 20, 30...), never the order of loading; an id belongs to the file that added it.
   Where there is exactly one answer per kind of thing it is a multimethod instead:
   `job/advance-delta`, `reservation/reserved-targets`, `trigger/act`. If a system needs
@@ -952,7 +979,16 @@ old compiled loop body until `start!` respawns it.
   `stockpile-cells`, `label`.
 - `src/sim/farming.clj`: PURE: `crops`, `known-crops`, `first-crop`, `to-harvest`, `to-sow`,
   `in-the-way`, `wants?` (what a sower asks every tick), `summary` (for the pane).
-- `src/sim/weather.clj`: PURE: `cold-snap`, `degrees`, `growth-factor`.
+- `src/sim/weather.clj`: PURE: `cold-snap`, `degrees` (outside), `growth-factor`.
+- `src/sim/field.clj`: PURE: `field`, `cells`, `flow`: a whole number for every cell that flows to its
+  neighbours, by `:side` and `:up` shares of 4096. The numbers lie in an `IntBuffer`, so that worlds stay
+  equal by content; never write to one a world holds.
+- `src/sim/heat.clj`: `degrees`, `step`, `sources`, `shares` (derived, kept), `heat-system`.
+- `src/sim/fuel.clj`: `ticks-left`, `units-left`, `room`, `burn-system`, the `:refuel` job, its giver, its
+  reflex in a frost, the alert.
+- `src/sim/exposure.clj`: `discomfort`, `harmful?`, `suffer`, `exposure-system`, the moods.
+  `src/sim/refuge.clj`: `havens`, `best-haven`, the `:shelter` job, its reflexes and alerts.
+  `src/sim/larder.clj`: `pace`, `keep-system`.
 - `src/sim/ui/zone_pane.clj`: the pane of the selected zone (crop, sowing, cutting, delete).
 - `src/sim/render/layers/zones.clj`: zone floor overlay + live drag preview (pure rect
   geometry + untested GL fill); composed just above terrain.
@@ -1045,7 +1081,7 @@ old compiled loop body until `start!` respawns it.
   (ours only: the point `:command`, `:open` first and `:go` last); `can-place?`, `build!`,
   `build-line!`, `build-span!`
 - `src/sim/input.clj`: InputAdapter proxy (mouse/keys → commands + pause +
-  backtick→debug + `F1`..`F6`→region/pathgrid/rooms/roof/hitbox/traffic overlays (also a
+  backtick→debug + `F1`..`F7`→region/pathgrid/rooms/roof/hitbox/traffic/heat overlays (also a
   row of signs at the right, `sim.ui.overlay-row`) + mouse-move→hover).
   Placement modes are NOT hand-branched here anymore: a `tool-keys` map enters a
   mode and the left-press/drag/commit/cancel all dispatch through the `sim.tools`
@@ -1142,9 +1178,10 @@ old compiled loop body until `start!` respawns it.
   cleared on every tick freezes anybody the bleeding reflex has no place for.
 - `src/sim/render/roof_shade.clj`: PURE: `shaded?`, `levels` (the shade, sampled every half
   cell, rebuilt when `made-from` is another object), `overlay`. Drawn by `layers/lighting.clj`.
+- `src/sim/render/layers/heat.clj`: the heat overlay: PURE `picture` (one pixel a cell); one quad.
 - `src/sim/render/layers/roof.clj`: the roof overlay (`shown?`);
   `src/sim/render/layers/roof_designation.clj`: roof-area (tan) / no-roof (red) tints.
-- `src/sim/ui/overlay_row.clj`: the row of signs for the overlays a player needs; backtick and F1 to F6 are
+- `src/sim/ui/overlay_row.clj`: the row of signs for the overlays a player needs; backtick and F1 to F7 are
   their keys, and F1 and F5 have no sign.
 - `src/sim/render.clj`: terminal renderer (REPL path-viz only now)
 - `src/sim/render/ground.clj`: PURE Phase A ground math: `jitter-color` (two-

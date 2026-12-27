@@ -19,9 +19,7 @@
   (:require [sim.defs   :as defs]
             [sim.health :as health]
             [sim.plug   :as plug]
-            [sim.rooms  :as rooms]
-            [sim.skill  :as skill]
-            [sim.weather :as weather]))
+            [sim.skill  :as skill]))
 
 (set! *warn-on-reflection* true)
 
@@ -34,17 +32,6 @@
    never spuriously unhappy."
   ^double [pawn k]
   (double (get-in pawn [:needs k] 1.0)))
-
-(defn- chill
-  "How cold `pawn` is, :chilly, :cold or :freezing: under the open sky in a cold snap,
-   by the degrees. nil otherwise. The stages lie 10 degrees apart, as in RimWorld."
-  [world pawn]
-  (let [[x y] (:pos pawn)]
-    (when (and x (weather/cold-snap world) (not (rooms/indoors? world x y)))
-      (let [degrees (weather/degrees world)]
-        (cond (< 6.0 degrees)  :chilly
-              (< -4.0 degrees) :cold
-              :else            :freezing)))))
 
 ;; Job type, the phase in which the hands are at work, and the work type it is. Walking to the
 ;; work is not doing it.
@@ -75,8 +62,7 @@
   "Situational thoughts, each {:id :label :offset :when (fn [world pawn] -> bool)}. Bands of one need are exclusive,
    so only one of them fires. :says is what the player is told about it, with links as in
    topics.edn. People go to eat at 30% food and to bed before 28% rest, so a
-   colony with enough of both never sees those. The cold is the shelter payoff: a cold
-   snap only bites pawns with open sky overhead."
+   colony with enough of both never sees those."
   [;; one id, whatever the stage: sim.alerts goes by it
    {:id :starving :label "Dying of hunger" :offset -0.44 :says "There is no [food](food) they can get to."
     :when (fn [_w p] (starving? p 4))}
@@ -93,12 +79,6 @@
    {:id :hungry   :label "Hungry" :offset -0.06
     :says "They go to eat under 30. Is there [food](food)?"
     :when (fn [_w p] (let [f (need p :food)] (and (<= 0.12 f) (< f 0.24))))}
-   {:id :chilly   :label "Chilly" :offset -0.04 :says "Out in the cold. A [roofed room](shelter) keeps it off."
-    :when (fn [w p] (= :chilly (chill w p)))}
-   {:id :cold     :label "Cold" :offset -0.08 :says "Out in the cold. A [roofed room](shelter) keeps it off."
-    :when (fn [w p] (= :cold (chill w p)))}
-   {:id :freezing :label "Freezing" :offset -0.12 :says "Out in the cold. A [roofed room](shelter) keeps it off."
-    :when (fn [w p] (= :freezing (chill w p)))}
    {:id :exhausted :label "Exhausted" :offset -0.18 :says "They need to [sleep](free-bed)."
     :when (fn [_w p] (< (need p :rest) 0.01))}
    {:id :tired     :label "Tired" :offset -0.12

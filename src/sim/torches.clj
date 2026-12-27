@@ -8,7 +8,7 @@
      - a hand that holds a torch does not work, so work goes a tenth slower
      - who carries something, or somebody, has no hand for a torch, and walks in the dark
    A torch that stands (the building :torch) lets everybody work at full speed, and burns for
-   ever: there is no fuel, nor is there for the campfire. RimWorld's needs wood.
+   ever, where RimWorld's needs wood. Of ours only the campfire does (sim.fuel).
 
    On a pawn: (:torch pawn) is {:lit? is it burning, :lit-until the last tick it was light
    about them}. Travelers carry torches too, so one sees them come."

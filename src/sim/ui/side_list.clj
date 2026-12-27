@@ -52,13 +52,13 @@
      :to    (if (asks? letter) [:answer id] [:letter id])
      :put-away (when-not (asks? letter) id)}))
 
-(defn- alert-line [{:keys [id label shorter value severity sign says pawn-ids tab go]}]
+(defn- alert-line [{:keys [id label shorter value severity sign says pawn-ids thing-ids tab go]}]
   {:key   [:alert id]
    :label label :shorter shorter :sign sign :value value :tone (tones severity)
    :title label :lines [says]
-   :steps (if (seq pawn-ids)
-            (mapv (fn [p] {:key [id p] :to [:person p tab]}) pawn-ids)
-            [{:key [id nil] :to (if go [:open go] [:nowhere])}])})
+   :steps (cond (seq pawn-ids)  (mapv (fn [p] {:key [id p] :to [:person p tab]}) pawn-ids)
+                (seq thing-ids) (mapv (fn [e] {:key [id e] :to [:entity e]}) thing-ids)
+                :else           [{:key [id nil] :to (if go [:open go] [:nowhere])}])})
 
 (defn needs
   "PURE: the lines of what needs the player, the worst first. Who asks something comes after those

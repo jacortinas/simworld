@@ -16,6 +16,7 @@
    [sim.entity          :as entity]
    [sim.events          :as events]
    [sim.health          :as health]
+   [sim.heat            :as heat]
    [sim.inspect         :as inspect]
    [sim.job             :as job]
    [sim.look            :as look]
@@ -92,6 +93,8 @@
    [:light        {:id :pretend/torches
                    :lights (fn [w] (for [{:keys [id pos]} (remove entity/ours? (entity/pawns w))]
                                      {:id id :pos pos :carrier id :radius 6 :color [1 1 1] :intensity 0.6}))}]
+   [:heat         {:id :pretend/fever
+                   :gives (fn [w] (for [{:keys [pos]} (remove entity/ours? (entity/pawns w))] {:at pos :degrees 3.0 :until 40}))}]
    [:stat         {:id :pretend/haste :stats #{:move-speed} :factor (fn [_ pawn] (if (entity/ours? pawn) 1.0 2.0))}]
    [:worldgen     {:id :pretend/camp :pass #(assoc-in % [:world :pretend/camp] true)}]])
 
@@ -225,6 +228,9 @@
     (is (light/dark? night [3 3]))
     (is (not (light/dark? w [3 3])) "their torch counts as light, with no word of it in sim.light")
     (is (= (* 2.0 (stats/stat (named w "Grub") :move-speed)) (stats/stat-now w (named w "Grub") :move-speed)))
+    (let [w (ticks (assoc w :clock 0) 11)
+          grub (:pos (named w "Grub"))]
+      (is (< 2.0 (- (heat/degrees w grub) (heat/degrees w [0 11]))) "and it is warm by them"))
     (is (:pretend/camp (worldgen/generate (world/initial-world {:width 40 :height 40}) {:seed 1})))))
 
 ;; --- the rules -------------------------------------------------------------

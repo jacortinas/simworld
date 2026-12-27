@@ -60,9 +60,9 @@
 
 (defn light-of
   "The light that entity `e` gives by its def, or nil. An unbuilt fire is a plan and not a fire,
-   and an opened casket has gone out."
-  [{:keys [id pos def kind opened?] :as e}]
-  (when-let [l (and pos (not opened?)
+   and an opened casket has gone out, as has a fire with no wood left (sim.fuel)."
+  [{:keys [id pos def kind opened? out?] :as e}]
+  (when-let [l (and pos (not opened?) (not out?)
                     (or (not= :building kind) (entity/built? e))
                     (:light (defs/thing def)))]
     (merge {:intensity 1.0} l {:id id :pos pos})))

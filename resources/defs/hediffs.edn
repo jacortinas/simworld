@@ -18,15 +18,18 @@
 ;; :malnutrition is wrong with the whole body, so it is no entry of :health but a number of
 ;; its own on the pawn, 0 to 1, where it kills. It grows by :per-day while there is no food
 ;; left in them, and falls as fast while there is. Each of its :stages holds :from a number on:
-;;   :consciousness  what it adds to consciousness
+;;   :consciousness, :moving, :manipulation, :pain  what it adds to that
 ;;   :at-most        what consciousness cannot be over
 ;;   :hunger         what it adds to how fast they get hungry, as a share of the usual pace
+;; Whatever else is wrong with the whole body stands under its id in the pawn's :conditions, and
+;; has :stages too. A system brings those, and says how they come and go (heat.edn).
+;; :death-letter is the one that tells of it, if not the usual one.
 ;; Pure content: edit + (reload-defs!).
 {:cut     {:label "Cut"     :pain-per-sev 0.0125 :bleed-per-day 0.06 :overkill [0.0 0.1]}
  :bruise  {:label "Bruise"  :pain-per-sev 0.0125 :bleed-per-day 0    :overkill [0.4 1.0]}
  :crush   {:label "Crush"   :pain-per-sev 0.0125 :bleed-per-day 0.01 :overkill [0.4 1.0] :on-skin :cut}
  :missing {:label "Missing" :pain-per-sev 0.0125 :bleed-per-day 0.12}
- :malnutrition {:label "Malnutrition" :per-day 0.453
+ :malnutrition {:label "Malnutrition" :per-day 0.453 :death-letter :colonist-starved
                 :stages [{:from 0.0 :label "trivial"  :consciousness -0.05 :hunger 0.5}
                          {:from 0.2 :label "minor"    :consciousness -0.10 :hunger 0.6}
                          {:from 0.4 :label "moderate" :consciousness -0.20 :hunger 0.6}

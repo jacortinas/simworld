@@ -209,9 +209,9 @@
         left  (fn [hour part]
                 (let [w (in-snap (at-hour w0 hour) part)]
                   (count (entity/trees (flora/frost-system w (entity/trees w))))))]
-    (is (= (grown 0.0) (grown 0.09)) "down to six degrees they do not mind")
-    (is (< 0.0 (grown 0.3) (grown 0.1)))
-    (is (= 0.0 (grown 0.5)) "at freezing they stop")
+    (is (= (grown 0.0) (grown 0.4)) "down to six degrees they do not mind")
+    (is (< 0.0 (grown 0.6) (grown 0.5)))
+    (is (= 0.0 (grown 0.7)) "at freezing they stop")
     (is (= 64 (left 16 1.0) (left 4 0.6)) "down to ten below they live, so by day they all do")
     (is (< 15 (left 4 0.8) 50) "each has its own limit")
     (is (= 0 (left 4 1.0)) "and none lives through a night at the worst of a snap")
@@ -255,8 +255,12 @@
 
 (deftest the-weather-in-degrees
   (let [w (world/initial-world {:width 4 :height 4})]
-    (is (= 7.6 (weather/degrees w)) "nothing the matter")
-    (testing "at the worst of a snap: 20 degrees off, and 7 more or less by the hour"
+    (testing "nothing the matter: 14 degrees, and 7 more or less by the hour, which stops no plant"
+      (let [day (map #(at-hour w %) (range 24))]
+        (is (< 6.9 (apply min (map weather/degrees day)) 7.1))
+        (is (< 20.9 (apply max (map weather/degrees day)) 21.1))
+        (is (every? #(= 1.0 (weather/growth-factor %)) day))))
+    (testing "at the worst of a snap"
       (let [day (map #(weather/degrees (in-snap (at-hour w %) 1.0)) (range 24))]
         (is (< -19.5 (apply min day) -19.3))
         (is (< -5.5 (apply max day) -5.3))

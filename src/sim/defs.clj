@@ -141,11 +141,20 @@
 (s/def ::flame?    boolean?)                                      ; a fire: it flickers
 (s/def ::smoke?    boolean?)                                      ; and smokes
 (s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity ::flame? ::smoke?]))
+;; --- warmth (sim.heat): so many :degrees on its cell every 10 ticks, while the cells round it are
+;; colder than :until.
+(s/def ::degrees   number?)
+(s/def ::until     number?)
+(s/def ::heat      (s/keys :req-un [::degrees ::until]))
+(s/def ::holds     (s/and number? pos?))
+;; --- fuel (sim.fuel): what it burns, how much of it it :holds, and goes through :per-day; the :graphic is
+;; what it looks like once it has gone out.
+(s/def ::fuel      (s/keys :req-un [::material ::holds ::per-day] :opt-un [::graphic]))
 (s/def ::cave      (s/keys :req-un [::share ::group ::radius]))   ; a plant of caves (sim.caves)
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
                              :opt-un [::label ::about ::architect ::from-start? ::found-only? ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
-                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
+                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::heat ::fuel ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
                                       ::holds-roof? ::blocks-roof? ::blocks-sowing?
                                       ::sow-work ::sow-min-skill ::frost-kills
                                       ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::cave ::yield ::harvest-from ::regrows-from ::delicate? ::work-to-chop ::standable?]))
@@ -229,15 +238,19 @@
 (s/def ::per-day       (s/and number? pos?))
 (s/def ::from          ::share)
 (s/def ::consciousness (s/and number? #(<= -1.0 (double %) 0.0)))
+(s/def ::moving        ::consciousness)
+(s/def ::manipulation  ::consciousness)
+(s/def ::pain          ::share)
 (s/def ::at-most       ::share)
 (s/def ::hunger        (s/and number? #(not (neg? (double %)))))
-(s/def ::stages        (s/and (s/coll-of (s/keys :req-un [::from ::label ::hunger]
-                                                 :opt-un [::consciousness ::at-most])
+(s/def ::stages        (s/and (s/coll-of (s/keys :req-un [::from ::label]
+                                                 :opt-un [::hunger ::consciousness ::moving ::manipulation ::pain ::at-most])
                                          :kind vector? :min-count 1)
                               #(apply < (map :from %))))
+(s/def ::death-letter  keyword?)
 (s/def ::hediff-entry  (s/keys :req-un [::label]
                                :opt-un [::pain-per-sev ::bleed-per-day ::on-skin ::overkill
-                                        ::per-day ::stages]))
+                                        ::per-day ::stages ::death-letter]))
 
 ;; --- letters: stored event notifications (sim.letters) ---
 (s/def ::body     string?)

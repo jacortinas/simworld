@@ -1,0 +1,47 @@
+;; What cold and heat do to people (sim.exposure). RimWorld's numbers, per DAY.
+;; :comfortable is the range that suits everybody, in what they have on: there are no clothes to
+;; choose yet. Up to :safe degrees beyond it nothing happens but that it is unpleasant.
+;; Further out a condition grows by :per-degree for each degree, and by :at-least so much; it
+;; passes as soon as they are back in the range, by :passes of itself, but between
+;; the two numbers of :pace.
+;; The offsets of :thoughts are for each :step degrees beyond the range.
+;; Pure content: edit + (reload-defs!).
+{:exposure
+ {:body
+  {:comfortable [8.4 26.0]
+   :safe        10.0
+   :passes      27.0
+   :pace        [1.5 15.0]
+   :cold        {:condition :hypothermia :per-degree 0.0645 :at-least 0.75}
+   ;; heat far out counts less and less: [degrees beyond, what they count for]
+   :heat        {:condition :heatstroke :per-degree 0.0645 :at-least 0.375
+                 :counts [[0 0] [25 25] [50 40] [100 60] [200 80] [400 100] [4000 1000]]}
+   :step        10.0
+   :thoughts
+   {:cold [{:id :chilly   :label "Chilly"   :offset -0.04}
+           {:id :cold     :label "Cold"     :offset -0.08}
+           {:id :freezing :label "Freezing" :offset -0.12}]
+    :heat [{:id :sweaty     :label "Sweaty"     :offset -0.04}
+           {:id :hot        :label "Hot"        :offset -0.08}
+           {:id :sweltering :label "Sweltering" :offset -0.12}]}
+   :says {:cold "It is cold where they are. See [Warmth](warmth)."
+          :heat "It is too hot where they are. Rock overhead and the night keep it cooler."}
+   ;; from this much on they leave what they are at and look for a better place
+   :seeks 0.2
+   :drops-all 0.35
+   ;; and until this little is left of it they stay there
+   :stays-above 0.04}}
+
+ :hediff
+ {:hypothermia {:label "Hypothermia" :death-letter :colonist-froze
+                :says "It grows where it is far below what is comfortable, and kills at 100. Where it is [warm](warmth) it passes within hours."
+                :stages [{:from 0.04 :label "shivering" :consciousness -0.05 :manipulation -0.08}
+                         {:from 0.2  :label "minor"     :consciousness -0.10 :moving -0.1 :manipulation -0.2}
+                         {:from 0.35 :label "serious"   :consciousness -0.20 :moving -0.3 :manipulation -0.5 :pain 0.15}
+                         {:from 0.62 :label "extreme"   :at-most 0.1 :pain 0.30}]}
+  :heatstroke  {:label "Heatstroke" :death-letter :colonist-overheated
+                :says "It grows where it is far too hot, and kills at 100. Where it is cooler it passes within hours."
+                :stages [{:from 0.04 :label "initial" :consciousness -0.05}
+                         {:from 0.2  :label "minor"   :consciousness -0.10 :moving -0.1}
+                         {:from 0.35 :label "serious" :consciousness -0.20 :moving -0.3 :pain 0.15}
+                         {:from 0.62 :label "extreme" :at-most 0.1 :pain 0.30}]}}}

@@ -227,7 +227,7 @@
                        (gloom/hidden? world [x y])   ["Too dark to see"]
                        :else
                        (cond-> [(truncate (terrain-line (tile/tile-at grid x y)))
-                                ;; the shelter signal: what weather/temperature will key on
+                                ;; is it a room? What it is good for is told by the lines after
                                 (if (rooms/indoors? world x y) "  Indoors" "  Outdoors")]
                          roof (conj (if (= :thick roof) "  Overhead mountain" "  Roofed"))
                          (tile/passable? (tile/tile-at grid x y)) (conj (str "  " (light/describe world tile)))

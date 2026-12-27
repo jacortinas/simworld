@@ -31,14 +31,16 @@
                      terrain-pokes)]
     (entity/reindex-kinds
      {:grid grid
+      :clock 7500                             ; noon, when nobody is chilly
       :entities (into {} (map (juxt :id identity)) entities)})))
 
 (defn- light-line? [line] (boolean (re-find #"^  (Dark|Lit|Brightly lit) \(" line)))
+(defn- warmth-line? [line] (boolean (re-find #"^  -?\d+°C$" line)))
 
 (defn- described
-  "describe-tile without the line that says how light it is."
+  "describe-tile without the lines that say how light and how warm it is."
   [w & where]
-  (some->> (apply inspect/describe-tile w where) (into [] (remove light-line?))))
+  (some->> (apply inspect/describe-tile w where) (into [] (remove (some-fn light-line? warmth-line?)))))
 
 (deftest how-light-it-is
   (let [w     (assoc (world/initial-world {:width 9 :height 9}) :clock 7500)
@@ -47,6 +49,13 @@
     (is (= ["  Dark (0%)"] (light (assoc w :clock 22500) [2 2])) "at midnight")
     (is (= ["  Lit (50%)"] (light (entity/add-entity (assoc w :clock 22500) (entity/make-built :campfire [3 2])) [2 2])))
     (is (= [] (light (update w :grid tile/set-tile 2 2 :stone) [2 2])) "nobody asks it of rock")))
+
+(deftest how-warm-it-is
+  (let [w    (assoc (world/initial-world {:width 9 :height 9}) :clock 7500)
+        warm (fn [w tile] (filterv warmth-line? (inspect/describe-tile w tile)))]
+    (is (= ["  17°C"] (warm w [2 2])) "at noon")
+    (is (= ["  7°C"] (warm (assoc w :clock 27500) [2 2])) "at four in the morning")
+    (is (= [] (warm (update w :grid tile/set-tile 2 2 :stone) [2 2])))))
 
 (deftest what-lies-in-the-dark-is-not-told
   (let [w    (reduce (fn [w [x y]] (roof/set-roof-in w x y :thick)) (world/initial-world {:width 15 :height 15})
@@ -170,7 +179,7 @@
              (described (world-with [] [marked]) [2 2]))))))
 
 (deftest a-bush-says-when-it-can-be-picked-and-berries-how-long-they-keep
-  (let [lines (fn [e] (drop 2 (described (assoc (world-with [] [(assoc e :id 1)]) :clock 60000) [2 2])))
+  (let [lines (fn [e] (drop 2 (described (assoc (world-with [] [(assoc e :id 1)]) :clock 67500) [2 2])))
         bush  #(entity/make-flora :berry-bush [2 2] %)]
     (is (= ["Berry bush" "  Growing 40%"] (lines (bush 0.4))))
     (is (= ["Berry bush" "  Growing 80%" "  Marked: harvest"]
@@ -178,8 +187,8 @@
         "it can be picked by now, but would give less")
     (is (= ["Berry bush" "  Mature" "  Ready to harvest"] (lines (bush 1.0))))
     (is (= ["Berries x12" "  Spoils in 3 days"]
-           (lines (assoc (entity/make-item :berries [2 2] 12) :spoils-at 150000))))
-    (is (= "  Spoils in 1 hour" (last (lines (assoc (entity/make-item :berries [2 2]) :spoils-at 61000)))))))
+           (lines (assoc (entity/make-item :berries [2 2] 12) :spoils-at 157500))))
+    (is (= "  Spoils in 1 hour" (last (lines (assoc (entity/make-item :berries [2 2]) :spoils-at 68500)))))))
 
 (deftest people-come-first-and-by-where-they-are-drawn
   (let [w   (world-with [] [{:id 1 :kind :tree :pos [1 1]}

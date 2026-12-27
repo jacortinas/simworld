@@ -544,12 +544,21 @@
     (part! g a bark {:depth 6 :line 4})
     (clipped g a #(line! g (turned (box (- (double x) (/ (double len) 2)) (- (double y) 1) len 0.6) x y deg) (dark bark 0.4) 2.2))))
 
-(defn campfire! "Four flame frames over a ring of stones." [g i]
-  (let [r (rnd 41 0) t (* 90.0 (long i))
+(defn- fire-place!
+  "A ring of stones round black ground, with (what!) drawn in the middle of it."
+  [g what!]
+  (let [r (rnd 41 0)
         stones (vec (for [k (range 11)] [(* (long k) (/ 360.0 11)) (between r 8.5 11.5)]))
         stone! (fn [[deg s]]
                  (let [[x y] (pt 64 0 46 deg) y (+ 92 (* 0.5 (double y)))]
-                   (part! g (oval x y s (* 0.8 (double s))) (mix [120 116 118] [150 146 142] (/ (double deg) 360.0)) {:depth 4 :line 4})))
+                   (part! g (oval x y s (* 0.8 (double s))) (mix [120 116 118] [150 146 142] (/ (double deg) 360.0)) {:depth 4 :line 4})))]
+    (fill! g (oval 64 94 42 20) [48 40 42])
+    (doseq [s (filter #(> (double (first %)) 180) stones)] (stone! s))
+    (what!)
+    (doseq [s (filter #(<= (double (first %)) 180) stones)] (stone! s))))
+
+(defn campfire! "Four flame frames over a ring of stones." [g i]
+  (let [t (* 90.0 (long i))
         sway   (fn [k] (* 6.0 (Math/sin (Math/toRadians (+ t (* 70.0 (double k)))))))
         flame  (fn [w h k]
                  (let [w (double w) top (- 98 (+ (double h) (* 5.0 (Math/cos (Math/toRadians (+ t (* 110.0 (double k)))))))) s (sway k)]
@@ -557,14 +566,22 @@
                       (- 64 w) (- 58 w) (- 66 (* 0.4 w)) (- 60 (* 0.55 w)) (+ top 20)
                       (- 64 (* 0.2 w)) (+ top 26) (+ 60 s) (+ top 14) (+ 64 s) top
                       (+ 68 (* 0.7 w) s) (+ 66 w) (+ 64 w) (+ 64 (* 0.6 w)) (- 64 (* 0.6 w)) (- 64 w))))]
-    (fill! g (oval 64 94 42 20) [48 40 42])
-    (doseq [s (filter #(> (double (first %)) 180) stones)] (stone! s))
-    (log! g 56 94 62 24) (log! g 73 94 62 -26)
-    (part! g (flame 25 72 0) [214 92 38] {:line 4 :depth 0.1 :dark 0.0 :light 0.0})
-    (fill! g (flame 18 54 1) [240 150 52])
-    (fill! g (flame 10 34 2) [255 224 132])
-    (log! g 64 101 66 2)
-    (doseq [s (filter #(<= (double (first %)) 180) stones)] (stone! s))))
+    (fire-place! g (fn []
+                     (log! g 56 94 62 24) (log! g 73 94 62 -26)
+                     (part! g (flame 25 72 0) [214 92 38] {:line 4 :depth 0.1 :dark 0.0 :light 0.0})
+                     (fill! g (flame 18 54 1) [240 150 52])
+                     (fill! g (flame 10 34 2) [255 224 132])
+                     (log! g 64 101 66 2)))))
+
+(defn campfire-out! "Ash and burned ends of wood in the same ring." [g _]
+  (let [end! (fn [x y len deg]
+               (let [x (double x) y (double y) len (double len)]
+                 (part! g (turned (round (- x (/ len 2)) (- y 8) len 15 12) x y deg) [70 60 58] {:depth 5 :line 4})
+                 (line! g (turned (box (- x (/ len 3)) (- y 2) (/ len 2) 0.6) x y deg) [134 124 120] 2.4)))]
+    (fire-place! g (fn []
+                     (fill! g (oval 64 95 34 15) [112 106 104])
+                     (fill! g (oval 60 93 21 9) [150 144 140])
+                     (end! 50 90 38 24) (end! 80 92 36 -30) (end! 64 102 32 4)))))
 
 ;; --- furniture ----------------------------------------------------------------
 

@@ -15,7 +15,8 @@
    :count aggregates: ONE alert per detector, never one per pawn, or a six-
    colonist starvation event would push everything else off the screen.
    :pawn-ids are all it is about, lowest first (deterministic, since entity/pawns
-   iterates the sorted :kinds index), and :pawn-id is the first of them;
+   iterates the sorted :kinds index), and :pawn-id is the first of them. One about something
+   that stands somewhere has :thing-ids instead;
    :tab is the tab of their pane that says more, and :go what else to open, a pane, a tool or
    a node of research (sim.ui.go). :says is the explanation, with links as in topics.edn.
 

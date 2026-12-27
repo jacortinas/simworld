@@ -21,6 +21,8 @@
             :people "All steps, strolls too: where people are. Click for the ways they take. F6"
             :ways   "Steps that lead somewhere: how they get there. Click to hide. F6"
             "Where your people walk, the brighter the busier. F6")}
+   {:sign :warmth :shows :heat-view? :do #(ui/toggle-heat-view!)
+    :tip "How warm it is, from blue to orange. F7"}
    {:sign :grid :shows :debug-pathgrid? :do #(ui/toggle-debug-pathgrid?)
     :tip "Where nobody can walk. F2"}])
 

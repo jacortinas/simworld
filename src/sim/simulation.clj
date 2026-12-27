@@ -256,7 +256,7 @@
   [world {:keys [name at cause faction]}]
   (if faction
     world
-    (letters/post world {:def     (if (= :malnutrition cause) :colonist-starved :colonist-died)
+    (letters/post world {:def     (:death-letter (defs/hediff cause) :colonist-died)
                          :subject name
                          :targets (when at [at])})))
 

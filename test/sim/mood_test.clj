@@ -18,7 +18,7 @@
 
 (defn- pawn [& {:as fields}] (merge {:kind :pawn} fields))
 
-;; Only the cold-snap detector reads the world, so nil is a fine stand-in.
+;; None of what is asked here reads the world, so nil is a fine stand-in.
 (def ^:private w nil)
 
 (defn- near? [a b] (< (Math/abs (- (double a) (double b))) 1e-9))
@@ -121,7 +121,8 @@
   (is (< 0.719 (mood-of (hours (alone {:mood 0.80}) 1)) 0.729)))
 
 (deftest somebody-new-is-not-in-a-mood-yet
-  (is (near? 0.62 (mood-of (alone {})))))
+  (is (near? 0.62 (mood-of (assoc (alone {}) :clock (* 2 calendar/ticks-per-hour))))
+      "with the chill of the early morning gone"))
 
 (deftest mood-stands-still-in-sleep
   (let [w (hours (alone {:mood 0.30 :job (assoc (job/sleep nil) :state :in-progress)

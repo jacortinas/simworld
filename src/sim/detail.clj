@@ -9,7 +9,7 @@
      {:type :line   :label s :value s}   something at the left, its value at the right
      {:type :skill  :label s :value n :passion 0..2}   these stand in two columns
 
-   A :line, :bar or :header can have a :tone, :good, :warn or :bad, and a :line can have
+   A :line, :bar or :header can have a :tone, :good, :warn or :bad, and a :line or :bar can have
    :explain {:title s :lines [s ...]}, where words [lead on](like-this), see topics.edn.
 
    Tabs are plugged in at the point :detail-tab, so a system brings its own. A tab may say whom
@@ -124,8 +124,11 @@
         (when (health/downed? pawn) [{:type :header :s "Unable to get up" :tone :bad}])
         (map wound-row (:health pawn))
         (when (pos? pain) [(bad "Pain" pain)])
-        (when-let [{:keys [label]} (health/malnutrition-effects pawn)]
-          [(bad (str "Hunger, " (str/lower-case label)) (health/malnutrition pawn))])
+        (for [{:keys [id label severity]} (health/ailments pawn)]
+          (let [{:keys [says] :as def} (defs/hediff id)
+                title (str (if (= :malnutrition id) "Hunger" (:label def)) ", " (str/lower-case label))]
+            (cond-> (bad title severity)
+              says (assoc :explain {:title title :lines [says]}))))
         (for [[label x] (cons ["Blood" (health/blood pawn)]
                               (map (fn [[tag label]] [label (health/capacity pawn tag)]) capacity-order))]
           {:type :bar :label label :frac x}))))))

@@ -133,6 +133,7 @@
               Input$Keys/F4     (do (ui/toggle-debug-roof?) true)        ; toggle roof (indoor/outdoor) overlay
               Input$Keys/F5     (do (ui/toggle-debug-hitboxes?) true)    ; toggle hitbox overlay
               Input$Keys/F6     (do (ui/next-traffic-view!) true)        ; traffic: people, ways, off
+              Input$Keys/F7     (do (ui/toggle-heat-view!) true)         ; how warm it is
               ;; Escape goes back one step at a time: a new size on trial, a letter, then
               ;; sim.ui-state/back-out; only with nothing of that open the pause menu.
               Input$Keys/ESCAPE (do (cond

@@ -1,0 +1,328 @@
+(ns sim.refuge
+  "Where people go when it is too cold, or too hot, where they are.
+
+   Whoever has got badly cold drops what they do, goes to the nearest place where it is
+   comfortable, or to the best there is, and stays until they are over it. While it does harm to be
+   outside, one who is not over it stays in. At bedtime nobody lies down where they would
+   freeze if they can lie warm, if need be on the ground by the fire. And when it is chilly
+   out, those with nothing to do spend their time by a fire and not on a walk.
+
+   RimWorld's people look for a safe place only once it is serious, at 35%. OURS do from 20%, as
+   nobody can be sent to put on something warmer yet. Strangers are left to their party, which goes
+   home for the cold (sim.travelers).
+
+   Only a player's own order comes before this, and what others depend on: a patient, or
+   whatever is being carried."
+  (:require
+   [sim.defs       :as defs]
+   [sim.entity     :as entity]
+   [sim.exposure   :as exposure]
+   [sim.gloom      :as gloom]
+   [sim.health     :as health]
+   [sim.heat       :as heat]
+   [sim.field      :as field]
+   [sim.job        :as job]
+   [sim.movement   :as movement]
+   [sim.pathgrid   :as pathgrid]
+   [sim.plug       :as plug]
+   [sim.regions    :as regions]
+   [sim.reservation :as reservation]
+   [sim.rest       :as rest]
+   [sim.rng        :as rng]
+   [sim.rooms      :as rooms]
+   [sim.schedule   :as schedule]
+   [sim.think      :as think]
+   [sim.tick-delta :as td]
+   [sim.trigger    :as trigger]
+   [sim.weather    :as weather]))
+
+(set! *warn-on-reflection* true)
+
+;; ---------------------------------------------------------------------------
+;; Where it is better than outside
+;; ---------------------------------------------------------------------------
+
+(defn- off
+  "How many degrees it is from being comfortable on `cell`."
+  ^double [world cell]
+  (Math/abs (exposure/discomfort (heat/degrees world cell))))
+
+(def ^:const ^:private worth-it
+  "So many degrees better a place has to be for somebody to go there."
+  2.0)
+
+(defn- outside
+  "The temperature outside to half a degree. The exact one is another on every tick, and all that
+   is kept by it would be made anew as often."
+  ^double [world]
+  (/ (double (Math/round (* 2.0 (weather/degrees world)))) 2.0))
+
+(defn- look-for-havens [world]
+  (let [outside (Math/abs (exposure/discomfort (outside world)))]
+    (if (< outside (double worth-it))
+      []
+      (let [[least most]                  (:comfortable (exposure/rules))
+            enough                        (- outside (double worth-it))
+            ;; in thousandths, as the field has them: no cell is asked twice
+            low                           (long (* 1000.0 (- (double least) enough)))
+            high                          (long (* 1000.0 (+ (double most) enough)))
+            {:keys [width] :as now}       (heat/of-world world)
+            ^ints cells                   (field/cells now)
+            width                         (long width)]
+        (loop [i 0 out (transient [])]
+          (if (< i (alength cells))
+            (recur (inc i)
+                   (if (<= low (aget cells i) high)
+                     (let [cell [(rem i width) (quot i width)]]
+                       (if (pathgrid/standable? world cell) (conj! out cell) out))
+                     out))
+            (persistent! out)))))))
+
+(defonce ^:private cache (atom nil))
+
+(defn havens
+  "The cells somebody could stand on where it is clearly better than outside, in tile order;
+   none while it is fine outside. Kept for as long as nothing they are made from is another."
+  [world]
+  (let [from    [(:heat world) (pathgrid/for-walking world) (defs/content)]
+        degrees (outside world)
+        had     @cache]
+    (if (and had (= degrees (:outside had)) (every? true? (map identical? from (:from had))))
+      (:cells had)
+      (:cells (reset! cache {:from from :outside degrees :cells (look-for-havens world)})))))
+
+(defn- standing-room
+  "What is claimed of a cell by whoever stays there. Goods may be brought to it all the same."
+  [cell]
+  [:standing-room cell])
+
+(defn- open-to?
+  "Can `pawn` go to `cell`, and would they: known, safe, and nobody else's place?"
+  [world pawn ctx cell]
+  (and (regions/reachable? world (:pos pawn) cell)
+       (reservation/reservable? (:claims ctx) (standing-room cell) (:id pawn))
+       (or (= cell (:pos pawn))
+           (not (or (contains? @(:taken ctx) cell) (contains? (:new-goals ctx) cell))))
+       (not (gloom/hidden? world cell))
+       (not (trigger/unsafe? world cell))
+       (not (pathgrid/portal? (pathgrid/for-world world) (first cell) (second cell)))))
+
+(def ^:const ^:private cells-a-degree
+  "How many cells further somebody goes for one degree more."
+  10.0)
+
+(defn- best-haven
+  "The best place for `pawn` to be, or nil if none is better than here: the nearest of those
+   where it is comfortable, or else the one that comes closest to that."
+  [world {:keys [pos] :as pawn} ctx]
+  (let [here (off world pos)]
+    (when-let [cell (think/cheapest @(:havens ctx)
+                                    #(+ (think/manhattan pos %) (long (* (double cells-a-degree) (off world %))))
+                                    #(open-to? world pawn ctx %))]
+      (when (>= (- here (off world cell)) (double worth-it))
+        cell))))
+
+;; ---------------------------------------------------------------------------
+;; Going there, and staying
+;; ---------------------------------------------------------------------------
+
+(defn- worst
+  "How far gone `pawn` is with cold or heat, whichever is worse."
+  ^double [pawn]
+  (if (:conditions pawn)
+    (let [{:keys [cold heat]} (exposure/rules)]
+      (max (health/condition pawn (:condition cold)) (health/condition pawn (:condition heat))))
+    0.0))
+
+(defn- badly? [_world pawn] (>= (worst pawn) (double (:seeks (exposure/rules)))))
+
+(def ^:const ^:private a-while
+  "Ticks somebody stays before they think again: RimWorld's 500 of its shorter ones."
+  250)
+
+(defn shelter
+  "A job that goes to `cell` and stays there: until they are over it, where it is comfortable,
+   and else for a while, to think again."
+  [cell]
+  {:type       :shelter
+   :state      :pending
+   :priority   :normal
+   :source     :auto-assigned
+   :cell       cell
+   :phase      :go-to-cell    ; :go-to-cell | :stay
+   :path       nil
+   :path-index 0})
+
+(defmethod reservation/reserved-targets :shelter [{:keys [cell]}] [(standing-room cell)])
+
+(defmethod job/advance-delta :shelter
+  [world pawn]
+  (let [{:keys [cell phase until] :as job} (:job pawn)
+        pid   (:id pawn)
+        clock (long (:clock world))]
+    (cond
+      (job/done? job) td/empty-delta
+
+      (= :go-to-cell phase)
+      (let [[result d] (movement/walk-toward world pawn cell)]
+        (case result
+          :arrived (td/cat-delta d (td/delta [(td/assoc-in-op pid [:job :until] (+ clock (long a-while)))])
+                                 (job/next-phase-delta pid :stay))
+          :failed  (td/cat-delta d (job/mark-state-delta pawn :failed))
+          :walking (td/cat-delta d (job/mark-in-progress-delta pawn))))
+
+      (or (< (worst pawn) (double (:stays-above (exposure/rules))))
+          (health/bleeding-out? pawn)
+          (and (>= clock (long until)) (pos? (off world (:pos pawn)))))
+      (job/mark-state-delta pawn :complete)
+
+      :else
+      (job/mark-in-progress-delta pawn))))
+
+(defn- give-shelter
+  "To the best place there is; and whoever is in a good one already stays."
+  [world {:keys [pos] :as pawn} ctx]
+  (if (zero? (off world pos))
+    (shelter pos)
+    (some-> (best-haven world pawn ctx) shelter)))
+
+(defn- lies-badly?
+  "Would it do `pawn` harm to sleep where they would lie down now?"
+  [world pawn ctx]
+  (exposure/harmful? (heat/degrees world (:pos (or (think/bed-for world pawn ctx) pawn)))))
+
+(defn- give-warm-sleep
+  "Lie down on the ground where it is better, rather than freeze in bed."
+  [world pawn ctx]
+  (when (lies-badly? world pawn ctx)
+    (if-let [cell (best-haven world pawn ctx)]
+      (shelter cell)
+      (when-not (exposure/harmful? (heat/degrees world (:pos pawn)))
+        (job/sleep nil)))))
+
+(defn- out-is-harmful? [world] (exposure/harmful? (weather/degrees world)))
+
+(defn- stays-in?
+  "Should `pawn` not go out again yet?"
+  [world pawn]
+  (and (badly? world pawn)
+       (out-is-harmful? world)
+       (not (exposure/harmful? (heat/degrees world (:pos pawn))))))
+
+;; ---------------------------------------------------------------------------
+;; Nothing to do
+;; ---------------------------------------------------------------------------
+
+(def ^:const ^:private a-walk "Cells from here to the fire that are not too far for a chat." 40)
+
+(defn- give-warm-stroll
+  "From one warm place to another, while it is not comfortable outside."
+  [world {:keys [id pos strolled?] :as pawn} ctx]
+  (when-not strolled?
+    (let [cells @(:havens ctx)]
+      (when (seq cells)
+        (->> (iterate (fn [[_ state]] (rng/pick state cells))
+                      (rng/pick (rng/derive-seed (:rng-seed world 0) (:clock world 0) id 0x5EA7) cells))
+             (map first)
+             (take 40)
+             (filter #(and (<= (think/manhattan pos %) (long a-walk))
+                           (zero? (off world %))
+                           (open-to? world pawn ctx %)))
+             first
+             (#(some-> % job/stroll)))))))
+
+;; ---------------------------------------------------------------------------
+;; Getting them away from what they are at
+;; ---------------------------------------------------------------------------
+
+(defn- tied?
+  "Does somebody else depend on what `pawn` does, or have they been told to do it?"
+  [{:keys [job carrying] :as pawn}]
+  (or (nil? job)
+      carrying
+      (= :forced (:priority job))
+      (#{:shelter :tend :feed :rescue :refuel} (:type job))
+      (health/downed? pawn)
+      (and (rest/asleep? pawn) (health/needs-tending? pawn))))
+
+(defn call-away-system
+  "Normal band, each of ours on their rare tick: a sleeper who is getting badly cold wakes up, and
+   so does whoever works on although it is serious, if there is a better place for them."
+  [world _due]
+  (let [clock    (long (:clock world))
+        interval (long (:rare schedule/bands))
+        ctx      (delay (think/context world))]
+    (reduce (fn [w id]
+              (let [pawn (when (schedule/due? clock interval id) (entity/entity w id))]
+                (if (and (:conditions pawn)
+                         (entity/ours? pawn)
+                         (>= (worst pawn) (double ((if (rest/asleep? pawn) :seeks :drops-all) (exposure/rules))))
+                         (not (tied? pawn))
+                         (nil? (think/state-of w pawn))
+                         (exposure/harmful? (heat/degrees w (:pos pawn)))
+                         (best-haven w pawn @ctx))
+                  (entity/update-entity w id assoc :job nil :idle-until nil)
+                  w)))
+            world
+            (get-in world [:kinds :pawn]))))
+
+;; ---------------------------------------------------------------------------
+;; What the player is told
+;; ---------------------------------------------------------------------------
+
+(defn- first-name [pawn] (re-find #"\S+" (str (:name pawn "Somebody"))))
+
+(defn- suffering-alert [side one many]
+  (fn [world pawns]
+    (let [id   (:condition (side (exposure/rules)))
+          hits (filterv #(and (>= (health/condition % id) (double (:seeks (exposure/rules))))
+                              (:pos %)
+                              (exposure/harmful? (heat/degrees world (:pos %))))
+                        pawns)]
+      (when (seq hits)
+        {:count    (count hits)
+         :pawn-id  (:id (first hits))
+         :pawn-ids (mapv :id hits)
+         :label    (if (next hits) (str (count hits) many) (str (first-name (first hits)) one))}))))
+
+(defn- warm-place?
+  "Is there a closed room with a fire burning in it, or one where it stays mild as it is?"
+  [world pawns]
+  (let [ours (some :pos pawns)
+        in?  (fn [[x y :as cell]] (and (rooms/indoors? world x y) (regions/reachable? world ours cell)))]
+    (boolean (or (nil? ours)
+                 (some #(and (<= 1.0 (double (:degrees %))) (in? (:at %))) (heat/sources world))   ; no mere body
+                 (some #(and (zero? (off world %)) (in? %) (not (gloom/hidden? world %))) (havens world))))))
+
+(defn- no-warm-place-alert
+  "A cold snap, and nowhere to go."
+  [world pawns]
+  (when (and (weather/cold-snap world) (seq pawns) (not (warm-place? world pawns)))
+    {:count 1 :label "No warm place"}))
+
+;; ---------------------------------------------------------------------------
+
+(plug/add! :think/view {:id :havens :view havens})
+;; After those who bleed to death and their doctors, before food; then food; then to sleep where it is warm,
+;; before going to sleep anywhere; and before all work, unless it is safe outside.
+(plug/add-all! :think/reflex
+  [{:id :shelter    :order 25 :when badly? :give give-shelter}
+   {:id :warm-sleep :order 35 :when (fn [world pawn] (and (out-is-harmful? world) (rest/tired? world pawn)))
+    :give give-warm-sleep}
+   {:id :stay-in    :order 45 :when stays-in? :give (fn [_world pawn _ctx] (shelter (:pos pawn)))}])
+(plug/add! :think/idle {:id :by-the-fire :order 100 :give give-warm-stroll})
+(plug/add! :unfit-bed {:id :too-cold :unfit? (fn [world cell] (exposure/harmful? (heat/degrees world cell)))})
+;; Between what their body is like and what they do about it.
+(plug/add! :tick/normal {:id :call-away :order 95 :run call-away-system})
+(plug/add! :doing {:id :shelter :says (fn [_ pawn _]
+                                        (if (pos? (health/condition pawn (:condition (:heat (exposure/rules)))))
+                                          "Cooling off" "Warming up"))})
+(plug/add-all! :alert
+  [{:id :freezing :severity :critical :sign :warmth :tab :health
+    :detect (suffering-alert :cold " is freezing" " are freezing")
+    :says "It is so cold where they are that it kills within a day or so. They go somewhere [warm](warmth) by themselves, if there is such a place."}
+   {:id :overheating :severity :critical :sign :warmth :tab :health
+    :detect (suffering-alert :heat " has heatstroke" " have heatstroke")
+    :says "It is so hot where they are that it kills within a day or two. They go somewhere cooler by themselves, if there is such a place."}
+   {:id :no-warm-place :severity :warn :sign :warmth :go :build/campfire :detect no-warm-place-alert
+    :says "The cold will last for days, and there is no closed room with a fire in it. [Warmth](warmth) is what keeps people alive through the nights."}])

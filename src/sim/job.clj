@@ -563,8 +563,8 @@
       (min (entity/stack-limit item))
       (max 1)))
 
-(defn- fetch-delta
-  "The first two phases of :haul and :deliver: walk to the stack, then take `(units item)`
+(defn fetch-delta
+  "The first two phases of :haul, :deliver and whatever else brings things somewhere: walk to the stack, then take `(units item)`
    of it and go on to the next phase. The job forgets the stack once its share is in hand,
    which frees the rest of it for others."
   [world pawn units]

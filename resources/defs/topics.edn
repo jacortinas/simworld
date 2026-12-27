@@ -13,5 +13,7 @@
               :says "{doctors} with Doctor work, by day or night. A wound that was dressed stops bleeding and closes faster, and faster still in a [free bed](free-bed)."}
   :breaking  {:title "Breaking down"
               :says "Somebody whose mood stays under their line walks off sooner or later, and does as they please for most of a day. See what weighs on them under Mood, the heaviest first."}
+  :warmth    {:title "Warmth"
+              :says "A [campfire](build/campfire) warms a closed [room with a roof](shelter), a small one best. Every open door and every bare cell lets the cold in. Inside a mountain it stays mild."}
   :shelter   {:title "Roofed room"
               :says "Close a room with [walls](build/wood-wall) and a [door](build/door), and a roof goes up by itself. It holds within 6 cells of a wall."}}}

@@ -264,12 +264,14 @@
       threshold (conj (mark [(+ x (* w (double threshold)) -1.0) (- (double y) 4) 2 (+ (double h) 8)] :ink)))))
 
 (defn meter
-  "A bar with its label BESIDE it, 20 units high. opts: :mark, :label-w, :value to write behind."
-  [[x y w] label value color & [{:keys [label-w value-w] threshold :mark written :value :or {label-w 48 value-w 32}}]]
+  "A bar with its label BESIDE it, 20 units high. opts: :mark, :label-w, :value to write behind,
+   :say (the label is underlined and explains itself)."
+  [[x y w] label value color & [{:keys [label-w value-w say] threshold :mark written :value :or {label-w 48 value-w 32}}]]
   (let [x (long x) label-w (long label-w)
         bx (+ x label-w gap)
         bw (- (long w) label-w gap (if written (long value-w) 0))]
-    (cond-> (into [(text [x y label-w 20] label (when (= :bad color) {:color :bad}))] (bar [bx (+ (long y) 6) bw 8] value color threshold))
+    (cond-> (into [(text [x y label-w 20] label (cond-> {:under? (some? say)} (= :bad color) (assoc :color :bad)))] (bar [bx (+ (long y) 6) bw 8] value color threshold))
+      say     (conj (explain [x y (min label-w (width-of label)) 20] say))
       written (conj (text [(+ bx bw 4) y (- (long value-w) 4) 20] written {:bold? true :align :right :color (if (= :calm color) :ink color)})))))
 
 (defn tile

@@ -14,6 +14,7 @@
    [sim.ui-state  :as ui]
    [sim.ui.kit    :as kit]
    [sim.ui.layout :as layout]
+   [sim.weather   :as weather]
    [sim.world     :as world])
   (:import
    (com.badlogic.gdx Gdx)))
@@ -107,7 +108,8 @@
         [said x0] (words [{:s (str (:colony-name world "")) :color :dim}
                           {:s (calendar/day-label world) :bold? true}
                           {:s (calendar/clock-label world)}
-                          {:s (conditions world) :color :dim}]
+                          {:s (conditions world) :color :dim}
+                          {:s (str (Math/round (weather/degrees world)) "°C") :color :dim}]
                          (+ (long x) 8) (- tx 8) by 32)]
     (kit/pane :bar rect {:frame {:fill :sunk :line :edge :sides #{:top} :out? false :bleed? true}}
               (concat parts
