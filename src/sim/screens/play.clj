@@ -142,12 +142,12 @@
     (draw-plugged! :land frame)
     ;; Stockpile-zone floor overlay + live drag preview: above terrain, below
     ;; flora/items/pawns so stored items show on top of the zone.
-    (zones-layer/draw world batch tile-size pixel)
+    (zones-layer/draw world batch tile-size bounds pixel)
     ;; Mine-designation tint: a translucent marker on every :mine-cells rock cell.
-    (mine-overlay-layer/draw world batch tile-size pixel)
+    (mine-overlay-layer/draw world batch tile-size bounds pixel)
     ;; Roof-area (tan) / no-roof-area (red) designation tints, so painted roof zones
     ;; read before a pawn builds or strips them.
-    (roof-designation-layer/draw world batch tile-size pixel)
+    (roof-designation-layer/draw world batch tile-size bounds pixel)
     (draw-plugged! :ground frame)
     ;; Ground items stay a FLAT layer below the bodies: an item lies on the floor
     ;; and has no silhouette to occlude with (see sim.render.zsort).
@@ -174,7 +174,7 @@
     ;; Chop and deconstruct tint: a translucent marker on every tree and building that
     ;; is to come down. ABOVE the bodies, for the blueprint reason: a designation must
     ;; stay readable, and trees and walls draw over their own cells.
-    (chop-overlay-layer/draw world batch tile-size pixel)
+    (chop-overlay-layer/draw world batch tile-size bounds pixel)
     ;; Blueprints (unbuilt designations) ghosted ABOVE the bodies: a planned
     ;; wall/door is a UI affordance over the world, not an object in it, so it
     ;; must stay legible under a pawn standing on it. Needs the 1px pixel for the

@@ -366,7 +366,7 @@
         cave  #{[5 5] [5 6]}
         w     (update (world/initial-world {:width 40 :height 40}) :grid rock (remove cave block))
         plan  (command/mark-mine w [0 0] [9 9] true)
-        shown #(set (mine-overlay/marked-cells %))]
+        shown #(set (mine-overlay/marked-cells % [0 0 999 999]))]
     (is (= (set block) (shown plan)) "no hole where the cave is")
     (testing "until somebody breaks in: then there is nothing left to mine there"
       (let [in (update plan :grid #(reduce (fn [g y] (tile/set-tile g 5 y :dirt)) % (range 2 5)))]
