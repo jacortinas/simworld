@@ -112,7 +112,7 @@
   (reset-caches!)
   (let [grid (tile/make-grid 8 8)
         ridx (regions/of-grid grid)]
-    (is (identical? (rooms/of-index ridx grid) (rooms/of-index ridx grid))
+    (is (identical? (rooms/of-index ridx) (rooms/of-index ridx))
         "same region index -> cached rooms index (no recompute)")))
 
 (deftest enclosure-toggles-as-a-door-becomes-a-wall

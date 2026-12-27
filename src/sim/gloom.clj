@@ -14,13 +14,16 @@
 
    OURS, not RimWorld's, where a cave is no darker than a room without a lamp."
   (:require
-   [sim.entity   :as entity]
-   [sim.fog      :as fog]
-   [sim.light    :as light]
-   [sim.plug     :as plug]
-   [sim.roof     :as roof]
-   [sim.schedule :as schedule]
-   [sim.tile     :as tile])
+   [sim.defs         :as defs]
+   [sim.derived      :as derived]
+   [sim.entity       :as entity]
+   [sim.fog          :as fog]
+   [sim.light        :as light]
+   [sim.plug         :as plug]
+   [sim.roof         :as roof]
+   [sim.roof-support :as roof-support]
+   [sim.schedule     :as schedule]
+   [sim.tile         :as tile])
   (:import
    (java.util ArrayDeque)))
 
@@ -29,92 +32,101 @@
 (def ^:const deepest "The level of a cell that no daylight reaches." 4)
 (def ^:const ^:private dark-from "The level from which nothing can be made out without a light." 3)
 
+(defn- mountain-over?
+  "Is a cell of this terrain under this roof inside a mountain, if it is open?"
+  [terrain roof]
+  (boolean (and terrain roof
+                (or (= :thick roof) (:underground? (tile/terrain-info terrain))))))
+
 (defn underground?
   "Is [x y] open, and inside a mountain?"
   [world x y]
-  (let [terrain (tile/tile-at (:grid world) x y)
-        roof    (roof/roof-at (:roof-grid world) x y)]
-    (boolean (and terrain roof
-                  (or (= :thick roof) (:underground? (tile/terrain-info terrain)))
-                  (not (light/stops? world x y))))))
+  (and (mountain-over? (tile/tile-at (:grid world) x y) (roof/roof-at (:roof-grid world) x y))
+       (not (light/stops? world x y))))
 
-(defn- depths
-  "The level of every cell, in tile order: 0 in the open and in all that is no part of a
-   mountain's inside, then 1 more for each step in, up to `deepest`. The rock and the walls
-   round a dark place are as dark as the lightest of the cells they face."
-  ^bytes [world]
-  (let [{:keys [width height] :as grid} (:grid world)
-        w      (long width) h (long height)
-        n      (* w h)
-        level  (byte-array n)
+(def ^:const ^:private felt
+  "How far off a change is felt: daylight goes in three steps before it is at its `deepest`,
+   and rock looks at the cells beside it."
+  4)
+
+(defn- lay-levels!
+  "Writes into `out`, in tile order, the level of every cell from [x0 y0] to [x1 y1]: 0 in the
+   open and in all that is no part of a mountain's inside, then 1 more for each step in, up to
+   `deepest`. The rock and the walls round a dark place are as dark as the lightest of the
+   cells they face. Looks at a window of the map that is `felt` cells wider on all sides."
+  [^bytes out {:keys [grid] :as world} x0 y0 x1 y1]
+  (let [{:keys [width height tiles]} grid
+        width  (long width) height (long height)
+        roofs  (:cells (:roof-grid world))
+        holds  (roof-support/holders world)
+        wx     (max 0 (- (long x0) felt))
+        wy     (max 0 (- (long y0) felt))
+        ww     (- (min width (+ (long x1) felt 1)) wx)
+        wh     (- (min height (+ (long y1) felt 1)) wy)
+        n      (* ww wh)
+        stops  (boolean-array n)
         inside (boolean-array n)
-        queue  (ArrayDeque.)]
-    (dotimes [i n]
-      (when (and (some? (nth (:cells (:roof-grid world)) i nil))
-                 (underground? world (rem i w) (quot i w)))
-        (aset inside i true)
-        (aset level i (byte deepest))))
-    (letfn [(beside [^long i f]
-              (let [x (rem i w)]
-                (when (pos? x)         (f (dec i)))
-                (when (< (inc x) w)    (f (inc i)))
-                (when (>= i w)         (f (- i w)))
-                (when (< (+ i w) n)    (f (+ i w)))))
-            (lighter! [i to]
-              (let [i (int i) to (long to)]
-                (when (and (aget inside i) (< to (aget level i)))
-                  (aset level i (byte to))
-                  (.add queue (long i)))))]
-      (dotimes [i n]
-        (when (aget inside i)
-          (beside i (fn [j]
-                      (let [j (long j)]
-                        (when (and (not (aget inside j)) (not (light/stops? world (rem j w) (quot j w))))
-                          (lighter! i 1)))))))
-      (loop []
-        (when-let [i (.poll queue)]
-          (let [i (long i) next (inc (long (aget level i)))]
-            (beside i #(lighter! % next)))
-          (recur))))
-    ;; the walls: only those that face a dark cell are of any interest
-    (let [open (aclone level)]
-      (dotimes [i n]
-        (when (pos? (aget open i))
-          (let [x (rem i w) y (quot i w)]
-            (dotimes [k 9]
-              (let [nx (+ x (dec (rem k 3))) ny (+ y (dec (quot k 3)))]
-                (when (and (tile/in-bounds? w h nx ny) (light/stops? world nx ny))
-                  (let [j (+ nx (* w ny))]
-                    (when (zero? (aget level j))
-                      (aset level j
-                            (byte (reduce (fn [^long m q]
-                                            (let [q  (long q)
-                                                  mx (+ nx (dec (rem q 3))) my (+ ny (dec (quot q 3)))]
-                                              (if (and (tile/in-bounds? w h mx my)
-                                                       (not (light/stops? world mx my))
-                                                       (not (fog/fogged? grid mx my)))
-                                                (min m (long (aget open (+ mx (* w my)))))
-                                                m)))
-                                          (long deepest) (range 9)))))))))))))
-    level))
+        level  (byte-array n)
+        queue  (ArrayDeque.)
+        lighter! (fn [k to]
+                   (let [k (int k) to (long to)]
+                     (when (and (aget inside k) (< to (aget level k)))
+                       (aset level k (byte to))
+                       (.add queue k))))]
+    (dotimes [k n]
+      (let [i (+ wx (rem k ww) (* width (+ wy (quot k ww))))]
+        (cond
+          (aget holds i)                                   (aset stops k true)
+          (mountain-over? (nth tiles i) (nth roofs i nil)) (do (aset inside k true)
+                                                               (aset level k (byte deepest))))))
+    (dotimes [k n]
+      (when-not (or (aget inside k) (aget stops k))
+        (derived/beside k ww n #(lighter! % 1))))
+    (loop []
+      (when-let [k (.poll queue)]
+        (let [next (inc (aget level (int k)))]
+          (derived/beside k ww n #(lighter! % next)))
+        (recur)))
+    (doseq [y (range y0 (inc (long y1))) x (range x0 (inc (long x1)))]
+      (let [x (long x) y (long y)
+            k (+ (- x wx) (* ww (- y wy)))]
+        (aset out (tile/idx width x y)
+              (byte (if-not (aget stops k)
+                      (aget level k)
+                      ;; of the walls only those that face a dark cell are of any interest
+                      (loop [q 0 lightest (long deepest) dark? false]
+                        (if (< q 9)
+                          (let [mx (+ x (dec (rem q 3))) my (+ y (dec (quot q 3)))
+                                m  (+ (- mx wx) (* ww (- my wy)))]
+                            (if (or (not (tile/in-bounds? width height mx my)) (aget stops m))
+                              (recur (inc q) lightest dark?)
+                              (recur (inc q)
+                                     (if (and (< (aget level m) lightest) (not (fog/fogged? grid mx my)))
+                                       (long (aget level m))
+                                       lightest)
+                                     (or dark? (aget inside m)))))
+                          (if dark? lightest 0))))))))
+    out))
 
-(defn made-from
-  "What the levels are made from. As long as these are the same objects, so are they."
-  [world]
-  [(:grid world) (:roof-grid world) (get-in world [:kinds :building])])
-
-(defonce ^:private cache (atom nil))     ; {:made-from :levels}
+(defonce ^:private cache (atom nil))
 
 (defn levels
-  "How far the daylight is from every cell, in tile order, see `depths`."
+  "How far the daylight is from every cell, in tile order, see `lay-levels!`."
   ^bytes [world]
-  (let [now (made-from world)
-        c   @cache]
-    (if (and c (every? true? (map identical? now (:made-from c))))
-      (:levels c)
-      (let [levels (depths world)]
-        (reset! cache {:made-from now :levels levels})
-        levels))))
+  (let [{:keys [width height tiles] :as grid} (:grid world)
+        width  (long width) height (long height)]
+    (derived/kept cache [tiles (:cells (:roof-grid world)) (roof-support/holders world) (fog/seen grid)
+                         width (defs/content)]
+                  (fn [_] (lay-levels! (byte-array (* width height)) world 0 0 (dec width) (dec height)))
+                  (fn [^bytes old cells _]
+                    (let [out (aclone old)]
+                      (derived/each-cell
+                       cells 0
+                       (fn [i]
+                         (let [x (rem (long i) width) y (quot (long i) width)]
+                           (lay-levels! out world (max 0 (- x felt)) (max 0 (- y felt))
+                                        (min (dec width) (+ x felt)) (min (dec height) (+ y felt))))))
+                      out)))))
 
 (defn level
   "0 where it is as light as outside, up to `deepest` where no daylight comes."

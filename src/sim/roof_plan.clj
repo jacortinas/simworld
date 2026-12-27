@@ -9,11 +9,9 @@
    :roof-cells area has no such limits; the :no-roof-cells area keeps cells open and has the
    thin roof that is there taken down (`removal-cells`).
 
-   PURE. The expensive half, finding the closed rooms, is memoized by ROOMS-INDEX identity
-   (a new one for any change of terrain or buildings)."
+   PURE. The closed rooms are kept by sim.derived until there are others."
   (:require
-   [sim.defs         :as defs]
-   [sim.entity       :as entity]
+   [sim.derived      :as derived]
    [sim.roof         :as roof]
    [sim.roof-support :as roof-support]
    [sim.rooms        :as rooms]
@@ -31,40 +29,40 @@
 (defn- beside [[x y] offsets]
   (map (fn [[dx dy]] [(+ (long x) (long dx)) (+ (long y) (long dy))]) offsets))
 
-(defonce ^:private enclosed-cache (atom nil))   ; {:rooms ri :cells set}
+(defn- find-enclosed
+  "See enclosed-cells. Looks only at the small closed rooms and the ring round each."
+  [{:keys [width height tiles]} ^booleans holds rooms-index]
+  (let [width (long width) height (long height)
+        found (java.util.HashSet.)]
+    (doseq [room  (vals (:rooms rooms-index))
+            :when (and (:enclosed? room) (<= (long (:cell-count room)) largest-room))]
+      (let [cells (java.util.HashSet.)
+            ours? (volatile! false)]
+        (rooms/each-cell
+         rooms-index room
+         (fn [i]
+           (let [x (rem (long i) width) y (quot (long i) width)]
+             (.add cells [x y])
+             (dotimes [k 9]
+               (let [nx (+ x (dec (rem k 3))) ny (+ y (dec (quot k 3)))]
+                 (when (tile/in-bounds? width height nx ny)
+                   (let [j (tile/idx width nx ny)]
+                     (when (and (aget holds j) (.add cells [nx ny]))
+                       (when-not (tile/holds-roof? (nth tiles j)) (vreset! ours? true))))))))))
+        (when @ours? (.addAll found cells))))
+    (into #{} found)))
 
-(defn- find-enclosed [world rooms-index]
-  (let [{:keys [width height] :as grid} (:grid world)
-        small (into #{} (comp (filter #(and (:enclosed? %) (<= (long (:cell-count %)) largest-room)))
-                              (map :id))
-                    (vals (:rooms rooms-index)))
-        cells (when (seq small)
-                (group-by (fn [[x y]] (rooms/room-at rooms-index x y))
-                          (for [y (range height) x (range width)
-                                :when (small (rooms/room-at rooms-index x y))]
-                            [x y])))]
-    (reduce (fn [found cells]
-              (let [border (into #{}
-                                 (comp (mapcat #(beside % (concat sides corners)))
-                                       (filter (fn [[x y]] (roof-support/holds? world x y))))
-                                 cells)]
-                (if (some (fn [[x y]] (not (tile/holds-roof? (tile/tile-at grid x y)))) border)
-                  (-> found (into cells) (into border))
-                  found)))
-            #{}
-            (vals cells))))
+(defonce ^:private enclosed-cache (atom nil))
 
 (defn enclosed-cells
-  "Every cell that gets a roof by itself: the closed rooms of the colony and what they are
-   closed with."
+  "Every cell that gets a roof by itself, a set: the closed rooms of the colony and what they
+   are closed with."
   [world]
-  (let [ri (rooms/for-world world)
-        c  @enclosed-cache]
-    (if (and c (identical? ri (:rooms c)))
-      (:cells c)
-      (let [cells (find-enclosed world ri)]
-        (reset! enclosed-cache {:rooms ri :cells cells})
-        cells))))
+  (let [grid  (:grid world)
+        rooms (rooms/for-world world)
+        holds (roof-support/holders world)]
+    (derived/kept enclosed-cache [rooms holds (:tiles grid)]
+                  (fn [_] (find-enclosed grid holds rooms)))))
 
 (defn wants-roof?
   "Should there be a roof at `cell`, and is there none yet? Only where a holder is near
@@ -87,16 +85,9 @@
   [world]
   (filterv (fn [[x y]] (roof-support/supported? world x y)) (pending-cells world)))
 
-(defn blocked-by-trees
-  "Cell -> the tree on it that has to go before the cell can be roofed."
-  [world]
-  (into {}
-        (comp (filter #(:blocks-roof? (defs/thing (:def %)))) (map (juxt :pos identity)))
-        (entity/trees world)))
-
 (defn patch
   "What gets its roof along with `cell`: of the 3x3 around it, all that wants one and will
-   be joined on. Not the cells in `blocked` (blocked-by-trees)."
+   be joined on. Not the cells in `blocked` (flora/blocking-roofs)."
   [world cell blocked]
   (let [wants?  #(and (not (contains? blocked %)) (wants-roof? world %))
         crossed (into #{cell} (filter wants?) (beside cell sides))]

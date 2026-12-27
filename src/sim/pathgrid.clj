@@ -3,18 +3,19 @@
    the walker's own step, so rough ground takes the same time off a fast walker and a
    slow one. A cell costs as much as the dearest thing in it, never the sum.
 
-   Two layers, both memoized pure projections of the world (never stored, never saved):
+   Two layers, both pure projections of the world, kept and mended by sim.derived (never
+   stored, never saved):
 
-   for-world, keyed on [grid identity, building-set identity], changes only when somebody
-   can walk somewhere they could not before, or the other way round. sim.regions,
-   sim.rooms and sim.roof-support are keyed on it in turn, so it must NOT change for
-   less: a tree growing or felled is not in it.
+   for-world, made from the terrain and the buildings. A tree growing or felled is not in it.
      :costs    terrain :path-cost, INFINITY where the terrain or a building blocks
+     :open     cells somebody can walk on: sim.regions is made from this, :portals and
+               :deep, and has to be made again only when one of them is another object
      :portals  door cells: passable, but a region of their own (the rooms boundary)
+     :deep     water too deep to cross, or whatever else blocks and is no wall
      :no-cut   cells no diagonal step may pass beside: blocked ones and doors. A*,
                sim.regions and sim.movement all read the corner rule from here
 
-   for-walking adds the trees, keyed on the tree set as well:
+   for-walking adds the trees:
      :plan     what a route planner counts: terrain, trees, furniture, plus what people
                avoid without it slowing them (water) and the wait at a door
      :stand    cells one may stop on: open ones with no tree or furniture to climb (a
@@ -24,11 +25,12 @@
    What comes and goes all day, loose items and the frame of a half-built wall, is not in
    any array: walk-cost looks it up as somebody steps there, and routes ignore it.
 
-   Depends on sim.tile and sim.defs only (it reads the world by raw get-in), so
-   pathfinding and regions can require it without an entity cycle."
+   Depends on sim.tile, sim.defs and sim.derived only, so pathfinding and regions can
+   require it without an entity cycle."
   (:require
-   [sim.defs :as defs]
-   [sim.tile :as tile]))
+   [sim.defs    :as defs]
+   [sim.derived :as derived]
+   [sim.tile    :as tile]))
 
 (set! *warn-on-reflection* true)
 
@@ -46,65 +48,86 @@
   ^double [e]
   (double (:path-cost (defs/thing (:def e)) 0.0)))
 
-(defn build
-  "The for-world layer (see the ns doc) for `grid` and a seq of building entities, plus
+(defn- lay
+  "The for-world layer (see the ns doc) of `grid` and what is `standing` on it, plus
    :furniture (the path cost of what is built there), :sites (cell -> blueprint id) and the
-   :plan and :stand arrays before any trees. A building stamps every cell of its :size."
-  [{:keys [width height tiles]} buildings]
+   :plan and :stand arrays before any trees. `old` with nothing but `cells` laid again, or all
+   of it if they are nil: what is in a cell hangs on nothing outside of it."
+  [{:keys [width height tiles]} standing old cells]
   (let [width     (long width)
         height    (long height)
         n         (* width height)
-        costs     (double-array n)
-        plan      (double-array n)
-        furniture (double-array n)
-        portals   (boolean-array n)
-        no-cut    (boolean-array n)
-        stand     (boolean-array n)
+        doubles   (fn [k] (if cells (aclone ^doubles (k old)) (double-array n)))
+        booleans  (fn [k] (if cells (aclone ^booleans (k old)) (boolean-array n)))
+        ^doubles  costs     (doubles :costs)
+        ^doubles  plan      (doubles :plan)
+        ^doubles  furniture (doubles :furniture)
+        ^booleans open      (booleans :open)
+        ^booleans portals   (booleans :portals)
+        ^booleans no-cut    (booleans :no-cut)
+        ^booleans deep      (booleans :deep)
+        ^booleans stand     (booleans :stand)
+        cell      (fn [^long i] [(rem i width) (quot i width)])
+        sites     (volatile! (if cells (:sites old) {}))
         block!    (fn [i]
                     (let [i (int i)]
                       (aset costs i Double/POSITIVE_INFINITY)
                       (aset plan i Double/POSITIVE_INFINITY)
+                      (aset open i false)
                       (aset no-cut i true)
                       (aset stand i false)))
-        ;; [cost plan] of a terrain, looked up once for the whole map
+        ;; [cost plan deep?] of a terrain, looked up once for the whole map
         known     (java.util.HashMap.)
         ground    (fn [t]
                     (or (.get known t)
-                        (let [c (if (tile/passable? t) (tile/path-cost t) Double/POSITIVE_INFINITY)]
-                          (doto (double-array [c (+ c (tile/avoid-cost t))]) (->> (.put known t))))))
-        sites     (volatile! {})]
-    (dotimes [i n]
-      (let [^doubles g (ground (nth tiles i))]
-        (if (< (aget g 0) Double/POSITIVE_INFINITY)
-          (do (aset costs i (aget g 0))
-              (aset plan i (aget g 1))
-              (aset stand i true))
-          (block! i))))
-    (doseq [b     buildings
-            :let  [[ox oy] (:pos b)
-                   [w h]   (:size b [1 1])]
-            :when (and ox oy)
-            dy    (range h)
-            dx    (range w)
-            :let  [x (+ (long ox) (long dx))
-                   y (+ (long oy) (long dy))]
-            :when (tile/in-bounds? width height x y)]
-      (let [i    (tile/idx width x y)
-            cost (path-cost b)]
-        (cond
-          (:blocks-path? b)          (block! i)
-          (= :blueprint (:state b))  (vswap! sites assoc [x y] (:id b))
-          :else
-          (do (when (pos? cost)
-                (aset furniture i cost)
-                (aset stand i false)
-                (aset plan i (+ (aget plan i) (max 0.0 (- cost (aget costs i))))))
-              (when (:portal? b)
-                (aset portals i true)
-                (aset no-cut i true)
-                (aset plan i (max (aget plan i) (double (:open-ticks b 0)))))))))
-    {:width width :height height :costs costs :portals portals :no-cut no-cut
-     :furniture furniture :sites @sites :plan plan :stand stand}))
+                        (let [walked? (tile/passable? t)
+                              c       (if walked? (tile/path-cost t) Double/POSITIVE_INFINITY)
+                              deep?   (not (or walked? (tile/holds-roof? t)))]
+                          (doto (double-array [c (+ c (tile/avoid-cost t)) (if deep? 1.0 0.0)])
+                            (->> (.put known t))))))]
+    (derived/each-cell
+     cells n
+     (fn [i]
+       (let [i (int i)
+             ^doubles g (ground (nth tiles i))]
+         (aset furniture i 0.0)
+         (aset portals i false)
+         (aset deep i (== 1.0 (aget g 2)))
+         (when cells (vswap! sites dissoc (cell i)))
+         (if (< (aget g 0) Double/POSITIVE_INFINITY)
+           (do (aset costs i (aget g 0))
+               (aset plan i (aget g 1))
+               (aset open i true)
+               (aset no-cut i false)
+               (aset stand i true))
+           (block! i)))))
+    (derived/each-standing
+     standing cells
+     (fn [i b]
+       (let [i    (int i)
+             cost (path-cost b)]
+         (cond
+           (:blocks-path? b)         (block! i)
+           (= :blueprint (:state b)) (vswap! sites assoc (cell i) (:id b))
+           :else
+           (do (when (pos? cost)
+                 (aset furniture i cost)
+                 (aset stand i false)
+                 (aset plan i (+ (aget plan i) (max 0.0 (- cost (aget costs i))))))
+               (when (:portal? b)
+                 (aset portals i true)
+                 (aset no-cut i true)
+                 (aset plan i (max (aget plan i) (double (:open-ticks b 0))))))))))
+    {:width width :height height :costs costs :furniture furniture :sites @sites :plan plan
+     :no-cut no-cut :stand stand
+     :open    (derived/or-same (:open old) open)
+     :portals (derived/or-same (:portals old) portals)
+     :deep    (derived/or-same (:deep old) deep)}))
+
+(defn build
+  "The for-world layer of `grid` with these `buildings` on it, made in full."
+  [grid buildings]
+  (lay grid (derived/standing-of grid buildings) nil nil))
 
 (defn cost
   "Path cost of the ground at (x, y); INFINITY if out of bounds or blocked."
@@ -141,61 +164,59 @@
              (not (or (aget no-cut (tile/idx width nx y))
                       (aget no-cut (tile/idx width x ny))))))))
 
-(defn- entities-of
-  "Entities of `kind` in `world` (read by raw get-in; no sim.entity dependency)."
-  [world kind]
-  (keep #(get-in world [:entities %]) (get-in world [:kinds kind])))
-
-;; Size-1 memos, one per layer.
-(defonce ^:private cache (atom nil))          ; {:grid <grid> :bset <building ids> :pathgrid <pg>}
-(defonce ^:private walking-cache (atom nil))  ; {:base <pg> :tset <tree ids> :pathgrid <pg>}
+(defonce ^:private cache (atom nil))
+(defonce ^:private walking-cache (atom nil))
 
 (defn for-world
-  "Memoized PathGrid for `world`, keyed on [grid identity, building-set identity]: who can
-   walk where. A world with no buildings yields a terrain-only PathGrid."
+  "The PathGrid of `world`: who can walk where. :open, :portals and :deep stay the same objects
+   for as long as they hold the same."
   [world]
-  (let [grid (:grid world)
-        bset (get-in world [:kinds :building])
-        c    @cache]
-    (if (and c (identical? grid (:grid c)) (identical? bset (:bset c)))
-      (:pathgrid c)
-      (let [pg (build grid (entities-of world :building))]
-        (reset! cache {:grid grid :bset bset :pathgrid pg})
-        pg))))
+  (let [grid      (:grid world)
+        buildings (derived/standing world :building)]
+    (derived/kept cache [(:tiles grid) (:width grid) buildings (defs/content)]
+                  (fn [_] (lay grid buildings nil nil))
+                  (fn [old cells _] (lay grid buildings old cells)))))
 
 (defn- with-trees
-  "`pathgrid` with `trees` stamped into copies of what they change, and :least."
-  [pathgrid trees]
-  (let [width  (long (:width pathgrid))
-        height (long (:height pathgrid))
-        ground (aclone ^doubles (:costs pathgrid))
-        plan   (aclone ^doubles (:plan pathgrid))
-        stand  (aclone ^booleans (:stand pathgrid))]
-    (doseq [t trees]
-      (let [cost  (path-cost t)
-            [x y] (:pos t)]
-        (when (and (pos? cost) x (tile/in-bounds? width height x y))
-          (let [i     (tile/idx width x y)
-                extra (- cost (aget ground i))]
-            (when-not (:standable? (defs/thing (:def t)))
-              (aset stand i false))
-            (when (pos? extra)                   ; never on a blocked cell: infinite already
-              (aset ground i cost)
-              (aset plan i (+ (aget plan i) extra)))))))
-    (assoc pathgrid :ground ground :plan plan :stand stand
+  "`base` with what is `standing` of trees stamped into copies of what they change, and :least.
+   As in `lay`, `old` with nothing but `cells` done again, or all of it if they are nil."
+  [base standing old cells]
+  (let [^doubles  costs  (:costs base)
+        ^doubles  plan0  (:plan base)
+        ^booleans stand0 (:stand base)
+        ^doubles  ground (aclone (if cells ^doubles (:ground old) costs))
+        ^doubles  plan   (aclone (if cells ^doubles (:plan old) plan0))
+        ^booleans stand  (aclone (if cells ^booleans (:stand old) stand0))]
+    (when cells
+      (derived/each-cell cells 0 (fn [i]
+                                   (let [i (int i)]
+                                     (aset ground i (aget costs i))
+                                     (aset plan i (aget plan0 i))
+                                     (aset stand i (aget stand0 i))))))
+    (derived/each-standing
+     standing cells
+     (fn [i t]
+       (let [i     (int i)
+             cost  (path-cost t)
+             extra (- cost (aget ground i))]
+         (when (pos? cost)
+           (when-not (:standable? (defs/thing (:def t)))
+             (aset stand i false))
+           (when (pos? extra)                   ; never on a blocked cell: infinite already
+             (aset ground i cost)
+             (aset plan i (+ (aget plan i) extra)))))))
+    (assoc base :ground ground :plan plan :stand stand
            :least (areduce plan i least Double/POSITIVE_INFINITY (min least (aget plan i))))))
 
 (defn for-walking
   "for-world with the trees in it: what planning a route and taking a step read."
   [world]
-  (let [base (for-world world)
-        tset (get-in world [:kinds :tree])
-        c    @walking-cache]
-    (if (and c (identical? base (:base c)) (identical? tset (:tset c)))
-      (:pathgrid c)
-      (let [pg (with-trees base (entities-of world :tree))]
-        (reset! walking-cache {:base base :tset tset :pathgrid pg})
-        pg))))
+  (let [grid      (:grid world)
+        buildings (derived/standing world :building)
+        trees     (derived/standing world :tree)]
+    (derived/kept walking-cache [(:tiles grid) (:width grid) buildings trees (defs/content)]
+                  (fn [_] (with-trees (for-world world) trees nil nil))
+                  (fn [old cells _] (with-trees (for-world world) trees old cells)))))
 
 (defn standable?
   "May somebody stop on [x y]? Open, with nothing in it to climb over."

@@ -59,10 +59,11 @@
         w     (long width)
         n     (inc (* 2 w))
         m     (inc (* 2 (long height)))
-        alpha (byte-array (* n m))]
+        alpha (byte-array (* n m))
+        holds (roof-support/holders world)]
     (dotimes [y (long height)]
       (dotimes [x w]
-        (when (shaded? world x y)
+        (when (and (not (aget holds (+ x (* w y)))) (shaded? world x y))
           (dotimes [dj 3]
             (let [row (* n (+ (* 2 y) dj))]
               (dotimes [di 3]

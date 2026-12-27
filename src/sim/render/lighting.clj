@@ -12,12 +12,12 @@
    [sim.fog               :as fog]
    [sim.gloom             :as gloom]
    [sim.health            :as health]
-   [sim.light             :as light]
    [sim.render.ground     :as ground]
    [sim.render.interp     :as interp]
    [sim.render.light      :as render-light]
    [sim.render.rock       :as rock]
    [sim.render.roof-shade :as roof-shade]
+   [sim.roof-support      :as roof-support]
    [sim.tile              :as tile]))
 
 (set! *warn-on-reflection* true)
@@ -87,12 +87,13 @@
   (let [{:keys [width height] :as grid}           (:grid world)
         {:keys [^booleans rocks ^objects edges]} (rock/outline grid (ground/ground-seed world))
         w     (long width)
+        holds (roof-support/holders world)   ; for all cells what light/stops? asks of one
         stops (boolean-array (* w (long height)))
         edges (aclone edges)]
     (dotimes [i (alength stops)]
       (cond
-        (aget rocks i)                                (aset stops i true)
-        (light/stops? world (rem i w) (quot i w)) (do (aset stops i true) (aset edges i nil))))
+        (aget rocks i) (aset stops i true)
+        (aget holds i) (do (aset stops i true) (aset edges i nil))))
     {:width w :stops stops :edges edges}))
 
 ;; ---------------------------------------------------------------------------

@@ -7,57 +7,66 @@
    the face of rock beside a seen cell. Break into a sealed cave and all of it is seen at
    once. Fallen rock hides nothing: people were there before it fell.
 
-   One flood per terrain grid, memoized by its identity like the PathGrid: tile/set-tile
-   returns a fresh grid, so this can never go stale, and there is nothing to save. Depends
-   only on sim.tile."
+   A pure projection of the terrain, kept by sim.derived, so this can never go stale, and there
+   is nothing to save. A cell that opens is looked into from where it opened; only when one that
+   was seen closes does the whole land have to be looked over again."
   (:require
-   [sim.tile :as tile])
+   [sim.defs    :as defs]
+   [sim.derived :as derived]
+   [sim.tile    :as tile])
   (:import
-   (java.util ArrayDeque)))
+   (java.util ArrayDeque BitSet)))
 
 (set! *warn-on-reflection* true)
 
 (defn- see-through [terrain] (or (not (tile/hides? terrain)) (tile/known? terrain)))
 
-(defn- flood
-  "Cells of `open?` joined to cell `start`, side by side: a gap that only opens at a corner
-   shows nothing. A map with rock at its middle has no start; then no open land is hidden."
-  ^booleans [^booleans open? ^long width ^long start]
-  (if-not (aget open? start)
-    open?
-    (let [n     (alength open?)
-          seen  (boolean-array n)
-          queue (ArrayDeque.)
-          look  (fn [i]
-                  (let [i (int i)]
-                    (when (and (aget open? i) (not (aget seen i)))
-                      (aset seen i true)
-                      (.add queue (long i)))))]
-      (look start)
-      (loop []
-        (when-let [i (.poll queue)]
-          (let [i (long i) x (rem i width)]
-            (when (pos? x) (look (dec i)))
-            (when (< (inc x) width) (look (inc i)))
-            (when (>= i width) (look (- i width)))
-            (when (< (+ i width) n) (look (+ i width))))
-          (recur)))
-      seen)))
+(defn- spread
+  "Sees on from the cells `from` in all directions, side by side (a gap that only opens at a
+   corner shows nothing), through all that is `clear?`. Writes into `seen` and hands it back."
+  ^booleans [^booleans seen clear? ^long width from]
+  (let [n     (alength seen)
+        queue (ArrayDeque.)
+        look  (fn [i]
+                (let [i (int i)]
+                  (when (and (not (aget seen i)) (clear? i))
+                    (aset seen i true)
+                    (.add queue i))))]
+    (run! look from)
+    (loop []
+      (when-let [i (.poll queue)]
+        (derived/beside i width n look)
+        (recur)))
+    seen))
 
-;; Size-1 memo keyed by grid identity.
-(defonce ^:private cache (atom nil))   ; {:grid <grid> :seen <booleans>}
+(defonce ^:private cache (atom nil))
 
 (defn seen
-  "For each cell of `grid`, in tile order: is it open and seen?"
-  ^booleans [{:keys [width height tiles] :as grid}]
-  (let [c @cache]
-    (if (and c (identical? grid (:grid c)))
-      (:seen c)
-      (let [clear (into #{} (filter see-through) (distinct tiles))
-            open? (boolean-array (map #(contains? clear %) tiles))
-            seen  (flood open? width (tile/idx width (quot (long width) 2) (quot (long height) 2)))]
-        (reset! cache {:grid grid :seen seen})
-        seen))))
+  "For each cell of `grid`, in tile order: is it open and seen? A map with rock at its middle
+   has nowhere to look from; then no open land is hidden."
+  ^booleans [{:keys [width height tiles]}]
+  (let [width  (long width)
+        start  (tile/idx width (quot width 2) (quot (long height) 2))
+        clear? (fn [i] (see-through (nth tiles i)))
+        anew   (fn []
+                 (let [all  (boolean-array (* width (long height)))
+                       from (if (clear? start) [start] (range (alength all)))]
+                   (spread all clear? width from)))]
+    (derived/kept cache [tiles width (defs/content)]
+                  (fn [_] (anew))
+                  (fn [^booleans old ^BitSet cells [tiles-then]]
+                    (let [cells (vec (.toArray (.stream cells)))
+                          seen? (fn [i] (aget old (int i)))]
+                      (if (or (not (clear? start))
+                              (not (see-through (nth tiles-then start)))
+                              ;; what was seen is shut in again: all behind it may be cut off
+                              (some #(and (seen? %) (not (clear? %))) cells))
+                        (anew)
+                        (let [joined? (fn [i]
+                                        (let [found (volatile! false)]
+                                          (derived/beside i width (alength old) #(when (seen? %) (vreset! found true)))
+                                          @found))]
+                          (derived/or-same old (spread (aclone old) clear? width (filterv joined? cells))))))))))
 
 (defn fogged?
   "Is cell (x, y) hidden? False off the map: there is nothing to draw."
