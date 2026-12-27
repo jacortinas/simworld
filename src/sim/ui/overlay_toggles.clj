@@ -1,7 +1,7 @@
 (ns sim.ui.overlay-toggles
   "Top-right overlay-toggle cluster (RimWorld's view/play-settings buttons): a row
    of buttons that flip the dev/gameplay overlays the keyboard also toggles
-   (backtick, F1..F5). Surfacing them as BUTTONS makes them discoverable, the keys
+   (backtick, F1..F6). Surfacing them as BUTTONS makes them discoverable, the keys
    stay as shortcuts. It holds the OUTERMOST slot of the :top-right column
    (sim.ui.layout), with the alert stack below it; the time controls that used to
    sit above it moved into the bottom-right environment cluster in Phase C.
@@ -11,7 +11,9 @@
      draw / click!           read live Gdx dims + ui-state, then toggle
 
    Each toggle is DATA: an id/label plus the ui-state predicate (is it on?) and
-   mutator (flip it). Adding an overlay button is one entry in `specs`."
+   mutator (flip it). Adding an overlay button is one entry in `specs`. One that has more to
+   show than on and off says with :shows what it shows now, which is then its label, and with
+   :tooltip what the player is to make of it."
   (:require
    [sim.screens   :as screens]
    [sim.ui-state  :as ui]
@@ -35,7 +37,13 @@
    {:id :pathgrid :label "Grid"    :w 38 :on? ui/debug-pathgrid?  :toggle ui/toggle-debug-pathgrid?}
    {:id :rooms    :label "Rooms"   :w 54 :on? ui/debug-rooms?     :toggle ui/toggle-debug-rooms?}
    {:id :roof     :label "Roof"    :w 38 :on? ui/debug-roof?      :toggle ui/toggle-debug-roof?}
-   {:id :hitboxes :label "Hitbox"  :w 52 :on? ui/debug-hitboxes?  :toggle ui/toggle-debug-hitboxes?}])
+   {:id :hitboxes :label "Hitbox"  :w 52 :on? ui/debug-hitboxes?  :toggle ui/toggle-debug-hitboxes?}
+   {:id :traffic  :label "Traffic" :w 54 :on? ui/traffic-view     :toggle ui/next-traffic-view!
+    :shows   #({:people "People" :ways "Ways"} (ui/traffic-view))
+    :tooltip #(case (ui/traffic-view)
+                :people "All steps, strolls too: where people are. Click for ways"
+                :ways   "Steps that lead somewhere: how they get there. Click to hide"
+                "Where your people walk, the brighter the busier")}])
 
 (def ^:private cluster-w
   (+ (long (reduce + (map :w specs))) (* gap (dec (count specs)))))
@@ -77,9 +85,22 @@
         vh    (.getHeight Gdx/graphics)
         rects (button-rects vw vh)]
     (doseq [{:keys [id label rect]} rects]
-      (let [on? ((:on? (spec-by-id id)))]
-        (panel/button! batch font pixel rect label (if on? :active :idle))))
+      (let [{:keys [on? shows]} (spec-by-id id)]
+        (panel/button! batch font pixel rect (or (when shows (shows)) label) (if (on?) :active :idle))))
     (screens/hover-cursor! (mapv :rect rects))))
+
+(defn draw-tooltip
+  "What the button under the mouse is for, if it has more to say than its label. It hangs below
+   the row, so that the row can still be read, and is drawn after what else is up there."
+  [^SpriteBatch batch ^BitmapFont font ^Texture pixel]
+  (let [vw (.getWidth Gdx/graphics)
+        vh (.getHeight Gdx/graphics)
+        mx (.getX Gdx/input)
+        rects (button-rects vw vh)]
+    (when-let [tooltip (some-> (hit-id rects vh mx (.getY Gdx/input)) spec-by-id :tooltip)]
+      (let [[_ row _ _] (:rect (first rects))]
+        ;; tooltip! puts it a little above the point it is given
+        (panel/tooltip! batch font pixel (tooltip) mx (- (double row) 38.0) vw vh)))))
 
 (defn click!
   "Offer screen click (sx,sy) to the cluster. Returns true if it landed on a

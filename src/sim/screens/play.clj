@@ -226,7 +226,7 @@
     ;; frame. Panes it opens are the widgets below.
     (main-tabs/draw batch font pixel now-ms)
     ;; Top-right overlay toggles, flush with the corner: clickable buttons for the
-    ;; path/region/grid/room/roof/hitbox overlays (also on backtick/F1-F5).
+    ;; path/region/grid/room/roof/hitbox/traffic overlays (also on backtick/F1-F6).
     (overlay-toggles/draw batch font pixel)
     ;; Minimap under the toggles: the terrain FBO blitted small, entity dots,
     ;; and the camera's viewport rectangle. Click warps the camera.
@@ -244,6 +244,7 @@
     ;; Colony name plate, left of the bar's first chip: the settlement's name
     ;; (worldgen's name-pass). Skipped when the top band cannot fit it.
     (colony-plate/draw batch (or font-small font) pixel world)
+    (overlay-toggles/draw-tooltip batch (or font-small font) pixel)
     ;; Top-left resource readout, under the Work button: frameless shadowed
     ;; tallies of the colony's item holdings (sim.readout). Quiet when empty.
     (resource-readout/draw batch (or font-small font) world now-ms)
