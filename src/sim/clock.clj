@@ -101,7 +101,7 @@
                          (drain-ticks (+ sim-acc elapsed)
                                       (long (/ (double tick-nanos) (double @speed)))
                                       go?))]
-          (Thread/sleep 1)
+          (Thread/sleep (if @paused? 10 1))    ; nothing to be on time for in a pause
           (recur now (long sim-acc')))))))
 
 (defn- tell! [^Throwable e]

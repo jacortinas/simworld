@@ -1127,6 +1127,8 @@ old compiled loop body until `start!` respawns it.
   window is on (CVDisplayLink), and on faster screens every so many refreshes that 60 a second are
   reached. Then vsync and the limit of libGDX are OFF: two limiters that do not know each other
   dropped or doubled up to 8 pictures a second. Elsewhere it is both, as before. Sums are PURE.
+- `src/sim/render/nap.clj`: while the screen sleeps (only a Mac says so) the clock is paused and no
+  frame is drawn; awake again, the game stays paused until the player lets it go on.
 - `src/sim/render/frames.clj`: how long the last 600 frames took and how many came late, said by the
   debug overlay (backtick).
 - `src/sim/render/patches.clj`: PURE `covering`, and `draw!`: a layer over the whole map (water,

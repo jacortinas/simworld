@@ -38,6 +38,7 @@
    [sim.render.layers.lighting :as lighting-layer]
    [sim.render.layers.water :as water-layer]
    [sim.render.frames    :as frames]
+   [sim.render.nap       :as nap]
    [sim.render.pace      :as pace]
    [sim.render.quads     :as quads]
    [sim.render.people    :as people]
@@ -158,28 +159,31 @@
         (.setInputProcessor Gdx/input (get @sim.app/processors :main-menu)))
 
       (render []
-        (pace/wait!)
-        (frames/begin!)
-        (poll-camera-keys!)
-        (size/tick! (System/currentTimeMillis))
-        (fit-units! @ui-cam)
-        (fonts/ensure!)                 ; may free old textures, so before any batch
-        (let [^SpriteBatch        b   @batch
-              ^Texture            px  @pixel
-              ^OrthographicCamera wc  @world-cam
-              ^OrthographicCamera uc  @ui-cam
-              w   (ahead/world-to-draw @world-atom (clock/standing?))
-              ctx {:batch      b
-                   :pixel     px
-                   :world-cam wc
-                   :ui-cam    uc
-                   :tile-size tile-size
-                   :world     w
-                   :app       @sim.app/app}]
-          (.glClearColor Gdx/gl 0.12 0.13 0.16 1.0)
-          (.glClear      Gdx/gl GL20/GL_COLOR_BUFFER_BIT)
-          (sim.screens/draw-screen (sim.app/current-screen) ctx))
-        (frames/end!))
+        (if (nap/asleep? (System/nanoTime))
+          (nap/lie-still!)
+          (do
+            (pace/wait!)
+            (frames/begin!)
+            (poll-camera-keys!)
+            (size/tick! (System/currentTimeMillis))
+            (fit-units! @ui-cam)
+            (fonts/ensure!)                 ; may free old textures, so before any batch
+            (let [^SpriteBatch        b   @batch
+                  ^Texture            px  @pixel
+                  ^OrthographicCamera wc  @world-cam
+                  ^OrthographicCamera uc  @ui-cam
+                  w   (ahead/world-to-draw @world-atom (clock/standing?))
+                  ctx {:batch      b
+                       :pixel     px
+                       :world-cam wc
+                       :ui-cam    uc
+                       :tile-size tile-size
+                       :world     w
+                       :app       @sim.app/app}]
+              (.glClearColor Gdx/gl 0.12 0.13 0.16 1.0)
+              (.glClear      Gdx/gl GL20/GL_COLOR_BUFFER_BIT)
+              (sim.screens/draw-screen (sim.app/current-screen) ctx))
+            (frames/end!))))
 
       (resize [w h]
         (.setToOrtho ^OrthographicCamera @world-cam false (double w) (double h))
