@@ -151,26 +151,34 @@
                 (* (double x) ts) (* (double y) ts) size
                 (Color. (float r) (float g) (float b) (float alpha))))))))
 
+(def ^:const ^:private apart "Tiles between the columns of smoke of one thick fire." 1.1)
+
 (defn- draw-smoke
-  "One rising column per light in sight that says :smoke?. They come from the same list as the
-   light itself, so a fire that is out does neither."
+  "The smoke of every light in sight that says :smoke: one rising column for a campfire, and for
+   more smoke more of them, higher, wider and darker. They come from the same list as the light
+   itself, so a fire that is out does neither."
   [world ^SpriteBatch batch tile-size bounds now-ms]
   (let [ts     (double tile-size)
         h      (double (:height (:grid world)))
         base   (rng/derive-seed (ground/ground-seed world) layer-salt)
         ;; a puff is half a tile at scale 1; the pure core's scale grows it
         size   (* 0.5 ts)]
-    (doseq [l (filter :smoke? (light/lights world bounds))]
-      (let [[cx cy] (:pos l)
-            ;; the fire's cell centre, a little above the flame's base
-            origin  [(+ (double cx) 0.5) (+ (- h (double cy) 1.0) 0.7)]
-            seed    (rng/derive-seed base (long (:id l)))]
-        (doseq [{:keys [pos alpha scale variant]} (particles/smoke-puffs origin now-ms seed)]
-          (blit batch :ambient/smoke variant
-                (* (double (nth pos 0)) ts) (* (double (nth pos 1)) ts)
-                (* size (double scale))
-                (Color. (float smoke-tint-r) (float smoke-tint-g) (float smoke-tint-b)
-                        (float alpha))))))))
+    (doseq [{:keys [smoke id] [cx cy] :pos} (filter :smoke (light/lights world bounds))
+            :let  [smoke   (double smoke)
+                   columns (long (Math/ceil smoke))
+                   soot    (- 1.0 (* 0.26 (- smoke 1.0)))
+                   tint    (fn [part] (float (* soot (double part))))]
+            k     (range columns)
+            :let  [ox      (+ (double cx) 0.5 (* (double apart) (- (double k) (/ (dec columns) 2.0))))
+                   ;; a little above the flame's base
+                   oy      (+ (- h (double cy) 1.0) 0.7)
+                   ;; from the fire itself, a point of a puff's way is so much further off
+                   along   (fn [from to] (* ts (+ (double from) (* smoke (- (double to) (double from))))))
+                   seed    (rng/derive-seed base (+ (long id) (* 7919 (long k))))]
+            {[x y] :pos :keys [alpha scale variant]} (particles/smoke-puffs [ox oy] (+ (long now-ms) (* 230 (long k))) seed)]
+      (blit batch :ambient/smoke variant (along ox x) (along oy y) (* size (+ 1.0 (* 1.6 (- smoke 1.0))) (double scale))
+            (Color. (float (tint smoke-tint-r)) (float (tint smoke-tint-g)) (float (tint smoke-tint-b))
+                    (float (min 0.95 (* (+ 1.0 (* 0.5 (- smoke 1.0))) (double alpha)))))))))
 
 (defn draw
   "Draw the frame's ambient particles. `bounds` is the frame's visible tile rect

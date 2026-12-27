@@ -10,6 +10,7 @@
    [sim.render.layers.dirt]
    [sim.render.layers.traffic]
    [sim.render.layers.heat]
+   [sim.render.layers.fire]
    [sim.ui.cell-note]
    [sim.ui.stock-pane]
    [sim.ui.colonist-bar]

@@ -11,7 +11,7 @@
       :color     [r g b], 0 to 1
       :intensity 0 to 1
       :flame?    it is a fire, so it flickers
-      :smoke?    and smokes
+      :smoke     how thickly it smokes, 1 for a campfire; none if it does not say
       :carrier   the id of the pawn who has it in their hand: it moves as they do, and they
                  throw no shadow in it}
    The core's own entry is for buildings whose def says :light, `shining` finds them.

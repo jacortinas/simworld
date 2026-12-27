@@ -5,6 +5,7 @@
    ;; one to a line, with nothing else on it: git then merges two new ones by itself
    [sim.art.social]
    [sim.art.torches]
+   [sim.art.fire]
    [sim.art.caves]
    [sim.art.dirt]
    ))

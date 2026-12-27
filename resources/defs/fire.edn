@@ -16,4 +16,8 @@
   :fire-over {:label "The fire is out" :envelope :neutral
               :body "It burned for {span}. It took {lost}.\n\n{dead}"}
   :colonist-burnt {:label "Burnt to death" :short "{subject} burnt to death" :envelope :threat
-                   :body "The fire has taken somebody. The survivors will carry the grief for a while.\n\nNobody walks into a fire of their own accord. They get into one because they are asleep, or hurt, or sent."}}}
+                   :body "The fire has taken somebody. The survivors will carry the grief for a while.\n\nNobody walks into a fire of their own accord. They get into one because they are asleep, or hurt, or sent."}}
+
+ ;; three sizes, six frames each; the layer picks the cell itself
+ :graphic
+ {:blaze {:image "graphics/blaze.png" :grid [6 3] :pick :time :draw-size [1 1.5]}}}

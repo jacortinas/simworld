@@ -25,7 +25,7 @@
      :land    a part of the land itself: under the zones and all signs
      :ground  on the floor: over the terrain and zones, under everybody
      :air     over the bodies, but it gets dark with the world at night
-     :marks   over all of that, the night as well: signs for the player"
+     :marks   over all of that, the night as well: signs for the player, and what glows"
   (:require
    [sim.app                             :as app]
    [sim.clock                           :as clock]

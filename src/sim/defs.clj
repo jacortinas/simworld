@@ -141,8 +141,8 @@
 (s/def ::radius    (s/and number? pos?))                          ; glow reach in CELLS
 (s/def ::intensity (s/and number? #(< 0.0 (double %) 2.0)))       ; additive strength at full darkness
 (s/def ::flame?    boolean?)                                      ; a fire: it flickers
-(s/def ::smoke?    boolean?)                                      ; and smokes
-(s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity ::flame? ::smoke?]))
+(s/def ::smoke     (s/and number? pos?))                          ; how thickly it smokes, 1 = a campfire
+(s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity ::flame? ::smoke]))
 ;; --- warmth (sim.heat): so many :degrees on its cell every 10 ticks, while the cells round it are
 ;; colder than :until.
 (s/def ::degrees   number?)

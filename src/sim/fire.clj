@@ -371,6 +371,29 @@
   (map (fn [[cell size]] {:at cell :degrees (* (double heat-of-one) (double size)) :until 1000})
        (:fires world)))
 
+(def ^:const ^:private together "Cells on a side of the squares whose fires shine as one light." 4)
+
+(defonce ^:private shine-cache (atom nil))
+
+(defn- shine
+  "The light of all fires. There may be hundreds and a screen has room for 128 lights, so those of
+   one square are one. It stands on a cell that burns, and grows by steps, for a light that has not
+   changed costs nothing."
+  [{:keys [fires]}]
+  (derived/kept shine-cache [fires]
+                (fn [_]
+                  (let [square (fn [[[x y] _]] [(quot (long x) (long together)) (quot (long y) (long together))])]
+                    (for [[[bx by] of-it] (sort-by key (group-by square fires))
+                          :let [middle (fn [b] (+ (* (long together) (long b)) 1.5))
+                                off    (fn [[[x y] _]] (+ (Math/abs (- (double x) (double (middle bx)))) (Math/abs (- (double y) (double (middle by))))))
+                                much   (Math/sqrt (transduce (map (comp double val)) + 0.0 of-it))]]
+                      {:id        (- (+ 1 (long bx) (* 4096 (long by))))
+                       :pos       (key (first (sort-by (juxt off key) of-it)))
+                       :radius    (+ 5 (min 7 (long (* 2.0 much))))
+                       :color     [1.0 0.44 0.17]
+                       :intensity 0.7 :flame? true
+                       :smoke     (min 3.5 (+ 1.0 (* 0.5 (long (* 2.0 much)))))})))))
+
 (defn- at-once
   "What has come down on `cells` can only make a fire there smaller by itself. The heat may light
    what does not burn yet."
@@ -411,6 +434,7 @@
 (plug/add! :state {:id :burnt :fresh (constantly {})})
 (plug/add! :shun {:id :fires :ticks shun})
 (plug/add! :heat {:id :fires :order 30 :gives warmth})
+(plug/add! :light {:id :fires :order 30 :lights shine})
 (plug/add! :element {:id :flame :order 30
                      :pour (fn [world cells size] (reduce #(strike %1 %2 size) world cells))})
 (plug/add! :reaction {:id :fires :order 10 :react at-once})
