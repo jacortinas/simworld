@@ -105,6 +105,8 @@
           if (t <= 0.0) discard;
           float s = t * t * (3.0 - 2.0 * t);
           float strength = pow(s, 1.35);
+          // less than half of the smallest step of the buffer adds nothing: spare the shadows
+          if (strength * max(v_rgb.r, max(v_rgb.g, v_rgb.b)) < 0.00195) discard;
           vec2 lit = vec2(v_row.z, 1.0);                            // on the ground, on bodies
           if (v_row.z > 0.5 && d > 0.05) {
             float angle = atan(v_from.y, v_from.x);

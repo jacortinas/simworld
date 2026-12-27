@@ -20,6 +20,7 @@
    hold both flags so REPL reloads don't lose track of a running clock."
   (:require
    [sim.letters    :as letters]
+   [sim.light      :as light]
    [sim.save       :as save]
    [sim.simulation :as simulation]
    [sim.world      :as world]))
@@ -80,7 +81,7 @@
       (if (and (>= acc interval)
                (go?)
                (neg? (- (System/nanoTime) deadline)))
-        (let [[before after] (swap-vals! world/world simulation/tick)]
+        (let [[before after] (swap-vals! world/world (fn [w] (light/ready! (simulation/tick w))))]
           (when (letters/halts? before after)
             (reset! paused? true))
           (recur (- acc interval)))
