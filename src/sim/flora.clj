@@ -32,20 +32,46 @@
 ;; Where it stands
 ;; ---------------------------------------------------------------------------
 
-(defonce ^:private cells (atom nil))   ; [ids cell->id], for the last set of plants asked about
+(defonce ^:private places (atom nil))   ; {:ids :things :by-cell :climbed :under-no-roof}
+
+(defn- where
+  "What depends only on where which plants stand. They never move, and no two share a cell, so
+   this only changes when one comes up or goes, or the defs do; it is kept until then. It has
+   cells and ids and never a plant itself, for those grow all the time.
+     :by-cell        cell -> id
+     :climbed        delay of the cells of all that are not :standable?
+     :under-no-roof  delay of the ids of all that :blocks-roof?, ascending"
+  [world]
+  (let [ids    (get-in world [:kinds :tree])
+        things (defs/all :thing)
+        c      @places]
+    (if (and c (some? ids) (identical? ids (:ids c)) (identical? things (:things c)))
+      c
+      (let [plants (entity/trees world)
+            of     (fn [wanted? what]
+                     (comp (filter #(wanted? (things (:def %)))) (map what)))]
+        (reset! places
+                {:ids           ids
+                 :things        things
+                 :by-cell       (into {} (map (juxt :pos :id)) plants)
+                 :climbed       (delay (into #{} (of (complement :standable?) :pos) plants))
+                 :under-no-roof (delay (into [] (of :blocks-roof? :id) plants))})))))
 
 (defn plant-at
-  "The plant on `cell`, or nil. Plants never move, so the map behind this only changes when
-   one comes up or goes; it is kept until then, however the plants have grown."
+  "The plant on `cell`, or nil."
   [world cell]
-  (let [ids        (get-in world [:kinds :tree])
-        [seen m]   @cells
-        by-cell    (if (and (some? ids) (identical? ids seen))
-                     m
-                     (let [m (into {} (map (juxt :pos :id)) (entity/trees world))]
-                       (reset! cells [ids m])
-                       m))]
-    (some->> (by-cell cell) (entity/entity world))))
+  (some->> ((:by-cell (where world)) cell) (entity/entity world)))
+
+(defn climbed-cells
+  "The cells with a plant that has to be climbed over: nothing can be put down there."
+  [world]
+  @(:climbed (where world)))
+
+(defn blocking-roofs
+  "Cell -> the plant on it, as it is now, that has to go before the cell can be roofed."
+  [world]
+  (into {} (map (fn [id] (let [plant (entity/entity world id)] [(:pos plant) plant])))
+        @(:under-no-roof (where world))))
 
 ;; ---------------------------------------------------------------------------
 ;; What grows wild

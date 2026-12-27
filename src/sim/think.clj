@@ -19,6 +19,7 @@
    [sim.defs        :as defs]
    [sim.entity      :as entity]
    [sim.farming     :as farming]
+   [sim.flora       :as flora]
    [sim.health      :as health]
    [sim.job         :as job]
    [sim.pathgrid    :as pathgrid]
@@ -97,7 +98,7 @@
 
 (defn- obstacles
   "Blueprint id -> what has to go before it can be built: any tree on its site, and any
-   item too, except where a door will stand."
+   item too, except where a door will stand. Trees first, each kind ascending by id."
   [world]
   (let [site (into {} (for [b (entity/blueprints world) c (entity/footprint b)] [c b]))]
     (if (empty? site)
@@ -108,7 +109,8 @@
                     (update m (:id b) (fnil conj []) thing)
                     m)))
               {}
-              (concat (entity/trees world) (entity/items world))))))
+              (concat (sort-by :id (keep #(flora/plant-at world %) (keys site)))
+                      (entity/items world))))))
 
 (defn context
   "The view of `world` shared by every giver across one deliberation PASS:
@@ -134,7 +136,8 @@
                  of a ruin are none of theirs
    and what the systems add (point :think/view), delays all.
    Each costs O(pawns), O(items), O(trees) or O(buildings) to build, so a pass over many
-   idle pawns builds ONE context and calls `note-assigned` after each assignment.
+   idle pawns builds ONE context and calls `note-assigned` after each assignment. What hangs
+   only on where the trees stand is kept from one pass to the next (sim.flora).
    Assignment writes only a pawn's :job (and the log), so :claims, :deliveries and
    :new-goals are all it can change; the rest holds for the whole pass."
   [world]
@@ -149,10 +152,10 @@
       ;; owner dies or moves to another.
       :bed-owners (delay (into {} (keep (fn [p] (when (:own-bed p) [(:own-bed p) (:id p)]))) pawns))
       :ground     ground
-      :storage    (delay (reduce disj (zone/stockpile-cells world)
-                                 (concat (:sites @ground)
-                                         (map :pos (remove #(:standable? (defs/thing (:def %)))
-                                                           (entity/trees world))))))
+      :storage    (delay (let [stored  (zone/stockpile-cells world)
+                               sites   (:sites @ground)
+                               climbed (flora/climbed-cells world)]
+                           (reduce disj stored (filter #(or (sites %) (climbed %)) stored))))
       ;; the dead are left where they fell until there is a grave to bring them to
       :loose      (delay (let [stored (zone/stockpile-cells world)]
                            (filterv #(and (:pos %) (not (stored (:pos %))) (not= :corpse (:def %)))
@@ -165,7 +168,7 @@
       :to-harvest   (delay (farming/to-harvest world))
       :to-sow       (delay (farming/to-sow world (:sites @ground)))
       :to-roof      (delay (roof-plan/ready-cells world))
-      :no-roof      (delay (roof-plan/blocked-by-trees world))
+      :no-roof      (delay (flora/blocking-roofs world))
       :taken        (delay (frequencies (map #(or (peek (:path (:job %))) (:pos %)) pawns)))
       :new-goals    #{}
       :people       (delay ours)

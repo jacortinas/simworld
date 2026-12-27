@@ -20,6 +20,46 @@
         [w p] (entity/spawn w (assoc (entity/make-pawn "p" pos) :needs needs))]
     [w (:id p)]))
 
+(defn- by-scanning
+  "The views of `w` that have to do with trees, made by going through all of them."
+  [w]
+  (let [trees (entity/trees w)
+        def-of #(defs/thing (:def %))
+        site  (into {} (for [b (entity/blueprints w) c (entity/footprint b)] [c b]))
+        door? #(:portal? (def-of (site (:pos %))))]
+    {:storage   (reduce disj (zone/stockpile-cells w)
+                        (concat (:sites (entity/ground w)) (map :pos (remove (comp :standable? def-of) trees))))
+     :no-roof   (into {} (comp (filter (comp :blocks-roof? def-of)) (map (juxt :pos identity))) trees)
+     :obstacles (group-by (comp :id site :pos)
+                          (concat (filter (comp site :pos) trees)
+                                  (filter #(and (site (:pos %)) (not (door? %))) (entity/items w))))}))
+
+(deftest what-is-kept-about-the-trees-is-always-that-of-the-world-asked-about
+  (let [plants  [:tree :berry-bush :sunflower :rice-plant]
+        w0      (-> (world/initial-world {:width 20 :height 20})
+                    (zone/add-stockpile [0 0] [9 9]))
+        w0      (reduce entity/add-entity w0
+                        (concat (for [i (range 60)] (entity/make-flora (nth plants (mod i 4)) [(mod (* 7 i) 20) (quot (* 7 i) 20)] 0.3))
+                                (for [i (range 6)] (entity/make-item :wood [i 5] 5))
+                                [(entity/make-blueprint :wall [3 5]) (entity/make-blueprint :door [4 5])
+                                 (entity/make-blueprint :wall [7 0]) (entity/make-blueprint :bed [14 0])]))
+        tree    (first (entity/trees w0))
+        grown   (reduce #(entity/update-entity %1 (:id %2) assoc :growth 0.9 :chop? true) w0 (entity/trees w0))
+        felled  (entity/remove-entity grown (:id tree))
+        again   (entity/add-entity felled (entity/make-flora :berry-bush (:pos tree) 0.15))
+        cleared (reduce #(entity/remove-entity %1 (:id %2)) again (entity/trees again))
+        check   (fn [w] (let [ctx (think/context w)]
+                          (is (= (by-scanning w) (update-vals (select-keys ctx [:storage :no-roof :obstacles]) deref)))))]
+    (is (every? seq (vals (by-scanning w0))) "there is something of each")
+    (run! check [w0 grown felled again cleared w0 again grown])
+    (testing "and when the content is loaded anew"
+      (try
+        (defs/load-sources! (update-vals (assoc-in (defs/content) [:thing :tree :standable?] true) vector))
+        (is (contains? (:storage (by-scanning w0)) (:pos tree)))
+        (check w0)
+        (finally (defs/load!)))
+      (check w0))))
+
 (deftest hungry-pawn-eats-nearby-food
   (testing "priority + conditional + eat giver: a hungry pawn near food gets an
             :eat job for it"
