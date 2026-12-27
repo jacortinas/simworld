@@ -141,11 +141,16 @@
 (s/def ::flame?    boolean?)                                      ; a fire: it flickers
 (s/def ::smoke?    boolean?)                                      ; and smokes
 (s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity ::flame? ::smoke?]))
+;; --- warmth (sim.heat): so many :degrees on its cell every 10 ticks, while the cells round it are
+;; colder than :until.
+(s/def ::degrees   number?)
+(s/def ::until     number?)
+(s/def ::heat      (s/keys :req-un [::degrees ::until]))
 (s/def ::cave      (s/keys :req-un [::share ::group ::radius]))   ; a plant of caves (sim.caves)
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
                              :opt-un [::label ::about ::architect ::from-start? ::found-only? ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
-                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
+                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::heat ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
                                       ::holds-roof? ::blocks-roof? ::blocks-sowing?
                                       ::sow-work ::sow-min-skill ::frost-kills
                                       ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::cave ::yield ::harvest-from ::regrows-from ::delicate? ::work-to-chop ::standable?]))

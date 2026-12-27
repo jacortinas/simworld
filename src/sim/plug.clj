@@ -56,6 +56,7 @@
    :work/skilled [#{:phase :work} "A job of type :id is skilled work of type :work while in :phase, so whoever loves that work enjoys it"]
    :worldgen     [#{:pass} "A pass over a new map, (pass state) -> state, see sim.worldgen for the state and the order of the core's own"]
    :light        [#{:lights} "Who has lights on the map: (lights world) -> [light ...], see sim.light. Asked many times a tick, so it must not go through all the entities (light/shining does not). They are drawn, throw shadows, and count as light"]
+   :heat         [#{:gives} "What gives warmth: (gives world) -> [{:at cell :degrees :until} ...], so many degrees every 10 ticks, as long as the cells round it are colder than :until, see sim.heat. A building needs only :heat in its def"]
    :stat         [#{:stats :factor} "What makes somebody faster or slower where they are: (factor world pawn) -> a number that the stats in the set :stats are multiplied by"]
 
    :command      [#{:obey} "What a right-click on a cell means for the selected colonist: (obey world pawn cell) -> the world with the order given, or nil if it is not for that cell"]

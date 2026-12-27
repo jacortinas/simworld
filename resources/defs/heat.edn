@@ -1,0 +1,19 @@
+;; Warmth, cell by cell (sim.heat). RimWorld's rates, for a step every 10 of our ticks, which are
+;; 20 of its own. Pure content: edit + (reload-defs!).
+{:heat
+ {;; What part of the difference between two cells passes from one to the other in a step, in
+  ;; 4096ths. Between two different ones the smaller counts.
+  :shares {:air  800         ; also through an open door
+           :door 218         ; shut
+           :wall 28
+           :rock 6
+           ;; and up, to what it is outside
+           :sky  57          ; no roof
+           :roof 4
+           :mountain 0}      ; overhead
+
+  ;; What people give off: a fortieth of a campfire.
+  :body {:degrees 0.175 :until 28}
+
+  ;; Degrees under a mountain at the start of a game.
+  :underground {:degrees 15}}}
