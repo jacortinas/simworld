@@ -1,0 +1,5 @@
+;; Fire (sim.fire). Its own numbers are RimWorld's and stand with the rule, what burns and how
+;; well is in the :reacts of things, materials and the ground.
+;; Pure content: edit + (reload-defs!).
+{:rule
+ {:burnt-days {:value 6}}}     ; until ground that burnt is green again

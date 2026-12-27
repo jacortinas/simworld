@@ -10,12 +10,15 @@
    A torch that stands (the building :torch) lets everybody work at full speed, and burns for
    ever, where RimWorld's needs wood. Of ours only the campfire does (sim.fuel).
 
+   Who goes down with one in hand drops it (:torch-fell).
+
    On a pawn: (:torch pawn) is {:lit? is it burning, :lit-until the last tick it was light
    about them}. Travelers carry torches too, so one sees them come."
   (:require
    [sim.curve    :as curve]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
+   [sim.events   :as events]
    [sim.fog      :as fog]
    [sim.health   :as health]
    [sim.light    :as light]
@@ -88,7 +91,9 @@
   "What becomes of `pawn`'s torch. `world` is as it was before anybody lit theirs this tick."
   [world {:keys [pos torch] :as pawn}]
   (let [glow (light/standing-glow world pos)
-        lit? (if (:lit? torch) (< glow lit-enough) (< glow light/dark-below))
+        lit? (cond (health/downed? pawn) false
+                   (:lit? torch)         (< glow lit-enough)
+                   :else                 (< glow light/dark-below))
         dark? (and (not (and lit? (hand-free? pawn))) (light/dark? world pos))]
     {:lit?      lit?
      :lit-until (if dark? (:lit-until torch (:clock world 0)) (:clock world 0))}))
@@ -100,7 +105,9 @@
     (reduce (fn [w {:keys [id torch] :as pawn}]
               (if (and (:pos pawn) (schedule/due? clock look-every id))
                 (let [now (see-to-torch world pawn)]
-                  (cond-> w (not= now torch) (entity/update-entity id assoc :torch now)))
+                  (cond-> w
+                    (not= now torch)                         (entity/update-entity id assoc :torch now)
+                    (and (health/downed? pawn) (:lit? torch)) (events/enqueue (events/event :torch-fell {:at (:pos pawn)}))))
                 w))
             world
             (entity/pawns world))))
