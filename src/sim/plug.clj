@@ -59,6 +59,7 @@
    :light        [#{:lights} "Who has lights on the map: (lights world) -> [light ...], see sim.light. Asked many times a tick, so it must not go through all the entities (light/shining does not). They are drawn, throw shadows, and count as light"]
    :heat         [#{:gives} "What gives warmth: (gives world) -> [{:at cell :degrees :until} ...], so many degrees every 10 ticks, as long as the cells round it are colder than :until, see sim.heat. A building needs only :heat in its def"]
    :weather-odds [#{:factor} "What makes a kind of weather more or less likely to be next: (factor world kind) -> a number that its weight is multiplied by, 0 if it cannot be. When it makes another more than four times as likely as the one there is, that one is over the sooner"]
+   :underfoot    [#{:ticks} "What lies on the ground and is slow to walk in: (ticks world cell) -> the ticks it adds to a step there. The dearest of all that is in a cell counts, never the sum"]
    :stat         [#{:stats :factor} "What makes somebody faster or slower where they are: (factor world pawn) -> a number that the stats in the set :stats are multiplied by"]
 
    :command      [#{:obey} "What a right-click on a cell means for the selected colonist: (obey world pawn cell) -> the world with the order given, or nil if it is not for that cell"]

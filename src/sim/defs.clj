@@ -54,13 +54,14 @@
 (s/def ::waves          (s/and number? #(<= 0.0 (double %) 1.0)))   ; moving water, and how strong its waves are
 (s/def ::wears          (s/and number? #(<= 0.0 (double %) 1.0)))   ; how much of a trail shows on it (sim.trails)
 (s/def ::dirties?       boolean?)               ; boots get dirty on it (sim.dirt)
+(s/def ::holds-snow?    boolean?)               ; does snow stay on it (sim.snow), true if not given
 (s/def ::density        (s/and number? #(<= 0.0 (double %) 1.0)))   ; expected decals per cell
 (s/def ::graphics       (s/coll-of keyword? :kind vector? :min-count 1))
 (s/def ::clutter        (s/keys :req-un [::density ::graphics]))
 (s/def ::terrain-entry  (s/keys :req-un [::passable?]
                                 :opt-un [::path-cost ::avoid-cost ::char ::color ::graphic ::mine-work ::yield ::drop-chance ::mine-floor ::opaque?
                                          ::known? ::hides? ::underground? ::holds-roof? ::fertility
-                                         ::mottle? ::blend-priority ::clutter ::waves ::wears ::dirties?]))
+                                         ::mottle? ::blend-priority ::clutter ::waves ::wears ::dirties? ::holds-snow?]))
 (s/def ::material-entry (s/keys :opt-un [::weight ::char]))
 (s/def ::seek-below-night ::seek-below)          ; rest: the threshold after dark
 (s/def ::feed-below     ::seek-below)            ; food: others bring it to the bedridden from here

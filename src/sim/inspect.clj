@@ -15,6 +15,7 @@
    [sim.letters :as letters]
    [sim.light  :as light]
    [sim.mood   :as mood]
+   [sim.movement :as movement]
    [sim.fog    :as fog]
    [sim.gloom  :as gloom]
    [sim.plug   :as plug]
@@ -73,13 +74,16 @@
     s))
 
 (defn- terrain-line
-  "Concept line for a terrain keyword: '<Type> <speed>%' when passable, else
-   '<Type> (impassable)'. speed% is an ordinary colonist's, against a bare floor."
-  [terrain-key]
-  (let [ticks (double (:move-ticks (defs/thing :colonist)))
+  "Concept line for the terrain of a cell: '<Type> <speed>%' when passable, else
+   '<Type> (impassable)'. speed% is an ordinary colonist's, against a bare floor, with what lies
+   on the ground."
+  [{:keys [grid] :as world} [x y :as cell]]
+  (let [terrain-key (tile/tile-at grid x y)
+        ticks (double (:move-ticks (defs/thing :colonist)))
+        more  (max (double (tile/path-cost terrain-key)) (movement/footing world cell))
         nm    (str/capitalize (str/replace (name terrain-key) "-" " "))]
     (if (tile/passable? terrain-key)
-      (str nm " " (Math/round (/ (* 100.0 ticks) (+ ticks (tile/path-cost terrain-key)))) "%")
+      (str nm " " (Math/round (/ (* 100.0 ticks) (+ ticks more))) "%")
       (str nm " (impassable)"))))
 
 (defn- entity-label
@@ -226,7 +230,7 @@
                        (fog/fogged? grid x y)        ["Undiscovered"]
                        (gloom/hidden? world [x y])   ["Too dark to see"]
                        :else
-                       (cond-> [(truncate (terrain-line (tile/tile-at grid x y)))
+                       (cond-> [(truncate (terrain-line world tile))
                                 ;; is it a room? What it is good for is told by the lines after
                                 (if (rooms/indoors? world x y) "  Indoors" "  Outdoors")]
                          roof (conj (if (= :thick roof) "  Overhead mountain" "  Roofed"))
