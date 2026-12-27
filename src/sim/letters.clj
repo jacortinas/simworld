@@ -4,7 +4,7 @@
    condition that vanishes when the world improves; a LETTER records that
    something HAPPENED, and history cannot be derived from present state, so
    letters live in the world (:letters, plain data, saves for free) until the
-   player dismisses them. None is ever thrown away unread: the letter stack folds
+   player dismisses them. None is ever thrown away unread: the list folds
    what does not fit.
 
    One writer: ALL posting goes through `post` (the job/assign discipline), so

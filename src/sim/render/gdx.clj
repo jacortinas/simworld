@@ -15,7 +15,7 @@
 
    Camera model: TWO OrthographicCameras.
      - world-cam pans/zooms; world layers draw under it
-     - ui-cam stands still and is measured in units (sim.ui.size); HUD draws under it
+     - ui-cam stands still and is measured in units (sim.ui.size); the panes are drawn under it
    Swapping batch.setProjectionMatrix between them is the entire trick to
    'this scrolls, that stays put'. World-cam state is synced each frame
    from sim.ui-state (plain data) — the Java camera is a derived view."

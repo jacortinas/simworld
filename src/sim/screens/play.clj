@@ -1,5 +1,5 @@
 (ns sim.screens.play
-  "The :play screen. Draws the world under the world cam, then the HUD + panels
+  "The :play screen. Draws the world under the world cam, then the panes
    under the UI cam. This is the body that USED to live in sim.render.gdx/render.
 
    World order (Phase B's depth pass replaced the old flora -> items ->
@@ -184,7 +184,7 @@
     (build-cursor-layer/draw world batch tile-size pixel)
     (.end batch)
 
-    ;; --- Fixed UI cam: HUD that ignores pan/zoom ---
+    ;; --- The camera of the interface, which ignores pan and zoom ---
     (.setProjectionMatrix batch (.combined ui-cam))
     (.begin batch)
     ;; Names first: they are found from the camera anew in every frame, but drawn under the UI

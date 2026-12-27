@@ -375,7 +375,7 @@
     (is (empty? (:mine-cells (command/mark-mine plan [0 0] [9 9] false))))))
 
 (deftest cycle-work-priority-advances-a-pawns-priority
-  (testing "clicking a Work-tab cell cycles that pawn's priority for a work type"
+  (testing "clicking a cell of the Work pane cycles that pawn's priority for a work type"
     (world/reset-world!)
     (let [pid (:id (world/spawn-pawn! "P" [1 1]))]
       (command/cycle-work-priority! pid :build)        ; default (absent, =3) -> 4

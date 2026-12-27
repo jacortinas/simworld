@@ -491,7 +491,7 @@
 
 (defn cycle-work-priority!
   "Cycle pawn `pawn-id`'s priority for work-type `wt-id` to the next value
-   (think/next-priority: 1->2->3->4->off->1). The Work-tab click verb; the
+   (think/next-priority: 1->2->3->4->off->1). What a click in the Work pane does; the
    world-mutating bridge, like the build verbs."
   [pawn-id wt-id]
   (swap! world/world entity/update-entity pawn-id
@@ -502,7 +502,7 @@
 (defn- answer-letter!
   "Change the world by (f world id), which deals with letter `id`, and close the dialog if
    it was showing that letter. World writes, so the letter dialog's verbs live here at the
-   bridge (the letter STACK's open-click is pure view state and calls
+   bridge (opening a letter is pure view state and calls
    ui/set-open-letter! directly)."
   [f id]
   (swap! world/world f id)

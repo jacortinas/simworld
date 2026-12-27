@@ -64,9 +64,9 @@
    :alert        [#{:severity :detect} "(detect world colonists) -> an alert or nil, see sim.alerts"]
    :doing        [#{:says} "What somebody with a job of type :id is doing, or who is in the state :id: a few words like \"Hauling wood\", or (says world pawn job) that gives them"]
    :under-way    [#{:look} "(look world) -> [{:key :label :sign :value :progress :lines :go} ...], work that takes a while, for the list at the right, see sim.under-way"]
-   :detail-tab   [#{:label :rows} "A tab of the details pane: (rows world pawn) -> rows, see sim.detail. (shown? world pawn), if given, says whether they have it at all: not everybody is ours"]
+   :detail-tab   [#{:label :rows} "A tab of the pane of a colonist: (rows world pawn) -> rows, see sim.detail. (shown? world pawn), if given, says whether they have it at all: not everybody is ours"]
 
-   :tile-note    [#{:note} "(note world cell) -> a short line about a cell that people can see, for the hover panel, or nil"]
+   :tile-note    [#{:note} "(note world cell) -> a short line about a cell that people can see, for the note at the bottom left, or nil"]
    :main-tab     [#{:label :sign} "A button on the bottom bar. It opens the pane :id at the bottom left, or calls (:do)"]
    :architect    [#{:label} "A category of the build menu"]
    :tool         [#{:in :label :icon :drag?} "A tool in category :in of the build menu, see sim.tools. A building needs none: its def says :architect"]

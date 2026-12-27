@@ -80,7 +80,7 @@
       "Very dirty")))
 
 (defn- note
-  "For the hover panel, where a clean room goes without saying."
+  "For the note of a cell, where a clean room goes without saying."
   [world cell]
   (when-let [words (describe world cell)]
     (when (not= "Clean" words) words)))

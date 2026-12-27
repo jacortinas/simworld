@@ -1,6 +1,6 @@
 (ns sim.render.traffic-test
   "The overlay of where people walk: how bright a cell is, what the picture holds, and what the
-   hover panel says of it."
+   note of a cell says of it."
   (:require
    [clojure.test              :refer [deftest is testing use-fixtures]]
    [sim.entity                :as entity]

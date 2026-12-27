@@ -478,7 +478,7 @@
 
 ;; ---------------------------------------------------------------------------
 ;; Work-priority matrix: per-pawn :work-priorities drive the WORK middle of
-;; deliberation (RimWorld's Work tab). Reflexes (eat) still precede work; wander
+;; deliberation (the Work pane). Reflexes (eat) still precede work; wander
 ;; still follows it.
 ;; ---------------------------------------------------------------------------
 

@@ -1,6 +1,6 @@
 (ns sim.inspect
   "PURE tile-inspection logic — no GL, no atoms. Turns (world, [x y]) into the
-   concept-line strings the hover panel renders, and into the sorted list of
+   concept-line strings sim.ui.cell-note shows, and into the sorted list of
    selectable entities the cursor can cycle through.
 
    Mirrors the debug-layer discipline: this is the headless-tested core; the

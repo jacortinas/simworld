@@ -184,7 +184,7 @@
   "The pawn's memories resolved against thoughts.edn, one {:def :label :offset} per kind:
    several of a kind are one line (\"Colonist died x2\") with their joint offset; :left is how many
    ticks the last of them has still to go. An
-   unknown def is dropped (graceful). Pure; the details pane and the mood both read it."
+   unknown def is dropped (graceful). Pure; the pane of a colonist and the mood both read it."
   [pawn]
   (let [copies (frequencies (map :def (:thoughts pawn)))]
     (keep (fn [id]

@@ -354,7 +354,7 @@
 
 (defn alerts
   "Every firing alert for `world`, the most severe first. [] for a healthy
-   colony: quiet by default is the whole point of an alert stack. Two widgets ask in every
+   colony: quiet by default is the whole point of an alert. Several panes ask in every
    frame, and a click asks again, so the answer is kept until the world is another one, or
    what is plugged in, or the content: that may be loaded anew while the game is paused."
   [world]

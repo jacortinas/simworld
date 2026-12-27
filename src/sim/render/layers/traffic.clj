@@ -107,7 +107,7 @@
       (.setColor batch Color/WHITE))))
 
 (defn- note
-  "What the color of a cell stands for, for the hover panel, as long as the overlay is there."
+  "What the color of a cell stands for, for the note of a cell, as long as the overlay is there."
   [world [x y :as cell]]
   (when-let [view (ui/traffic-view)]
     (when (pathgrid/passable? (pathgrid/for-world world) x y)

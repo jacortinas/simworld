@@ -946,7 +946,7 @@
    {:id :research    :work {:research 10}        :give give-research}])
 
 ;; ---------------------------------------------------------------------------
-;; The work-priority matrix (RimWorld's Work tab).
+;; The work-priority matrix (the Work pane).
 ;; ---------------------------------------------------------------------------
 
 (defn work-types
@@ -973,12 +973,12 @@
   (plug/view :work/type #(zipmap (map :id %) (repeat default-priority))))
 
 (def priority-cycle
-  "Click-cycle order for a Work-tab cell: 1 (highest urgency) .. 4 (lowest), then
+  "Click-cycle order for a cell of the Work pane: 1 (highest urgency) .. 4 (lowest), then
    off, then wrap."
   [1 2 3 4 0])
 
 (defn next-priority
-  "The priority a Work-tab cell takes when clicked: the next value in priority-cycle.
+  "The priority a cell of the Work pane takes when clicked: the next value in priority-cycle.
    nil/absent is treated as the default, so a first click moves off the default."
   [p]
   (let [p   (long (or p default-priority))
