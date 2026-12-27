@@ -185,7 +185,7 @@
         [a b]  (letters/waiting w)
         middle (fn [p] (let [[x y pw ph] (body/rect w p 1.0 20.0)] [(+ x (/ pw 2)) (- 20.0 (+ y (/ ph 2)))]))
         cell   (fn [[x y]] [(long x) (long y)])
-        shown  (set (map :id (zsort/standing-entities w [0 0 19 19] 32 20)))]
+        shown  (set (map :id (zsort/standing-entities w [0 0 19 19])))]
     (is (= [:standing :lying] (map #(body/pose w %) [a b])) "one is up, one is on the ground")
     (is (every? shown [(:id a) (:id b)]))
     (is (= 1 (count (entity/pawns w))) "but they are not of the colony")

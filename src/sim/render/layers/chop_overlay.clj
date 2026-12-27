@@ -5,7 +5,8 @@
    The pure cell readers are headless-tested; the GL fill mirrors build-cursor/zones and
    is not unit-tested."
   (:require
-   [sim.entity :as entity])
+   [sim.entity :as entity]
+   [sim.render.blocks :as blocks])
   (:import
    (com.badlogic.gdx.graphics Color Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch)))
@@ -18,14 +19,10 @@
 (defn marked-cells
   "Cells [x y] of every marked plant. Pure."
   [world]
-  (->> (entity/trees world)
-       (filter :chop?)
-       (map :pos)))
+  (map :pos (blocks/everywhere (blocks/of world) :trees :chop?)))
 
 (defn- building-cells [world mark]
-  (->> (entity/buildings world)
-       (filter mark)
-       (mapcat entity/footprint)))
+  (mapcat entity/footprint (blocks/everywhere (blocks/of world) :buildings mark)))
 
 (defn condemned-cells
   "Every cell of every building that is to be deconstructed. Pure."

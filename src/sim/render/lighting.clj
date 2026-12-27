@@ -12,6 +12,7 @@
    [sim.fog               :as fog]
    [sim.gloom             :as gloom]
    [sim.health            :as health]
+   [sim.render.blocks     :as blocks]
    [sim.render.ground     :as ground]
    [sim.render.interp     :as interp]
    [sim.render.light      :as render-light]
@@ -143,18 +144,33 @@
 (def ^:const ^:private trunk 0.14)
 
 (defn bodies
-  "Who throws a shadow among `standing`, the frame's bodies: [[id x y half-width] ...], in cells.
-   People on their feet, and trees that somebody would have to walk round."
-  [world standing]
+  "Who of `standing`, the frame's bodies, throws a shadow: people on their feet, as
+   [[id x y half-width] ...], in cells."
+  [standing]
   (into []
-        (keep (fn [{:keys [id kind def] :as e}]
-                (when-let [half (case kind
-                                  :pawn (when-not (or (:carried-by e) (health/lying? e)) shoulders)
-                                  :tree (when (and (not (:standable? (defs/thing def))) (< 0.25 (double (:growth e 1.0)))) trunk)
-                                  nil)]
+        (keep (fn [{:keys [id kind] :as e}]
+                (when (and (= :pawn kind) (not (:carried-by e)) (not (health/lying? e)))
                   (let [[x y] (interp/interp-cell e)]
-                    [id (+ 0.5 (double x)) (+ (double at-the-feet) (double y)) half]))))
+                    [id (+ 0.5 (double x)) (+ (double at-the-feet) (double y)) shoulders]))))
         standing))
+
+(defn trunks-near
+  "The trees in the reach of `light` that somebody would have to walk round, which throw a shadow
+   too, as `near` has them. They are looked for here and not among the frame's bodies, as those
+   have no trees in them far away."
+  [world {:keys [radius] [lx ly] :at}]
+  (let [lx (double lx) ly (double ly) r (double radius)
+        out (volatile! [])]
+    (blocks/each-on (blocks/of world) :trees
+                    (mapv #(long (Math/floor %)) [(- lx r) (- ly r) (+ lx r) (+ ly r)])
+                    (fn [{:keys [def pos] :as e}]
+                      (let [x (+ 0.5 (double (nth pos 0))) y (+ (double at-the-feet) (double (nth pos 1)))]
+                        (when (and (< (Math/abs (- x lx)) r) (< (Math/abs (- y ly)) r)
+                                   (< 0.25 (double (:growth e 1.0)))
+                                   (not (:standable? (defs/thing def)))
+                                   (not (gloom/out-of-sight? world e)))
+                          (vswap! out conj [x y trunk])))))
+    @out))
 
 (defn near
   "Those of `bodies` that stand in `light`, as sim.render.sight/with-bodies wants them. Not

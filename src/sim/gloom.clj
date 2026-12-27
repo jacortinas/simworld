@@ -195,17 +195,31 @@
 
 (def ^:const ^:private faint 0.15)
 
+(defn hides?
+  "(fn [e]), whether entity `e` is somewhere in `world` where nobody can see it. One's own people are
+   never lost; a stranger is as soon as no light falls on them; anything else stays known where it
+   was seen. To be asked about many: what the answer hangs on is looked up once, here."
+  [world]
+  (let [grid          (:grid world)
+        width         (long (:width grid))
+        height        (long (:height grid))
+        ^bytes levels (levels world)
+        seen          (get-in world [:gloom :seen] #{})]
+    (fn [{:keys [kind pos] :as e}]
+      (boolean
+       (when pos
+         (let [x     (long (nth pos 0)) y (long (nth pos 1))
+               level (if (tile/in-bounds? width height x y) (long (aget levels (tile/idx width x y))) 0)]
+           (cond
+             (not= :pawn kind) (or (and (<= dark-from level) (not (contains? seen (tile/idx width x y))))
+                                   (fog/fogged? grid x y))
+             (entity/ours? e)  false
+             :else             (and (<= dark-from level) (< (light/glow-at world pos) faint)))))))))
+
 (defn out-of-sight?
-  "Is entity `e` somewhere nobody can see it? One's own people are never lost; a stranger is as
-   soon as no light falls on them; anything else stays known where it was seen."
-  [world {:keys [kind pos] :as e}]
-  (boolean
-   (when-let [[x y] pos]
-     (cond
-       (not= :pawn kind) (hidden? world pos)
-       (entity/ours? e)  false
-       :else             (and (<= dark-from (level world x y))
-                              (< (light/glow-at world pos) faint))))))
+  "Is entity `e` somewhere nobody can see it? See `hides?`."
+  [world e]
+  ((hides? world) e))
 
 (plug/add! :state {:id :gloom :fresh (constantly {:seen #{}})})
 ;; After everybody has moved, and before anything looks at what they found.

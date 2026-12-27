@@ -11,6 +11,7 @@
    [sim.defs                    :as defs]
    [sim.entity                  :as entity]
    [sim.inspect                 :as inspect]
+   [sim.render.blocks           :as blocks]
    [sim.render.body             :as body]
    [sim.render.cull             :as cull]
    [sim.render.layers.selection :as selection]
@@ -56,7 +57,7 @@
    the :label of what, and then all that can be clicked on within the visible `bounds`;
    people last, so that they are drawn on top."
   [world bounds ts height]
-  (let [near? #(and (:pos %) (cull/in-bounds? (zsort/expand-bounds bounds zsort/margin-cells) (:pos %)))
+  (let [near? #(and (:pos %) (cull/in-bounds? (zsort/expand-bounds bounds blocks/reach) (:pos %)))
         shape (fn [rect] #(hash-map :id (:id %) :kind (:kind %) :rect (rect %)))]
     (concat (areas world ts height)
             (->> (concat (entity/buildings world) (entity/trees world) (entity/items world))

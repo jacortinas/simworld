@@ -183,10 +183,11 @@
 
 (def ^:private body-fragment
   (str dim-and-light
-       "varying vec4 v_color; varying vec2 v_uv; uniform sampler2D u_texture;
-        void main() { vec4 c = v_color * texture2D(u_texture, v_uv);
+       "varying vec4 v_color; varying vec2 v_uv; uniform sampler2D u_texture; uniform float u_blocks;
+        void main() { // half a halving sharper, as the pictures of blocks have been made small once
+                      vec4 c = v_color * (u_blocks > 0.5 ? texture2D(u_texture, v_uv, -0.5) : texture2D(u_texture, v_uv));
                       vec3 keep; vec3 add; dimAndLight(keep, add);
-                      gl_FragColor = vec4(c.rgb * keep + add, c.a); }"))
+                      gl_FragColor = vec4(c.rgb * keep + (u_blocks > 0.5 ? add * c.a : add), c.a); }"))
 
 ;; ---------------------------------------------------------------------------
 ;; What is kept on the graphics card. Everything here is for the GL thread only.
@@ -279,9 +280,9 @@
 
 (defn- row-of
   "The row of `light`, out of `old` where nothing about it has changed."
-  [old cells bodies {:keys [at radius] :as light}]
+  [old world cells bodies {:keys [at radius] :as light}]
   (let [for-what [at radius]
-        standing (lighting/near bodies light)
+        standing (into (lighting/near bodies light) (lighting/trunks-near world light))
         same?    (and old (= for-what (:for old)) (identical? cells (:cells old)))
         walls    (if same? (:walls old) (sight/walls cells at radius))]
     (if (and same? (= standing (:standing old)))
@@ -291,9 +292,9 @@
 
 (defn- send-rows!
   "Have the rows of `lights` on the graphics card, in that order."
-  [{:keys [^Pixmap pixmap ^Texture rows-texture]} cells bodies lights]
+  [{:keys [^Pixmap pixmap ^Texture rows-texture]} world cells bodies lights]
   (let [old   (:by-id @rows)
-        by-id (into {} (map (fn [l] [(:id l) (row-of (get old (:id l)) cells bodies l)])) lights)
+        by-id (into {} (map (fn [l] [(:id l) (row-of (get old (:id l)) world cells bodies l)])) lights)
         now   (mapv #(:row (by-id (:id %))) lights)
         sent  (:sent @rows)]
     (when-not (and (<= (count now) (count sent)) (every? true? (map identical? now sent)))
@@ -361,7 +362,7 @@
                  (.scale (float ts) (float (- ts)) (float 1.0)))
         points (corners lights eyes)
         ground-corners (* 6 (count lights))]
-    (send-rows! t cells (lighting/bodies world standing) lights)
+    (send-rows! t world cells (lighting/bodies standing) lights)
     (when (pos? (alength points)) (.setVertices ^Mesh (:squares t) points))
     (add-up! t ground view ground-corners true)
     (add-up! t bodies view (+ ground-corners (* 6 (count eyes))) false)
@@ -425,12 +426,24 @@
     (.render screen ground GL20/GL_TRIANGLES (int 0) (int 6)))
   (.begin batch))
 
+(defn- through-bodies! [^SpriteBatch batch blocks?]
+  (let [^ShaderProgram s (:body @tools)]
+    (.flush batch)
+    (set-up! s (:bodies @buffers))
+    (.setUniformf s "u_blocks" (float (if blocks? 1.0 0.0)))
+    (.setBlendFunction batch (if blocks? GL20/GL_ONE GL20/GL_SRC_ALPHA) GL20/GL_ONE_MINUS_SRC_ALPHA)
+    (.setShader batch s)))
+
 (defn on-bodies!
   "From here on whatever `batch` draws is dimmed and lit by itself."
-  [^SpriteBatch batch]
-  (let [s (:body @tools)]
-    (set-up! s (:bodies @buffers))
-    (.setShader batch s)))
+  [batch]
+  (through-bodies! batch false))
+
+(defn on-pictures!
+  "The same for pictures of whole blocks (sim.render.far), whose color is multiplied by how much
+   it covers. To be followed by `on-bodies!`."
+  [batch]
+  (through-bodies! batch true))
 
 (defn plain!
   "From here on `batch` draws in full color again, whatever the hour."
@@ -448,7 +461,7 @@
 (defn in-sight
   "Those of `things` that somebody could see where they are."
   [world things]
-  (filterv #(not (gloom/out-of-sight? world %)) things))
+  (filterv (complement (gloom/hides? world)) things))
 
 (defn dispose! []
   (doseq [k [:light :ground :body]] (some-> ^ShaderProgram (k @tools) .dispose))

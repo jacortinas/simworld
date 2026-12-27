@@ -207,6 +207,22 @@
           (.draw batch region (float x) (float y) (float w) (float h)))
         (.setColor batch Color/WHITE)))))
 
+(defn write-quad!
+  "Write what SpriteBatch would for `region` at [x y w h] in the color `bits` into `out`, from its
+   place `i` on: 20 numbers. For whoever keeps pictures to draw them again and again."
+  [^floats out i ^TextureRegion region [x y w h] bits]
+  (let [i (long i) x (float x) y (float y) x2 (+ x (float w)) y2 (+ y (float h)) bits (float bits)
+        u (.getU region) v (.getV2 region) u2 (.getU2 region) v2 (.getV region)
+        put (fn [k x y u v]
+              (let [k (+ i (* 5 (long k)))]
+                (aset out k (float x)) (aset out (+ k 1) (float y)) (aset out (+ k 2) bits)
+                (aset out (+ k 3) (float u)) (aset out (+ k 4) (float v))))]
+    (put 0 x y u v) (put 1 x y2 u v2) (put 2 x2 y2 u2 v2) (put 3 x2 y u2 v)))
+
+(defn made
+  "An object that is another one after all art was loaded anew."
+  [] (:atlas @atlas))
+
 (defn draw-turned!
   "Blit graphic `graphic-id` with its middle at `mark`'s :x and :y, in tiles from the map's top
    left corner, `size` [w h] in tiles, turned :turn degrees to the left, :flip? mirrored, as

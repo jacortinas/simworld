@@ -11,12 +11,8 @@
    Degrades to a no-op before sprites/load! has run, like every other layer."
   (:require
    [sim.defs           :as defs]
-   [sim.entity         :as entity]
    [sim.render.body    :as body]
    [sim.render.contact :as contact]
-   [sim.render.cull    :as cull]
-   [sim.render.graphic :as graphic]
-   [sim.render.interp  :as interp]
    [sim.render.layers.buildings :as buildings]
    [sim.render.sprites :as sprites]
    [sim.render.zsort   :as zsort])
@@ -26,38 +22,25 @@
 
 (set! *warn-on-reflection* true)
 
-(def ^:private shadow-color
+(def ^:private ^:const blob-strength
   "Black at low alpha. Biased LOW on purpose: shadows are meant to seat bodies on
    the ground, and a heavier value pools into a gray haze at far zoom and
    double-darkens cells that already carry a zone or designation tint."
-  (Color. 0.0 0.0 0.0 0.26))
+  0.26)
 
-(def ^:private box-color (Color. 0.03 0.02 0.07 (float contact/box-strength)))
+(def box-color "Of the soft edge round what stands on the ground, at full strength."
+  (Color. 0.03 0.02 0.07 (float contact/box-strength)))
 
-(defn- draw-boxes!
-  "The soft edge round each of `boxes`, see sim.render.contact."
-  [^SpriteBatch batch boxes tile-size]
+(defn draw-boxes!
+  "The soft edge round each of `boxes`, see sim.render.contact, as strong as `strength`."
+  [^SpriteBatch batch boxes strength tile-size]
   (when-let [^Texture corner (sprites/corner)]
-    (.setColor batch ^Color box-color)
+    (.setColor batch (.-r ^Color box-color) (.-g ^Color box-color) (.-b ^Color box-color)
+               (float (* (double contact/box-strength) (double strength))))
     (doseq [box boxes
             [x y w h u0 v0 u1 v1] (contact/patches box tile-size)]
       (.draw batch corner (float x) (float y) (float w) (float h) (float u0) (float v0) (float u1) (float v1)))
     (.setColor batch Color/WHITE)))
-
-(defn draw-under-goods
-  "The shadows of what lies on the ground in the cells `bounds`, before any of it is drawn."
-  [world ^SpriteBatch batch tile-size bounds]
-  (let [height (:height (:grid world))]
-    (draw-boxes! batch
-                 (for [e (entity/items world)
-                       :when (and (:pos e) (cull/in-bounds? bounds (:pos e)))]
-                   (if (= :corpse (:def e))
-                     (contact/person-box (body/lying-rect (interp/draw-pos e tile-size height) tile-size) true tile-size)
-                     (let [gr (defs/graphic (:graphic e))]
-                       (contact/stack-box (graphic/draw-rect gr (interp/draw-pos e tile-size height) tile-size)
-                                          (sprites/drawn (:graphic e) {:count (:count e 1)})
-                                          tile-size))))
-                 tile-size)))
 
 (defn- box-of
   "Where `e` touches the ground, if it is a person or furniture. Nobody does in a bed, or when
@@ -70,14 +53,14 @@
                             (contact/person-box (body/rect world e tile-size height) (= :lying pose) tile-size)))))
 
 (defn draw
-  "The shadows of `standing`, the frame's sorted vector. What lies on the ground has its own
-   already."
-  [world ^SpriteBatch batch standing tile-size]
-  (when-let [^TextureRegion blob (sprites/blob-region)]
+  "The shadows of `standing`, the frame's sorted vector, as strong as `strength` (0 to 1). What
+   lies on the ground has its own already (sim.render.layers.goods)."
+  [world ^SpriteBatch batch standing strength tile-size]
+  (when-let [^TextureRegion blob (when (pos? (double strength)) (sprites/blob-region))]
     (let [height (:height (:grid world))]
-      (.setColor batch ^Color shadow-color)
+      (.setColor batch (float 0.0) (float 0.0) (float 0.0) (float (* (double blob-strength) (double strength))))
       (doseq [e standing
               :when (and (#{:tree :building} (:kind e)) (not (contact/wall? e)) (not (contact/box? e)))]
         (let [[x y w h] (zsort/shadow-rect e tile-size height)]
           (.draw batch blob (float x) (float y) (float w) (float h))))
-      (draw-boxes! batch (keep #(box-of world % tile-size height) standing) tile-size))))
+      (draw-boxes! batch (keep #(box-of world % tile-size height) standing) strength tile-size))))

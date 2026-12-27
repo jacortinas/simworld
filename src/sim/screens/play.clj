@@ -39,14 +39,16 @@
    [sim.ui.systems]
    [sim.render.cull                     :as cull]
    [sim.render.detail                   :as detail]
+   [sim.render.far                      :as far]
    [sim.render.people                   :as people]
+   [sim.render.scenery                  :as scenery]
    [sim.render.sharp                    :as sharp]
    [sim.render.terrain-cache            :as terrain-cache]
    [sim.render.layers.zones             :as zones-layer]
    [sim.render.layers.chop-overlay      :as chop-overlay-layer]
    [sim.render.layers.mine-overlay      :as mine-overlay-layer]
    [sim.render.layers.roof-designation  :as roof-designation-layer]
-   [sim.render.layers.items             :as items-layer]
+   [sim.render.layers.goods             :as goods-layer]
    [sim.render.layers.shadows           :as shadows-layer]
    [sim.render.layers.standing          :as standing-layer]
    [sim.render.layers.particles         :as particles-layer]
@@ -106,11 +108,15 @@
         ;; Viewport geometry, computed ONCE per frame and shared: `bounds` is the
         ;; clamped tile rect the item and standing passes cull against.
         bounds (cull/visible-bounds cam vw vh tile-size (:width grid) height)
+        ;; How finely all of it is drawn.
+        {:keys [edges]} (detail/look! (:zoom cam) (density))
+        ;; Far away what stands and lies still comes from pictures.
+        far?     (far/ensure! world tile-size bounds)
         ;; The frame's depth-sorted bodies, computed ONCE and consumed by the lighting, the
         ;; shadow sub-pass and the body pass. Nobody sees what is in the dark.
-        standing (lighting-layer/in-sight world (zsort/standing-entities world bounds tile-size height))
-        ;; How finely all of it is drawn (sim.render.detail).
-        _      (detail/look! (:zoom cam) (density))
+        standing (lighting-layer/in-sight world (if far?
+                                                  (zsort/standing-entities world bounds (complement scenery/still?))
+                                                  (zsort/standing-entities world bounds)))
         frame    {:batch batch :pixel pixel :world world :now-ms now-ms
                   :tile-size tile-size :bounds bounds}]
     ;; Terrain + rock fog come from the FBO cache (sim.render.terrain-cache):
@@ -145,17 +151,17 @@
     (draw-plugged! :ground frame)
     ;; Ground items stay a FLAT layer below the bodies: an item lies on the floor
     ;; and has no silhouette to occlude with (see sim.render.zsort).
-    (shadows-layer/draw-under-goods world batch tile-size bounds)
-    (items-layer/draw world batch tile-size bounds)
+    (goods-layer/draw world batch tile-size bounds edges (not far?))
     ;; The depth-sorted bodies: pawns, flora and built structures in ONE pass,
     ;; far-to-near, so a tall plant occludes what stands behind it. The sort runs
     ;; once per frame and feeds two passes: shadows first (so a blob can never
     ;; land on a body already drawn), then the bodies themselves.
-    (shadows-layer/draw world batch standing tile-size)
+    (shadows-layer/draw world batch standing edges tile-size)
     ;; Night, shade and firelight over all that lies flat; from here on the bodies are lit
     ;; one by one, as they do not lie in their own shadow.
     (lighting-layer/over-ground! batch)
     (lighting-layer/on-bodies! batch)
+    (when far? (far/draw world batch tile-size bounds))
     (standing-layer/draw world batch standing tile-size height now-ms)
     ;; Ambient life (render-only): butterflies over the flower decals
     ;; and smoke off the fires. ABOVE the bodies, because they are airborne and

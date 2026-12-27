@@ -22,11 +22,19 @@
   (is (= 0 (detail/step [10 20] 1 2))))
 
 (deftest a-notch-of-the-wheel-to-and-fro-never-flickers
-  (doseq [k     (remove #{:px} (keys (detail/levels 40.0 nil)))
+  (doseq [k     (remove #{:px :edges} (keys (detail/levels 40.0 nil)))
           start (range 3.0 260.0 0.37)
           :let  [pxs  (take 12 (cycle [start (* start 1.1) (* start 1.1 0.9)]))
                  seen (drop 3 (walk k pxs))]]
     (is (apply = seen) (str k " at " start))))
+
+(deftest soft-edges-fade-and-are-gone-before-the-pictures-of-blocks-come
+  (let [out (map #(* 40.0 (Math/pow 0.97 %)) (range 80))
+        was (rest (reductions (fn [was px] (detail/levels px was)) nil out))]
+    (is (= 1.0 (:edges (first was))))
+    (is (not-any? #(and (:far? %) (pos? (:edges %))) was))
+    (is (some :far? was))
+    (is (every? #(< -0.2 % 0.2) (map - (map :edges was) (map :edges (rest was)))) "never at one blow")))
 
 (deftest people-are-drawn-with-enough-pixels
   (doseq [px (range 3.0 129.0)

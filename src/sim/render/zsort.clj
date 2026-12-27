@@ -28,20 +28,14 @@
    [sim.entity        :as entity]
    [sim.health        :as health]
    [sim.letters       :as letters]
+   [sim.render.blocks :as blocks]
    [sim.render.cull   :as cull]
    [sim.render.graphic :as graphic]
-   [sim.render.interp :as interp]))
+   [sim.render.interp :as interp])
+  (:import
+   (java.util ArrayList Arrays)))
 
 (set! *warn-on-reflection* true)
-
-(def ^:const margin-cells
-  "Cells of slack added to the cull bounds before testing membership. An oversized
-   sprite is anchored at its BASE cell, so a plant whose base sits just past the
-   top edge still paints into the viewport; culling on the base cell alone would
-   pop it out. 3 covers today's tallest art (1x2) with room to spare; if flora
-   ever exceeds 3 tiles this must grow with it (or be derived from the max
-   :draw-size height across the loaded graphic defs)."
-  3)
 
 (defn standing?
   "Is `e` a standing object (a body in the depth sort) rather than a flat
@@ -59,30 +53,39 @@
           (:standing? e)))))
 
 (defn sort-key
-  "Draw-order key for `e`: [screen-depth layer id]. `sort-by` this and the result is
-   far-to-near, ties broken by id ASCENDING.
+  "The place of `e` in the order of drawing, as one number: how far down the map it is drawn, then
+   layer, then id. Ascending is far to near.
 
    Within a row, plants and the buildings one can walk onto (a bed, a door) draw before
    everything else, so that whoever is on them shows.
 
-   The depth term is the NEGATED py from interp/draw-pos. In the y-up world
-   camera a LARGER py is further up the screen, hence further away, hence drawn
-   first; negating turns 'descending py' into an ascending sort. py comes from
-   draw-pos, so a gliding pawn re-sorts smoothly mid-step instead of popping at
-   the cell boundary, and an oversized sprite still sorts at its BASE cell (a
-   pawn one row in front of a sunflower correctly draws over its stem).
+   Depth comes from interp/interp-cell, in 4096ths of a cell, so a gliding pawn re-sorts smoothly
+   mid-step instead of popping at the cell boundary, and an oversized sprite still sorts at its
+   BASE cell (a pawn one row in front of a sunflower correctly draws over its stem).
 
    The id tie-break is load-bearing: two entities on the same row would otherwise
-   take their order from the concat of the per-kind indexes and could swap frame
+   take their order from wherever they were found and could swap frame
    to frame, which reads as z-fighting."
-  [e tile-size grid-height]
-  (let [[_ py] (interp/draw-pos e tile-size grid-height)]
-    [(- (double py))
-     (case (:kind e)
-       :tree     0
-       :building (if (:blocks-path? e) 1 0)
-       1)
-     (long (:id e))]))
+  ^long [e]
+  (let [y     (double (nth (interp/interp-cell e) 1))
+        above (case (:kind e)
+                :tree     0
+                :building (if (:blocks-path? e) 1 0)
+                1)]
+    (+ (bit-shift-left (+ (* 2 (long (* 4096.0 y))) above) 32) (long (:id e)))))
+
+(deftype ^:private Placed [^long key e]
+  Comparable
+  (compareTo [_ other] (Long/compare key (.-key ^Placed other))))
+
+(defn far-to-near
+  "The entities in the list `found`, in the order in which they are drawn."
+  [^ArrayList found]
+  (let [n       (.size found)
+        ordered (object-array n)]
+    (dotimes [i n] (let [e (.get found i)] (aset ordered i (Placed. (sort-key e) e))))
+    (Arrays/sort ordered)
+    (mapv (fn [^Placed p] (.-e p)) ordered)))
 
 (defn expand-bounds
   "Inclusive tile bounds grown by `n` cells on every side. NOT clamped to the
@@ -95,23 +98,30 @@
 (defn standing-entities
   "The culled, depth-sorted vector of standing entities for this frame. `bounds`
    is the cull rect from sim.render.cull; membership is tested against it grown by
-   margin-cells so oversized sprites anchored just off-screen still draw.
+   blocks/reach so oversized sprites anchored just off-screen still draw.
 
-   O(visible log visible): the sort is over what survives the cull, not the world.
+   Looks only at the blocks in view (sim.render.blocks) and at the people, not at the world.
    Computed ONCE per frame in the play screen and handed to both the shadow and
-   body passes."
-  [world bounds tile-size grid-height]
-  (let [b     (expand-bounds bounds margin-cells)
-        near? #(cull/in-bounds? b (:pos %))
-        trees (filterv near? (entity/trees world))]
-    (->> (concat (entity/pawns world) (letters/waiting world) (entity/buildings world) (entity/items world))
-         (filter #(and (standing? %) (near? %)))
-         (concat trees
-                 (mapcat #(when (:standable? (defs/thing (:def %)))
-                            (entity/items-at world (:pos %)))
-                         trees))
-         (sort-by #(sort-key % tile-size grid-height))
-         vec)))
+   body passes.
+
+   `wanted?`, if given, says which of them. Far away what stands still comes from a picture
+   (sim.render.scenery), and only what moves is drawn one by one."
+  ([world bounds] (standing-entities world bounds any?))
+  ([world bounds wanted?]
+   (let [b     (expand-bounds bounds blocks/reach)
+         index (blocks/of world)
+         found (ArrayList.)
+         add!  (fn [e] (when (and (standing? e) (wanted? e)) (.add found e)))]
+     (run! (fn [e] (when (and (:pos e) (cull/in-bounds? b (:pos e))) (add! e)))
+           (concat (entity/pawns world) (letters/waiting world)))
+     (blocks/each-on index :trees b
+                     (fn [t]
+                       (add! t)
+                       (when (and (wanted? t) (:standable? (defs/thing (:def t))))
+                         (run! #(.add found %) (entity/items-at world (:pos t))))))
+     (blocks/each-on index :buildings b add!)
+     (blocks/each-on index :upright b add!)
+     (far-to-near found))))
 
 ;; ---------------------------------------------------------------------------
 ;; Blob shadows. The shape math is pure and lives here (next to the sort that

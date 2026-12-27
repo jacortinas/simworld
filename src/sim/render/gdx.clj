@@ -37,6 +37,7 @@
    [sim.render.layers.lighting :as lighting-layer]
    [sim.render.layers.water :as water-layer]
    [sim.render.people    :as people]
+   [sim.render.far       :as far]
    [sim.render.sharp     :as sharp]
    [sim.render.sprites   :as sprites])
   (:import
@@ -187,6 +188,7 @@
         (lighting-layer/dispose!)
         (water-layer/dispose!)
         (sharp/dispose!)
+        (far/dispose!)
         (doseq [{:keys [dispose!]} (plug/entries :layer)] (when dispose! (dispose!)))
         (fonts/dispose!)
         (when-let [b @batch] (.dispose ^SpriteBatch b))
