@@ -45,6 +45,9 @@ where we differ and why.
   input-processor swap, so "program started" is not "simulation running." Screens
   live in `sim.screens.*`; `sim.core` boots at MainMenu with the clock stopped.
   See `docs/screens-design.md`.
+  Before a colony is shown, `sim.screens.rehearsal` draws it behind the loading screen at every zoom,
+  by day and by night and with a dig, on copies of the world: whatever is slow the first time
+  (compiling, first pictures) is slow there. So `app/settle!` makes the world ready, and `begin!` shows it.
 
 ## What's working
 
@@ -430,6 +433,9 @@ where we differ and why.
   a tool or a node, and `{beds}` is counted as it opens (`sim.ui.says`).
   A pane sees the world ten times a second, at once when paused or after a click, and is made
   again only if something it goes by has changed. Say with `:also` what else that is.
+  Panes take turns, half a millisecond a frame, so a new look at the world is spread; and what is slow
+  to ask of a large colony goes under `:ahead` (alerts, stock): it is asked on another thread, and
+  the panes see that world once the answer is there.
 - **Letters and alerts.** An ALERT is a derived condition that clears itself (`sim.alerts`, the point
   `:alert`; of severity `:advice` it is a suggestion); a LETTER records that something HAPPENED and stays
   until it is put away, so letters are world state (`:letters` + `:next-letter-id`, plain saved
@@ -1042,6 +1048,8 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/letters.clj`: the letter feed: stored event notifications
   (`:letters`, saved), `post` (the one writer) / `dismiss` / `by-id` / `halts?` +
   def-resolving `title`/`titles`/`body`/`envelope` (letters.edn).
+- `src/sim/holdings.clj`: how much there is of everything, kept and mended from world to world: ask it
+  and never walk over all items.
 - `src/sim/stock.clj`: `rows` (what there is, and the change in a day) and the counts it keeps.
 - `src/sim/people.clj`: PURE: the People table: its tabs, columns and order.
 - `src/sim/doing.clj`: PURE: what somebody is doing in a few words; the point `:doing`, by job type or state.
@@ -1078,6 +1086,15 @@ old compiled loop body until `start!` respawns it.
   panes and proves with a planted fault that it would find one; `colony.clj` is a small colony
   with one of every trouble. A new pane is measured by being plugged in; its own test asks for
   its content (`colony/pane`, `words`, `click!`).
+- `src/sim/render/pace.clj`: WHEN a frame begins: on a Mac right after a refresh of the display the
+  window is on (CVDisplayLink), and on faster screens every so many refreshes that 60 a second are
+  reached. Then vsync and the limit of libGDX are OFF: two limiters that do not know each other
+  dropped or doubled up to 8 pictures a second. Elsewhere it is both, as before. Sums are PURE.
+- `src/sim/render/frames.clj`: how long the last 600 frames took and how many came late, said by the
+  debug overlay (backtick).
+- `src/sim/render/patches.clj`: PURE `covering`, and `draw!`: a layer over the whole map (water,
+  trails) is drawn only in the patches of 8 cells that have some of it.
+  `layers/tint.clj`: colored cells (zones, orders, roof plans), those in view only.
 - `src/sim/render/gdx.clj`: libGDX window, layer compositor, the panes, input wiring;
   `src/sim/screens/play.clj` draws the layers in order and says where the point `:layer` comes in
 - `src/sim/render/sprites.clj`: every graphic image, cut into cells and packed into an
@@ -1091,6 +1108,7 @@ old compiled loop body until `start!` respawns it.
   place, and what of them is due when cells change. `sharp.clj` paints them, a few ms a frame.
 - `src/sim/render/scenery.clj`: PURE: what is in the far picture of a block, and which pictures no longer
   hold (`caught-up`), by the LOOK of a thing: a tree that grew by less than a pixel is the same.
+  Once begun it is kept up at any zoom, or an hour close up would all be due at the first look from afar.
   `far.clj` paints them. `sim.scenery-test` holds them against pictures made anew.
 - `src/sim/render/workers.clj`: the threads that work out pixels beside the game.
 - `src/sim/render/layers/goods.clj`: stacks and the soft edges under them, their corners kept by block.
@@ -1186,12 +1204,14 @@ old compiled loop body until `start!` respawns it.
   row of a texture (wall, its thickness, body); a mountain ends where it is DRAWN to
   (`rock/outline`), not at the side of a cell, or its shadow comes loose. `lighting.clj`: PURE: the dim map (shade + gloom),
   the lights and bodies of a frame. `layers/lighting.clj`: the shaders and buffers. One square per
-  light asks its row for every pixel (soft shadows, sharp at the feet); the ground is dimmed and
-  lit by two full-screen quads, bodies while the batch draws them, so nobody lies in their own
-  shadow. `ensure!` before the batch, then `over-ground!`, `on-bodies!`, `plain!`. About 3 ms a
-  frame with 3 torches, 9 with 60; at most 128 lights. The far pictures go through the shader of
-  the bodies (`on-pictures!`). A light's row is made again only when it,
-  a wall or a body near it moved.
+  light asks its row for every pixel (soft shadows, sharp at the feet), and only where
+  `sight/nearest` says that something can be in the way; one run fills both buffers, light on the ground
+  and on bodies. The ground is painted into a picture beside the screen (`below!`) and comes on to it
+  dimmed and lit in ONE pass (`over-ground!`): never go over the whole screen again for one more effect.
+  Bodies are lit while the batch draws them, so nobody lies in their own shadow (`on-bodies!`,
+  `plain!`; `on-pictures!` for the far pictures). `ensure!` comes before the batch. At most 128 lights.
+  A row is made again only when its light, a wall or a body near it moved, by several threads when
+  there are many. After a dig, walls and shade follow one frame later, so that no frame has it all.
 - `src/sim/render/{daynight,light}.clj`: the color of the hour; which lights are in sight.
   `layers/{shadows,torch}.clj`: the blob under a plant and the soft edge round furniture, goods and people, the torch
   in a hand.
