@@ -147,9 +147,11 @@
           (set! (.-renderCalls batch) (inc (.-renderCalls batch)))
           (set! (.-totalRenderCalls batch) (inc (.-totalRenderCalls batch)))
           (when (> n (.-maxSpritesInBatch batch)) (set! (.-maxSpritesInBatch batch) (int n)))
-          (loop [i (dec held)]                ; the first last, so that unit 0 is the active one
+          ;; a free place gets the first one, as the card minds an empty one; and that comes last, so
+          ;; that unit 0 is the active one
+          (loop [i (dec (long places))]
             (when-not (neg? i)
-              (.bind ^Texture (aget textures i) (int (nth units i)))
+              (.bind ^Texture (aget textures (if (< i held) i 0)) (int (nth units i)))
               (recur (dec i))))
           (when (true? (.get known shader))
             (loop [i 1]
