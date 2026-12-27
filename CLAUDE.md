@@ -185,8 +185,8 @@ where we differ and why.
 - **Fog of war (RimWorld's mountain model).** The colony starts at the middle of the map and
   has SEEN all open land that joins on to it, walkable or not. `sim.fog/fogged?` is true for
   a cell neither seen nor the face of rock beside a seen one: the inside of a mountain, and
-  any cave sealed in it, which is seen all at once when somebody breaks in. One flood per
-  terrain grid, memoized by its identity, so nothing is stored. Nothing may be built, grown,
+  any cave sealed in it, which is seen all at once when somebody breaks in. Worked out from
+  the terrain (`sim.derived`), so nothing is stored. Nothing may be built, grown,
   dropped or zoned on a fogged cell. A dig plan takes unseen cells as well as rock
   (`gloom/diggable?`), since a hole in it would show the cave; marks on cells that turn out open
   show no more. The give-mine reachability gate digs the reachable rim first, revealing inward.
@@ -698,6 +698,18 @@ where we differ and why.
   discipline, one layer up): nothing to keep in sync, nothing to save, can't go stale. The
   exception is `:mood`, which has to remember where it was to drift. Grow a registry only
   when a value gains a real consumer (the value-per-cost rule).
+- **Derived maps are kept and MENDED (`sim.derived`), and nobody says what changed.** Who can
+  walk where, regions, rooms, fog, what holds a roof, gloom, the roof plan: each names what it
+  is made from as a vector and goes through `derived/kept`. That compares the inputs with
+  those of the last time (they are immutable, and what two of them share is skipped), and the
+  map does the few cells that differ again in a copy. More than 400 cells, another size or other
+  content is a full build, by the same code. Hand on the old object when the result is the same
+  (`or-same`), as the maps above are kept by that. A new map gets one line in
+  `sim.mending-test`, which makes random changes and compares with a map made anew. A map costs
+  about 100 ns to ask for: for a loop over all cells fetch the array ONCE
+  (`roof-support/holders`), never ask cell by cell. One mined cell on 250x250 costs about 1 ms over
+  all of them. The drawing side still makes its own anew (`roof-shade/levels`,
+  `lighting/dim-map`, `rock/outline`, `contact/cover`: 24 ms of that frame).
 - **Memory thoughts: plain pawn state + one writer + refresh-not-stack.** A memory
   thought is `{:def :age}` on the pawn's `:thoughts`; the def (`thoughts.edn`) holds
   the `:mood-offset` + `:duration`. ALL writes go through `sim.mood/add-thought`
@@ -869,16 +881,10 @@ old compiled loop body until `start!` respawns it.
   `sim.regions` labels passable cells into connected components and `find-path`
   short-circuits to nil in O(1) when start/goal are passable but in different
   components (~15,700× on the 120×120 split-grid worst case: 1.69ms → 108ns warm).
-  Stage 2 upgraded the flat labeling to a CHUNKED region graph (12×12 chunks,
-  cross-chunk adjacency, a union-find component layer) with INCREMENTAL rebuild via
-  PathGrid cost-diff (re-flood only the dirty chunks), behind the unchanged
-  `reachable?`/`region-at` interface. `build-graph` was then optimized (HashMap
-  edge accumulator + allocation-free inlined corner rule) so the incremental
-  rebuild is ~3ms on 200×200 (was ~10ms). STILL deferred: hierarchical pathing
-  (HPA*) for big maps, a fully incremental `build-graph` (border-scoped relink so
-  it is O(dirty) not O(cells)), and rooms (Stage 3: enclosure detection). This is
-  RimWorld's model (regions + reachability cache + dirty-on-build + per-step path
-  validation).
+  Stage 2 made it a CHUNKED region graph (12×12 chunks, cross-chunk adjacency, a union-find
+  component layer), mended by chunk (`sim.derived`): a mined cell costs 0.2 ms on 250×250.
+  STILL deferred: hierarchical pathing (HPA*) for big maps. This is
+  RimWorld's model (regions + reachability cache + per-step path validation).
 - **GLFW restart-in-same-JVM is now moot.** The unified main-thread model
   removed the window spawn / `(go!)`-reopens-window path, so the old "can we
   restart libGDX in one REPL session?" question no longer applies,
@@ -943,22 +949,21 @@ old compiled loop body until `start!` respawns it.
   search (`Buffers`; cells are marked by search number, nothing is cleared), a binary heap
   ordered by a total `(f, idx)` key. Returns nil at once via `sim.regions` when start and
   goal are in different components.
+- `src/sim/derived.clj`: the tool all derived maps share: `kept` (the last few results, each with
+  what it was made from), `changed` (which cells differ between two inputs), `standing` (what
+  stands where, the same object while no map can tell the difference), `or-same`, `each-cell`,
+  `beside`. Reads fields of Clojure's vectors to skip what two share; `sim.derived-test` holds it.
 - `src/sim/regions.clj`: PURE CHUNKED region graph (RimWorld's reachability
-  cache): `of-pathgrid` floods 12×12 chunks into per-chunk-canonical region NODES,
-  links cross-chunk adjacency (the SAME 8-dir + corner-rule A* uses, read from a
-  `sim.pathgrid` cost array), and union-finds the nodes into COMPONENTS so
-  `reachable?` is an O(1) component compare. Memoized by PathGrid IDENTITY in a
-  size-1 `defonce` atom; a miss re-floods only the chunks whose costs changed
-  (diff vs the cached cost array), then rebuilds the graph + components.
+  cache): `of-pathgrid` floods 12×12 chunks into per-chunk-canonical region NODES
+  (neighbors by the SAME 8-dir + corner rule A* uses, size, door?, outer?), and `label`
+  union-finds them into COMPONENTS so `reachable?` is an O(1) compare. Made from the PathGrid's
+  `:open`, `:portals` and `:deep`: a change floods its own chunk and relinks those round it.
   `reachable?` (takes a world), `region-at`/`count-regions` (NODE count, not
-  component count); `of-grid` is a terrain-only convenience. Cache CANNOT go stale
-  (a new PathGrid identity → rebuild; the diff is exhaustive), so no false
-  negatives. Depends on `sim.pathgrid` + `sim.tile`; NOT in the world, NOT saved.
-  Deferred: border-incremental relink (an O(dirty) `build-graph`) and HPA*.
+  component count), `each-region`, `each-cell`; `of-grid` is a terrain-only convenience. NOT
+  in the world, NOT saved. Deferred: HPA*.
 - `src/sim/pathgrid.clj`: the derived per-cell arrays, in two layers (see the movement
-  decision): `for-world` (`passable?`/`step-open?`), memoized on `[grid, (:kinds
-  :building)]` identity, and `for-walking` (`plan-cost`/`walk-cost`/`standable?`). Size-1
-  `defonce` memos, so NO save/world/chokepoint wiring; requires only `sim.tile`.
+  decision): `for-world` (`passable?`/`step-open?`) from terrain + buildings, and
+  `for-walking` (`plan-cost`/`walk-cost`/`standable?`) with the trees.
 - `src/sim/reservation.clj`: PURE derived reservation queries
   (`reserved-targets`, `claimant`, `can-reserve?`) over pawns' active jobs; no
   stored state, release is automatic. Depends only on `sim.entity`. For a caller
@@ -1125,7 +1130,7 @@ old compiled loop body until `start!` respawns it.
   overlays: per-region tint (`F1`) and blocked-cell wash (`F2`); pure
   `region->color` + untested GL fill
 - `src/sim/fog.clj`: PURE fog of war (`seen`, `fogged?`), one flood from the map centre,
-  memoized by grid identity. Depends only on `sim.tile`.
+  and from then on only from a cell that opened; one that closes means a new flood.
 - `src/sim/flora.clj`: plants: `plant-at`, `climbed-cells`, `blocking-roofs` (what hangs only on
   where they stand is kept until one comes or goes), `soil`, `wild-plant` (what comes up on a cell),
   `days-to-grow`, `held-up` (dark, cold), `mature?`, `ripe?`, `ripeness`, `stage`, `crop?`,
@@ -1138,12 +1143,14 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/roof.clj`: the STORED, SAVED roof grid (`nil`/`:thin`/`:thick`, mirroring the tile
   grid) + `roofed?` for one cell. Depends on tile.
 - `src/sim/rooms.clj`: rooms from the region graph (doors divide, deep water is no wall):
-  `room-at`, `enclosed?`, `indoors?` (the shelter signal). Memoized by region-index identity.
+  `room-at`, `enclosed?`, `indoors?` (the shelter signal),
+  `each-cell`. Made from the region nodes alone, without a look at the cells.
 - `src/sim/roof_plan.clj`: PURE auto-roof planner: `pending-cells` (closed rooms + manual
   area, minus no-roof, minus roofed), `ready-cells` (those that would hold: the work on
-  offer), `patch` (the 3x3 one job covers), `removal-cells`. Memoized on rooms-index identity.
+  offer), `patch` (the 3x3 one job covers), `removal-cells`. The
+  closed rooms are kept until rooms or holders change.
 - `src/sim/roof_support.clj`: PURE support field: `holds?`, `in-reach?`, `supported?`,
-  `unsupported-roof-cells`, `take-down`; two memos, on grid + buildings and on the roof grid.
+  `unsupported-roof-cells`, `take-down`, `holders` (the array, for whoever asks about many cells).
 - `src/sim/roof_collapse.clj`: the cave-in (normal-band system, self-throttled): what falls,
   whom it hits, and the one letter that names them and what is buried. Whoever bleeds to
   death from the blow thinks again ONCE, there (`think-again`), never per tick: a job

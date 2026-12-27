@@ -186,8 +186,8 @@
    rare band), so no per-worker substreams are needed. pmap preserves input order,
    so the deltas arrive id-ascending.
 
-   The memoized pathgrid/regions caches a parallel propose reads are size-1 atoms
-   rebuilt idempotently: a concurrent miss recomputes the SAME value, so a worker
+   The memoized pathgrid/regions caches a parallel propose reads (sim.derived) are
+   made idempotently: a concurrent miss works out the SAME value, so a worker
    always gets a correct grid and determinism holds (at worst a one-off redundant
    rebuild on the first tick after a grid change).
 
