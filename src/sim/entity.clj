@@ -192,7 +192,7 @@
 (defn entity
   "Look up an entity by id. Returns nil if not present."
   [world id]
-  (get-in world [:entities id]))
+  (get (:entities world) id))
 
 (defn all-entities
   "Sequence of all entities in the world."

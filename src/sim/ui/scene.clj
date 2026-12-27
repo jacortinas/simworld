@@ -11,7 +11,9 @@
      :ui     the view state (sim.ui-state) without what changes with every move of the mouse
      :wall-ms the time of the player
    A pane is made again only when one of these changed (but for the time), or what the entry
-   says it goes by :also, (also frame) -> any value.
+   says it goes by :also, (also frame) -> any value. What it has to ask of the world and takes long
+   can be asked :ahead, (ahead world), on another thread before the panes see that world. It has to
+   be something that keeps its last answer, as sim.alerts/alerts does.
 
    What was drawn last is what is clicked on: click!, wheel! and the others look at those very
    panes, so what one sees and what one hits cannot differ. On top of a pane with :modal? there
@@ -26,6 +28,7 @@
    [sim.clock    :as clock]
    [sim.defs     :as defs]
    [sim.plug     :as plug]
+   [sim.render.workers :as workers]
    [sim.text     :as text]
    [sim.ui-state :as ui]
    [sim.ui.kit   :as kit]
@@ -143,6 +146,35 @@
     (if (identical? world (:world seen)) seen {:world world :ms wall-ms})
     seen))
 
+(def ^:const ^:private longest-wait "Milliseconds, for what is asked ahead." 300)
+
+(defn- asked-ahead
+  "The state `s` and `world` as `world-to-see` should have them: a new world is only shown once the
+   `entries` have had their :ahead for it, which is asked for here, beside the game."
+  [{:keys [seen behind? coming] :as s} entries world wall-ms at-once?]
+  (let [aheads (keep :ahead entries)
+        since  (fn [ms] (Math/abs (- (long wall-ms) (long ms))))]
+    (cond
+      (or at-once? (empty? aheads))
+      [(dissoc s :coming) world]
+
+      (and coming (or (realized? (:done coming)) (< (long longest-wait) (since (:ms coming)))))
+      [(dissoc s :coming) (:world coming)]
+
+      coming
+      [s (:world seen)]
+
+      (or behind? (< (since (:ms seen)) (long look-every)) (identical? world (:world seen)))
+      [s (:world seen)]
+
+      :else
+      (let [done (promise)]
+        (workers/submit! (fn []
+                           (try (run! #(% world) aheads)
+                                (catch Throwable _)          ; the pane will say so itself
+                                (finally (deliver done true)))))
+        [(assoc s :coming {:world world :ms wall-ms :done done}) (:world seen)]))))
+
 (defn- goes-by
   "What a pane is made from: the world, and all the rest."
   [{:keys [pane also]} {:keys [world ui room screen] :as frame}]
@@ -173,15 +205,16 @@
 (defn- look!
   "`look`, making again only what changed."
   [screen world tile-size wall-ms]
-  (let [{:keys [kept seen] :as s} @state
-        at-once? (or (nil? seen) (clock/paused?*))
+  (let [entries  (on-screen screen)
+        at-once? (or (nil? (:seen @state)) (clock/paused?*))
+        [s world] (asked-ahead @state entries world wall-ms at-once?)
+        {:keys [kept]} s
         seen     (world-to-see s world wall-ms at-once?)
         frame    {:screen screen :world (:world seen) :ui (ui/standing) :room (size/room)
                   :tile-size tile-size :wall-ms wall-ms}
-        entries  (on-screen screen)
         from     (System/nanoTime)
         {:keys [kept behind?]} (caught-up kept entries frame #(or at-once? (< (- (System/nanoTime) from) (long a-while))))]
-    (swap! state assoc :seen seen :kept kept :behind? behind?
+    (swap! state assoc :seen seen :kept kept :behind? behind? :coming (:coming s)
            :panes (into [] (mapcat #(second (kept (:id %)))) entries))))
 
 (defonce ^:private cursor (atom nil))

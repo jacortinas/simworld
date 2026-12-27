@@ -41,19 +41,20 @@
 
 (defn look
   "What is to be seen of `e`: two things of equal look are drawn alike. nil if there is nothing to
-   see, or nothing in a picture."
-  [world {:keys [kind graphic pos] :as e}]
-  (when (and pos (still? e))
-    (cond
-      (flat? e)
-      [graphic pos (graphic/cell-index (defs/graphic graphic) {:count (:count e 1)})]
+   see, or nothing in a picture. Whoever asks about many hands over (gloom/hides? world)."
+  ([world e] (look world (gloom/hides? world) e))
+  ([world hidden? {:keys [kind graphic pos] :as e}]
+   (when (and pos (still? e))
+     (cond
+       (flat? e)
+       [graphic pos (graphic/cell-index (defs/graphic graphic) {:count (:count e 1)})]
 
-      (and (zsort/standing? e) (not (gloom/out-of-sight? world e)))
-      (case kind
-        :tree     [graphic pos (flora/stage e) (long (* 32.0 (zsort/size e)))]     ; less than a pixel
-        :building [graphic pos (:size e) (:opened? e)
-                   (when (walls/joins? graphic) (walls/links world (first pos) (second pos)))]
-        [graphic pos (graphic/cell-index (defs/graphic graphic) {:count (:count e 1)})]))))
+       (and (zsort/standing? e) (not (hidden? e)))
+       (case kind
+         :tree     [graphic pos (flora/stage e) (long (* 32.0 (zsort/size e)))]     ; less than a pixel
+         :building [graphic pos (:size e) (:opened? e)
+                    (when (walls/joins? graphic) (walls/links world (first pos) (second pos)))]
+         [graphic pos (graphic/cell-index (defs/graphic graphic) {:count (:count e 1)})])))))
 
 (defn- cells-drawn
   "The cells [x0 y0 x1 y1] that the art of `e` lies on."
@@ -84,7 +85,7 @@
     (blocks/each-on index :goods cells #(vswap! goods conj %))
     {:goods    (sort-by :id @goods)
      :standing (filterv #(and (here? %) (not (hidden? %)))
-                        (zsort/standing-entities world cells still?))}))
+                        (zsort/still-entities world cells still?))}))
 
 (defn picture
   "What the picture of block `n` shows, as the looks of all in it: what two pictures are compared by."
@@ -98,9 +99,9 @@
 
 (defn- looked-at
   "`plan` after a look at one thing, `old` before and `new` now, either of them nil for none."
-  [{:keys [index looks] :as plan} world id old new]
+  [{:keys [index looks] :as plan} world hidden? id old new]
   (let [was (get looks id)
-        now (when new (look world new))]
+        now (when new (look world hidden? new))]
     (if (= was now)
       plan
       (-> plan
@@ -169,7 +170,8 @@
       (merge (begun index from) now)
       (let [changed (volatile! [])
             again   (volatile! [])
-            note    (fn [e] (vswap! again conj e))]
+            note    (fn [e] (vswap! again conj e))
+            hidden? (gloom/hides? world)]
         (differs/each (:entities (:index plan)) (:entities index)
                       (fn [id old new] (when-not (= :pawn (:kind (or new old))) (vswap! changed conj [id old new]))))
         (when-not (and (identical? tiles (:tiles plan)) (identical? built (:built plan)))
@@ -179,16 +181,17 @@
           (let [cells (derived/changed [(:dark plan)] [dark])]
             (doseq [on [:trees :buildings :upright]] (each-in index on cells note))))
         (as-> (merge plan now) plan
-          (reduce (fn [plan [id old new]] (looked-at plan world id old new)) plan @changed)
-          (reduce (fn [plan e] (looked-at plan world (:id e) e e)) plan @again))))))
+          (reduce (fn [plan [id old new]] (looked-at plan world hidden? id old new)) plan @changed)
+          (reduce (fn [plan e] (looked-at plan world hidden? (:id e) e e)) plan @again))))))
 
 (defn painted
   "`plan` once block `n` has its picture, of the things {:goods :standing} that are `in-block`."
   [plan world n {:keys [goods standing]}]
-  (-> plan
-      (update :due disj n)
-      (update :blank disj n)
-      (update :looks into (map (fn [e] [(:id e) (look world e)])) (concat goods standing))))
+  (let [hidden? (gloom/hides? world)]
+    (-> plan
+        (update :due disj n)
+        (update :blank disj n)
+        (update :looks into (map (fn [e] [(:id e) (look world hidden? e)])) (concat goods standing)))))
 
 (defn next-ones
   "The blocks that are due, those in the cells `view` first, and among them the nearest to its middle."

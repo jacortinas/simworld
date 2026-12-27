@@ -48,13 +48,19 @@
 (defn- edges-of
   "The corners of the soft edges round `boxes`."
   ^floats [boxes ^Texture corner tile-size]
-  (let [patches (into [] (mapcat #(contact/patches % tile-size)) boxes)
-        out     (float-array (* 20 (count patches)))
-        bits    (edge-bits steps)]
-    (dorun (map-indexed (fn [i [x y w h u0 v0 u1 v1]]
-                          ;; as SpriteBatch has it: v0 is that of the lower side
-                          (sprites/write-quad! out (* 20 (long i)) (TextureRegion. corner (float u0) (float v1) (float u1) (float v0)) [x y w h] bits))
-                        patches))
+  (let [boxes  (vec boxes)
+        out    (float-array (* 20 9 (count boxes)))
+        bits   (float (edge-bits steps))
+        patch  (double-array contact/patch-numbers)
+        region (TextureRegion. corner)]
+    (dotimes [b (count boxes)]
+      (contact/put-patches! patch (nth boxes b) tile-size)
+      (dotimes [i 9]
+        (let [k (* 8 i)
+              n (fn ^double [^long j] (aget patch (+ k j)))]
+          ;; as SpriteBatch has it: v0 is that of the lower side
+          (.setRegion region (float (n 4)) (float (n 7)) (float (n 6)) (float (n 5)))
+          (sprites/write-quad! out (* 20 (+ i (* 9 b))) region [(n 0) (n 1) (n 2) (n 3)] bits))))
     out))
 
 (defn- worked-out [goods tile-size height]

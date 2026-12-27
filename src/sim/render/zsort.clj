@@ -95,6 +95,19 @@
   (let [n (long n)]
     [(- (long x0) n) (- (long y0) n) (+ (long x1) n) (+ (long y1) n)]))
 
+(defn- add-still!
+  "Add to `found` what stands within the cells `b` and is on a shelf, for which (wanted? e) holds."
+  [^ArrayList found world b wanted?]
+  (let [index (blocks/of world)
+        add!  (fn [e] (when (and (standing? e) (wanted? e)) (.add found e)))]
+    (blocks/each-on index :trees b
+                    (fn [t]
+                      (add! t)
+                      (when (and (wanted? t) (:standable? (defs/thing (:def t))))
+                        (run! #(.add found %) (entity/items-at world (:pos t))))))
+    (blocks/each-on index :buildings b add!)
+    (blocks/each-on index :upright b add!)))
+
 (defn standing-entities
   "The culled, depth-sorted vector of standing entities for this frame. `bounds`
    is the cull rect from sim.render.cull; membership is tested against it grown by
@@ -109,19 +122,18 @@
   ([world bounds] (standing-entities world bounds any?))
   ([world bounds wanted?]
    (let [b     (expand-bounds bounds blocks/reach)
-         index (blocks/of world)
-         found (ArrayList.)
-         add!  (fn [e] (when (and (standing? e) (wanted? e)) (.add found e)))]
-     (run! (fn [e] (when (and (:pos e) (cull/in-bounds? b (:pos e))) (add! e)))
+         found (ArrayList.)]
+     (run! (fn [e] (when (and (:pos e) (cull/in-bounds? b (:pos e)) (standing? e) (wanted? e)) (.add found e)))
            (concat (entity/pawns world) (letters/waiting world)))
-     (blocks/each-on index :trees b
-                     (fn [t]
-                       (add! t)
-                       (when (and (wanted? t) (:standable? (defs/thing (:def t))))
-                         (run! #(.add found %) (entity/items-at world (:pos t))))))
-     (blocks/each-on index :buildings b add!)
-     (blocks/each-on index :upright b add!)
+     (add-still! found world b wanted?)
      (far-to-near found))))
+
+(defn still-entities
+  "The same without the people."
+  [world bounds wanted?]
+  (let [found (ArrayList.)]
+    (add-still! found world (expand-bounds bounds blocks/reach) wanted?)
+    (far-to-near found)))
 
 ;; ---------------------------------------------------------------------------
 ;; Blob shadows. The shape math is pure and lives here (next to the sort that

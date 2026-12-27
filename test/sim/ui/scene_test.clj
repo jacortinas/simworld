@@ -30,3 +30,25 @@
       (is (= [false [:a :b :c]] (rest (step kept {:world w2 :ui 1} always)))))
     (testing "what the player did is seen at once"
       (is (= [false [:a :b :c]] (rest (step kept {:world w2 :ui 2} never)))))))
+
+(deftest what-takes-long-is-asked-before-a-world-is-shown
+  (let [ask     @#'scene/asked-ahead
+        go      (promise) asked (atom [])
+        entries [{:id :a} {:id :b :ahead (fn [world] (swap! asked conj world) @go)}]
+        old {:n 1} new {:n 2} newer {:n 3}
+        s       {:seen {:world old :ms 0} :behind? false}]
+    (testing "too soon for another look, or the panes are not through with the last one"
+      (is (= [s old] (ask s entries new 50 false)))
+      (is (= old (second (ask (assoc s :behind? true) entries new 150 false)))))
+    (testing "asked for, and the old one shown until the answer is there"
+      (let [[s shown] (ask s entries new 150 false)]
+        (is (= [new old] [(:world (:coming s)) shown]))
+        (is (= old (second (ask s entries newer 160 false))) "not yet")
+        (is (= new (second (ask s entries newer 900 false))) "but nobody waits for ever")
+        (deliver go true)
+        (is (true? (deref (:done (:coming s)) 5000 :never)))
+        (is (= [new] @asked))
+        (let [[s shown] (ask s entries newer 170 false)]
+          (is (= [nil new] [(:coming s) shown]) "that one, and not one nobody has asked about"))))
+    (testing "at once when paused or clicked"
+      (is (= [s new] (ask s entries new 50 true))))))

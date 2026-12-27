@@ -19,8 +19,8 @@
    [sim.ui.size           :as size])
   (:import
    (com.badlogic.gdx Gdx)
-   (com.badlogic.gdx.graphics Color GL20)
-   (com.badlogic.gdx.graphics.g2d BitmapFont SpriteBatch TextureRegion)))
+   (com.badlogic.gdx.graphics Color GL20 Texture)
+   (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)))
 
 (set! *warn-on-reflection* true)
 
@@ -135,14 +135,33 @@
 
 (def ^:const ^:private cap "How high a capital of PT Sans is, for its size." 0.7)
 
+(defonce ^:private room-for-corners (atom (float-array 1000)))
+
+(defn- corners
+  "An array for `n` numbers or more, always the same one. GL thread only."
+  ^floats [n]
+  (let [^floats a @room-for-corners]
+    (if (<= (long n) (alength a)) a (reset! room-for-corners (float-array (* 2 (long n)))))))
+
 (defn text!
   "Write `s` with its left end at `x` and the middle of its capitals at `y`, y UP: what the
    interface and the labels on the map share."
   [^SpriteBatch batch ^String s x y size bold? ^Color c]
-  (let [^BitmapFont f (fonts/font size bold?)]
-    (.setColor f c)
-    (.draw f batch s (float (snap x))
-           (float (snap (+ (double y) (* 0.5 (double cap) (double size))))))))
+  (let [x    (float (snap x))
+        y    (float (snap (+ (double y) (* 0.5 (double cap) (double size)))))
+        bits (.toFloatBits c)]
+    (doseq [[^Texture texture ^floats at-0] (fonts/written s size bold?)]
+      (let [n   (alength at-0)
+            out (corners n)]
+        (loop [i 0]
+          (when (< i n)
+            (aset out i       (+ x (aget at-0 i)))
+            (aset out (+ i 1) (+ y (aget at-0 (+ i 1))))
+            (aset out (+ i 2) bits)
+            (aset out (+ i 3) (aget at-0 (+ i 3)))
+            (aset out (+ i 4) (aget at-0 (+ i 4)))
+            (recur (+ i 5))))
+        (.draw batch texture out (int 0) (int n))))))
 
 (defn text-over-map!
   "The same with a shadow, to be read on any ground."
