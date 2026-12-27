@@ -117,6 +117,14 @@
                   :thoughts (fn [world pawn]
                               (filterv (fn [t] ((:when t) world pawn)) of-the-body))})
 
+(def ^:private of-the-body-by-id (group-by :id of-the-body))
+
+(defn feels?
+  "Does thought `id` of the body (`of-the-body`) weigh on `pawn` now? Like looking for it among
+   the `active-thoughts`, without working out all the others."
+  [world pawn id]
+  (boolean (some (fn [t] ((:when t) world pawn)) (of-the-body-by-id id))))
+
 (defn active-thoughts
   "Situational thoughts currently affecting `pawn`, each {:id :label :offset}, from every
    system that has some."

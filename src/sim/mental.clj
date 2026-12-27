@@ -58,18 +58,24 @@
   ^double [pawn]
   (stats/stat pawn :mental-break-threshold))
 
+(defn- under?
+  "Is mood `m` as low as this one of the `depths`, for somebody with this break `line`?"
+  [m line depth]
+  (< (double m) (* (double line) (double (:share depth)))))
+
 (defn- depths-under
   "The `depths` that `pawn`'s mood is under now, deepest first."
   [world pawn]
   (let [m (mood/mood world pawn) line (break-line pawn)]
-    (filterv #(< m (* line (double (:share %)))) depths)))
+    (filterv #(under? m line %) depths)))
 
 (defn break-risk
   "How deep `pawn` has sunk: :extreme, :major or :minor. Nil above their line, and once
    they are breaking down already."
   [world pawn]
   (when-not (:mental-state pawn)
-    (:id (first (depths-under world pawn)))))
+    (let [m (mood/mood world pawn) line (break-line pawn)]
+      (some #(when (under? m line %) (:id %)) depths))))
 
 (defn mood-band
   "Coarse display bucket for `pawn`'s mood `m`: :breaking (under their line, so a break is

@@ -8,6 +8,8 @@
    [sim.alerts   :as alerts]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
+   [sim.mood     :as mood]
+   [sim.plug     :as plug]
    [sim.world    :as world]
    [sim.zone     :as zone]))
 
@@ -58,6 +60,31 @@
   (let [w (with-entities [(pawn "Ana" {:health [cut]}) (food 40)])]
     (is (= (alerts/alerts w) (alerts/alerts w))
         "the same world yields an identical vector across calls")))
+
+(deftest a-world-is-looked-at-once
+  (let [asked     (atom 0)
+        colonists entity/colonists
+        w         (with-entities [(pawn "Ana" {:health [cut]}) (food 40)])]
+    (with-redefs [entity/colonists (fn [w] (swap! asked inc) (colonists w))]
+      (let [now? (fn [w] (reset! asked 0) [(count (alerts/alerts w)) (pos? @asked)])]
+        (is (= [1 true] (now? w)))
+        (is (= [1 false] (now? w)) "however many widgets ask")
+        (is (= [0 true] (now? (assoc-in w [:entities (:id (first (colonists w))) :health] []))) "another world")
+        (is (= [1 true] (now? w)))
+        (defs/load!)
+        (is (= [1 true] (now? w)) "the content was loaded anew")
+        (try
+          (plug/add! :alert {:id :pretend/raid :severity :note :detect (constantly {:count 1 :label "Raid"})})
+          (is (= [2 true] (now? w)) "somebody else has something to say")
+          (finally (plug/remove! :alert :pretend/raid)))))))
+
+(deftest asking-for-one-thought-is-as-good-as-asking-for-all
+  (let [w (base-world)]
+    (doseq [food [0.0 0.05 0.2 1.0] rest [0.0 0.005 0.1 0.2 1.0] wasted [0.0 0.3 0.9] wounds [[] [cut]]
+            :let [p   (pawn "Ana" {:needs {:food food :rest rest} :malnutrition wasted :health wounds})
+                  all (set (map :id (mood/active-thoughts w p)))]
+            id   [:starving :ravenous :hungry :exhausted :tired :drowsy :minor-pain :nothing]]
+      (is (= (contains? all id) (mood/feels? w p id)) [id food rest wasted]))))
 
 ;; --- downed ----------------------------------------------------------------
 
