@@ -256,3 +256,47 @@
                         (str "cost-optimal " label))
                     (is (path-valid? world start goal path)
                         (str "valid path " label))))))))))))
+
+;; ---------------------------------------------------------------------------
+;; A thread keeps its arrays from one search to the next, whatever map comes next. Nothing of
+;; an earlier search may show in a later one, nor of what another thread is looking for.
+;; ---------------------------------------------------------------------------
+
+(defn- rough-world
+  "A `w` x `h` map strewn with rock, water, trees and doors, by `seed`."
+  [seed w h]
+  (let [rng   (java.util.Random. seed)
+        any   (fn [xs] (nth xs (.nextInt rng (count xs))))
+        grid  {:width w :height h
+               :tiles (vec (repeatedly (* w h) #(any [:grass :grass :grass :gravel :water :stone])))}
+        cells (for [y (range h) x (range w) :when (passable-at? grid x y)] [x y])]
+    (apply world-of grid (keep #(case (int (any [0 0 0 0 1 2]))
+                                  0 nil
+                                  1 (entity/make-tree %)
+                                  2 (entity/make-door %))
+                               cells))))
+
+(deftest a-search-is-not-touched-by-those-before-it-nor-by-other-threads
+  (let [rng    (java.util.Random. 99)
+        worlds (vec (for [[seed w h] [[1 40 40] [2 9 60] [3 70 30] [4 5 5]]] (rough-world seed w h)))
+        asked  (vec (for [_ (range 400)
+                          :let [{:keys [width height]} (:grid (nth worlds (.nextInt rng 4)))
+                                cell #(vector (.nextInt rng (int width)) (.nextInt rng (int height)))
+                                w    (first (filter #(= [width height] ((juxt :width :height) (:grid %))) worlds))]]
+                      [w (cell) (cell) (nth [4.0 6.5217 20.0] (.nextInt rng 3))]))
+        route  (fn [[w from to ticks]] (pathfinding/find-path w from to ticks))
+        ;; a thread that has never searched has nothing kept
+        alone  (fn [q] (let [found (promise)]
+                         (doto (Thread. #(deliver found (route q))) .start .join)
+                         @found))
+        fresh  (mapv alone asked)]
+    (is (< 100 (count (filter #(< 5 (count %)) fresh))) "most of these are real searches")
+    (is (= fresh (mapv route asked)) "one after the other, from map to map")
+    (is (= fresh (mapv route asked)) "and again")
+    (is (every? #(= fresh %)
+                (mapv deref (mapv (fn [k] (future (let [turned (into (subvec asked k) (subvec asked 0 k))
+                                                        found  (mapv route turned)
+                                                        n      (- (count asked) (long k))]
+                                                    (into (subvec found n) (subvec found 0 n)))))
+                                  (range 0 400 50))))
+        "eight threads at once, each beginning somewhere else")))

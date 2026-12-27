@@ -1,13 +1,16 @@
 (ns sim.pathfinding
   "8-directional A* pathfinding over the tile grid.
 
-   The search state is flattened onto per-call PRIMITIVE ARRAYS keyed by the
-   linear tile index (+ x (* y width)): g-score (double-array), came-from
-   predecessor (int-array, -1 = none), and a closed boolean-array. The open set
-   is a java.util.PriorityQueue of Entry records ordered by (f-score, then
-   index). That secondary key makes the order TOTAL, so the returned path is a
-   function of (map, walker's pace, start, goal) alone, never of heap shape, which
-   is the determinism guarantee.
+   The search state is flattened onto PRIMITIVE ARRAYS keyed by the linear tile index
+   (+ x (* y width)): g-score, came-from predecessor, and a mark that says how far the
+   search has got with the cell. The open set is a binary heap on two more arrays, ordered
+   by (f-score, then index). That secondary key makes the order TOTAL, so the returned path
+   is a function of (map, walker's pace, start, goal) alone, never of heap shape, which is
+   the determinism guarantee.
+
+   Each thread keeps its arrays from one search to the next (`Buffers`), for a map's worth of
+   them is a megabyte. Nothing is cleared: a mark holds the number of the search that made it,
+   and what an earlier one left behind counts as never looked at.
 
    A step costs the walker's own ticks for a straight step (x sqrt2 on a diagonal)
    PLUS what the PathGrid's :plan counts for the cell entered. Because the second part
@@ -23,9 +26,8 @@
    non-closed poll: no decrease-key and no reopening, stale queue entries are simply
    skipped (lazy deletion).
 
-   Remaining endgame (architecture notes): per-worker scratch buffers + a
-   generation stamp to skip the per-call array fills, then hierarchical A* (HPA*)
-   with a region/reachability cache for large maps with frequent re-paths."
+   Remaining endgame (architecture notes): hierarchical A* (HPA*) with a
+   region/reachability cache for large maps with frequent re-paths."
   (:require
    [sim.defs     :as defs]
    [sim.pathgrid :as pathgrid]
@@ -49,27 +51,91 @@
 (def ^:private ^"[I" n-dx (int-array [-1 -1 -1  0 0  1 1 1]))
 (def ^:private ^"[I" n-dy (int-array [-1  0  1 -1 1 -1 0 1]))
 
-;; Open-set entry: a node index with its f-score, frozen at push time. Ordered
-;; by (f asc, idx asc), a TOTAL order, so heap shape can't change the result.
-(deftype Entry [^double f ^int idx]
-  Comparable
-  (compareTo [_ other]
-    (let [o ^Entry other
-          c (Double/compare f (.f o))]
-      (if (zero? c) (Integer/compare idx (.idx o)) c))))
+;; What a thread searches with. `mark` of a cell is 2n once search number n has reached it, so
+;; that its g and from are this search's, and 2n+1 once it is settled. A long never runs out of
+;; numbers. The open set is a heap: `fs` and `cells` hold what was pushed, `size` how much of it
+;; is left, ordered by (f asc, cell asc), a TOTAL order, so its shape can't change the result.
+(definterface IBuffers
+  (^long begin [] "Forget the last search. The mark of a cell reached in this one.")
+  (^void push [^double f ^int cell])
+  (^int pop [] "The first cell in the order, taken out; -1 when there is none."))
+
+(deftype Buffers [^doubles g ^ints from ^longs mark
+                  ^:unsynchronized-mutable ^long search
+                  ^:unsynchronized-mutable ^doubles fs
+                  ^:unsynchronized-mutable ^ints cells
+                  ^:unsynchronized-mutable ^long size]
+  IBuffers
+  (begin [_]
+    (set! size 0)
+    (set! search (inc search))
+    (* 2 search))
+  (push [_ f cell]
+    (when (== size (alength fs))
+      (set! fs (java.util.Arrays/copyOf fs (* 2 (alength fs))))
+      (set! cells (java.util.Arrays/copyOf cells (* 2 (alength cells)))))
+    (let [fs fs cells cells]
+      ;; up from the end, past every parent that comes after it
+      (loop [k size]
+        (let [p (quot (dec k) 2)]
+          (if (and (pos? k)
+                   (or (< f (aget fs p)) (and (== f (aget fs p)) (< cell (aget cells p)))))
+            (do (aset fs k (aget fs p))
+                (aset cells k (aget cells p))
+                (recur p))
+            (do (aset fs k f)
+                (aset cells k cell))))))
+    (set! size (inc size)))
+  (pop [_]
+    (if (zero? size)
+      (int -1)
+      (let [fs fs cells cells
+            top  (aget cells 0)
+            n    (dec size)
+            f    (aget fs n)
+            cell (aget cells n)]
+        (set! size n)
+        ;; the last one goes in at the top and down, past the lesser child each time
+        (loop [k 0]
+          (let [l (inc (* 2 k))
+                r (inc l)
+                c (if (and (< r n)
+                           (or (< (aget fs r) (aget fs l))
+                               (and (== (aget fs r) (aget fs l)) (< (aget cells r) (aget cells l)))))
+                    r l)]
+            (if (and (< c n)
+                     (or (< (aget fs c) f) (and (== (aget fs c) f) (< (aget cells c) cell))))
+              (do (aset fs k (aget fs c))
+                  (aset cells k (aget cells c))
+                  (recur c))
+              (do (aset fs k f)
+                  (aset cells k cell)))))
+        top))))
+
+;; A plain def: a reload makes Buffers another class, and those of the old one must go with it.
+(def ^:private ^ThreadLocal kept (ThreadLocal.))
+
+(defn- buffers
+  "This thread's Buffers, with room for a map of `n` cells."
+  [^long n]
+  (let [^Buffers b (.get kept)]
+    (if (and b (<= n (alength ^longs (.mark b))))
+      b
+      (let [b (Buffers. (double-array n) (int-array n) (long-array n) 0
+                        (double-array 1024) (int-array 1024) 0)]
+        (.set kept b)
+        b))))
 
 (defn- reconstruct-idx
-  "Walk the came-from int-array from goal-idx back to start-idx, decoding each
-   linear index to [x y]; returns the start->goal vector. The -1 sentinel is a
-   defensive corrupt-state guard (a consistent heuristic always links goal back
-   to start): hitting it returns nil."
+  "Walk came-from back from goal-idx to start-idx, decoding each linear index to [x y];
+   returns the start->goal vector. For a goal that was reached: every cell on the way back
+   was reached in the same search."
   [^ints came-from ^long width ^long start-idx ^long goal-idx]
   (loop [i goal-idx acc '()]
     (let [acc (conj acc [(rem i width) (quot i width)])]
       (if (== i start-idx)
         (vec acc)
-        (let [p (aget came-from (int i))]
-          (if (neg? p) nil (recur (long p) acc)))))))
+        (recur (long (aget came-from i)) acc)))))
 
 (defn- walker-ticks
   "Ticks an ordinary colonist takes for a straight step on bare floor."
@@ -93,7 +159,7 @@
      (cond
        (and (== sx gx) (== sy gy)) [start]
 
-       ;; Guard start AND goal: the sized arrays would throw out of bounds.
+       ;; Guard start AND goal: off the map there is no cell to look at.
        (not (and (tile/in-bounds? width height sx sy)
                  (tile/in-bounds? width height gx gy)))
        nil
@@ -116,54 +182,58 @@
              ;; the least a straight and a slanted step can cost
              least     (+ straight (double (:least pg)))
              least-sl  (+ slant (double (:least pg)))
-             g-score   (double-array n Double/POSITIVE_INFINITY)
-             came-from (int-array n -1)
-             closed    (boolean-array n)
-             ^java.util.PriorityQueue pq (java.util.PriorityQueue.)
+             ^Buffers  b      (buffers n)
+             ^doubles g-score   (.g b)
+             ^ints    came-from (.from b)
+             ^longs   mark      (.mark b)
+             reached   (.begin b)
+             settled   (inc reached)
              start-idx (int (+ sx (* sy width)))
              goal-idx  (int (+ gx (* gy width)))]
          (aset g-score start-idx 0.0)
-         (.add pq (Entry. 0.0 start-idx))
+         (aset mark start-idx reached)
+         (.push b 0.0 start-idx)
          (loop []
-           (if (.isEmpty pq)
-             nil
-             (let [e   ^Entry (.poll pq)
-                   cur (.idx e)]
-               (cond
-                 (== cur goal-idx) (reconstruct-idx came-from width start-idx goal-idx)
-                 (aget closed cur) (recur)               ; stale entry, node already final
-                 :else
-                 (do
-                   (aset closed cur true)
-                   (let [cx (rem cur width)
-                         cy (quot cur width)
-                         gc (aget g-score cur)]
-                     (dotimes [k 8]
-                       (let [dx (aget n-dx k)
-                             dy (aget n-dy k)
-                             nx (+ cx dx)
-                             ny (+ cy dy)]
-                         (when (and (>= nx 0) (< nx width) (>= ny 0) (< ny height))
-                           (let [nidx  (int (+ nx (* ny width)))
-                                 ncost (aget cost nidx)]
-                             (when (and (not (aget closed nidx))
-                                        (< ncost Double/POSITIVE_INFINITY))
-                               (let [diag (and (not (zero? dx)) (not (zero? dy)))]
-                                 ;; corner rule: no diagonal past a blocked cell or a
-                                 ;; door. Both flanks are in-bounds whenever the
-                                 ;; diagonal neighbor is.
-                                 (when-not (and diag
-                                                (or (aget no-cut (int (+ nx (* cy width))))
-                                                    (aget no-cut (int (+ cx (* ny width))))))
-                                   (let [tentative (+ gc ncost (if diag slant straight))]
-                                     (when (< tentative (aget g-score nidx))
-                                       (aset g-score nidx tentative)
-                                       (aset came-from nidx cur)
-                                       (let [ax (Math/abs (- nx gx))
-                                             ay (Math/abs (- ny gy))
-                                             lo (min ax ay)]
-                                         (.add pq (Entry. (+ tentative
-                                                             (* least-sl lo)
-                                                             (* least (- (max ax ay) lo)))
-                                                          nidx))))))))))))
-                     (recur))))))))))))
+           (let [cur (.pop b)]
+             (cond
+               (neg? cur)                   nil
+               (== cur goal-idx)            (reconstruct-idx came-from width start-idx goal-idx)
+               (== (aget mark cur) settled) (recur)     ; stale entry, node already final
+               :else
+               (do
+                 (aset mark cur settled)
+                 (let [cx (rem cur width)
+                       cy (quot cur width)
+                       gc (aget g-score cur)]
+                   (dotimes [k 8]
+                     (let [dx (aget n-dx k)
+                           dy (aget n-dy k)
+                           nx (+ cx dx)
+                           ny (+ cy dy)]
+                       (when (and (>= nx 0) (< nx width) (>= ny 0) (< ny height))
+                         (let [nidx  (int (+ nx (* ny width)))
+                               ncost (aget cost nidx)
+                               seen  (aget mark nidx)]
+                           (when (and (not (== seen settled))
+                                      (< ncost Double/POSITIVE_INFINITY))
+                             (let [diag (and (not (zero? dx)) (not (zero? dy)))]
+                               ;; corner rule: no diagonal past a blocked cell or a
+                               ;; door. Both flanks are in-bounds whenever the
+                               ;; diagonal neighbor is.
+                               (when-not (and diag
+                                              (or (aget no-cut (int (+ nx (* cy width))))
+                                                  (aget no-cut (int (+ cx (* ny width))))))
+                                 (let [tentative (+ gc ncost (if diag slant straight))]
+                                   (when (or (not (== seen reached))
+                                             (< tentative (aget g-score nidx)))
+                                     (aset mark nidx reached)
+                                     (aset g-score nidx tentative)
+                                     (aset came-from nidx cur)
+                                     (let [ax (Math/abs (- nx gx))
+                                           ay (Math/abs (- ny gy))
+                                           lo (min ax ay)]
+                                       (.push b (+ tentative
+                                                   (* least-sl lo)
+                                                   (* least (- (max ax ay) lo)))
+                                              nidx)))))))))))
+                   (recur)))))))))))
