@@ -12,7 +12,7 @@
 
  :letter
  {:fire {:label "Fire" :envelope :threat :pauses? true
-         :body "{what} is on fire. {told}\n\nWhoever has Fire work goes there unasked and beats it out. Nobody goes into a room where the air itself burns, so a fire behind walls is won early or not at all.\n\nSparks fly two tiles and never three. An open door, or a hole in the wall, lets the heat out of a burning room."}
+         :body "{what} is on fire. {told}\n\nWhoever has Fire work goes there unasked and beats it out. Nobody goes into a room where the air itself burns, so a fire behind walls is won early or not at all.\n\nSparks fly two tiles and never three, mostly with the wind. Rain puts out what has no roof over it, in two or three hours. An open door, or a hole in the wall, lets the heat out of a burning room."}
   :fire-over {:label "The fire is out" :envelope :neutral
               :body "It burned for {span}. It took {lost}.\n\n{dead}"}
   :colonist-burnt {:label "Burnt to death" :short "{subject} burnt to death" :envelope :threat

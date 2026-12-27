@@ -2,6 +2,7 @@
   "How wet it is, cell by cell: from rain, a bucket, a burst pipe. What is wet hardly catches
    fire, and puts one out (sim.fire). It does not flow, and dries the faster the warmer it is
    (sim.heat): in most of a day at 14 degrees, in a few hours beside a fire, and in a frost not at all.
+   What lies under snow (sim.snow) is as wet as that is deep.
 
    OURS. RimWorld knows only that it rains.
 
@@ -17,7 +18,9 @@
    [sim.heat     :as heat]
    [sim.plug     :as plug]
    [sim.schedule :as schedule]
-   [sim.tile     :as tile]))
+   [sim.snow     :as snow]
+   [sim.tile     :as tile]
+   [sim.weather  :as weather]))
 
 (set! *warn-on-reflection* true)
 
@@ -39,7 +42,9 @@
 (defn share
   "How wet `cell` is, 0 to 1."
   ^double [world cell]
-  (if (water? world cell) 1.0 (/ (units world cell) (double soaked))))
+  (if (water? world cell)
+    1.0
+    (max (snow/depth world cell) (/ (units world cell) (double soaked)))))
 
 (defn- change
   "`world` with (f i now) in place of what the field says of every cell, i being its index, held
@@ -82,6 +87,16 @@
             (cond-> world (:wet world) dried)
             (mapcat #((:gives %) world) (plug/entries :wet)))))
 
+(def ^:const ^:private rain
+  "Units in a step of a good rain. It soaks dry ground in two hours, and has a wildfire down in
+   two or three."
+  40)
+
+(defn- rained [world]
+  (let [hard (weather/falling world)]
+    (when (pos? hard)
+      [{:at :sky :units (* (double rain) hard)}])))
+
 (defn- note [world cell]
   (let [wet (units world cell)]
     (cond (<= 600 wet) "Soaked"
@@ -89,6 +104,7 @@
 
 (plug/add! :state {:id :wet :fresh (constantly nil)})
 (plug/add! :wet {:id :buildings :order 10 :gives #(elements/given-by-buildings % :wet)})
+(plug/add! :wet {:id :rain :order 20 :gives rained})
 (plug/add! :element {:id :wet :order 20 :pour wetted})
 (plug/add! :tile-note {:id :wet :order 6 :note note})
 ;; It dries by how warm it is in this tick.

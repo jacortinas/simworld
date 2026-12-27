@@ -14,6 +14,7 @@
      - a cell is a hot or cool place of its own, there a whole room is one. So walls light by heat
        too, or a wooden hut would be safe
      - sparks go with the wind
+   A great fire brings rain, as there.
      - grass is no thing here but part of the ground, on some cells of it, chosen by their place,
        and none under a roof or a building. Where it burnt the ground is black, and cannot burn
        until it is green again
@@ -357,9 +358,14 @@
                         out))))))
 
 (defn danger
-  "How much is on fire, all told: what makes rain likelier (sim.weather)."
+  "How much is on fire, all told."
   ^double [world]
   (transduce (map #(+ 0.5 (double %))) + 0.0 (vals (:fires world))))
+
+(defn- brings-rain
+  "How much likelier a fire makes this `kind` of weather: whatever falls, 15 times, once much burns."
+  [world kind]
+  (if (and (< 90.0 (danger world)) (:falls (defs/entry :weather kind))) 15.0 1.0))
 
 ;; ---------------------------------------------------------------------------
 ;; What it gives, and what it takes
@@ -436,6 +442,7 @@
 
 (plug/add! :state {:id :fires :fresh (constantly {})})
 (plug/add! :state {:id :burnt :fresh (constantly {})})
+(plug/add! :weather-odds {:id :fires :factor brings-rain})
 (plug/add! :shun {:id :fires :ticks shun})
 (plug/add! :heat {:id :fires :order 30 :gives warmth})
 (plug/add! :light {:id :fires :order 30 :lights shine})
