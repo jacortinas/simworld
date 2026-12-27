@@ -937,7 +937,8 @@ old compiled loop body until `start!` respawns it.
   search (`Buffers`; cells are marked by search number, nothing is cleared), a binary heap
   ordered by a total `(f, idx)` key. Returns nil at once via `sim.regions` when start and
   goal are in different components.
-- `src/sim/derived.clj`: the tool all derived maps share: `kept` (the last few results, each with
+- `src/sim/derived.clj`: the tool all derived maps share: `of-world` (one result for each of the last two
+  worlds, for drawing), `kept` (the last few results, each with
   what it was made from), `changed` (which cells differ between two inputs), `standing` (what
   stands where, the same object while no map can tell the difference), `or-same`, `each-cell`,
   `beside`, `round`. Reads fields of Clojure's vectors to skip what two share; `sim.derived-test` holds it.
@@ -1104,6 +1105,19 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/blocks.clj`: PURE: what lies and stands where, by blocks of 16 cells, brought up to each
   new world by `differs`: `each-on` (a shelf, in some cells), `everywhere`. A block that is the same
   object holds the same things. Whoever draws asks this and never walks over all entities.
+- `src/sim/render/ahead.clj`: WHICH world a frame draws. A new one is first looked at on a thread of its
+  own (`look-at!`: what a layer wants to know of a world, PURE, kept by `derived/of-world` for two
+  worlds), and the frame draws the one before until that is done, mostly for one frame, at most 100 ms.
+  So a layer that has much to work out per world plugs a `look-at!` in and keeps the drawing thread free.
+  When the clock stands the world is drawn at once.
+- `src/sim/render/crowd.clj`: PURE: everybody of a world as fields (`Person`: where drawn, pose, facing), worked
+  out once for all layers. `bodies.clj`: PURE: what stands in the picture, far to near (`in-frame`): people from
+  the crowd, all else kept by block with its key and shadow. The RULES of the order are in `zsort.clj`, and
+  `sim.render.bodies-test` holds the one against the other after random changes.
+- `src/sim/render/quads.clj`: the batch everything is drawn with: a SpriteBatch to whoever draws, but it holds
+  eight textures at a time, so that the depth sort does not mean thousands of draw calls (5,400 a frame
+  with 1,000 people, now 50). A shader for it is made with `quads/corner` and `quads/paint`; any other
+  works too, one texture at a time. An array of corners may have 4,000 pictures at most.
 - `src/sim/render/pieces.clj`: PURE: which pieces of sharp ground are wanted, in what order, in which
   place, and what of them is due when cells change. `sharp.clj` paints them, a few ms a frame.
 - `src/sim/render/scenery.clj`: PURE: what is in the far picture of a block, and which pictures no longer
@@ -1115,7 +1129,7 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/graphic.clj`: PURE: `cell-index`, `cell-seed`, `links`, `draw-rect`,
   `facing-for`
 - `src/sim/render/{people,walls}.clj`: composed colonists (each in the size that is
-  needed, on pages of its own size; `tidy!` BEFORE any batch begins); what a wall cell joins to
+  needed, on pages of its own size, west being east mirrored; `tidy!` BEFORE any batch begins); what a wall cell joins to
 - `src/sim/render/rock.clj` + `layers/rock.clj`: PURE mountain pixels (outline, front
   face, slabs, fog edge) as a function of map position; the layer uploads them, bake only
 - `src/sim/look.clj` + `resources/defs/looks.edn`: what a colonist looks like
@@ -1199,12 +1213,15 @@ old compiled loop body until `start!` respawns it.
   1; `tick-of`, `day-fraction`, `hour`, `day`, `night?`); read by sleep, the tint, the bottom bar.
 - `src/sim/render/zsort.clj`: PURE y-sort core (`standing?`/`sort-key`/
   `standing-entities`, by the blocks in view), `size` (how large a plant is drawn) and `shadow-rect` (the blob under it,
-  its MIDDLE at the drawn foot; `:foot` in a graphic moves it); `layers/standing.clj` is its GL edge.
+  its MIDDLE at the drawn foot; `:foot` in a graphic moves it). Frames take theirs from `bodies.clj`;
+  `layers/standing.clj` is its GL edge.
 - `src/sim/render/sight.clj`: PURE: how far a light gets in 1024 directions, as the bytes of one
   row of a texture (wall, its thickness, body); a mountain ends where it is DRAWN to
   (`rock/outline`), not at the side of a cell, or its shadow comes loose. `lighting.clj`: PURE: the dim map (shade + gloom),
-  the lights and bodies of a frame. `layers/lighting.clj`: the shaders and buffers. One square per
-  light asks its row for every pixel (soft shadows, sharp at the feet), and only where
+  the lights and bodies of a frame. `layers/lighting.clj`: the shaders and buffers. The light
+  is worked out ONCE for each pixel: `light_tiles.clj` (PURE) says which lights reach a small square of the
+  screen, the strongest first, and the shader adds up those, until the pixel is as bright as it can get. Of
+  each it asks the row (soft shadows, sharp at the feet), and only where
   `sight/nearest` says that something can be in the way; one run fills both buffers, light on the ground
   and on bodies. The ground is painted into a picture beside the screen (`below!`) and comes on to it
   dimmed and lit in ONE pass (`over-ground!`): never go over the whole screen again for one more effect.
