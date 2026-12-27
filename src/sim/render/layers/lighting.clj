@@ -99,26 +99,39 @@
           float wide = min(0.30, FIRE * (d - o) / (max(o, 0.3) * d));
           return abs(off) <= wide + 0.025 ? wide : 0.0;
         }
+        // atan(from.y, from.x), wrong by a twentieth of a ray at most, and twice as fast
+        float turnOf(vec2 from) {
+          vec2 a = abs(from);
+          float t = min(a.x, a.y) / max(a.x, a.y), t2 = t * t;
+          float turn = ((-0.0464964749 * t2 + 0.15931422) * t2 - 0.327622764) * t2 * t + t;
+          if (a.y > a.x) turn = 1.57079637 - turn;
+          if (from.x < 0.0) turn = 3.14159274 - turn;
+          return from.y < 0.0 ? -turn : turn;
+        }
         // how much of the light gets to a point `from` it, d away: on the ground, on bodies
         vec2 seen(vec2 from, float d) {
-          float angle = atan(from.y, from.x);
+          float angle = turnOf(from);
           vec4 b = floor(texture2D(u_rows, vec2(fract(angle / TURN), g_row + 0.5)) * 255.0 + 0.5);
           vec2 nearest = vec2(b.r + b.g / 256.0, b.b + b.a / 256.0);
           if (nearest.x >= d) return vec2(1.0);
           vec2 dir = from / d;
           vec2 spread = vec2(0.0);
+          vec4 straight = ask(angle);
+          // no half-shadow is wider than that of the nearest thing: nobody need look further to the side
+          float widest = min(0.30, FIRE * (d - nearest.x) / (max(nearest.x, 0.3) * d)) + 0.025;
           for (int i = -3; i <= 3; i++) {
             float off = float(i) * 0.05;
-            vec4 r = ask(angle + off);
+            if (abs(off) > widest) continue;
+            vec4 r = i == 0 ? straight : ask(angle + off);
             spread = max(spread, vec2(halfShadow(min(r.x, r.w), d, off), halfShadow(r.x, d, off)));
           }
-          vec4 r = ask(angle);
+          vec4 r = straight;
           float wall = intoWall(r, d, dir);
           vec2 lit = vec2(wall * pastBody(r, d), wall);
           if (spread.x >= 0.002) {
             vec2 sum = vec2(0.0);
             for (int i = -4; i <= 4; i++) {
-              r = ask(angle + spread.x * float(i) * 0.25);
+              r = i == 0 ? straight : ask(angle + spread.x * float(i) * 0.25);
               float in_ = intoWall(r, d, dir);
               sum += vec2(in_ * pastBody(r, d), in_);
             }
