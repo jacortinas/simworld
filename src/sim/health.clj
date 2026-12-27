@@ -123,21 +123,34 @@
         left (if (pos? x) (assoc (:conditions pawn) id x) (dissoc (:conditions pawn) id))]
     (if (seq left) (assoc pawn :conditions left) (dissoc pawn :conditions))))
 
+(defn- stage-at
+  "The stage that whatever is wrong as `id` is in at `x`, or nil before the first."
+  [id ^double x]
+  (reduce (fn [found stage] (if (<= (double (:from stage)) x) stage (reduced found)))
+          nil (:stages (defs/hediff id))))
+
 (defn ailments
   "What is wrong with the whole of `pawn`'s body and can be noticed, the def of the stage each
    thing is in with its :id and how far it is, :severity."
-  [pawn]
-  (when (or (:conditions pawn) (:malnutrition pawn))
-    (for [[id x] (sort (cond-> (or (:conditions pawn) {})
-                         (:malnutrition pawn) (assoc :malnutrition (:malnutrition pawn))))
-          :let   [stage (last (take-while #(<= (double (:from %)) (double x)) (:stages (defs/hediff id))))]
+  [{:keys [conditions malnutrition]}]
+  (when (or conditions malnutrition)
+    (for [[id x] (sort (cond-> (or conditions {}) malnutrition (assoc :malnutrition malnutrition)))
+          :let   [stage (stage-at id (double x))]
           :when  (and stage (pos? (double x)))]
       (assoc stage :id id :severity x))))
+
+(defn- over-stages
+  "(f out stage) over the stages of all `ailments` of `pawn`. Asked several times a tick of
+   everybody who is not well, so it makes nothing."
+  [f out {:keys [conditions malnutrition]}]
+  (let [f   (fn [out id x] (if-let [stage (when (pos? (double x)) (stage-at id (double x)))] (f out stage) out))
+        out (if malnutrition (f out :malnutrition malnutrition) out)]
+    (if conditions (reduce-kv f out conditions) out)))
 
 (defn- all-in-all
   "What the `ailments` of `pawn` together do to `what`."
   ^double [pawn what]
-  (transduce (map #(double (what % 0.0))) + 0.0 (ailments pawn)))
+  (double (over-stages (fn [sum stage] (+ (double sum) (double (what stage 0.0)))) 0.0 pawn)))
 
 (def ^:const ^:private wasted-away
   "Malnutrition that leaves about a day to live, and half of that on one's feet."
@@ -209,12 +222,15 @@
   (keep (fn [[id p]] (when (contains? (:tags p) tag) (efficiency pawn id))) (parts)))
 
 (defn- tag-health
-  "Mean efficiency across the parts serving capacity `tag` (1.0 if none)."
+  "Mean efficiency across the parts serving capacity `tag` (1.0 if none). Without a wound all
+   parts are whole and there is nothing to look through: in a cold snap that is everybody."
   ^double [pawn tag]
-  (let [es (efficiencies pawn tag)]
-    (if (empty? es)
-      1.0
-      (/ (double (reduce + es)) (double (count es))))))
+  (if (empty? (:health pawn))
+    1.0
+    (let [es (efficiencies pawn tag)]
+      (if (empty? es)
+        1.0
+        (/ (double (reduce + es)) (double (count es)))))))
 
 (defn pain
   "Total pain 0..1: severity x the hediff kind's :pain-per-sev, summed, and what the whole body
@@ -263,7 +279,7 @@
   (-> (* (- (tag-health pawn :consciousness) (lost-to-pain pawn)) (circulation pawn))
       (+ (all-in-all pawn :consciousness))
       (after-blood-loss (blood pawn))
-      (min (double (transduce (keep :at-most) min 1.0 (ailments pawn))))))
+      (min (double (over-stages (fn [least stage] (min (double least) (double (:at-most stage 1.0)))) 1.0 pawn)))))
 
 (defn capacity
   "Derived capacity `tag` for `pawn`, 0..1 in hundredths. Moving/manipulation are their
@@ -278,8 +294,10 @@
                              (all-in-all pawn tag))
            :manipulation  (+ (* (tag-health pawn tag) (capacity pawn :consciousness))
                              (all-in-all pawn tag))
-           :sight         (let [eyes (efficiencies pawn tag)]
-                            (+ (* 0.75 (double (apply max eyes))) (* 0.25 (double (apply min eyes)))))
+           :sight         (if (empty? (:health pawn))
+                            1.0
+                            (let [eyes (efficiencies pawn tag)]
+                              (+ (* 0.75 (double (apply max eyes))) (* 0.25 (double (apply min eyes))))))
            (tag-health pawn tag))
          double
          (max 0.0)
@@ -338,7 +356,10 @@
 (defn- fatal
   "What is wrong with the whole body of `pawn` and has killed them, or nil."
   [pawn]
-  (some #(when (>= (double (:severity %)) 1.0) (:id %)) (ailments pawn)))
+  (if (>= (malnutrition pawn) 1.0)
+    :malnutrition
+    (when-let [conditions (:conditions pawn)]
+      (reduce-kv (fn [_ id x] (when (>= (double x) 1.0) (reduced id))) nil conditions))))
 
 (defn dead?
   "Bled out, starved, frozen, a vital part or both lungs destroyed, no consciousness left at all, or
@@ -347,7 +368,8 @@
   (and (impaired? pawn)
        (boolean (or (<= (blood pawn) 0.0)
                     (some? (fatal pawn))
-                    (some (fn [[id p]] (and (:vital? p) (zero? (hp-left pawn id)))) (parts))
+                    (and (seq (:health pawn))
+                         (some (fn [[id p]] (and (:vital? p) (zero? (hp-left pawn id)))) (parts)))
                     (zero? (capacity pawn :breathing))
                     (zero? (capacity pawn :consciousness))
                     (>= (double (transduce (comp (remove missing?) (map #(:severity % 0.0)))
