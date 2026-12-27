@@ -97,14 +97,16 @@
           (f i (aget entities k)))))))
 
 (defn- stands-the-same?
-  "Does no map care which of the two it is? A building's def and state say all there is to
-   know of it, a plant's def alone."
+  "Does no map care which of the two it is? Of a plant only its def counts. Of a building also
+   its id, by which a map may name it (:sites of sim.pathgrid): in a world that was made for
+   itself another one may stand there, and the id be that of something else."
   [a b]
   (or (identical? a b)
       (and (= (:pos a) (:pos b))
            (= (:def a) (:def b))
            (or (= :tree (:kind a) (:kind b))
-               (and (= (:state a) (:state b))
+               (and (= (:id a) (:id b))
+                    (= (:state a) (:state b))
                     (= (:size a) (:size b))
                     (= (:blocks-path? a) (:blocks-path? b))
                     (= (:portal? a) (:portal? b))

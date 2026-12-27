@@ -115,12 +115,28 @@
           (update :entities update-vals #(into {} %))
           entity/reindex-kinds))))
 
+(defn- made-for-itself
+  "`world` as if it had been made on its own, with the same things on the same cells: all of
+   them have other ids, and most ids are those of something else."
+  [^Random r world]
+  (let [es  (java.util.ArrayList. ^java.util.Collection (vals (:entities world)))
+        _   (java.util.Collections/shuffle es r)
+        off (.nextInt r 3)]
+    (-> world
+        (assoc :entities (into {} (map-indexed (fn [k e] [(+ off k) (assoc e :id (+ off k))])) es))
+        entity/reindex-kinds)))
+
 (deftest every-mended-map-is-what-it-would-be-if-it-were-made-anew
   (doseq [[seed width height] [[1 60 50] [3 37 61] [4 84 84]]]
     (let [r     (Random. seed)
           rnd   (fn [n] (.nextInt r (int n)))
           start (worldgen/generate (world/initial-world {:width width :height height})
                                    {:seed seed :width width :height height})
+          ;; some building sites, for they are what is known by an id
+          start (reduce (fn [w cell] (entity/add-entity w (entity/make-blueprint :wall cell))) start
+                        (take-nth 40 (for [y (range height) x (range width)
+                                           :when (= :grass (tile/tile-at (:grid start) x y))]
+                                       [x y])))
           rock  (vec (for [y (range height) x (range width)
                            :when (= :stone (tile/tile-at (:grid start) x y))]
                        [x y]))
@@ -133,9 +149,22 @@
                                       (zero? (rnd 2))  [(rnd width) (rnd height)]
                                       :else            (nth rock (rnd (count rock))))
                           world (or (first (remove #(identical? from %) (repeatedly 40 #(change r from focus)))) from)
+                          ;; another game, so to say: from here on both are gone on from
+                          world (if (< (rnd 100) 10) (made-for-itself r world) world)
                           _     (when (< (rnd 100) 20) (doseq [ask (vals maps)] (ask (nth past (rnd (count past))))))
                           bad   (for [[id ask] maps
                                       :when (not= (made-anew ask world) (plain (ask world)))]
                                   [n id])]
                       (recur (inc n) world (conj past world) focus (into wrong bad)))))]
       (is (= [] wrong) (str "seed " seed)))))
+
+(deftest a-site-is-the-one-of-the-world-that-is-asked-about
+  ;; two worlds made each for itself: the same blueprint on the same cell, under another id
+  (let [empty (assoc (world/initial-world {:width 10 :height 10}) :grid (tile/make-grid 10 10 :grass))
+        site  (fn [id delivered] (assoc (entity/make-blueprint :wall [5 5]) :id id :delivered delivered))
+        one   (entity/add-entity empty (site 1 {}))
+        two   (-> empty
+                  (entity/add-entity (assoc (entity/make-item :wood [1 1]) :id 1))
+                  (entity/add-entity (site 2 {:wood 2})))
+        cost  #(pathgrid/walk-cost % [4 5] [5 5])]
+    (is (= [1.0 7.0 1.0] [(cost one) (cost two) (cost one)]))))
