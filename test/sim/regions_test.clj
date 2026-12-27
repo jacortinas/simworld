@@ -336,14 +336,14 @@
                 full-idx  (fresh-index world')]                               ; from scratch
             (is (= (vec (:cell->region inc-idx)) (vec (:cell->region full-idx)))
                 (str "cell->region must match a fresh build after edit " n))
-            (is (= (:region->component inc-idx) (:region->component full-idx))
+            (is (= (vec (:component inc-idx)) (vec (:component full-idx)))
                 (str "components must match a fresh build after edit " n))
             (recur world' (inc n))))))))
 
 (deftest incremental-matches-from-scratch-with-doors
   (testing "the incremental index equals a fresh build when toggling walls AND
             doors. A door changes only the portal bit (cost is unchanged), so this
-            specifically guards that dirty-chunks diffs portals, not just costs."
+            specifically guards that portals are compared, not just costs."
     (reset! @#'regions/cache nil)
     (let [rng   (java.util.Random. 909090)
           ri    (fn [n] (.nextInt rng (int n)))
@@ -365,7 +365,7 @@
                 full-idx (fresh-index world')]                               ; from scratch
             (is (= (vec (:cell->region inc-idx)) (vec (:cell->region full-idx)))
                 (str "cell->region must match a fresh build after edit " n))
-            (is (= (:region->component inc-idx) (:region->component full-idx))
+            (is (= (vec (:component inc-idx)) (vec (:component full-idx)))
                 (str "components must match a fresh build after edit " n))
             (recur world' (inc n))))))))
 

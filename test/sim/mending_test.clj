@@ -6,7 +6,9 @@
    [sim.derived  :as derived]
    [sim.entity   :as entity]
    [sim.pathgrid :as pathgrid]
+   [sim.regions  :as regions]
    [sim.roof     :as roof]
+   [sim.rooms    :as rooms]
    [sim.tile     :as tile]
    [sim.world    :as world]
    [sim.worldgen :as worldgen])
@@ -16,12 +18,15 @@
 (def ^:private caches
   "All that the maps are kept in."
   (into (vec (vals @#'derived/standing-caches))
-        [@#'pathgrid/cache @#'pathgrid/walking-cache]))
+        [@#'pathgrid/cache @#'pathgrid/walking-cache @#'regions/cache @#'rooms/cache @#'rooms/shelter-cache]))
 
 (def ^:private maps
   "name -> (fn [world]) -> the map as plain data, or arrays."
   {:pathgrid pathgrid/for-world
-   :walking  pathgrid/for-walking})
+   :walking  pathgrid/for-walking
+   :regions  #(regions/of-pathgrid (pathgrid/for-world %))
+   :rooms    #(dissoc (rooms/for-world %) :region-index)
+   :shelter  #'rooms/sheltered})
 
 (defn- plain
   "`x` with every array in it as a vector, so that = tells whether two are the same."
