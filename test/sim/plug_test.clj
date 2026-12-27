@@ -79,6 +79,7 @@
                                        {:count 1 :pawn-id nil :label "A raid"}))}]
    [:detail-tab   {:id :pretend/loot :label "Loot" :rows (constantly [{:type :note :s "Nothing yet"}])
                    :shown? (fn [_ pawn] (not (entity/ours? pawn)))}]
+   [:tile-note    {:id :pretend/scent :note (fn [_ cell] (when (= [9 9] cell) "Smells of raiders"))}]
    [:architect    {:id :magic :label "Magic"}]
    [:tool         {:id :pretend/hex :in :magic :order 20 :label "Hex" :icon :icon/open
                    :drag? false :on-click (constantly nil)}]
@@ -168,6 +169,10 @@
     (testing "what every giver may ask is worked out once for all"
       (let [w (entity/add-entity (colony) (raider "Grub" [1 1]))]
         (is (not= :pretend/dance (:type (think/deliberate w (named w "Ana")))))))))
+
+(deftest it-has-a-word-to-say-about-a-cell
+  (is (some #{"  Smells of raiders"} (inspect/describe-tile (colony) [9 9])))
+  (is (not-any? #(str/includes? % "raiders") (inspect/describe-tile (colony) [9 8]))))
 
 (deftest its-order-comes-before-going-there
   (let [w (entity/add-entity (colony) (raider "Grub" [1 1]))]

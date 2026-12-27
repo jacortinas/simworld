@@ -1,0 +1,8 @@
+;; Dirt on boots and floors (sim.dirt). RimWorld 1.6's numbers, whose dice are averages here.
+;; Which ground makes boots dirty is :dirties? in terrain.edn.
+;; Pure content: edit + (reload-defs!).
+{:rule
+ {:dirt-taken     {:value 0.10}    ; of what boots can still take up, on every step over earth
+  :dirt-left      {:value 0.05}    ; of what is on them, on every step indoors
+  :dirt-most      {:value 5}       ; units on one cell
+  :dirt-half-life {:value 10}}}    ; days; RimWorld's is gone all at once after 45 to 50, by when 4% of ours is left

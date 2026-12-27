@@ -234,6 +234,14 @@ where we differ and why.
   decision: no speed, no route, no plant depends on it, so that roads the player builds one day
   keep their whole reward. `(:trails world)` is `{cell [steps tick]}`; fading is worked out when
   read. Ground wears if its terrain def says `:wears`. Never write wear into the grid.
+- **Dirt indoors (`sim.dirt`, content in `dirt.edn`).** Boots take it up on ground that is
+  `:dirties?` and lose it step by step under a roof and on the doorstep, so a floor is dirtiest
+  behind the door and along the ways people really take. `(:dirt world)` is
+  `{cell {:at tick :by {[dx dy] units}}}`: by the step it came with, which is what prints are
+  drawn from. RimWorld's amounts and its score for a room (-5 a unit over the cells); OURS: averages
+  for its dice, and any indoor ground takes it, as nobody can lay a floor yet. The hover panel says
+  how dirty a room is (point `:tile-note`). NOT built: cleaning, minding it, trash, blood.
+  Who has just begun a step: `movement/stepped?`, for all who care.
 - **Living Colonists: identity, stats, skills, mood, mental breaks.** Pawns are PEOPLE.
   `sim.pawngen` rolls a deterministic identity (name/gender/age/backstory/traits/
   skills+passions) from the defs. `sim.stats` derives numbers as pure `base + trait
@@ -514,7 +522,7 @@ where we differ and why.
   lists merge by union). Read the docstring of `sim.plug` before you start one: it has the
   steps, the rules and the table of POINTS: `:state`, `:tick/normal|rare|long`, `:event`,
   `:incident`, `:think/state|reflex|idle|view`, `:work/type|giver|skilled`, `:command`,
-  `:mood`, `:alert`, `:detail-tab`, `:main-tab`, `:architect`, `:tool`, `:image`, `:minimap`,
+  `:mood`, `:alert`, `:detail-tab`, `:tile-note`, `:main-tab`, `:architect`, `:tool`, `:image`, `:minimap`,
   `:layer`, `:light`, `:stat`, `:worldgen`. The core's own parts come in by the same door. Order is a NUMBER (the core's
   are 10, 20, 30...), never the order of loading; an id belongs to the file that added it.
   Where there is exactly one answer per kind of thing it is a multimethod instead:
@@ -1026,6 +1034,8 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/trails.clj`: `worn` (0 to 1 for a cell), `trails-system` (who begins a step wears the
   cell; what has healed is forgotten once a day). `render/layers/trails.clj` draws it: one quad
   after the water, from one byte a cell (`wear`), looked at anew every 250 ticks.
+- `src/sim/dirt.clj`: `ways` and `units` (what lies on a cell), `cleanliness`, `describe`,
+  `doorsteps`, `dirt-system`.
 - `src/sim/text.clj`: PURE: `width` and `wrap`, a line measured by the default font without a window.
 - `src/sim/curve.clj`: `at`, a value on a line through `[from to]` points; for content curves.
 - `src/sim/letters.clj`: the letter feed: stored event notifications

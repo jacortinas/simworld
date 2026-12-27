@@ -17,6 +17,7 @@
    [sim.mood   :as mood]
    [sim.fog    :as fog]
    [sim.gloom  :as gloom]
+   [sim.plug   :as plug]
    [sim.roof   :as roof]
    [sim.rooms  :as rooms]
    [sim.render.body :as body]
@@ -208,7 +209,8 @@
 
 (defn describe-tile
   "Vector of concept-line strings for tile [x y]: the terrain line first (with
-   an Indoors/Outdoors shelter tag, the roof if there is one, and how light it is), or that
+   an Indoors/Outdoors shelter tag, the roof if there is one, how light it is, and what the
+   systems have to say about it), or that
    nobody has seen it yet, then the label line(s)
    per entity a click there would take (see selectable-at) -- a blueprint adds a progress
    sub-line -- and whoever is there and waits for an answer. nil if [x y] is off-map."
@@ -228,7 +230,8 @@
                                 ;; the shelter signal: what weather/temperature will key on
                                 (if (rooms/indoors? world x y) "  Indoors" "  Outdoors")]
                          roof (conj (if (= :thick roof) "  Overhead mountain" "  Roofed"))
-                         (tile/passable? (tile/tile-at grid x y)) (conj (str "  " (light/describe world tile)))))
+                         (tile/passable? (tile/tile-at grid x y)) (conj (str "  " (light/describe world tile)))
+                         true (into (keep (fn [{:keys [note]}] (some->> (note world tile) (str "  ") truncate))) (plug/entries :tile-note))))
                ;; player designations on the cell, sub-lines like a chop mark
                zone (conj (str "  " (zone/label zone)
                                (when-let [crop (:crop zone)] (str ": " (defs/thing-label crop)))))
