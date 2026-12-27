@@ -5,7 +5,8 @@
    comfortable, or to the best there is, and stays until they are over it. While it does harm to be
    outside, one who is not over it stays in. At bedtime nobody lies down where they would
    freeze if they can lie warm, if need be on the ground by the fire. And when it is chilly
-   out, those with nothing to do spend their time by a fire and not on a walk.
+   out, those with nothing to do spend their time by a fire and not on a walk, or under a roof when
+   they would get wet.
 
    RimWorld's people look for a safe place only once it is serious, at 35%. OURS do from 20%, as
    nobody can be sent to put on something warmer yet. Strangers are left to their party, which goes
@@ -15,6 +16,7 @@
    whatever is being carried."
   (:require
    [sim.defs       :as defs]
+   [sim.derived    :as derived]
    [sim.entity     :as entity]
    [sim.exposure   :as exposure]
    [sim.gloom      :as gloom]
@@ -29,6 +31,7 @@
    [sim.reservation :as reservation]
    [sim.rest       :as rest]
    [sim.rng        :as rng]
+   [sim.roof       :as roof]
    [sim.rooms      :as rooms]
    [sim.schedule   :as schedule]
    [sim.think      :as think]
@@ -213,20 +216,36 @@
 ;; Nothing to do
 ;; ---------------------------------------------------------------------------
 
+(defonce ^:private roofed (atom nil))
+
+(defn- under-roofs
+  "The cells with a roof over them that somebody could stand on, in tile order."
+  [world]
+  (let [{:keys [width tiles]} (:grid world)
+        roofs (:cells (:roof-grid world))]
+    (derived/kept roofed [roofs (pathgrid/for-walking world)]
+                  (fn [_] (into [] (comp (filter #(nth roofs % nil))
+                                         (map (fn [i] [(rem (long i) (long width)) (quot (long i) (long width))]))
+                                         (filter #(pathgrid/standable? world %)))
+                                (range (count tiles)))))))
+
 (def ^:const ^:private a-walk "Cells from here to the fire that are not too far for a chat." 40)
 
 (defn- give-warm-stroll
-  "From one warm place to another, while it is not comfortable outside."
+  "From one good place to another, while it is not comfortable outside, or wet."
   [world {:keys [id pos strolled?] :as pawn} ctx]
   (when-not strolled?
-    (let [cells @(:havens ctx)]
+    (let [wet?   (weather/unpleasant world)
+          chilly (seq @(:havens ctx))
+          cells  (or chilly (when wet? @(:under-roofs ctx)))]
       (when (seq cells)
         (->> (iterate (fn [[_ state]] (rng/pick state cells))
                       (rng/pick (rng/derive-seed (:rng-seed world 0) (:clock world 0) id 0x5EA7) cells))
              (map first)
              (take 40)
              (filter #(and (<= (think/manhattan pos %) (long a-walk))
-                           (zero? (off world %))
+                           (or (not chilly) (zero? (off world %)))
+                           (or (not wet?) (roof/roofed? world (first %) (second %)))
                            (open-to? world pawn ctx %)))
              first
              (#(some-> % job/stroll)))))))
@@ -303,6 +322,7 @@
 ;; ---------------------------------------------------------------------------
 
 (plug/add! :think/view {:id :havens :view havens})
+(plug/add! :think/view {:id :under-roofs :view under-roofs})
 ;; After those who bleed to death and their doctors, before food; then food; then to sleep where it is warm,
 ;; before going to sleep anywhere; and before all work, unless it is safe outside.
 (plug/add-all! :think/reflex

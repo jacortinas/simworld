@@ -22,6 +22,7 @@
    [sim.heat]                            ; how warm it is, cell by cell
    [sim.exposure]                        ; what cold and heat do to people
    [sim.refuge]                          ; where they go to get out of it
+   [sim.outdoors]                        ; what the weather does to who is out in it
    [sim.larder]                          ; food keeps longer in the cold
    [sim.fuel]                            ; fires that burn wood, and keeping them fed
    ))

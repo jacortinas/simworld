@@ -146,6 +146,17 @@
 (defn falling "How hard water comes down now, 0.0 to about 1.2." ^double [world] (falls world :water))
 (defn snowing "How hard it snows now, 0.0 to about 1.2."         ^double [world] (falls world :snow))
 
+(defn unpleasant
+  "The memories, ids of thoughts, that what comes down now leaves people with; nil if none. The first
+   and last few drops do not count."
+  [world]
+  (let [{:keys [kind last]} (:weather world)]
+    (seq (for [what  (distinct (mapcat #(keys (:falls (kind-def %))) [last kind]))
+               :when (< 0.1 (falls world what))
+               :let  [thought (:thought (defs/entry :falling what))]
+               :when thought]
+           thought))))
+
 (defn shown
   "The id of the kind to call the weather by: the new one once it is halfway there."
   [world]
