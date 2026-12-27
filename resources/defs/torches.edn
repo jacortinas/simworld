@@ -10,7 +10,7 @@
 
  ;; RimWorld's torch lamp. Not a place to stop, like the campfire, and quickly walked round.
  :thing
- {:torch {:kind :building :label "Torch" :ticker-type :long :material :wood :from-start? true
+ {:torch {:kind :building :holds-out 75 :label "Torch" :ticker-type :long :material :wood :from-start? true
           :about "A light that stands. Who works by it is not slowed by the dark."
           :architect {:in :furniture :order 5}
           :graphic :torch :path-cost 7

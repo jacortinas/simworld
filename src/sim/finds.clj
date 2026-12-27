@@ -67,14 +67,24 @@
       (research/told world pawn-id node (:notes (:crate (defs/place place)) ""))
       world)))
 
-(defn- open-crate [world {:keys [id pos holds] :as crate} pawn-id]
-  (let [{:keys [goods notes]} holds
-        goods (filter (comp defs/thing first) goods)   ; the save may be older than the content
+(defn- goods-in
+  "[[item-def units] ...] in `crate`. The save may be older than the content."
+  [crate]
+  (filter (comp defs/thing first) (:goods (:holds crate))))
+
+(defn- spill
+  "What was in `crate` lies where it stood."
+  [world {:keys [pos] :as crate}]
+  (reduce (fn [w [item n]] (entity/place w (entity/make-item item pos n) pos))
+          world (goods-in crate)))
+
+(defn- open-crate [world {:keys [id holds] :as crate} pawn-id]
+  (let [{:keys [notes]} holds
+        goods (goods-in crate)
         units (reduce (fn [m [item n]] (update m item (fnil + 0) n)) (sorted-map) goods)
         what  (concat (for [[item n] units] (str (str/lower-case (defs/thing-label item)) " x" n))
                       (when notes ["a bundle of notes"]))
-        world (reduce (fn [w [item n]] (entity/place w (entity/make-item item pos n) pos))
-                      (empty-out world id) goods)]
+        world (spill (empty-out world id) crate)]
     (cond-> (letters/post world {:def     :crate-opened
                                  :targets [id]
                                  :params  {:name (:name (entity/entity world pawn-id) "Somebody")
@@ -142,3 +152,5 @@
       :else                    (open-crate world c pawn))))
 
 (plug/add! :event {:id :containers :on :opened :hear opened})
+;; Of one that is broken open nobody reads the notes.
+(plug/add! :event {:id :spill :on :destroyed :hear (fn [world {:keys [thing]}] (spill world thing))})

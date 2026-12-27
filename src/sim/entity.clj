@@ -477,14 +477,16 @@
 
 (defn- join
   "`stack` with `n` units of `item` added. What spoils then keeps for as long as the two did
-   on average, by how much there is of each."
+   on average, by how much there is of each, and what they suffered is shared the same way."
   [stack item n]
-  (let [n     (long n)
-        there (long (:count stack 1))
-        fresh (:spoils-at item)]
-    (cond-> (assoc stack :count (+ there n))
-      fresh (assoc :spoils-at (quot (+ (* there (long (:spoils-at stack fresh))) (* n (long fresh)))
-                                    (+ there n))))))
+  (let [n       (long n)
+        there   (long (:count stack 1))
+        all     (+ there n)
+        average (fn [a b] (/ (+ (* there a) (* n b)) all))
+        fresh   (:spoils-at item)]
+    (cond-> (assoc stack :count all)
+      fresh                               (assoc :spoils-at (long (average (:spoils-at stack fresh) fresh)))
+      (or (:damage stack) (:damage item)) (assoc :damage (average (:damage stack 0.0) (:damage item 0.0))))))
 
 (defn place
   "Put `item` on the ground at `cell`: a carried stack, one lying somewhere else, or a new

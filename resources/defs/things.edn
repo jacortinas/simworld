@@ -5,6 +5,8 @@
 ;; category axis (:pawn/:item/:tree) the entity queries filter on; :ticker-type
 ;; is the scheduler band (:never/:rare/:long). Item types carry a :material
 ;; keyword referencing the orthogonal materials.edn stuff table (weight, etc.).
+;; :holds-out is how much damage it takes (sim.damage), RimWorld's hit points with those of the
+;; material counted in; what has none cannot be damaged.
 ;; :path-cost is the extra ticks it takes to step into a cell with the thing in it (the
 ;; dearest thing there counts, not the sum). What has one and grows or was built, a tree or
 ;; a campfire, can be climbed over but is no place to stop (sim.pathgrid).
@@ -27,7 +29,7 @@
  ;;   :harvest-from     up to this :growth it gives nothing at all
  ;;   :work-to-chop     ticks of chop labor to fell a full-grown one; the younger, the
  ;;                     quicker (sim.job :chop)
- :tree     {:kind :tree :ticker-type :rare :graphic :tree :path-cost 21
+ :tree     {:kind :tree :holds-out 200 :ticker-type :rare :graphic :tree :path-cost 21
             :grow-days 30 :fertility-min 0.7 :fertility-sensitivity 0.5 :blocks-roof? true :blocks-sowing? true
             :wild {:share 0.098 :cluster-radius 8 :cluster-weight 35}
             :yield {:wood 46} :harvest-from 0.4 :work-to-chop 700}
@@ -38,7 +40,7 @@
  ;; is what makes a pawn walk behind its head and in front of its stem.
  ;; :kind :tree deliberately: it inherits the :kinds index, the plant systems and sort
  ;; membership for free. A wild flower: up in days, a rare sight, and of no use.
- :sunflower {:kind :tree :ticker-type :rare :graphic :sunflower
+ :sunflower {:kind :tree :holds-out 85 :ticker-type :rare :graphic :sunflower
              :grow-days 2.5 :fertility-min 0.05 :fertility-sensitivity 0
              :wild {:share 0.005 :cluster-radius 4 :cluster-weight 8}
              :work-to-chop 20}
@@ -54,23 +56,23 @@
  ;;                   somewhere between the two, in degrees Celsius
  ;; A crop gives its :yield once and is gone. Like a building it is either :from-start? or
  ;; unlocked by a research node. :blocks-sowing? is for what lets nothing be sown beside it.
- :rice-plant   {:kind :tree :ticker-type :rare :graphic :rice-plant :path-cost 7 :standable? true
+ :rice-plant   {:kind :tree :holds-out 85 :ticker-type :rare :graphic :rice-plant :path-cost 7 :standable? true
                 :grow-days 3 :fertility-min 0.7 :fertility-sensitivity 1.0
                 :sow-work 85 :frost-kills [-18 -10]
                 :yield {:rice 6} :harvest-from 0.65 :delicate? true :work-to-chop 100}
- :potato-plant {:kind :tree :ticker-type :rare :graphic :potato-plant :path-cost 7 :standable? true
+ :potato-plant {:kind :tree :holds-out 85 :ticker-type :rare :graphic :potato-plant :path-cost 7 :standable? true
                 :grow-days 5.8 :fertility-min 0.7 :fertility-sensitivity 0.4
                 :sow-work 85 :frost-kills [-18 -10]
                 :yield {:potatoes 11} :harvest-from 0.65 :delicate? true :work-to-chop 100}
- :corn-plant   {:kind :tree :ticker-type :rare :graphic :corn-plant :path-cost 7 :standable? true
+ :corn-plant   {:kind :tree :holds-out 150 :ticker-type :rare :graphic :corn-plant :path-cost 7 :standable? true
                 :grow-days 11.3 :fertility-min 0.7 :fertility-sensitivity 1.0
                 :sow-work 85 :frost-kills [-18 -10]
                 :yield {:corn 22} :harvest-from 0.65 :delicate? true :work-to-chop 100}
- :strawberry-plant {:kind :tree :ticker-type :rare :graphic :strawberry-plant :path-cost 7 :standable? true
+ :strawberry-plant {:kind :tree :holds-out 85 :ticker-type :rare :graphic :strawberry-plant :path-cost 7 :standable? true
                 :grow-days 4.6 :fertility-min 0.7 :fertility-sensitivity 1.0
                 :sow-work 85 :sow-min-skill 5 :frost-kills [-18 -10]
                 :yield {:berries 8} :harvest-from 0.65 :delicate? true :work-to-chop 100}
- :berry-bush {:kind :tree :ticker-type :rare :graphic :berry-bush :path-cost 15 :standable? true
+ :berry-bush {:kind :tree :holds-out 120 :ticker-type :rare :graphic :berry-bush :path-cost 15 :standable? true
               :grow-days 6 :fertility-min 0.5 :fertility-sensitivity 0.5
               :wild {:share 0.0049 :cluster-radius 5 :cluster-weight 250}
               :yield {:berries 10} :harvest-from 0.65 :regrows-from 0.3 :delicate? true
@@ -78,33 +80,33 @@
  ;; :category says where an item stands in the list of stock (sim.stock): food first, then
  ;; :resources, then the rest. A use-time read like :cost/:light, never copied onto the instance.
  ;; :stack-limit is the most units of it on one cell; without one, a single unit.
- :wood     {:kind :item :ticker-type :long :material :wood  :graphic :wood  :category :resources
+ :wood     {:kind :item :holds-out 150 :ticker-type :long :material :wood  :graphic :wood  :category :resources
             :stack-limit 75 :path-cost 7}
  ;; What can be eaten has :nutrition, the share of a full stomach that one unit fills.
  ;; :keeps-days is how long until it has spoiled and is gone, :raw? is for those who are
  ;; very hungry (:raw-below in needs.edn), and :appeal is how many cells further somebody
  ;; goes for it, or less far.
  ;; :food is a packaged meal. One unit is one meal, and it keeps for ever.
- :food     {:kind :item :label "Packaged meal" :ticker-type :long :material :food :graphic :meal
+ :food     {:kind :item :holds-out 50 :label "Packaged meal" :ticker-type :long :material :food :graphic :meal
             :category :food :nutrition 0.9 :appeal -5 :stack-limit 10 :path-cost 7}
- :berries  {:kind :item :ticker-type :long :material :berries :graphic :berries :category :food
+ :berries  {:kind :item :holds-out 60 :ticker-type :long :material :berries :graphic :berries :category :food
             :nutrition 0.05 :raw? true :keeps-days 14 :stack-limit 75 :path-cost 7}
  ;; Crops as they come from the field. :after-eating is the memory it leaves: raw rice is no
  ;; pleasure, so people go a long way round for anything better.
- :rice     {:kind :item :ticker-type :long :material :rice :graphic :rice :category :food
+ :rice     {:kind :item :holds-out 60 :ticker-type :long :material :rice :graphic :rice :category :food
             :nutrition 0.05 :raw? true :appeal -82 :after-eating :ate-raw-food
             :keeps-days 40 :stack-limit 75 :path-cost 7}
- :potatoes {:kind :item :ticker-type :long :material :potatoes :graphic :potatoes :category :food
+ :potatoes {:kind :item :holds-out 60 :ticker-type :long :material :potatoes :graphic :potatoes :category :food
             :nutrition 0.05 :raw? true :appeal -82 :after-eating :ate-raw-food
             :keeps-days 30 :stack-limit 75 :path-cost 7}
- :corn     {:kind :item :ticker-type :long :material :corn :graphic :corn :category :food
+ :corn     {:kind :item :holds-out 60 :ticker-type :long :material :corn :graphic :corn :category :food
             :nutrition 0.05 :raw? true :appeal -82 :after-eating :ate-raw-food
             :keeps-days 60 :stack-limit 75 :path-cost 7}
- :stone    {:kind :item :ticker-type :long :material :stone :graphic :rock  :category :resources
+ :stone    {:kind :item :holds-out 150 :ticker-type :long :material :stone :graphic :rock  :category :resources
             :stack-limit 75 :path-cost 7}
  ;; A corpse is an ITEM (haulable to a stockpile, RimWorld-style) minted by
  ;; sim.health on death. It keeps the dead colonist's :look and is drawn from it; :material :corpse never matches a blueprint bill.
- :corpse   {:kind :item :ticker-type :long :material :corpse :category :misc
+ :corpse   {:kind :item :holds-out 100 :ticker-type :long :material :corpse :category :misc
             :stack-limit 1 :path-cost 7}
  ;; :cost is the material bill a blueprint must be filled with before it can be
  ;; built (a map of material-keyword -> unit count). :work-to-build is how many sim ticks of construction
@@ -115,7 +117,7 @@
  ;; A building is either :from-start? true or unlocked by a research node
  ;; (research.edn); a test fails when it is neither.
  ;; :holds-roof? true makes it a support for the roof around it (sim.roof-support).
- :wall     {:kind :building :label "Stone wall" :ticker-type :long :material :stone
+ :wall     {:kind :building :holds-out 430 :label "Stone wall" :ticker-type :long :material :stone
             :about "Blocks the way and holds up a roof. Slow to build."
             :architect {:in :structure :order 10 :by :line :one-of "Wall" :choice "Stone"}
             :graphic :wall :blocks-path? true :holds-roof? true
@@ -123,7 +125,7 @@
  ;; A wooden wall: same blocker as the stone wall, but its bill is WOOD, so it is
  ;; the sink that closes the chop-wood loop. Faster to build (wood is light work)
  ;; and cheaper, the early-game structure before stone.
- :wood-wall {:kind :building :ticker-type :long :material :wood :from-start? true
+ :wood-wall {:kind :building :holds-out 195 :ticker-type :long :material :wood :from-start? true
              :about "Blocks the way and holds up a roof. Quick to build."
              :architect {:in :structure :order 20 :by :line :one-of "Wall" :choice "Wood"}
              :graphic :wood-wall :blocks-path? true :holds-roof? true
@@ -146,7 +148,7 @@
  ;; People go round it rather than through it, but it seals nobody in. :gather-spot? is
  ;; where those with nothing to do drift to. It is built the ordinary way: a blueprint a
  ;; colonist hauls wood to and constructs.
- :campfire {:kind :building :ticker-type :rare :material :wood :from-start? true
+ :campfire {:kind :building :holds-out 80 :ticker-type :rare :material :wood :from-start? true
             :about "Warmth and light, and where people gather when there is nothing to do. It warms a closed room under a roof best."
             :architect {:in :structure :order 40}
             :graphic :campfire :path-cost 21 :gather-spot? true
@@ -155,7 +157,7 @@
             :heat {:degrees 7.0 :until 28}        ; RimWorld's 21 a second
             ;; built with all it holds: the 20 of its :cost
             :fuel {:material :wood :holds 20 :per-day 10 :graphic :campfire-out}}
- :door     {:kind :building :ticker-type :long :material :wood :from-start? true
+ :door     {:kind :building :holds-out 104 :ticker-type :long :material :wood :from-start? true
             :about "A way in that holds up a roof and keeps rooms apart."
             :architect {:in :structure :order 30 :by :span}
             :graphic :door :blocks-path? false :portal? true :holds-roof? true :open-ticks 19
@@ -163,7 +165,7 @@
  ;; Where research is done. :bench-for names the WORK TYPE done at it, so any
  ;; building with :bench-for :research is a research bench. The researcher works from a
  ;; cell beside it.
- :research-bench {:kind :building :ticker-type :long :material :wood :from-start? true
+ :research-bench {:kind :building :holds-out 162 :ticker-type :long :material :wood :from-start? true
                   :about "Where somebody with Research work learns new things."
                   :architect {:in :furniture :order 10}
                   :label "Research bench"
@@ -173,7 +175,7 @@
  ;; A bed, headboard at the top cell. Any building with a :sleep-quality is a bed.
  ;; The number is how fast a sleeper rests; the bare ground is :ground-sleep in
  ;; rules.edn. It must not block paths: the sleeper lies on it. :heal-per-day is what lying in it adds to healing (sim.health).
- :bed      {:kind :building :ticker-type :long :material :wood
+ :bed      {:kind :building :holds-out 91 :ticker-type :long :material :wood
             :about "A good night. Who sleeps on the ground is the worse for it."
             :architect {:in :furniture :order 20}
             :label "Bed"
@@ -184,16 +186,16 @@
  ;; no research names them. Their :cost only says what taking them down gives back.
  ;; One with :open-work is a container, and that is how many ticks it takes to open it. What
  ;; is in it is on the instance, as :holds, until then (sim.finds).
- :old-wall {:kind :building :label "Old wall" :ticker-type :never :material :stone :found-only? true
+ :old-wall {:kind :building :holds-out 430 :label "Old wall" :ticker-type :never :material :stone :found-only? true
             :graphic :old-wall :blocks-path? true :holds-roof? true
             :cost {:stone 5} :work-to-deconstruct 279}
- :old-crate {:kind :building :label "Old crate" :ticker-type :never :material :wood :found-only? true
+ :old-crate {:kind :building :holds-out 100 :label "Old crate" :ticker-type :never :material :wood :found-only? true
              :graphic :old-crate :path-cost 21 :open-work 50
              :cost {:wood 20} :work-to-deconstruct 60}
  :casket   {:kind :building :label "Sleeping casket" :ticker-type :never :material :stone :found-only? true
             :graphic :casket :path-cost 21 :size [1 2] :open-work 150
             :light {:radius 4 :color [0.35 0.85 0.95] :intensity 0.5}
             :cost {:stone 20} :work-to-deconstruct 400}
- :gravestone {:kind :building :label "Gravestone" :ticker-type :never :material :stone :found-only? true
+ :gravestone {:kind :building :holds-out 195 :label "Gravestone" :ticker-type :never :material :stone :found-only? true
               :graphic :gravestone :path-cost 21
               :cost {:stone 10} :work-to-deconstruct 100}}

@@ -15,13 +15,14 @@
    fans `advance-fn` out over a frozen snapshot), so the same apply-op/apply-delta
    serve both.
 
-   Nine closed verbs cover every entity write in the job defmethods:
+   Ten closed verbs cover every entity write in the job defmethods:
      :update   merge fields onto an entity          -> update-entity merge
      :assoc-in set one nested path                  -> update-entity assoc-in
      :tally    add to a nested numeric path (COMMUTATIVE: the one un-reserved
                multi-writer field, a blueprint's :delivered) -> update-in (fnil + 0)
      :think    add memories to a pawn, which whoever feeds them may do in the same tick
                as they do                           -> mood/add-thought
+     :harm     damage a thing, or mend it           -> damage/harm (adds, so it commutes)
      :remove   delete an entity                     -> remove-entity
      :add      insert an entity                     -> add-entity (honors an
                existing :id, so construct-promotion's id reuse works)
@@ -56,6 +57,7 @@
    coherent and a stale id degrades to a no-op (never an NPE)."
   (:require
    [clojure.core.reducers :as r]
+   [sim.damage :as damage]
    [sim.entity :as entity]
    [sim.events :as events]
    [sim.log    :as log]
@@ -78,6 +80,7 @@
   "Pawn `id` gets the memories `thoughts` (def ids), after losing those in the set `forget`."
   ([id thoughts] (think-op id thoughts #{}))
   ([id thoughts forget] {:op :think :id id :thoughts thoughts :forget forget}))
+(defn harm-op     [id amount]     {:op :harm     :id id :by amount})
 (defn remove-op   [id]            {:op :remove   :id id})
 (defn add-op      [entity]        {:op :add      :entity entity})
 (defn take-op     [id item-id n]  {:op :take     :id id :item item-id :by n})
@@ -130,6 +133,7 @@
                                        #(reduce mood/add-thought
                                                 (into [] (remove (comp forget :def)) %)
                                                 thoughts))
+    :harm        (damage/harm world id by)
     :remove      (entity/remove-entity world id)
     :add         (entity/add-entity world entity)
     :take        (entity/pick-up world id item by)

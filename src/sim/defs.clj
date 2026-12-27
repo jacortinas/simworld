@@ -117,6 +117,7 @@
 (s/def ::work-to-deconstruct (s/and int? pos?))   ; building: to take it down; absent = :work-to-build
 (s/def ::refund       (s/and number? #(<= 0.0 (double %) 1.0)))   ; building: share of its :cost given back then
 (s/def ::stack-limit  (s/and int? pos?))      ; item: most units on one cell
+(s/def ::holds-out    (s/and number? pos?))   ; how much damage it takes; absent = it takes none (sim.damage)
 (s/def ::category     keyword?)   ; item: where it stands in the list of stock (sim.stock); open, like ::kind
 (s/def ::label        string?)
 ;; --- buildings that DO something. Any building with the key plays the part, so a new
@@ -155,7 +156,7 @@
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
                              :opt-un [::label ::about ::architect ::from-start? ::found-only? ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
                                       ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::heat ::fuel ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
-                                      ::holds-roof? ::blocks-roof? ::blocks-sowing?
+                                      ::holds-out ::holds-roof? ::blocks-roof? ::blocks-sowing?
                                       ::sow-work ::sow-min-skill ::frost-kills
                                       ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::cave ::yield ::harvest-from ::regrows-from ::delicate? ::work-to-chop ::standable?]))
 

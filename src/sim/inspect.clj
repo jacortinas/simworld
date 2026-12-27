@@ -10,6 +10,7 @@
   (:require
    [clojure.string :as str]
    [sim.calendar :as calendar]
+   [sim.damage :as damage]
    [sim.defs   :as defs]
    [sim.flora  :as flora]
    [sim.letters :as letters]
@@ -167,7 +168,7 @@
         (n calendar/ticks-per-hour "hour")
         (n calendar/ticks-per-day "day")))))
 
-(defn- entity-lines
+(defn- lines-of-kind
   "Concept line(s) for one selectable entity: its label, plus sub-lines for a
    blueprint (build progress), a building to be taken down, a container (sealed or not), a
    gravestone (whose), a pawn (its generated
@@ -206,6 +207,13 @@
             (entity/pawns world))
 
       :else [label])))
+
+(defn- entity-lines
+  "`lines-of-kind`, and how much of it is broken or burnt."
+  [world ent]
+  (let [gone (Math/round (* 100.0 (damage/share ent)))]
+    (cond-> (lines-of-kind world ent)
+      (pos? gone) (conj (str "  Damaged: " gone "%")))))
 
 (defn describe-tile
   "Vector of concept-line strings for tile [x y]: the terrain line first (with
