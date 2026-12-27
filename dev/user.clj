@@ -9,6 +9,7 @@
    [clojure.inspector :as inspector]
    [clojure.pprint    :refer [pprint]]
    [clojure.repl      :refer [doc source dir]]
+   [sim.elements  :as elements]
    [sim.weather   :as weather]
    [sim.world     :as world]
    [sim.app       :as app]
@@ -340,6 +341,17 @@
   [id]
   (swap! world/world events/enqueue (events/event :incident {:incident id}))
   id)
+
+(defn pour!
+  "Pour elements on the cell under the mouse and those within `radius` of it: {:flame 1.0} lights it,
+   {:warmth -500 :wet 300} is a frost bomb, {:wet 1000} a bucket. See sim.elements."
+  ([amounts] (pour! amounts 0))
+  ([amounts radius]
+   (if-let [cell (ui/hover)]
+     (do (swap! world/world #(elements/pour % (elements/round % cell radius) amounts)) cell)
+     "Rest the mouse on the map first.")))
+
+(defn fire! "Set what is under the mouse on fire." [] (pour! {:flame 1.0}))
 
 (defn spawn-flora!
   "Plant flora of thing-def `def-id` (:tree, :berry-bush, ...) at [x y], mature by

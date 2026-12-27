@@ -365,7 +365,7 @@ where we differ and why.
   people drop their work or wake up for it, one to a fire, never into burning air. OURS: no home area.
   THE PLAYER (`sim.blaze`): a letter that stops the game and says what lit it, an alert, and a letter of
   what it took. Speed on 250x250: 400 fires 0.2 ms a tick, none 0.003.
-  Try it: `(swap! sim.world/world sim.elements/pour [[x y]] {:flame 1.0})`.
+  Try it: `(fire!)` lights what is under the mouse, `(pour! {:warmth -500 :wet 300} 2)` is a frost bomb.
 - **Weather (`sim.weather`, content in `weather.edn`).** One kind at a time, each turning into the next in
   about a minute, so ask how much of something there is (`weather/blend`, `falls`, `falling`, `snowing`, `wind`), never
   which kind it is (`weather/parts` has both and their shares): NO `if` NAMES A KIND. A new one is an entry in EDN: what `:falls` and how that looks,
@@ -1356,7 +1356,7 @@ old compiled loop body until `start!` respawns it.
   GL layer (16px early-out, 48x48 anchor window memo).
 - `dev/user.clj`: REPL helpers (`go!`/`halt!`/`restart!`, `status`,
   spawn-*, assign-*, log, `debug!`, `recache!`, `spawn-flora!`,
-  `set-clock!`/`time-of-day!`, `weather!`, `incident!`, `snap-ui!`, `art!`, etc.)
+  `set-clock!`/`time-of-day!`, `weather!`, `incident!`, `fire!`, `pour!`, `snap-ui!`, `art!`, etc.)
 
 ## Planning docs convention
 
