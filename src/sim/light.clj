@@ -25,6 +25,7 @@
    [sim.calendar     :as calendar]
    [sim.curve        :as curve]
    [sim.defs         :as defs]
+   [sim.derived      :as derived]
    [sim.entity       :as entity]
    [sim.fog          :as fog]
    [sim.plug         :as plug]
@@ -123,16 +124,20 @@
   [world [x0 y0] [x1 y1]]
   (let [x0 (long x0) y0 (long y0) x1 (long x1) y1 (long y1)
         nx (Math/abs (- x1 x0)) ny (Math/abs (- y1 y0))
-        sx (if (< x0 x1) 1 -1)  sy (if (< y0 y1) 1 -1)]
+        sx (if (< x0 x1) 1 -1)  sy (if (< y0 y1) 1 -1)
+        {:keys [width height]} (:grid world)
+        holders (roof-support/holders world)
+        stops?  (fn [x y] (and (tile/in-bounds? width height x y)
+                               (aget holders (tile/idx width x y))))]
     ;; i and j are the sides crossed so far; the next is whichever the line comes to first
     (loop [x x0, y y0, i 0, j 0]
       (cond
-        (and (= x x1) (= y y1))                         true
-        (and (< 0 (+ i j)) (stops? world x y))          false
+        (and (= x x1) (= y y1))                   true
+        (and (< 0 (+ i j)) (stops? x y))          false
         :else
         (let [across (* (inc (* 2 i)) ny) down (* (inc (* 2 j)) nx)]
           (cond
-            (= across down) (if (and (stops? world (+ x sx) y) (stops? world x (+ y sy)))
+            (= across down) (if (and (stops? (+ x sx) y) (stops? x (+ y sy)))
                               false
                               (recur (+ x sx) (+ y sy) (inc i) (inc j)))
             (< across down) (recur (+ x sx) y (inc i) j)
@@ -155,36 +160,64 @@
         s (strength light (Math/hypot (- (double x) (double lx)) (- (double y) (double ly))))]
     (if (and (pos? s) (sees? world pos cell)) s 0.0)))
 
-(defn- add-to!
-  "Light the cells of `lit` that `light` reaches."
-  [^doubles lit world {:keys [pos radius] :as light}]
-  (let [{:keys [width height]} (:grid world)
-        r       (long (Math/ceil (double radius)))
-        [lx ly] pos]
-    (doseq [y (range (- (long ly) r) (+ (long ly) r 1))
-            x (range (- (long lx) r) (+ (long lx) r 1))
-            :when (tile/in-bounds? width height x y)]
-      (let [i (tile/idx width x y)]
-        (aset lit i (max (aget lit i) (from world light [x y])))))
-    lit))
+(defn- patch
+  "What `light` gives the cells round it: {:x :y :size} of the square it may reach, and :lit
+   row by row."
+  [world {:keys [pos radius] :as light}]
+  (let [r    (long (Math/ceil (double radius)))
+        size (inc (* 2 r))
+        x    (- (long (first pos)) r)
+        y    (- (long (second pos)) r)
+        lit  (double-array (* size size))]
+    (dotimes [k (alength lit)]
+      (let [cell [(+ x (rem k size)) (+ y (quot k size))]]
+        (aset lit k (from world light cell))))
+    {:x x :y y :size size :lit lit}))
 
-(defonce ^:private standing (atom nil))     ; {:world :made-from :lights :lit}
+(defn- all-together
+  "What the best of `patches` gives each cell of the map."
+  ^doubles [patches width height]
+  (let [width (long width) height (long height)
+        all   (double-array (* width height))]
+    (doseq [{:keys [x y size lit]} patches]
+      (let [^doubles lit lit x (long x) y (long y) size (long size)]
+        (dotimes [k (alength lit)]
+          (let [cx (+ x (rem k size)) cy (+ y (quot k size))]
+            (when (tile/in-bounds? width height cx cy)
+              (let [i (tile/idx width cx cy)]
+                (aset all i (max (aget all i) (aget lit k)))))))))
+    all))
+
+(defonce ^:private standing (atom nil))     ; {:world :stops [holders width] :lights :patches {light patch} :lit}
 
 (defn- lit-by-standing
-  "What the lights that stay where they are give each cell, kept until one of them changes or
-   something that stops light does."
+  "What the lights that stay where they are give each cell. The patch of a light is kept until
+   something that stops light comes or goes within it."
   ^doubles [world]
   (let [c @standing]
     (if (and c (identical? world (:world c)))
       (:lit c)
-      (let [{:keys [width height] :as grid} (:grid world)
-            lights (:standing (found world))
-            from   [grid (get-in world [:kinds :building])]
-            lit    (if (and c (every? true? (map identical? from (:made-from c))) (= lights (:lights c)))
-                     (:lit c)
-                     (reduce #(add-to! %1 world %2) (double-array (* (long width) (long height))) lights))]
-        (reset! standing {:world world :made-from from :lights lights :lit lit})
-        lit))))
+      (let [{:keys [width height]} (:grid world)
+            width   (long width)
+            lights  (:standing (found world))
+            stops   [(roof-support/holders world) width]
+            changed (when c (derived/changed (:stops c) stops))
+            cells   (when changed
+                      (let [cells (volatile! [])]
+                        (derived/each-cell changed 0 #(vswap! cells conj [(rem (long %) width) (quot (long %) width)]))
+                        @cells))
+            as-was  (fn [light]
+                      (when-let [{:keys [x y size] :as patch} (and cells (get (:patches c) light))]
+                        (when-not (some (fn [[cx cy]] (and (< -1 (- (long cx) (long x)) (long size))
+                                                           (< -1 (- (long cy) (long y)) (long size))))
+                                        cells)
+                          patch)))
+            next    (if (and cells (empty? cells) (= lights (:lights c)))
+                      c
+                      (let [patches (into {} (map (fn [l] [l (or (as-was l) (patch world l))])) lights)]
+                        {:lights lights :patches patches :lit (all-together (vals patches) width height)}))]
+        (reset! standing (assoc next :world world :stops stops))
+        (:lit next)))))
 
 (def ^:private daylight
   "Time of day, 0 is midnight -> how light the sky is. RimWorld's nights are black to whoever

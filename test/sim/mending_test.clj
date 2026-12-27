@@ -7,9 +7,11 @@
    [sim.entity   :as entity]
    [sim.fog      :as fog]
    [sim.gloom    :as gloom]
+   [sim.light    :as light]
    [sim.pathgrid :as pathgrid]
    [sim.regions  :as regions]
    [sim.roof     :as roof]
+   [sim.roof-plan :as roof-plan]
    [sim.roof-support :as roof-support]
    [sim.rooms    :as rooms]
    [sim.tile     :as tile]
@@ -23,7 +25,7 @@
   (into (vec (vals @#'derived/standing-caches))
         [@#'pathgrid/cache @#'pathgrid/walking-cache @#'regions/cache @#'rooms/cache @#'rooms/shelter-cache
          @#'fog/cache @#'roof-support/cache @#'roof-support/joined-cache @#'roof-support/loose-cache
-         @#'gloom/cache]))
+         @#'gloom/cache @#'roof-plan/enclosed-cache @#'light/standing]))
 
 (def ^:private maps
   "name -> (fn [world]) -> the map as plain data, or arrays."
@@ -36,7 +38,9 @@
    :reach    #'roof-support/reach
    :joined   #'roof-support/joined
    :loose    roof-support/unsupported-roof-cells
-   :gloom    gloom/levels})
+   :gloom    gloom/levels
+   :enclosed roof-plan/enclosed-cells
+   :light    #'light/lit-by-standing})
 
 (defn- plain
   "`x` with every array in it as a vector, so that = tells whether two are the same."
