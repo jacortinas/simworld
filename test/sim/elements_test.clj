@@ -54,7 +54,7 @@
     (is (= {[12 12] 0.6 [13 12] 0.6} (:fires w)) "in that very moment, and only what burns")
     (is (= 314.0 (heat/degrees w [12 11])))
     (is (= 14.0 (heat/degrees w [20 20])))
-    (is (> (heat/degrees (after w 1) [12 12]) 100) "and it burns on by itself")))
+    (is (> (heat/degrees (after w 1) [12 12]) 50) "and it burns on by itself")))
 
 (deftest a-frost-bomb
   (testing "in the open it puts a fire out at once, and what it wetted does not catch again"

@@ -102,11 +102,12 @@
   (let [burnt #(count (:burnt %))
         mild  (pmap #(wildfire 14 %) seeds)]
     (is (< 60 (/ (reduce + (map burnt mild)) (count seeds)) 260))
-    (testing "in a hard frost lightning lights nothing for long, though what burns well already goes on"
+    (testing "in a hard frost lightning lights nothing for long, and what burns well already dies too"
       (let [bolt  #(events/handle (plot 41 :grass -19 %) (events/event :struck {:at [20 20]}))
-            fires #(count (:fires (after % 3)))]
+            fires #(count (:fires (after % 3)))
+            cold  (pmap #(wildfire -19 %) seeds)]
         (is (every? zero? (pmap (comp fires bolt) seeds)))
-        (is (some pos? (pmap #(count (:fires (wildfire -19 %))) seeds)))))
+        (is (< (* 8 (reduce + (map burnt cold))) (reduce + (map burnt mild))))))
     (testing "leaves some of the ground green, and burnt ground does not burn again"
       (let [w    (first (filter #(< 50 (burnt %)) mild))
             cell (first (keys (:burnt w)))]

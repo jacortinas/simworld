@@ -13,8 +13,9 @@
            :mountain 0}      ; overhead
 
   ;; Under the open sky: of what is more than so many degrees warmer than outside, this share is
-  ;; gone with every step. OURS; a campfire stays below that.
-  :rising {:from 60 :share 0.25}
+  ;; gone with every step. OURS; a campfire stays below that, and a grass fire cannot keep a
+  ;; hard frost away.
+  :rising {:from 20 :share 0.5}
 
   ;; What people give off: a fortieth of a campfire.
   :body {:degrees 0.175 :until 28}
