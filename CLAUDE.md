@@ -315,7 +315,7 @@ where we differ and why.
   cell with its rates, so a closed room settles where it does there, but it is warmest by the fire,
   an open door is felt, and nothing has to know what a room is. Through a shut door and a wall a
   little gets out, through rock hardly any; through the roof some, where there is none much, under
-  an overhead mountain nothing (15 degrees at the start). WHAT GIVES WARMTH plugs in at `:heat`
+  an overhead mountain nothing (15 degrees at the start; what is above 15 the mountain takes away, slowly). WHAT GIVES WARMTH plugs in at `:heat`
   (`:gives (fn [world] [{:cell :degrees :until} ...])`; a building needs only `:heat` in its def);
   below nothing it would cool. `sim.field` is the flow itself and knows nothing of warmth: smoke can use it.
   Who stands on this (`exposure`, `refuge`, `larder`) ASKS `sim.heat`, as one asks `sim.light`.
@@ -331,7 +331,21 @@ where we differ and why.
   A cold snap (often the first event, day 4.4) KILLS a colony without a warm room within 2 to 3 days, so its
   letter stops the game. One campfire in a closed 7x5 room holds 23 degrees at -19 and all live.
   Seen with `F7`, in the note of a cell, on the bottom bar, in the Health tab, and by alerts. NOT built:
-  clothes, frostbite, coolers, anything hot enough for a heatstroke, fire that spreads, smoke.
+  clothes, frostbite, coolers, fire that spreads, smoke.
+- **Weather (`sim.weather`, content in `weather.edn`).** One kind at a time, each turning into the next in
+  about a minute, so ask how much of something there is (`weather/blend`, `falls`, `falling`, `snowing`, `wind`), never
+  which kind it is: NO `if` NAMES A KIND. A new one is an entry in EDN: what `:falls` and how that looks,
+  `:pace`, `:wind`, `:strikes`, `:dims`, `:haze`; `test/defs/ash.edn` is one. What comes next is drawn by
+  RimWorld's weights times what everybody has to say (point `:weather-odds`; an incident with
+  `:brings {:snow 5}` does it that way), and when those have turned against it, it is over sooner. Anybody puts one on by the event `:weather`.
+  In 200 days: 11 storms, rain 11% of the time, fog 6%; snow only in a cold snap, as there are no seasons.
+  Rain soaks whoever is out in it (a memory) and slows them (`sim.outdoors`); those with nothing to do keep under a roof.
+  SNOW (`sim.snow`) lies by the cell, `(:snow world)`, melts by `sim.heat`, so round a fire it goes first, and is slow to walk
+  in (point `:underfoot`). OURS: a step presses down twenty times as much, so ways stay open.
+  LIGHTNING (`sim.lightning`) is the event `:struck`; whoever announces one has the bolt with it. It does nothing yet.
+  Incidents: `:flashstorm` (one part of the map) and `:heat-wave` (17 warmer; OURS comes in any season). In the open all
+  live through that, at 9% heatstroke; a room in the rock stays at 23 or less while it is 38 outside.
+  Outside is what has no roof over the cell. NOT built: what lightning does, wet ground, sounds.
 - **Health: body parts, wounds, capacities, bleeding, downed, dead, tend.** Plain pawn
   fields: `:health [{:def :cut :part :left-leg :severity 7.0 :age 250 :tended? false}
   ...]` + `:blood` 0..1 + `:malnutrition` 0..1 (each absent = pristine, the fast path every
@@ -379,7 +393,7 @@ where we differ and why.
   testable. World state: `:storyteller` + `:active-incidents [{:def :since :until}]`.
   Incidents: `:wanderer-joins` (someone ASKS by letter: `welcome` / `turn-away`, or it
   lapses), `:resource-drop` (cargo pods worth 150 to 600 silver, in stacks, near one open
-  spot that people pass, if traffic knows one), `:cold-snap` (1.5 to 3.5 days; `sim.weather` puts it in degrees). Every roll derives from `(:rng-seed, clock, salt)`, so same-seed
+  spot that people pass, if traffic knows one), `:cold-snap` (1.5 to 3.5 days; `sim.weather` puts it in degrees), `:heat-wave`, `:flashstorm`. Every roll derives from `(:rng-seed, clock, salt)`, so same-seed
   runs replay the same story. A dangling def degrades to a quiet sandbox.
   An incident with `:own-rate {:from :mtb-ticks}` instead of a `:weight` is rolled for by itself:
   a new system adds its beats without making the others rarer.
@@ -423,11 +437,11 @@ where we differ and why.
   shade and the glow are ONE pass since: `sim.render.layers.lighting`.
 - **Ambient life.** `sim.render.particles` (pure) +
   its GL layer: render-only butterflies (max 12, moved by `clock/world-ms`, so
-  they stop on pause; NEVER sim entities) hover/flit between `:nectar?`-flagged
+  they stop on pause, and hide from rain; NEVER sim entities) hover/flit between `:nectar?`-flagged
   clutter decal positions derived live from `ground/clutter-at` (density scales
   with bloom density); alpha fades with daynight darkness (they roost at night).
   Campfire smoke is POOL-FREE: puffs are a closed-form function of (origin,
-  now-ms, seed) over emitters from `sim.render.light/lights`, the reservation
+  now-ms, seed, wind) over emitters from `sim.render.light/lights`, the reservation
   discipline applied to particles. Particles draw after the standing pass, are
   lit like bodies, and lie below designations. Playtests (A4/B6/C/D live checks) still
   pending in one in-app session; known polish list lives in the arc memory.
@@ -544,7 +558,7 @@ where we differ and why.
   steps, the rules and the table of POINTS: `:state`, `:tick/normal|rare|long`, `:step`, `:event`,
   `:incident`, `:place`, `:think/state|reflex|idle|view`, `:unfit-bed`, `:work/type|giver|skilled`, `:command`,
   `:mood`, `:alert`, `:doing`, `:under-way`, `:detail-tab`, `:tile-note`, `:pane`, `:main-tab`, `:architect`, `:tool`,
-  `:image`, `:minimap`, `:layer`, `:light`, `:heat`, `:stat`, `:worldgen`. The core's own parts come in by the same door. Order is a NUMBER (the core's
+  `:image`, `:minimap`, `:layer`, `:light`, `:heat`, `:weather-odds`, `:underfoot`, `:stat`, `:worldgen`. The core's own parts come in by the same door. Order is a NUMBER (the core's
   are 10, 20, 30...), never the order of loading; an id belongs to the file that added it.
   Where there is exactly one answer per kind of thing it is a multimethod instead:
   `job/advance-delta`, `reservation/reserved-targets`, `trigger/act`. If a system needs
@@ -994,7 +1008,10 @@ old compiled loop body until `start!` respawns it.
   `stockpile-cells`, `label`.
 - `src/sim/farming.clj`: PURE: `crops`, `known-crops`, `first-crop`, `to-harvest`, `to-sow`,
   `in-the-way`, `wants?` (what a sower asks every tick), `summary` (for the pane).
-- `src/sim/weather.clj`: PURE: `cold-snap`, `degrees` (outside), `growth-factor`.
+- `src/sim/weather.clj`: PURE: `degrees` (outside), `blend`, `coming-down`, `wind`, `odds`, `put-on`, `shown` (the
+  kind to call it by), `growth-factor`. `src/sim/outdoors.clj`: `out?`, who gets wet and slow.
+  `src/sim/snow.clj`: `depth`, `stage`, `snow-system` (a 167th of the cells every 5 ticks), `tread`.
+  `src/sim/lightning.clj`: `lightning-system`, the last strikes, the flashstorm.
 - `src/sim/field.clj`: PURE: `field`, `cells`, `flow`: a whole number for every cell that flows to its
   neighbours, by `:side` and `:up` shares of 4096. The numbers lie in an `IntBuffer`, so that worlds stay
   equal by content; never write to one a world holds.
@@ -1133,7 +1150,7 @@ old compiled loop body until `start!` respawns it.
   debug overlay (backtick).
 - `src/sim/render/patches.clj`: PURE `covering`, and `draw!`: a layer over the whole map (water,
   trails) is drawn only in the patches of 8 cells that have some of it.
-  `layers/tint.clj`: colored cells (zones, orders, roof plans), those in view only.
+  `picture`: a texture with one pixel a cell. `layers/tint.clj`: colored cells (zones, orders, roof plans), those in view only.
 - `src/sim/render/gdx.clj`: libGDX window, layer compositor, the panes, input wiring;
   `src/sim/screens/play.clj` draws the layers in order and says where the point `:layer` comes in
 - `src/sim/render/sprites.clj`: every graphic image, cut into cells and packed into an
@@ -1268,6 +1285,11 @@ old compiled loop body until `start!` respawns it.
   `plain!`; `on-pictures!` for the far pictures). `ensure!` comes before the batch. At most 128 lights.
   A row is made again only when its light, a wall or a body near it moved, by several threads when
   there are many. After a dig, walls and shade follow one frame later, so that no frame has it all.
+- `src/sim/render/sky.clj`: PURE: what the weather looks like: `tint` (the hour, clouds and a strike as one color, asked
+  by the light), `coming-down`, `haze`, `bolt`. `layers/sky.clj` draws it at `:air`, with shaders that ask the light what lies
+  under a roof and what a fire lights (`lighting/shader-in-the-air`, `in-the-air!`). A drop is a triangle that finds its own place from the
+  time: never ask every pixel of the screen whether something falls there, that cost ten times as much.
+  `layers/snow.clj`: snow on the ground. `endless.clj`: noise as a small picture that repeats, for shaders.
 - `src/sim/render/{daynight,light}.clj`: the color of the hour; which lights are in sight.
   `layers/{shadows,torch}.clj`: the blob under a plant and the soft edge round furniture, goods and people, the torch
   in a hand.
@@ -1284,7 +1306,7 @@ old compiled loop body until `start!` respawns it.
   GL layer (16px early-out, 48x48 anchor window memo).
 - `dev/user.clj`: REPL helpers (`go!`/`halt!`/`restart!`, `status`,
   spawn-*, assign-*, log, `debug!`, `recache!`, `spawn-flora!`,
-  `set-clock!`/`time-of-day!`, `snap-ui!`, `art!`, etc.)
+  `set-clock!`/`time-of-day!`, `weather!`, `incident!`, `snap-ui!`, `art!`, etc.)
 
 ## Planning docs convention
 
