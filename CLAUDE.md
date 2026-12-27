@@ -48,6 +48,7 @@ where we differ and why.
   Before a colony is shown, `sim.screens.rehearsal` draws it behind the loading screen at every zoom,
   by day and by night and with a dig, on copies of the world: whatever is slow the first time
   (compiling, first pictures) is slow there. So `app/settle!` makes the world ready, and `begin!` shows it.
+  A layer with looks that come only later in a game (weather) says so with `:rehearse`.
 
 ## What's working
 
@@ -334,8 +335,8 @@ where we differ and why.
   clothes, frostbite, coolers, fire that spreads, smoke.
 - **Weather (`sim.weather`, content in `weather.edn`).** One kind at a time, each turning into the next in
   about a minute, so ask how much of something there is (`weather/blend`, `falls`, `falling`, `snowing`, `wind`), never
-  which kind it is: NO `if` NAMES A KIND. A new one is an entry in EDN: what `:falls` and how that looks,
-  `:pace`, `:wind`, `:strikes`, `:dims`, `:haze`; `test/defs/ash.edn` is one. What comes next is drawn by
+  which kind it is (`weather/parts` has both and their shares): NO `if` NAMES A KIND. A new one is an entry in EDN: what `:falls` and how that looks,
+  `:pace`, `:wind`, `:strikes`, `:dims`, `:haze`, `:within` (only over one part of the map); `test/defs/ash.edn` is one. What comes next is drawn by
   RimWorld's weights times what everybody has to say (point `:weather-odds`; an incident with
   `:brings {:snow 5}` does it that way), and when those have turned against it, it is over sooner. Anybody puts one on by the event `:weather`.
   In 200 days: 11 storms, rain 11% of the time, fog 6%; snow only in a cold snap, as there are no seasons.
@@ -1008,7 +1009,7 @@ old compiled loop body until `start!` respawns it.
   `stockpile-cells`, `label`.
 - `src/sim/farming.clj`: PURE: `crops`, `known-crops`, `first-crop`, `to-harvest`, `to-sow`,
   `in-the-way`, `wants?` (what a sower asks every tick), `summary` (for the pane).
-- `src/sim/weather.clj`: PURE: `degrees` (outside), `blend`, `coming-down`, `wind`, `odds`, `put-on`, `shown` (the
+- `src/sim/weather.clj`: PURE: `degrees` (outside), `parts`, `blend`, `coming-down`, `wind`, `odds`, `put-on`, `shown` (the
   kind to call it by), `growth-factor`. `src/sim/outdoors.clj`: `out?`, who gets wet and slow.
   `src/sim/snow.clj`: `depth`, `stage`, `snow-system` (a 167th of the cells every 5 ticks), `tread`.
   `src/sim/lightning.clj`: `lightning-system`, the last strikes, the flashstorm.
@@ -1149,7 +1150,7 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/frames.clj`: how long the last 600 frames took and how many came late, said by the
   debug overlay (backtick).
 - `src/sim/render/patches.clj`: PURE `covering`, and `draw!`: a layer over the whole map (water,
-  trails) is drawn only in the patches of 8 cells that have some of it.
+  trails, snow) is drawn only in the patches of 8 cells that have some of it; `shader` for those.
   `picture`: a texture with one pixel a cell. `layers/tint.clj`: colored cells (zones, orders, roof plans), those in view only.
 - `src/sim/render/gdx.clj`: libGDX window, layer compositor, the panes, input wiring;
   `src/sim/screens/play.clj` draws the layers in order and says where the point `:layer` comes in
