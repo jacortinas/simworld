@@ -3,11 +3,16 @@
   (:require
    [clojure.test   :refer [deftest is testing]]
    [sim.command    :as command]
+   [sim.curve      :as curve]
    [sim.defs       :as defs]
    [sim.entity     :as entity]
+   [sim.fog        :as fog]
    [sim.light      :as light]
    [sim.mood       :as mood]
+   [sim.plug       :as plug]
+   [sim.roof       :as roof]
    [sim.stats      :as stats]
+   [sim.tile       :as tile]
    [sim.torches    :as torches]
    [sim.world      :as world]))
 
@@ -41,6 +46,43 @@
       (is (< (stats/stat-now full (ana full) :move-speed) (stats/stat-now free (ana free) :move-speed)))
       (is (= 0.9 (/ (double (stats/stat-now free (ana free) :work-speed-global))
                     (double (stats/stat (ana free) :work-speed-global))))))))
+
+(defn- by-the-light
+  "What the dark leaves of the speed of somebody at `pos`, going by all the lights there are."
+  [w pos]
+  (curve/at [[0.0 0.8] [light/dark-below 1.0]] (light/glow-at w pos)))
+
+(deftest the-lights-are-not-asked-where-they-cannot-matter
+  (let [factor  (:factor (plug/entry :stat :darkness))
+        burning {:lit? true :lit-until 0}
+        cells   (for [x (range 1 30 4) y [5 6 15]] [x y])
+        people  (for [[x y :as c] cells]
+                  (cond-> (entity/make-pawn "Ana" c)
+                    (even? (quot x 4)) (assoc :torch burning)
+                    (= 15 y)           (assoc :carrying 99)))      ; no hand for it
+        w       (reduce entity/add-entity (night (entity/make-built :campfire [14 8])) people)
+        w       (reduce (fn [w [x y]] (roof/set-roof-in w x y :thin)) w (for [x (range 10 30) y (range 30)] [x y]))]
+    (doseq [clock (range 0 30000 500)
+            :let  [w (assoc w :clock clock)]
+            pawn  (entity/pawns w)]
+      (is (= (by-the-light w (:pos pawn)) (factor w pawn)) [clock (:pos pawn)])
+      (when (torches/holds-torch? pawn)
+        (is (<= light/dark-below (light/glow-at w (:pos pawn))))))
+    (testing "by day under the open sky, and with a torch, nobody looks at a lamp"
+      (let [asked (atom 0) glow-at light/glow-at]
+        (with-redefs [light/glow-at (fn ^double [w c] (swap! asked inc) (glow-at w c))]
+          (doseq [p (entity/pawns w) :when (torches/holds-torch? p)] (factor w p))
+          (doseq [p (entity/pawns w) :when (< (first (:pos p)) 10)] (factor (assoc w :clock 7500) p))
+          (is (zero? @asked))
+          (doseq [p (entity/pawns w) :when (not (torches/holds-torch? p))] (factor w p))
+          (is (pos? @asked)))))
+    (testing "somebody shut in where nobody has seen the land is in the dark, torch or no torch"
+      (let [w    (update w :grid (fn [g] (reduce (fn [g [x y]] (tile/set-tile g x y (if (= [1 5] [x y]) :gravel :stone)))
+                                                 g (for [x (range 4) y (range 3 8)] [x y]))))
+            pawn (first (filter #(= [1 5] (:pos %)) (entity/pawns w)))]
+        (is (torches/holds-torch? pawn))
+        (is (fog/fogged? (:grid w) 1 5))
+        (is (= 0.8 (by-the-light w [1 5]) (factor w pawn)))))))
 
 (deftest nobody-likes-the-dark
   (let [w     (pass (night (assoc (entity/make-pawn "Ana" [5 5]) :carrying 99)) 200)
