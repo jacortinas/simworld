@@ -86,5 +86,5 @@
 (plug/add! :state {:id :lightning :fresh (constantly [])})
 ;; In time for the events of this tick, and by the weather of this tick.
 (plug/add! :tick/normal {:id :lightning :order 15 :run lightning-system})
-(plug/add! :event {:id :lightning :on :struck :hear remember})
+(plug/add! :event {:id :last-strikes :on :struck :hear remember})
 (plug/add! :incident {:id :flashstorm :happen come-over})

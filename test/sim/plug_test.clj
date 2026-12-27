@@ -24,6 +24,8 @@
    [sim.light           :as light]
    [sim.log             :as log]
    [sim.mood            :as mood]
+   [sim.movement        :as movement]
+   [sim.pathgrid        :as pathgrid]
    [sim.plug            :as plug]
    [sim.save            :as save]
    [sim.simulation      :as simulation]
@@ -97,6 +99,7 @@
    [:heat         {:id :pretend/fever
                    :gives (fn [w] (for [{:keys [pos]} (remove entity/ours? (entity/pawns w))] {:at pos :degrees 3.0 :until 40}))}]
    [:weather-odds {:id :pretend/omen :factor (fn [w kind] (if (and (= :fog kind) (some (complement entity/ours?) (entity/pawns w))) 9.0 1.0))}]
+   [:underfoot    {:id :pretend/spikes :ticks (fn [_ cell] (if (= [3 3] cell) 40.0 0.0))}]
    [:stat         {:id :pretend/haste :stats #{:move-speed} :factor (fn [_ pawn] (if (entity/ours? pawn) 1.0 2.0))}]
    [:worldgen     {:id :pretend/camp :pass #(assoc-in % [:world :pretend/camp] true)}]])
 
@@ -143,6 +146,13 @@
         steps (frequencies (get-in w [:pretend/raids :steps]))]
     (is (= 5 (steps "Grub")) "from [1 6] to [6 6], each of them once")
     (is (= (:steps (named w "Grub")) (steps "Grub")))))
+
+(deftest what-it-puts-on-the-ground-is-slow-to-walk-in
+  (let [w    (colony)
+        cost #(movement/step-cost w (named w "Ana") %1 %2)]
+    (is (= (- 40.0 (pathgrid/walk-cost w [3 4] [3 5]))
+           (- (cost [3 4] [3 3]) (cost [3 4] [3 5])))
+        "in place of what the grass costs, not on top of it")))
 
 (deftest its-people-have-a-mind-of-their-own-and-are-not-ours
   (let [w    (ticks (events/enqueue (colony) (events/event :incident {:incident :pretend/raid})) 2)
