@@ -131,7 +131,7 @@
                (not (roof/roofed? world x y)))
       reacts)))
 
-(defn- fuel
+(defn fuel
   "What there is to burn on `cell`: [[thing how-it-reacts] ...], without a thing for the ground.
    People are no part of it (sim.burning)."
   [world cell]
@@ -164,15 +164,19 @@
   (get (:fires world) cell 0.0))
 
 (defn- with-size [world cell size]
-  (if (pos? (double size))
+  (if (<= smallest (double size))
     (assoc-in world [:fires cell] size)
     (update world :fires dissoc cell)))
 
 (defn- strike
-  "A spark, or a flame so large, on `cell`: it lights what is there, or not."
+  "A spark, or a flame so large, on `cell`: it lights what is there, or not. One of less than
+   nothing is a blow that beats a fire down."
   [world cell size]
   (let [now (get (:fires world) cell)]
     (cond
+      (neg? (double size))
+      (cond-> world now (with-size cell (+ (double now) (double size))))
+
       now
       (with-size world cell (max (double now) (double size)))
 

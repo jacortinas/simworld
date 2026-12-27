@@ -11,5 +11,9 @@
          :says "Burns do not bleed, but they hurt more than any other wound."}}
 
  :letter
- {:colonist-burnt {:label "Burnt to death" :short "{subject} burnt to death" :envelope :threat
+ {:fire {:label "Fire" :envelope :threat :pauses? true
+         :body "{what} is on fire. {told}\n\nWhoever has Fire work goes there unasked and beats it out. Nobody goes into a room where the air itself burns, so a fire behind walls is won early or not at all.\n\nSparks fly two tiles and never three. An open door, or a hole in the wall, lets the heat out of a burning room."}
+  :fire-over {:label "The fire is out" :envelope :neutral
+              :body "It burned for {span}. It took {lost}.\n\n{dead}"}
+  :colonist-burnt {:label "Burnt to death" :short "{subject} burnt to death" :envelope :threat
                    :body "The fire has taken somebody. The survivors will carry the grief for a while.\n\nNobody walks into a fire of their own accord. They get into one because they are asleep, or hurt, or sent."}}}

@@ -107,7 +107,7 @@
                 (let [now (see-to-torch world pawn)]
                   (cond-> w
                     (not= now torch)                         (entity/update-entity id assoc :torch now)
-                    (and (health/downed? pawn) (:lit? torch)) (events/enqueue (events/event :torch-fell {:at (:pos pawn)}))))
+                    (and (health/downed? pawn) (:lit? torch)) (events/enqueue (events/event :torch-fell {:at (:pos pawn) :name (:name pawn)}))))
                 w))
             world
             (entity/pawns world))))

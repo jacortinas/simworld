@@ -178,13 +178,15 @@
           (get-in world [:kinds :pawn])))
 
 (defn- flames-on
-  "A flame that comes down on people sets them alight, and wet or frost may put them out."
+  "A flame that comes down on people sets them alight. Wet or frost may put them out, and so may
+   blows."
   [world cells {:keys [flame]}]
   (let [here? (set cells)]
     (reduce (fn [w {:keys [id burning] :as pawn}]
               (cond
-                burning (entity/update-entity w id with-fire (min (double burning) (grown w pawn)))
-                flame   (catch-fire w pawn flame-on-them)
+                burning                         (entity/update-entity w id with-fire (min (+ (double burning) (min 0.0 (double (or flame 0))))
+                                                                                          (grown w pawn)))
+                (and flame (pos? (double flame))) (catch-fire w pawn flame-on-them)
                 :else   w))
             world
             (filter (comp here? :pos) (entity/pawns world)))))

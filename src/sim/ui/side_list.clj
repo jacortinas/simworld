@@ -52,12 +52,13 @@
      :to    (if (asks? letter) [:answer id] [:letter id])
      :put-away (when-not (asks? letter) id)}))
 
-(defn- alert-line [{:keys [id label shorter value severity sign says pawn-ids thing-ids tab go]}]
+(defn- alert-line [{:keys [id label shorter value severity sign says pawn-ids thing-ids cells tab go]}]
   {:key   [:alert id]
    :label label :shorter shorter :sign sign :value value :tone (tones severity)
    :title label :lines [says]
    :steps (cond (seq pawn-ids)  (mapv (fn [p] {:key [id p] :to [:person p tab]}) pawn-ids)
                 (seq thing-ids) (mapv (fn [e] {:key [id e] :to [:entity e]}) thing-ids)
+                (seq cells)     (mapv (fn [c] {:key [id c] :to [:cell c]}) cells)
                 :else           [{:key [id nil] :to (if go [:open go] [:nowhere])}])})
 
 (defn needs
@@ -88,6 +89,7 @@
     :zone    (do (ui/put-tool-away!) (ui/select-zone! id)
                  (when-let [z (zone/zone @world/world id)]
                    (go/show! tile-size (first (sort (:cells z))))))
+    :cell    (go/show! tile-size id)
     :open    (go/to! id)
     :letter  (ui/set-open-letter! id)
     :answer  (let [{:keys [targets at]} (letters/by-id @world/world id)]

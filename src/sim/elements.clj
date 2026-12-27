@@ -12,7 +12,7 @@
      - LASTING, as a campfire gives warmth: an entry at the point :heat or :wet, or only that
        key in the def of a building.
      - AT ONCE: `pour`, or its op in sim.tick-delta. {:warmth -500 :wet 300 :flame 0.6} takes
-       500 degrees off, and so on; what is there reacts to it in the same tick.
+       500 degrees off, one of :flame less than 0 beats a fire down, and so on; what is there reacts to it in the same tick.
 
    How a thing takes them is content: :reacts, in its own def or in that of what it is made of.
      :catches    how easily it burns, 1 = wood. What has none does not burn

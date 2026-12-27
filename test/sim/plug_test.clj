@@ -25,6 +25,7 @@
    [sim.light           :as light]
    [sim.log             :as log]
    [sim.mood            :as mood]
+   [sim.pathgrid        :as pathgrid]
    [sim.plug            :as plug]
    [sim.save            :as save]
    [sim.simulation      :as simulation]
@@ -71,7 +72,7 @@
    [:think/reflex {:id :pretend/prowl :minds #{:pretend/raider}
                    :when (constantly true) :give (fn [_ _ _] (job/go-to [6 6]))}]
    [:think/view   {:id :pretend/raiders :view #(vec (remove entity/ours? (entity/pawns %)))}]
-   [:work/type    {:id :pretend/party :label "Party" :order 5}]
+   [:work/type    {:id :pretend/party :label "Party" :order 1}]
    [:work/giver   {:id :pretend/dance :work {:pretend/party 10}
                    :give (fn [_ _ ctx] (when (empty? @(:pretend/raiders ctx))
                                          {:type :pretend/dance :state :pending :phase :dance}))}]
@@ -99,6 +100,7 @@
                    :gives (fn [w] (for [{:keys [pos]} (remove entity/ours? (entity/pawns w))] {:at pos :degrees 3.0 :until 40}))}]
    [:wet          {:id :pretend/spit
                    :gives (fn [w] (for [{:keys [pos]} (remove entity/ours? (entity/pawns w))] {:at pos :units 100}))}]
+   [:shun         {:id :pretend/lair :ticks (fn [{:keys [grid]}] (doto (double-array (* (long (:width grid)) (long (:height grid)))) (aset 0 Double/POSITIVE_INFINITY)))}]
    [:element      {:id :pretend/curse :pour (fn [w cells amount] (reduce #(assoc-in %1 [:pretend/raids :cursed %2] amount) w cells))}]
    [:reaction     {:id :pretend/wail
                    :react (fn [w cells _] (assoc-in w [:pretend/raids :wails] (count (filter (get-in w [:pretend/raids :cursed]) cells))))}]
@@ -240,6 +242,7 @@
       (is (< 2.0 (- (heat/degrees w grub) (heat/degrees w [0 11]))) "and it is warm by them"))
     (let [w (ticks (assoc w :clock 74) 1)]
       (is (= 0.1 (wet/share w (:pos (named w "Grub")))) "and wet"))
+    (is (= [true false] (map #(pathgrid/shuns? w %) [[0 0] [1 0]])))
     (is (= {:cursed {[1 1] 7} :wails 1} (select-keys (:pretend/raids (elements/pour w [[1 1]] {:pretend/curse 7})) [:cursed :wails]))
         "and what they throw lands before anything reacts to it")
     (is (:pretend/camp (worldgen/generate (world/initial-world {:width 40 :height 40}) {:seed 1})))))

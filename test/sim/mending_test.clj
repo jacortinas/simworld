@@ -5,6 +5,8 @@
    [clojure.test          :refer [deftest is]]
    [sim.derived           :as derived]
    [sim.entity            :as entity]
+   [sim.fire              :as fire]
+   [sim.firefighting      :as firefighting]
    [sim.fog               :as fog]
    [sim.gloom             :as gloom]
    [sim.heat              :as heat]
@@ -33,7 +35,8 @@
          @#'fog/cache @#'roof-support/cache @#'roof-support/joined-cache @#'roof-support/loose-cache
          @#'gloom/cache @#'roof-plan/enclosed-cache @#'light/standing
          @#'fog/fogged-cache @#'contact/terrain @#'rock/rocks-cache @#'rock/outlines @#'water/cache
-         @#'roof-shade/shaded-cache @#'roof-shade/levels-cache @#'lighting/gloom-cache @#'heat/cache]))
+         @#'roof-shade/shaded-cache @#'roof-shade/levels-cache @#'lighting/gloom-cache @#'heat/cache
+         @#'pathgrid/shunned-cache @#'pathgrid/planning-cache @#'fire/shunned @#'fire/by-cell @#'firefighting/home]))
 
 (def ^:private maps
   "name -> (fn [world]) -> the map as plain data, or arrays."
@@ -50,6 +53,10 @@
    :enclosed roof-plan/enclosed-cells
    :light    #'light/lit-by-standing
    :heat     heat/shares
+   :planning #(pathgrid/for-planning % false)
+   :daring   #(pathgrid/for-planning % true)
+   :home     #'firefighting/home-cells
+   :to-burn  (fn [w] (for [y (range 0 (:height (:grid w)) 3) x (range 0 (:width (:grid w)) 3)] (fire/burns? w [x y])))
    ;; what the drawing side makes of them
    :fogged   (comp fog/fogged-cells :grid)
    :cover    (comp @#'contact/terrain-cover :grid)
@@ -128,6 +135,7 @@
       98 (if-let [i (any (keep-indexed (fn [i r] (when (= :thin r) i)) (:cells (:roof-grid world))))]
            (roof/set-roof-in world (rem i width) (quot i width) nil)
            world)
+      99 (update world :fires #(if (% cell) (dissoc % cell) (assoc % cell 1.0)))
       ;; loaded from a file: all equal, and nothing the same object
       (-> world
           (update-in [:grid :tiles] #(into [] %))
