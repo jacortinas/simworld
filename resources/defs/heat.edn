@@ -15,5 +15,6 @@
   ;; What people give off: a fortieth of a campfire.
   :body {:degrees 0.175 :until 28}
 
-  ;; Degrees under a mountain at the start of a game.
-  :underground {:degrees 15}}}
+  ;; Degrees under a mountain at the start of a game, and what part of anything above that it takes
+  ;; away in a step, in 4096ths.
+  :underground {:degrees 15 :share 4}}}
