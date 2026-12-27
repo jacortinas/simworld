@@ -9,7 +9,7 @@
    Architecture sketch (we'll grow into it):
      - one ApplicationAdapter proxy = the libGDX entry point
      - one SpriteBatch for all draw calls
-     - three BitmapFonts (sim.render.fonts, FreeType-rasterized) for text
+     - the letters of the interface (sim.render.fonts), made at their final size
      - one OrthographicCamera for the world view
      - layers added incrementally — for now we just render the status line.
 
@@ -44,7 +44,7 @@
    (com.badlogic.gdx.backends.lwjgl3
     Lwjgl3Application Lwjgl3ApplicationConfiguration)
    (com.badlogic.gdx.graphics GL20 OrthographicCamera Texture)
-   (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
+   (com.badlogic.gdx.graphics.g2d SpriteBatch)))
 
 (set! *warn-on-reflection* true)
 
@@ -108,7 +108,6 @@
    keeps it easy to test and easy to reason about lifetime."
   [world-atom]
   (let [batch     (atom nil)
-        font      (atom nil)
         pixel     (atom nil)
         world-cam (atom nil)
         ui-cam    (atom nil)]
@@ -122,12 +121,6 @@
         (measure-window!)
         (size/start!)
         (sprites/load!)                 ; pack every image (GL thread)
-        ;; Fonts: three FreeType-rasterized sizes owned by sim.render.fonts.
-        ;; The atom here caches only the :body handle, so every existing widget
-        ;; signature (^BitmapFont font) is untouched; widgets that want another
-        ;; size read :font-small / :font-title from ctx.
-        (fonts/load!)
-        (reset! font (fonts/font :body))
         (let [wc (OrthographicCamera.)
               uc (OrthographicCamera.)]
           (.setToOrtho wc false (double screen-w) (double screen-h))
@@ -155,14 +148,14 @@
         (poll-camera-keys!)
         (size/tick! (System/currentTimeMillis))
         (fit-units! @ui-cam)
+        (fonts/ensure!)                 ; may free old textures, so before any batch
         (let [^SpriteBatch        b   @batch
-              ^BitmapFont         f   @font
               ^Texture            px  @pixel
               ^OrthographicCamera wc  @world-cam
               ^OrthographicCamera uc  @ui-cam
               w   @world-atom
               ctx {:batch      b
-                   :font       f
+                   :font       (fonts/font :body)
                    ;; The other two generated sizes, so a widget can pick one
                    ;; without reaching into sim.render.fonts itself.
                    :font-small (fonts/font :small)
@@ -191,8 +184,6 @@
         (lighting-layer/dispose!)
         (water-layer/dispose!)
         (doseq [{:keys [dispose!]} (plug/entries :layer)] (when dispose! (dispose!)))
-        ;; sim.render.fonts owns all three fonts; disposing @font here too would
-        ;; double-free the :body handle.
         (fonts/dispose!)
         (when-let [b @batch] (.dispose ^SpriteBatch b))
         (when-let [p @pixel] (.dispose ^Texture     p))))))

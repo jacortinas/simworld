@@ -157,7 +157,7 @@
                       who ["Hassan Greaves" "a few people"]
                       :when (and mood-label (< 248 (long (text/width (str (str/replace mood-label "{name}" who) "  -19%")))))]
                   [mood-label who]))))
-  (is (= ["Ana and Bo talked about the weather," "   at some length."]
+  (is (= ["Ana and Bo talked about the" "   weather, at some length."]
          (tab/wrap "Ana and Bo talked about the weather, at some length."))))
 
 (deftest a-brawl-is-the-headline

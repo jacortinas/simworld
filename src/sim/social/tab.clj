@@ -29,7 +29,8 @@
   "`line` as rows that fit. Text is broken here and not by the pane, which only draws the rows
    it is given."
   [line]
-  (text/wrap line line-px))
+  (let [[head & more] (text/wrap line (- (long line-px) 12))]
+    (into [head] (map #(str "   " %)) more)))
 
 ;; ---------------------------------------------------------------------------
 ;; The others.

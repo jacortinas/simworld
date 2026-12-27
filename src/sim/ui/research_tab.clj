@@ -88,7 +88,7 @@
 
 ;; --- layout ----------------------------------------------------------------
 
-(def ^:const ^:private card-w 316)
+(def ^:const ^:private card-w 340)
 (def ^:const ^:private row-h 18)
 (def ^:const ^:private card-rows 6)
 (def ^:const ^:private columns 2)
