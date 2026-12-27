@@ -64,6 +64,13 @@
             (let [w (run (add (meadow) (assoc-in (cold (pawn "Ana" [20 20]) 0.3) [:needs :food] 0.1) (entity/make-item :food [18 20] 5)) 1)]
               (is (= :eat (:type (:job (who w "Ana")))))))))))
 
+(deftest warm-places-are-looked-for-once-and-not-on-every-tick
+  (let [w (assoc (at -12 #(heated (house (meadow)))) :clock 27000
+                 :active-incidents [{:def :cold-snap :since 0 :until 90000}])]
+    (is (not= (weather/degrees w) (weather/degrees (update w :clock inc))))
+    (is (seq (refuge/havens w)))
+    (is (identical? (refuge/havens w) (refuge/havens (update w :clock inc))))))
+
 (deftest they-are-called-away-from-what-they-do
   (at -12
       (fn []

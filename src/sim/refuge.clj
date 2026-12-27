@@ -51,8 +51,14 @@
   "So many degrees better a place has to be for somebody to go there."
   2.0)
 
+(defn- outside
+  "The temperature outside to half a degree. The exact one is another on every tick, and all that
+   is kept by it would be made anew as often."
+  ^double [world]
+  (/ (double (Math/round (* 2.0 (weather/degrees world)))) 2.0))
+
 (defn- look-for-havens [world]
-  (let [outside (Math/abs (exposure/discomfort (weather/degrees world)))]
+  (let [outside (Math/abs (exposure/discomfort (outside world)))]
     (if (< outside (double worth-it))
       []
       (let [[least most]                  (:comfortable (exposure/rules))
@@ -79,11 +85,11 @@
    none while it is fine outside. Kept for as long as nothing they are made from is another."
   [world]
   (let [from    [(:heat world) (pathgrid/for-walking world) (defs/content)]
-        outside (weather/degrees world)
+        degrees (outside world)
         had     @cache]
-    (if (and had (= outside (:outside had)) (every? true? (map identical? from (:from had))))
+    (if (and had (= degrees (:outside had)) (every? true? (map identical? from (:from had))))
       (:cells had)
-      (:cells (reset! cache {:from from :outside outside :cells (look-for-havens world)})))))
+      (:cells (reset! cache {:from from :outside degrees :cells (look-for-havens world)})))))
 
 (defn- standing-room
   "What is claimed of a cell by whoever stays there. Goods may be brought to it all the same."
