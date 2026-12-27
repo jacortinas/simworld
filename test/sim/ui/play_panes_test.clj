@@ -38,7 +38,16 @@
     (is (= "Clear" (at 0)))
     (is (= "Cold snap" (at 500 {:def :cold-snap :until 999})))
     (is (= "Clear" (at 1500 {:def :cold-snap :until 999})) "it is over, though still in the list")
-    (is (= "Clear" (at 10 {:def :made-up-disaster :until 999})) "nobody knows what that is")))
+    (is (= "Clear" (at 10 {:def :made-up-disaster :until 999})) "nobody knows what that is")
+    (is (= "Heavy snow, Cold snap" (bottom-bar/conditions {:clock 500 :active-incidents [{:def :cold-snap :until 999}]
+                                                           :weather {:kind :heavy-snow :last :heavy-snow}})))))
+
+(deftest the-weather-can-be-asked-what-it-does
+  (playing (assoc (colony/quiet) :weather {:kind :rain :last :rain :since 0 :lasts 99999})
+           (fn []
+             (let [tips (map #((:tip %)) (filter (comp fn? :tip) (:parts (pane @world/world {} :bar))))]
+               (is (some #(= "Rain" (:title %)) tips))
+               (is (some #(re-find #"soaked" (pr-str (:lines %))) tips))))))
 
 (deftest the-speed-of-the-world-is-counted-once-a-second
   (let [first-look (bottom-bar/sample-rate nil 1000 0)]

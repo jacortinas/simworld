@@ -14,6 +14,7 @@
    [sim.ui-state  :as ui]
    [sim.ui.kit    :as kit]
    [sim.ui.layout :as layout]
+   [sim.ui.says   :as says]
    [sim.weather   :as weather]
    [sim.world     :as world])
   (:import
@@ -31,13 +32,21 @@
 ;; --- how things are ----------------------------------------------------------
 
 (defn conditions
-  "What hangs over everybody just now, like a cold snap, in words; \"Clear\" when nothing does.
-   What is over may still be in the list for a while."
+  "The weather in words, and what else hangs over everybody just now, like a cold snap, which stands alone when
+   there is no weather to speak of. What is over may still be in the list for a while."
   ^String [world]
   (let [clock  (long (:clock world 0))
         labels (keep #(when (< clock (long (or (:until %) 0))) (:label (defs/incident (:def %))))
-                     (:active-incidents world))]
-    (if (seq labels) (str/join ", " labels) "Clear")))
+                     (:active-incidents world))
+        {:keys [label usual?]} (defs/entry :weather (weather/shown world))]
+    (str/join ", " (if (and usual? (seq labels)) labels (cons label labels)))))
+
+(defn- what-weather
+  "What the weather does."
+  []
+  (let [world @world/world
+        {:keys [label says]} (defs/entry :weather (weather/shown world))]
+    (says/explained world label says)))
 
 (def ^:const ^:private second-ms 1000)
 
@@ -105,16 +114,18 @@
         by        (+ (long y) 4)
         [parts x] (buttons (:open ui) by)
         tx        (- (long w) (long layout/edge) (long time-w))
+        sky       (str (conditions world) "  " (Math/round (weather/degrees world)) "°C")
         [said x0] (words [{:s (str (:colony-name world "")) :color :dim}
                           {:s (calendar/day-label world) :bold? true}
                           {:s (calendar/clock-label world)}
-                          {:s (conditions world) :color :dim}
-                          {:s (str (Math/round (weather/degrees world)) "°C") :color :dim}]
-                         (+ (long x) 8) (- tx 8) by 32)]
+                          {:s sky :color :dim}]
+                         (+ (long x) 8) (- tx 8) by 32)
+        sky-x     (max (kit/grid x0) (kit/grid (- tx 8 (long (kit/width-of sky 16 false)) 8)))]
     (kit/pane :bar rect {:frame {:fill :sunk :line :edge :sides #{:top} :out? false :bleed? true}}
               (concat parts
                       said
-                      (let [px (kit/grid x0)] [(kit/press [px by (- tx (long px) 8) 32] nil {:tip how-fast})])
+                      (let [px (kit/grid x0)] [(kit/press [px by (- (long sky-x) (long px)) 32] nil {:tip how-fast})
+                                                         (kit/press [sky-x by (- tx (long sky-x) 8) 32] nil {:tip what-weather})])
                       (kit/choice [tx by time-w 32] (time-options))))))
 
 (plug/add! :pane {:id :bar :order 70 :pane pane
