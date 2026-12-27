@@ -31,6 +31,7 @@
                      terrain-pokes)]
     (entity/reindex-kinds
      {:grid grid
+      :clock 7500                             ; noon, when nobody is chilly
       :entities (into {} (map (juxt :id identity)) entities)})))
 
 (defn- light-line? [line] (boolean (re-find #"^  (Dark|Lit|Brightly lit) \(" line)))

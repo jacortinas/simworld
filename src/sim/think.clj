@@ -722,9 +722,11 @@
 
 (defn bed-for
   "The bed this pawn would lie down in, or nil: their own, else the best one that is
-   nobody's, and of those the nearest. It must be free and within reach."
+   nobody's, and of those the nearest. It must be free and within reach. One that is unfit to
+   lie in, as things are now (point :unfit-bed), comes after all others."
   [world pawn ctx]
   (let [pos    (:pos pawn)
+        unfit? (fn [bed] (some #((:unfit? %) world (:pos bed)) (plug/entries :unfit-bed)))
         owner  #(get @(:bed-owners ctx) (:id %))
         taken? #(some-> (owner %) (not= (:id pawn)))]
     (->> (entity/buildings world)
@@ -732,7 +734,8 @@
                        (not (taken? %))
                        (reservation/reservable? (:claims ctx) (:id %) (:id pawn))
                        (regions/reachable? world pos (:pos %))))
-         (sort-by (juxt #(if (owner %) 0 1)
+         (sort-by (juxt #(if (unfit? %) 1 0)
+                        #(if (owner %) 0 1)
                         #(- (rest/quality %))
                         #(manhattan pos (:pos %))
                         :id))

@@ -14,12 +14,14 @@
    [sim.defs        :as defs]
    [sim.entity      :as entity]
    [sim.job         :as job]
+   [sim.health      :as health]
    [sim.movement    :as movement]
    [sim.plug        :as plug]
    [sim.regions     :as regions]
    [sim.reservation :as reservation]
    [sim.think       :as think]
-   [sim.tick-delta  :as td]))
+   [sim.tick-delta  :as td]
+   [sim.weather     :as weather]))
 
 (set! *warn-on-reflection* true)
 
@@ -141,6 +143,13 @@
                  (<= (units-left world %) (* (double (defs/rule :refuel-below)) (double (:holds (fuel-of %))))))
            (fires world)))
 
+(defn- to-save-lives?
+  "In a frost the fire comes before food, sleep and staying in, for everybody who hauls at all."
+  [world pawn]
+  (and (neg? (weather/degrees world))
+       (pos? (long (:haul (think/pawn-priorities pawn) 0)))
+       (pos? (health/capacity pawn :manipulation))))
+
 (defn- give-refuel
   "The nearest fire that is running low, and the nearest stack of what it burns."
   [world {:keys [pos id] :as pawn} ctx]
@@ -188,6 +197,7 @@
 (plug/add! :think/view {:id :hungry-fires :view hungry})
 ;; Before anything else is hauled: one trip keeps a fire for more than a day.
 (plug/add! :work/giver {:id :refuel :work {:haul 5} :give give-refuel})
+(plug/add! :think/reflex {:id :refuel :order 22 :when to-save-lives? :give give-refuel})
 (plug/add! :doing {:id :refuel :says "Feeding the fire"})
 (plug/add! :tile-note {:id :fuel :order 10 :note note})
 (plug/add! :alert {:id :fire-low :severity :warn :sign :alert :detect fire-alert

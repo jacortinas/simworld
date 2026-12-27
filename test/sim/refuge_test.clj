@@ -1,0 +1,149 @@
+(ns sim.refuge-test
+  "Where people go to get out of the cold, and whether a colony with a house and a fire lives
+   through a cold snap."
+  (:require
+   [clojure.test    :refer [deftest is testing]]
+   [sim.alerts      :as alerts]
+   [sim.entity      :as entity]
+   [sim.health      :as health]
+   [sim.heat        :as heat]
+   [sim.job         :as job]
+   [sim.refuge      :as refuge]
+   [sim.rest        :as rest]
+   [sim.roof        :as roof]
+   [sim.simulation  :as simulation]
+   [sim.think       :as think]
+   [sim.weather     :as weather]
+   [sim.world       :as world]))
+
+(def ^:private rested {:food 1.0 :rest 1.0 :recreation 1.0})
+
+(defn- meadow [] (assoc (world/initial-world {:width 30 :height 24 :seed 5}) :clock 7500 :storyteller {:def :nobody}))
+
+(defn- house
+  "`w` with a house of 5 by 5 cells inside, from [5 5] on, with a door at [7 10] and a fire at [7 7]."
+  [w]
+  (let [all (for [y (range 4 11) x (range 4 11)] [x y])]
+    (as-> w w
+      (reduce (fn [w [x y]] (roof/set-roof-in w x y :thin)) w all)
+      (reduce (fn [w [x y :as cell]]
+                (cond (= [7 10] cell)                       (entity/add-entity w (entity/make-door cell))
+                      (or (#{4 10} x) (#{4 10} y))          (entity/add-entity w (entity/make-building cell))
+                      :else                                 w))
+              w all)
+      (entity/add-entity w (entity/make-built :campfire [7 7])))))
+
+(defn- pawn [name pos & [fields]] (merge (entity/make-pawn name pos) {:needs rested} fields))
+(defn- cold [pawn x] (health/with-condition pawn :hypothermia x))
+(defn- add [w & es] (reduce entity/add-entity w es))
+(defn- who [w name] (first (filter #(= name (:name %)) (entity/pawns w))))
+(defn- inside? [[x y]] (and (< 4 x 10) (< 4 y 10)))
+
+(defn- at [degrees f] (with-redefs [weather/degrees (fn ^double [_] (double degrees))] (f)))
+(defn- run [w n] (nth (iterate simulation/tick w) n))
+(defn- heated "`w` once its house is warm, at -12 outside." [w] (nth (iterate #(assoc % :heat (heat/step %)) w) 600))
+
+(deftest whoever-is-badly-cold-goes-in-until-they-are-over-it
+  (at -12
+      (fn []
+        (let [w (heated (house (meadow)))
+              a (run (add w (cold (pawn "Ana" [20 20]) 0.3)) 1)
+              b (run a 600)
+              c (run a 2500)]
+          (is (= :shelter (:type (:job (who a "Ana")))))
+          (is (inside? (:pos (who b "Ana"))))
+          (is (< (health/condition (who b "Ana") :hypothermia) 0.3))
+          (is (< (health/condition (who c "Ana") :hypothermia) 0.04) "and not out again before that")
+          (testing "nobody goes for a little of it"
+            (is (not= :shelter (:type (:job (who (run (add w (cold (pawn "Ana" [20 20]) 0.1)) 1) "Ana"))))))
+          (testing "two do not stand on one cell"
+            (let [w (run (add w (cold (pawn "Ana" [20 20]) 0.3) (cold (pawn "Bo" [20 21]) 0.3)) 600)]
+              (is (every? inside? (map :pos (entity/pawns w))))
+              (is (apply distinct? (map :pos (entity/pawns w))))))
+          (testing "with nowhere to go they go on living"
+            (let [w (run (add (meadow) (assoc-in (cold (pawn "Ana" [20 20]) 0.3) [:needs :food] 0.1) (entity/make-item :food [18 20] 5)) 1)]
+              (is (= :eat (:type (:job (who w "Ana")))))))))))
+
+(deftest they-are-called-away-from-what-they-do
+  (at -12
+      (fn []
+        (let [w     (heated (house (meadow)))
+              abed  (fn [pawn] (assoc pawn :job (assoc (job/sleep nil) :state :in-progress) :needs (assoc rested :rest 0.2)))
+              slept (fn [x] (who (run (add w (abed (cold (pawn "Ana" [20 20]) x))) 3000) "Ana"))]
+          (is (inside? (:pos (slept 0.25))) "a sleeper wakes and goes in")
+          (is (rest/asleep? (slept 0.25)) "to sleep there, on the ground")
+          (is (= [20 20] (:pos (who (run (add w (abed (cold (pawn "Ana" [20 20]) 0.05))) 200) "Ana"))))
+          (testing "but not from what the player told them to do"
+            (let [w   (add w (cold (pawn "Ana" [20 20]) 0.4))
+                  w   (run (job/assign w (:id (who w "Ana")) (assoc (job/go-to [29 23]) :priority :forced :source :player)) 130)]
+              (is (= :go-to (:type (:job (who w "Ana")))))))))))
+
+(deftest nobody-lies-down-to-freeze
+  (at -12
+      (fn []
+        (let [w     (heated (house (meadow)))
+              tired #(assoc-in (pawn % [20 20]) [:needs :rest] 0.1)]
+          (testing "without a bed it is the ground by the fire"
+            (let [ana (who (run (add w (tired "Ana")) 1000) "Ana")]
+              (is (rest/asleep? ana))
+              (is (inside? (:pos ana)))))
+          (testing "a bed in the open is left for one in the house"
+            (let [w   (add w (tired "Ana") (entity/make-built :bed [20 18]) (entity/make-built :bed [5 5]))
+                  bed (think/bed-for w (who w "Ana") (think/context w))]
+              (is (= [5 5] (:pos bed)))
+              (is (= [20 18] (:pos (at 14 #(think/bed-for (dissoc w :heat) (who w "Ana") (think/context (dissoc w :heat)))))) "which it is not on other days")))
+          (testing "and one in the open is left for the ground in the house"
+            (let [ana (who (run (add w (tired "Ana") (entity/make-built :bed [20 18])) 1000) "Ana")]
+              (is (inside? (:pos ana)))))))))
+
+(deftest with-nothing-to-do-they-stay-by-the-fire
+  (at -5
+      (fn []
+        (let [w     (heated (house (meadow)))
+              w     (run (add w (pawn "Ana" [7 12]) (pawn "Bo" [8 13])) 600)
+              where (take 20 (iterate #(run % 100) w))]
+          (is (every? inside? (mapcat #(map :pos (entity/pawns %)) where)))
+          (is (< 2 (count (into #{} (map #(:pos (who % "Ana"))) where))) "not always on the same spot"))))
+  (testing "on a mild day they walk about as ever"
+    (at 14 #(is (empty? (refuge/havens (house (meadow))))))))
+
+(deftest the-player-is-told
+  (let [alerts (fn [w] (into {} (map (juxt :id :label)) (alerts/alerts w)))
+        snap   #(assoc % :active-incidents [{:def :cold-snap :since 0 :until 90000}])]
+    (is (= "No warm place" (:no-warm-place (alerts (snap (add (meadow) (pawn "Ana" [20 20])))))))
+    (is (nil? (:no-warm-place (alerts (add (meadow) (pawn "Ana" [20 20]))))))
+    (is (nil? (:no-warm-place (alerts (snap (add (house (meadow)) (pawn "Ana" [20 20])))))))
+    (at -12
+        (fn []
+          (let [w (add (house (meadow)) (cold (pawn "Ana" [20 20]) 0.4) (cold (pawn "Bo" [22 20]) 0.1))]
+            (is (= "Ana is freezing to death" (:freezing (alerts w))))
+            (is (nil? (:freezing (alerts (at 14 (fn [] (heated w)))))) "warm again, there is nothing to do about it"))))))
+
+;; --- the whole of it -----------------------------------------------------------------
+
+(def ^:private day 30000)
+
+(defn- snap-of
+  "`w`, with a cold snap of the longest kind from its first evening on, at each hour of it."
+  [w]
+  (->> (assoc w :active-incidents [{:def :cold-snap :since 7500 :until (+ 7500 105000)}])
+       (iterate #(run % 1250))
+       (take 88)))
+
+(defn- four [w] (apply add w (for [[i n] (map-indexed vector ["Ana" "Bo" "Cy" "Di"])] (pawn n [(+ 14 i) 14]))))
+(defn- larder [w] (apply add w (for [i (range 6)] (entity/make-item :food [(+ 14 i) 17] 10))))
+(defn- worst-of [hours] (apply max 0.0 (for [w hours, p (entity/pawns w)] (health/condition p :hypothermia))))
+
+(deftest a-colony-with-a-house-and-a-fire-lives-through-a-cold-snap
+  (let [hours (snap-of (-> (meadow) house four larder (add (entity/make-item :wood [12 12] 75))))]
+    (is (= 4 (count (entity/pawns (last hours)))))
+    (is (< (worst-of hours) 0.35) "nobody comes near dying of it")
+    (is (every? #(not (:out? %)) (mapcat #(filter (comp #{:campfire} :def) (entity/buildings %)) hours)) "the fire never goes out")
+    (is (= (map :pos (entity/pawns (last hours)))
+           (map :pos (entity/pawns (last (snap-of (first hours))))))
+        "and the same story is the same again")))
+
+(deftest one-in-the-open-does-not
+  (let [hours (snap-of (-> (meadow) four larder))]
+    (is (< (count (entity/pawns (last hours))) 4))
+    (is (<= 0.62 (worst-of hours)))))

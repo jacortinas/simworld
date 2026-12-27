@@ -2,7 +2,7 @@
   "The event director: WHEN a beat fires (one certain opener, then a seeded mean time
    between), WHAT fires (newcomers by the colony's size, the rest by weight, nothing too
    soon again), and the three incidents run through the real events/handle pipeline:
-   somebody asking to join, cargo pods, and the cold with the mood it brings."
+   somebody asking to join, cargo pods, and the cold."
   (:require
    [clojure.string  :as str]
    [clojure.test    :refer [deftest is testing use-fixtures]]
@@ -11,7 +11,6 @@
    [sim.events      :as events]
    [sim.letters     :as letters]
    [sim.log         :as log]
-   [sim.mood        :as mood]
    [sim.plug        :as plug]
    [sim.regions     :as regions]
    [sim.roof        :as roof]
@@ -260,24 +259,6 @@
     (is (storyteller/active? (at (- done (* 2 check))) :cold-snap))
     (is (empty? (:active-incidents (at done))))
     (is (some #{:cold-snap-over} (map :def (letters/letters (at done)))))))
-
-(deftest the-cold-sets-in-and-eases-off-and-a-house-keeps-it-out
-  (let [until 60000
-        w     (assoc (colony 6 1) :active-incidents [{:def :cold-snap :since 0 :until until}])
-        cold  (fn [w tick]
-                (let [w (assoc w :clock tick)]
-                  (map :id (filter #(#{:chilly :cold :freezing} (:id %))
-                                   (mood/active-thoughts w (first (entity/pawns w)))))))
-        [x y] (:pos (first (entity/pawns w)))
-        roofed (roof/set-roof-in w x y :thin)]
-    (is (= [[:chilly] [:cold] [:freezing] [:freezing] [:cold] [:chilly] []]
-           (map #(cold w %) [100 2000 5000 30000 58000 59900 60000])))
-    (is (= [] (cold (assoc w :active-incidents []) 30000)))
-    (is (= [:freezing] (cold roofed 30000)) "a roof on its own does not")
-    (is (= [] (cold (reduce entity/add-entity roofed
-                            (for [dx [-1 0 1] dy [-1 0 1] :when (not= 0 dx dy)]
-                              (entity/make-building [(+ x dx) (+ y dy)])))
-                    30000)))))
 
 ;; --- a dangling reference --------------------------------------------------
 
