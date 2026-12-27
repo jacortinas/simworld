@@ -1,0 +1,4 @@
+;; For sim.weather-test and its neighbors: a kind of weather nobody has heard of, as content alone.
+{:weather {:pretend/ashfall {:label "Ashfall" :weight 1000 :degrees [-270 40] :lasts [6000 9000] :then #{:clear}
+                             :falls {:pretend/ash 0.7} :pace 0.5 :wind 0.1}}
+ :falling {:pretend/ash {}}}

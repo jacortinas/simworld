@@ -18,6 +18,7 @@
 ;; crisp. Rock is drawn over the ground beside it (sim.render.rock).
 ;; :wears is how much of the wear shows, 0 to 1, where people walk all the time
 ;; (sim.trails). It is only drawn on what is green.
+;; :holds-snow? false is ground on which none stays (sim.snow).
 ;; :dirties? true is ground that sticks to boots, which carry it indoors (sim.dirt).
 ;; :reacts is how it burns (sim.fire): high grass on so much of it as it :covers, and what is there
 ;; :holds-out so much damage. :soaked? true is water: nothing burns on it.
@@ -59,7 +60,7 @@
                    :color [0.42 0.40 0.40] :mine-work 650 :mine-floor :rough-stone}
  ;; The rim of a lake can be waded, the deep middle cannot. :waves is how strongly the light
  ;; plays on it (sim.render.layers.water).
- :water  {:char \~ :soaked? true :path-cost 15 :avoid-cost 90 :passable? true  :color [0.25 0.43 0.56] :waves 1.0
+ :water  {:char \~ :soaked? true :path-cost 15 :avoid-cost 90 :passable? true  :color [0.25 0.43 0.56] :waves 1.0 :holds-snow? false
           :blend-priority 0}
  :deep-water {:char \~ :soaked? true :passable? false :color [0.14 0.27 0.42] :waves 0.8 :blend-priority -10}
  :wall   {:char \# :passable? false :holds-roof? true :color [0.30 0.30 0.32] :graphic :wall}

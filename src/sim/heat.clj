@@ -7,9 +7,9 @@
    rates, so that a closed room settles where it does there, within a degree or so. Then it is
    warmest by the fire, a door left open is felt, a fire in the open warms those who sit round
    it, and nothing has to know what a room is.
-   The other difference: RimWorld lets an overhead mountain take away what is above 15 degrees.
-   Here a mountain lets nothing through at all, so a home in the rock is easy to heat, and is
-   where it stays mild when it freezes outside.
+   Nothing gets through an overhead mountain, so a home in the rock is easy to heat, and is where it
+   stays mild when it freezes outside, or in a heat wave: the mountain takes away, slowly, what is
+   above its own 15 degrees.
 
    (:heat world) is the field (sim.field), in thousandths of a degree. It is SAVED: like the
    roofs it is not made from the map, it remembers. Until the first step there is none, and it is
@@ -191,13 +191,27 @@
         (when (and (pos? over) (= sky (aget up i)))
           (aset out i (int (- (aget out i) (long (* share over))))))))))
 
+(defn- cool-by-rock!
+  "Takes from `out` what the mountain does, where one is overhead: there nothing goes `up`."
+  [^ints out ^ints up]
+  (let [{:keys [degrees share]} (defs/entry :heat :underground)
+        own   (thousandths degrees)
+        share (long share)]
+    (dotimes [i (alength out)]
+      (when (zero? (aget up i))
+        (let [over (- (aget out i) own)]
+          (when (pos? over)
+            (aset out i (unchecked-int (- (aget out i) (quot (* over share) field/of-all))))))))))
+
 (defn step
   "The field of `world` one step later."
   [world]
   (let [{:keys [width height] :as now} (of-world world)
         outside (thousandths (weather/degrees world))
-        out     (field/flow now (with-doors-open (shares world) world) outside)]
-    (rise! out (:up (shares world)) outside)
+        shares  (shares world)
+        out     (field/flow now (with-doors-open shares world) outside)]
+    (rise! out (:up shares) outside)
+    (cool-by-rock! out (:up shares))
     (warm! out now (sources world))
     (field/field width height out)))
 

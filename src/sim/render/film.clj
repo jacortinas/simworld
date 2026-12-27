@@ -15,16 +15,11 @@
    [sim.render.terrain-cache :as terrain-cache])
   (:import
    (com.badlogic.gdx Gdx)
-   (com.badlogic.gdx.graphics Color GL20 Pixmap Pixmap$Format Texture Texture$TextureFilter)
+   (com.badlogic.gdx.graphics Color GL20 Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)
    (com.badlogic.gdx.graphics.glutils ShaderProgram)))
 
 (set! *warn-on-reflection* true)
-
-(def ^:private vertex
-  "attribute vec4 a_position; attribute vec4 a_color; attribute vec2 a_texCoord0;
-   uniform mat4 u_projTrans; varying vec2 v_uv;
-   void main() { v_uv = a_texCoord0; gl_Position = u_projTrans * a_position; }")
 
 (defn- fragment [paint]
   (str "#ifdef GL_ES
@@ -54,21 +49,6 @@
      gl_FragColor = paint(at, w, texture2D(u_ground, vec2(v_uv.x, 1.0 - v_uv.y)).rgb);
    }"))
 
-(defn- make-shader ^ShaderProgram [paint]
-  (let [s (ShaderProgram. ^String vertex ^String (fragment paint))]
-    (when-not (.isCompiled s) (throw (ex-info (str "The shader of a film does not compile: " (.getLog s)) {})))
-    s))
-
-(defn- texture ^Texture [{:keys [width height]} ^bytes cells]
-  (let [pix (Pixmap. (int width) (int height) Pixmap$Format/RGBA8888)
-        buf (.asIntBuffer (.order (.getPixels pix) java.nio.ByteOrder/BIG_ENDIAN))]
-    (dotimes [i (alength cells)]
-      (.put buf i (unchecked-int (bit-or (bit-shift-left (bit-and 255 (aget cells i)) 24) 255))))
-    (let [t (Texture. pix)]
-      (.setFilter t Texture$TextureFilter/Linear Texture$TextureFilter/Linear)
-      (.dispose pix)
-      t)))
-
 (defn- brought-up
   "`now`, what is kept of a film, as it has to be for `world`."
   [now {:keys [cells look]} {:keys [grid] :as world}]
@@ -78,13 +58,13 @@
       (let [there (cells world)]
         (some-> ^Texture (:texture now) .dispose)
         (assoc now :grid grid :look seen
-               :texture (some->> there (texture grid))
+               :texture (some->> there (patches/picture grid))
                :patches (some-> there (patches/covering (:width grid))))))))
 
 (defn- draw! [kept film {:keys [world ^SpriteBatch batch tile-size bounds now-ms]}]
   (when-let [picture (:texture (swap! kept brought-up film world))]
     (when-let [^Texture ground (some-> ^TextureRegion (:region (terrain-cache/snapshot)) .getTexture)]
-      (let [^ShaderProgram s (:shader (swap! kept update :shader #(or % (make-shader (:paint film)))))
+      (let [^ShaderProgram s (:shader (swap! kept update :shader #(or % (patches/shader "film" (fragment (:paint film))))))
             {:keys [width height]} (:grid world)]
         (.setShader batch s)
         (.setUniformf s "u_cells" (float width) (float height))

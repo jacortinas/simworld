@@ -21,6 +21,12 @@
                   :body "It has become cold enough to kill what stands in the fields. Some plants are hardier than others, but few will live through the night. Nothing can be sown until it is over."}
  :cold-snap-over {:label "Cold snap over" :envelope :neutral
                   :body "The cold has passed. It is as warm as it was before."}
+ :heat-wave      {:label "Heat wave" :envelope :threat :pauses? true
+                  :body "It is getting hotter by the hour, and it will stay hot for days, with the worst of it in the afternoon. People sweat, and tempers get short.\n\nA closed room with a roof keeps off the worst. One cut into the mountain stays as cool as it always was: beds in there are worth the digging."}
+ :heat-wave-over {:label "Heat wave over" :envelope :neutral
+                  :body "The heat has broken. It is as warm as it was before."}
+ :flashstorm     {:label "Flashstorm" :envelope :threat
+                  :body "A storm without rain has come up over one part of the map, and lightning will strike there again and again. It lasts two hours or so, and it never strikes under a roof."}
  :colonist-died  {:label "Colonist died" :short "{subject} died" :envelope :threat
                   :body "A colonist has died. The survivors will carry the grief for a while."}
  :colonist-starved {:label "Colonist starved" :short "{subject} starved" :envelope :threat

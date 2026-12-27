@@ -2,9 +2,11 @@
   "What is drawn behind the loading screen leaves no trace."
   (:require
    [clojure.test :refer [deftest is testing]]
+   [sim.defs              :as defs]
    [sim.entity            :as entity]
    [sim.screens.rehearsal :as rehearsal]
    [sim.ui-state          :as ui]
+   [sim.ui.systems]
    [sim.world             :as world]
    [sim.worldgen          :as worldgen]))
 
@@ -17,6 +19,8 @@
     (is (every? #(< 1 (count (distinct (map (comp :grid :world) %)))) (vals kinds)) "some of them dug")
     (is (every? #(< 1 (count (filter (comp :lit? :torch) (mapcat (comp entity/pawns :world) %)))) (vals kinds)))
     (is (every? #(some (comp seq :fires :world) %) (vals kinds)) "a fire at every zoom")
+    (is (= (set (keys (defs/all :weather))) (set (keep (comp :kind :weather :world) (filter (comp seq :lightning :world) scenes)))))
+    (is (some (comp :snow :world) scenes) "and what the layers ask for")
     (testing "the last one has the ground as it is, by identity, so nothing is painted again"
       (is (identical? (:grid w) (:grid (:world (peek scenes))))))
     (is (= #{(set (keys (:entities w)))} (set (map (comp set keys :entities :world) scenes))) "nobody new")))

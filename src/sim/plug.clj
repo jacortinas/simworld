@@ -62,6 +62,8 @@
    :element      [#{:pour} "What can come down on some cells at once, see sim.elements: (pour world cells amount) -> world"]
    :reaction     [#{:react} "What it does in that very moment: (react world cells amounts) -> world, once all of {element amount} is there"]
    :shun         [#{:ticks} "Where nobody goes of their own accord, or only to avoid a long way round: (ticks world) -> a double for every cell of the map, what stepping there counts for on top when a route is planned, infinite for never; or nil if there is nothing now. Who is sent there goes (pathgrid/shunned)"]
+   :weather-odds [#{:factor} "What makes a kind of weather more or less likely to be next: (factor world kind) -> a number that its weight is multiplied by, 0 if it cannot be. When it makes another more than four times as likely as the one there is, that one is over the sooner"]
+   :underfoot    [#{:ticks} "What lies on the ground and is slow to walk in: (ticks world cell) -> the ticks it adds to a step there. The dearest of all that is in a cell counts, never the sum"]
    :stat         [#{:stats :factor} "What makes somebody faster or slower where they are: (factor world pawn) -> a number that the stats in the set :stats are multiplied by"]
 
    :command      [#{:obey} "What a right-click on a cell means for the selected colonist: (obey world pawn cell) -> the world with the order given, or nil if it is not for that cell"]
@@ -79,7 +81,7 @@
    :pane         [#{:pane} "A pane of the interface: (pane frame) -> a pane, several or nil, on the screens in the set :on, #{:play} if not given. (ahead world), if given, asks beforehand and beside the game what takes long and is kept; see sim.ui.scene"]
    :image        [#{:draw} "The picture graphics/<id>.png, see sim.art.forge"]
    :minimap      [#{:color :px :tiles} "Dots on the minimap, at the cells (tiles world); :color is the name of one in sim.ui.panel"]
-   :layer        [#{:at :draw} "Something to draw on the map, (draw frame), see sim.screens.play for :at and the frame. (dispose!), if given, frees what it holds on the graphics card when the window closes"]})
+   :layer        [#{:at :draw} "Something to draw on the map, (draw frame), see sim.screens.play for :at and the frame. (dispose!), if given, frees what it holds on the graphics card when the window closes; (rehearse world), if given, is worlds to be drawn once behind the loading screen, with what this one may not have yet"]})
 
 (defonce ^:private plugged (atom {}))   ; {point {:by-id {id entry} :in-order [entry ...]}}
 

@@ -25,6 +25,7 @@
    [sim.entity      :as entity]
    [sim.pathfinding :as pathfinding]
    [sim.pathgrid    :as pathgrid]
+   [sim.plug        :as plug]
    [sim.stats       :as stats]
    [sim.tick-delta  :as td]))
 
@@ -57,12 +58,17 @@
   "The fewest ticks a step takes somebody who is in no hurry."
   25.0)
 
+(defn footing
+  "The ticks that what lies on `cell` (point :underfoot) adds to a step there."
+  ^double [world cell]
+  (transduce (map #(double ((:ticks %) world cell))) max 0.0 (plug/entries :underfoot)))
+
 (defn step-cost
   "Ticks it takes `pawn` to step from `from` into the adjacent cell `to`. A stroll (a job
    with :urgency :walk) takes twice as long as a purposeful walk."
   ^double [world pawn from to]
   (let [ticks (+ (* (pace world pawn) (pathfinding/stride from to))
-                 (pathgrid/walk-cost world from to))]
+                 (max (pathgrid/walk-cost world from to) (footing world to)))]
     (if (= :walk (:urgency (:job pawn)))
       (max slowest-stroll (* 2.0 ticks))
       ticks)))

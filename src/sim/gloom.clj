@@ -185,6 +185,15 @@
       (and (<= dark-from (level world x y))
            (not (contains? (get-in world [:gloom :seen]) (tile/idx (:width (:grid world)) x y))))))
 
+(defn hider
+  "`hidden?` for whoever asks about many cells: a function of their places in tile order."
+  [world]
+  (let [levels (levels world)
+        fogged (fog/fogged-cells (:grid world))
+        seen   (get-in world [:gloom :seen] #{})]
+    (fn [i] (or (aget fogged (int i))
+                (and (<= (long dark-from) (aget levels (int i))) (not (contains? seen i)))))))
+
 (defn diggable?
   "Can an order to mine stand on cell (x, y)? On rock, and on what nobody has seen, which may
    be rock for all they know: a hole in the plan would show what is in the mountain."

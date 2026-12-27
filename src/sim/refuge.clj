@@ -5,7 +5,8 @@
    comfortable, or to the best there is, and stays until they are over it. While it does harm to be
    outside, one who is not over it stays in. At bedtime nobody lies down where they would
    freeze if they can lie warm, if need be on the ground by the fire. And when it is chilly
-   out, those with nothing to do spend their time by a fire and not on a walk.
+   out, those with nothing to do spend their time by a fire and not on a walk, or under a roof when
+   they would get wet.
 
    RimWorld's people look for a safe place only once it is serious, at 35%. OURS do from 20%, as
    nobody can be sent to put on something warmer yet. Strangers are left to their party, which goes
@@ -15,8 +16,10 @@
    whatever is being carried."
   (:require
    [sim.defs       :as defs]
+   [sim.derived    :as derived]
    [sim.entity     :as entity]
    [sim.exposure   :as exposure]
+   [sim.fog        :as fog]
    [sim.gloom      :as gloom]
    [sim.health     :as health]
    [sim.heat       :as heat]
@@ -29,6 +32,7 @@
    [sim.reservation :as reservation]
    [sim.rest       :as rest]
    [sim.rng        :as rng]
+   [sim.roof       :as roof]
    [sim.rooms      :as rooms]
    [sim.schedule   :as schedule]
    [sim.think      :as think]
@@ -213,20 +217,40 @@
 ;; Nothing to do
 ;; ---------------------------------------------------------------------------
 
+(defonce ^:private roofed (atom nil))
+
+(defn- under-roofs
+  "The cells with a roof over them that somebody could stand on, as far as anybody knows them, in tile order."
+  [world]
+  (let [{:keys [grid roof-grid gloom]} world
+        roofs (:cells roof-grid)
+        ways  (pathgrid/for-walking world)]
+    (derived/kept roofed [roofs ways (:seen gloom) (gloom/levels world) (fog/fogged-cells grid)]
+                  (fn [_]
+                    (let [^booleans stand (:stand ways)
+                          hidden? (gloom/hider world)
+                          width   (long (:width grid))]
+                      (into [] (comp (filter #(and (aget stand (int %)) (nth roofs % nil) (not (hidden? %))))
+                                     (map (fn [i] [(rem (long i) width) (quot (long i) width)])))
+                            (range (alength stand))))))))
+
 (def ^:const ^:private a-walk "Cells from here to the fire that are not too far for a chat." 40)
 
 (defn- give-warm-stroll
-  "From one warm place to another, while it is not comfortable outside."
+  "From one good place to another, while it is not comfortable outside, or wet."
   [world {:keys [id pos strolled?] :as pawn} ctx]
   (when-not strolled?
-    (let [cells @(:havens ctx)]
+    (let [wet?   (weather/unpleasant world)
+          chilly (seq @(:havens ctx))
+          cells  (or chilly (when wet? @(:under-roofs ctx)))]
       (when (seq cells)
         (->> (iterate (fn [[_ state]] (rng/pick state cells))
                       (rng/pick (rng/derive-seed (:rng-seed world 0) (:clock world 0) id 0x5EA7) cells))
              (map first)
              (take 40)
              (filter #(and (<= (think/manhattan pos %) (long a-walk))
-                           (zero? (off world %))
+                           (or (not chilly) (zero? (off world %)))
+                           (or chilly (not wet?) (roof/roofed? world (first %) (second %)))
                            (open-to? world pawn ctx %)))
              first
              (#(some-> % job/stroll)))))))
@@ -285,24 +309,39 @@
          :pawn-ids (mapv :id hits)
          :label    (if (next hits) (str (count hits) many) (str (first-name (first hits)) one))}))))
 
-(defn- warm-place?
-  "Is there a closed room with a fire burning in it, or one where it stays mild as it is?"
+(defn- in-reach?
+  "Is `cell` in a closed room that `pawns` can get to?"
+  [world pawns [x y :as cell]]
+  (and (rooms/indoors? world x y) (regions/reachable? world (some :pos pawns) cell)))
+
+(defn- mild-room?
+  "Is there a closed room where it stays mild as it is?"
   [world pawns]
-  (let [ours (some :pos pawns)
-        in?  (fn [[x y :as cell]] (and (rooms/indoors? world x y) (regions/reachable? world ours cell)))]
-    (boolean (or (nil? ours)
-                 (some #(and (<= 1.0 (double (:degrees %))) (in? (:at %))) (heat/sources world))   ; no mere body
-                 (some #(and (zero? (off world %)) (in? %) (not (gloom/hidden? world %))) (havens world))))))
+  (some #(and (zero? (off world %)) (in-reach? world pawns %) (not (gloom/hidden? world %))) (havens world)))
+
+(defn- heated-room?
+  "Is there a closed room with a fire burning in it? Somebody's own warmth is none."
+  [world pawns]
+  (some #(and (<= 1.0 (double (:degrees %))) (in-reach? world pawns (:at %))) (heat/sources world)))
 
 (defn- no-warm-place-alert
   "A cold snap, and nowhere to go."
   [world pawns]
-  (when (and (weather/cold-snap world) (seq pawns) (not (warm-place? world pawns)))
+  (when (and (weather/cold-snap world) (some :pos pawns)
+             (not (or (heated-room? world pawns) (mild-room? world pawns))))
     {:count 1 :label "No warm place"}))
+
+(defn- no-cool-place-alert
+  "Too hot outside, and nowhere to go."
+  [world pawns]
+  (when (and (<= (double worth-it) (exposure/discomfort (weather/degrees world))) (some :pos pawns)
+             (not (mild-room? world pawns)))
+    {:count 1 :label "No cool place"}))
 
 ;; ---------------------------------------------------------------------------
 
 (plug/add! :think/view {:id :havens :view havens})
+(plug/add! :think/view {:id :under-roofs :view under-roofs})
 ;; After those who bleed to death and their doctors, before food; then food; then to sleep where it is warm,
 ;; before going to sleep anywhere; and before all work, unless it is safe outside.
 (plug/add-all! :think/reflex
@@ -325,4 +364,6 @@
     :detect (suffering-alert :heat " has heatstroke" " have heatstroke")
     :says "It is so hot where they are that it kills within a day or two. They go somewhere cooler by themselves, if there is such a place."}
    {:id :no-warm-place :severity :warn :sign :warmth :go :build/campfire :detect no-warm-place-alert
-    :says "The cold will last for days, and there is no closed room with a fire in it. [Warmth](warmth) is what keeps people alive through the nights."}])
+    :says "The cold will last for days, and there is no closed room with a fire in it. [Warmth](warmth) is what keeps people alive through the nights."}
+   {:id :no-cool-place :severity :advice :sign :warmth :go :mine :detect no-cool-place-alert
+    :says "It is too hot everywhere, and that wears on people. Inside a mountain it stays cool: [dig out](mine) a room there and put the beds in it."}])

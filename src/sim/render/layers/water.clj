@@ -17,16 +17,11 @@
    [sim.render.water         :as water])
   (:import
    (com.badlogic.gdx Gdx)
-   (com.badlogic.gdx.graphics Color GL20 Pixmap Pixmap$Format Texture Texture$TextureFilter)
+   (com.badlogic.gdx.graphics Color GL20 Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)
    (com.badlogic.gdx.graphics.glutils ShaderProgram)))
 
 (set! *warn-on-reflection* true)
-
-(def ^:private vertex
-  "attribute vec4 a_position; attribute vec4 a_color; attribute vec2 a_texCoord0;
-   uniform mat4 u_projTrans; varying vec2 v_uv;
-   void main() { v_uv = a_texCoord0; gl_Position = u_projTrans * a_position; }")
 
 (def ^:private fragment
   "u_texture has the waves of every cell. `at` counts cells, y down; u_pixel is how much of a
@@ -102,29 +97,12 @@
 (defonce ^:private shader (atom nil))
 (defonce ^:private mask (atom nil))      ; {:grid :waves :texture :patches}, no :texture without water
 
-(defn- make-shader ^ShaderProgram []
-  (let [s (ShaderProgram. ^String vertex ^String fragment)]
-    (when-not (.isCompiled s) (throw (ex-info (str "The water shader does not compile: " (.getLog s)) {})))
-    s))
-
-(defn- texture ^Texture [{:keys [width height]} ^bytes waves]
-  (let [pix (Pixmap. (int width) (int height) Pixmap$Format/RGBA8888)
-        buf (.asIntBuffer (.order (.getPixels pix) java.nio.ByteOrder/BIG_ENDIAN))]
-    (let [all (int-array (alength waves))]
-      (dotimes [i (alength all)]
-        (aset all i (unchecked-int (bit-or (bit-shift-left (bit-and 255 (aget waves i)) 24) 255))))
-      (.put buf all))
-    (let [t (Texture. pix)]
-      (.setFilter t Texture$TextureFilter/Linear Texture$TextureFilter/Linear)
-      (.dispose pix)
-      t)))
-
 (defn- mask-of ^Texture [grid]
   (when-not (identical? grid (:grid @mask))
     (let [waves (water/waves grid)]
       (when-not (and @mask (identical? waves (:waves @mask)))
         (some-> ^Texture (:texture @mask) .dispose)
-        (swap! mask assoc :waves waves :texture (some->> waves (texture grid))
+        (swap! mask assoc :waves waves :texture (some->> waves (patches/picture grid))
                :patches (some-> waves (patches/covering (:width grid)))))
       (swap! mask assoc :grid grid)))
   (:texture @mask))
@@ -141,7 +119,7 @@
   (let [{:keys [width height] :as grid} (:grid world)]
     (when-let [waves (mask-of grid)]
       (when-let [^Texture ground (some-> ^TextureRegion (:region (terrain-cache/snapshot)) .getTexture)]
-        (let [^ShaderProgram s (or @shader (reset! shader (make-shader)))
+        (let [^ShaderProgram s (or @shader (reset! shader (patches/shader "water" fragment)))
               ts    (double tile-size)
               pixel (/ (* (double zoom) (/ (double (.getWidth Gdx/graphics)) (double (.getBackBufferWidth Gdx/graphics)))) ts)
               {:keys [laps gusts swell]} (water/movement now-ms)

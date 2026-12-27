@@ -15,10 +15,8 @@
    gameplay regression dressed up as atmosphere; RimWorld's own night is far
    lighter than a real one. The contrast is sold by the glows, not by the dark.
 
-   Pure and headless-tested, like sim.render.ground and sim.render.zsort. The
-   phase comes from sim.calendar (sim time), so the sky freezes while paused."
-  (:require
-   [sim.calendar :as calendar]))
+   Pure and headless-tested, like sim.render.ground and sim.render.zsort. What
+   the weather does to it is sim.render.sky.")
 
 (set! *warn-on-reflection* true)
 
@@ -79,8 +77,3 @@
    what the light pass means by it."
   ^double [f]
   (darkness f))
-
-(defn world-tint
-  "Overlay color for `world` (sim time, so it freezes while paused)."
-  [world]
-  (tint-at (calendar/day-fraction world)))

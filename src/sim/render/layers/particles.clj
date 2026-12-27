@@ -41,7 +41,9 @@
    [sim.render.particles  :as particles]
    [sim.render.sprites    :as sprites]
    [sim.rng               :as rng]
-   [sim.ui-state          :as ui])
+   [sim.roof              :as roof]
+   [sim.ui-state          :as ui]
+   [sim.weather           :as weather])
   (:import
    (com.badlogic.gdx.graphics Color)
    (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)))
@@ -141,8 +143,10 @@
         live  (swap! pool particles/step now-ms pts seed)
         ts    (double tile-size)
         size  (* 0.25 ts)                     ; the graphic's quarter-tile draw size
-        alpha (- 1.0 (* (double night-fade)
-                        (daynight/darkness (calendar/day-fraction world))))]
+        ;; none of them flies in the rain either
+        alpha (* (- 1.0 (* (double night-fade)
+                           (daynight/darkness (calendar/day-fraction world))))
+                 (- 1.0 (min 1.0 (double (reduce max 0.0 (vals (weather/coming-down world)))))))]
     (when (pos? alpha)
       (doseq [p live]
         (let [[x y]   (particles/particle-pos p now-ms)
@@ -162,9 +166,11 @@
         h      (double (:height (:grid world)))
         base   (rng/derive-seed (ground/ground-seed world) layer-salt)
         ;; a puff is half a tile at scale 1; the pure core's scale grows it
-        size   (* 0.5 ts)]
+        size   (* 0.5 ts)
+        [wx wy] (weather/wind world)]
     (doseq [{:keys [smoke id] [cx cy] :pos} (filter :smoke (light/lights world bounds))
             :let  [smoke   (double smoke)
+                   wind    (if (roof/roofed? world cx cy) [0.0 0.0] [wx (- (double wy))])
                    columns (long (Math/ceil smoke))
                    soot    (- 1.0 (* 0.26 (- smoke 1.0)))
                    tint    (fn [part] (float (* soot (double part))))]
@@ -175,7 +181,7 @@
                    ;; from the fire itself, a point of a puff's way is so much further off
                    along   (fn [from to] (* ts (+ (double from) (* smoke (- (double to) (double from))))))
                    seed    (rng/derive-seed base (+ (long id) (* 7919 (long k))))]
-            {[x y] :pos :keys [alpha scale variant]} (particles/smoke-puffs [ox oy] (+ (long now-ms) (* 230 (long k))) seed)]
+            {[x y] :pos :keys [alpha scale variant]} (particles/smoke-puffs [ox oy] (+ (long now-ms) (* 230 (long k))) seed wind)]
       (blit batch :ambient/smoke variant (along ox x) (along oy y) (* size (+ 1.0 (* 1.6 (- smoke 1.0))) (double scale))
             (Color. (float (tint smoke-tint-r)) (float (tint smoke-tint-g)) (float (tint smoke-tint-b))
                     (float (min 0.95 (* (+ 1.0 (* 0.5 (- smoke 1.0))) (double alpha)))))))))

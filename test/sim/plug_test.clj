@@ -25,6 +25,7 @@
    [sim.light           :as light]
    [sim.log             :as log]
    [sim.mood            :as mood]
+   [sim.movement        :as movement]
    [sim.pathgrid        :as pathgrid]
    [sim.plug            :as plug]
    [sim.save            :as save]
@@ -40,6 +41,7 @@
    [sim.ui.kit          :as kit]
    [sim.ui.scene        :as scene]
    [sim.ui.systems]
+   [sim.weather         :as weather]
    [sim.wet             :as wet]
    [sim.world           :as world]
    [sim.worldgen        :as worldgen]))
@@ -104,6 +106,8 @@
    [:element      {:id :pretend/curse :pour (fn [w cells amount] (reduce #(assoc-in %1 [:pretend/raids :cursed %2] amount) w cells))}]
    [:reaction     {:id :pretend/wail
                    :react (fn [w cells _] (assoc-in w [:pretend/raids :wails] (count (filter (get-in w [:pretend/raids :cursed]) cells))))}]
+   [:weather-odds {:id :pretend/omen :factor (fn [w kind] (if (and (= :fog kind) (some (complement entity/ours?) (entity/pawns w))) 9.0 1.0))}]
+   [:underfoot    {:id :pretend/spikes :ticks (fn [_ cell] (if (= [3 3] cell) 40.0 0.0))}]
    [:stat         {:id :pretend/haste :stats #{:move-speed} :factor (fn [_ pawn] (if (entity/ours? pawn) 1.0 2.0))}]
    [:worldgen     {:id :pretend/camp :pass #(assoc-in % [:world :pretend/camp] true)}]])
 
@@ -150,6 +154,13 @@
         steps (frequencies (get-in w [:pretend/raids :steps]))]
     (is (= 5 (steps "Grub")) "from [1 6] to [6 6], each of them once")
     (is (= (:steps (named w "Grub")) (steps "Grub")))))
+
+(deftest what-it-puts-on-the-ground-is-slow-to-walk-in
+  (let [w    (colony)
+        cost #(movement/step-cost w (named w "Ana") %1 %2)]
+    (is (= (- 40.0 (pathgrid/walk-cost w [3 4] [3 5]))
+           (- (cost [3 4] [3 3]) (cost [3 4] [3 5])))
+        "in place of what the grass costs, not on top of it")))
 
 (deftest its-people-have-a-mind-of-their-own-and-are-not-ours
   (let [w    (ticks (events/enqueue (colony) (events/event :incident {:incident :pretend/raid})) 2)
@@ -236,6 +247,7 @@
         w     (entity/add-entity night (raider "Grub" [2 2]))]
     (is (light/dark? night [3 3]))
     (is (not (light/dark? w [3 3])) "their torch counts as light, with no word of it in sim.light")
+    (is (= [1.0 9.0] (map #(:fog (weather/odds %)) [night w])) "and fog is likelier where they are")
     (is (= (* 2.0 (stats/stat (named w "Grub") :move-speed)) (stats/stat-now w (named w "Grub") :move-speed)))
     (let [w (ticks (assoc w :clock 0) 11)
           grub (:pos (named w "Grub"))]

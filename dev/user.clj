@@ -9,6 +9,7 @@
    [clojure.inspector :as inspector]
    [clojure.pprint    :refer [pprint]]
    [clojure.repl      :refer [doc source dir]]
+   [sim.weather   :as weather]
    [sim.world     :as world]
    [sim.app       :as app]
    [sim.calendar  :as calendar]
@@ -326,6 +327,19 @@
   ;; the swapped-in world, matching world/spawn-pawn!.
   (let [w' (swap! world/world entity/add-entity (entity/make-item def-id pos))]
     (get-in w' [:entities (dec (long (:next-entity-id w')))])))
+
+(defn weather!
+  "Let the weather turn to `kind`, a key of weather.edn (:rain, :fog, :heavy-snow, :rainy-storm ...). It stays for as
+   long as it would by itself, or for `ticks`. Without a kind: what the weather is, and what may come next."
+  ([] {:now (:weather @world/world) :next (weather/odds @world/world)})
+  ([kind] (weather! kind nil))
+  ([kind ticks] (:weather (swap! world/world weather/put-on kind {:lasts ticks}))))
+
+(defn incident!
+  "Let incident `id` of incidents.edn happen now: :heat-wave, :cold-snap, :flashstorm ..."
+  [id]
+  (swap! world/world events/enqueue (events/event :incident {:incident id}))
+  id)
 
 (defn spawn-flora!
   "Plant flora of thing-def `def-id` (:tree, :berry-bush, ...) at [x y], mature by

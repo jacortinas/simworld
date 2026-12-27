@@ -18,9 +18,13 @@
    [sim.dirt]                            ; what boots bring into the house
    [sim.traffic]                         ; where people walk, for whoever asks
    [sim.stock]                           ; what we have, and what we had a day ago
+   [sim.weather]                         ; how warm it is outside, what falls, the wind
    [sim.heat]                            ; how warm it is, cell by cell
    [sim.exposure]                        ; what cold and heat do to people
    [sim.refuge]                          ; where they go to get out of it
+   [sim.outdoors]                        ; what the weather does to who is out in it
+   [sim.snow]                            ; snow that lies until it melts
+   [sim.lightning]                       ; storms strike, and who hears of it sees to the rest
    [sim.larder]                          ; food keeps longer in the cold
    [sim.fuel]                            ; fires that burn wood, and keeping them fed
    [sim.wet]                             ; how wet it is, cell by cell
