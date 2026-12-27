@@ -4,8 +4,9 @@
 
    IN A FRAME. `ensure!`, before the world batch begins, adds up all the light there is on the
    screen in a buffer of its own, by one square for each light and a shader that asks for
-   every pixel how much of the fire it can see. Then `over-ground!` dims and lights all that
-   lies flat, and from `on-bodies!` to `plain!` whatever the batch draws is dimmed and lit as
+   every pixel how much of the fire it can see. From `below!` on, all that lies flat is painted
+   in a picture beside the screen, and `over-ground!` puts that on the screen, dimmed and lit:
+   one look at each pixel, where mixing with the screen itself would take two. From `on-bodies!` to `plain!` whatever the batch draws is dimmed and lit as
    it is drawn. What comes after `plain!` is for the player and looks the same by night.
 
    There are TWO buffers, as a body does not lie in its own shadow: the ground gets the light
@@ -171,7 +172,7 @@
   "u_cover has one pixel for each cell: red is how much of a wall stands there, green whether
    there is ground to darken. The blur is that of contact/below."
   (str dim-and-light
-       "uniform float u_add; uniform sampler2D u_cover;
+       "uniform sampler2D u_paint; uniform sampler2D u_cover;
         uniform vec2 u_cells; uniform vec2 u_cellScale; uniform vec2 u_cellFrom; uniform vec2 u_wall;
         bool outside(vec2 at) { return at.x < 0.0 || at.y < 0.0 || at.x >= u_cells.x || at.y >= u_cells.y; }
         float solid(vec2 cell) { return outside(cell) ? 1.0 : texture2D(u_cover, (cell + 0.5) / u_cells).r; }
@@ -189,12 +190,13 @@
         }
         void main() {
           vec2 at = gl_FragCoord.xy * u_cellScale + u_cellFrom;
-          if (outside(at)) { gl_FragColor = vec4(u_add > 0.5 ? u_rock : vec3(0.0), 1.0); return; }
+          if (outside(at)) { gl_FragColor = vec4(u_rock, 1.0); return; }
           vec3 keep; vec3 add; dimAndLight(keep, add);
           // what is hidden in the dark stays hidden, and light reaches into a corner
           float dark = besideWalls(at) * (1.0 - g_gloom * (1.0 - g_light)) * (1.0 - 0.3 * g_light);
           vec3 left = 1.0 - dark * vec3(1.0, 0.98, 0.90);
-          gl_FragColor = vec4((u_add > 0.5 ? add : keep) * left, 1.0);
+          vec3 paint = texture2D(u_paint, gl_FragCoord.xy / u_size).rgb;
+          gl_FragColor = vec4((paint * keep + add) * left, 1.0);
         }"))
 
 (def ^:private body-vertex
@@ -220,6 +222,7 @@
 (defonce ^:private dim (atom nil))       ; {:made-from :samples :veil}, each a `picture-of`
 (defonce ^:private stops (atom nil))     ; {:made-from :cells :cover}, the walls for the light and the ground
 (defonce ^:private rows (atom nil))      ; {:by-id {id {:for :walls :standing :row}} :sent [row ...]}
+(defonce ^:private flat (atom nil))      ; a picture as large as the screen, see `below!`
 (defonce ^:private frame (atom nil))     ; the uniforms of this frame
 
 (defn- shader ^ShaderProgram [vertex fragment]
@@ -477,10 +480,23 @@
     ;; the batch binds its own pictures wherever the last one went
     (.glActiveTexture Gdx/gl GL20/GL_TEXTURE0)))
 
+(defn below!
+  "What is drawn from here to `over-ground!` lies flat. Before the world batch begins."
+  []
+  (let [w (max 1 (.getBackBufferWidth Gdx/graphics)) h (max 1 (.getBackBufferHeight Gdx/graphics))
+        ^FrameBuffer old @flat]
+    (when-not (and old (= w (.getWidth old)) (= h (.getHeight old)))
+      (some-> old .dispose)
+      (reset! flat (FrameBuffer. Pixmap$Format/RGB888 (int w) (int h) false)))
+    (.begin ^FrameBuffer @flat)
+    (.glClear Gdx/gl GL20/GL_COLOR_BUFFER_BIT)))
+
 (defn over-ground!
-  "Dim and light all that `batch` has drawn up to now: the ground, and what lies on it."
+  "Put all that `batch` has drawn since `below!` on the screen, dimmed and lit: the ground, and what
+   lies on it."
   [^SpriteBatch batch]
   (.end batch)
+  (.end ^FrameBuffer @flat (int 0) (int 0) (.getBackBufferWidth Gdx/graphics) (.getBackBufferHeight Gdx/graphics))
   (let [{:keys [^ShaderProgram ground ^Mesh screen]} @tools
         {[w h] :cells [sx sy] :cell-scale [fx fy] :cell-from} @frame]
     (set-up! ground (:ground @buffers))
@@ -490,13 +506,9 @@
     (.setUniformf ground "u_wall" (float contact/wall-reach) (float contact/wall-strength))
     (.setUniformi ground "u_cover" (int 3))
     (.bind ^Texture (:texture (:cover @stops)) (int 3))
-    (.glActiveTexture Gdx/gl GL20/GL_TEXTURE0)
-    (.glEnable Gdx/gl GL20/GL_BLEND)
-    (.setUniformf ground "u_add" (float 0.0))
-    (.glBlendFunc Gdx/gl GL20/GL_DST_COLOR GL20/GL_ZERO)
-    (.render screen ground GL20/GL_TRIANGLES (int 0) (int 6))
-    (.setUniformf ground "u_add" (float 1.0))
-    (.glBlendFunc Gdx/gl GL20/GL_ONE GL20/GL_ONE)
+    (.setUniformi ground "u_paint" (int 0))
+    (.bind (.getColorBufferTexture ^FrameBuffer @flat) (int 0))
+    (.glDisable Gdx/gl GL20/GL_BLEND)
     (.render screen ground GL20/GL_TRIANGLES (int 0) (int 6)))
   (.begin batch))
 
@@ -544,4 +556,5 @@
   (some-> ^Texture (:rows-texture @tools) .dispose)
   (doseq [picture [(:samples @dim) (:veil @dim) (:cover @stops)]] (some-> ^Texture (:texture picture) .dispose))
   (doseq [k [:ground :bodies]] (some-> ^FrameBuffer (k @buffers) .dispose))
-  (doseq [a [tools buffers dim stops rows frame]] (reset! a nil)))
+  (some-> ^FrameBuffer @flat .dispose)
+  (doseq [a [tools buffers dim stops rows flat frame]] (reset! a nil)))

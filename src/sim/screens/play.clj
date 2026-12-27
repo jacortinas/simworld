@@ -133,6 +133,7 @@
     ;; The light on the screen is added up in a buffer of its own, so before the batch too.
     (lighting-layer/ensure! world standing world-cam tile-size bounds now-ms)
     (.setProjectionMatrix batch (.combined world-cam))
+    (lighting-layer/below!)
     (.begin batch)
     (.setColor batch Color/WHITE)
     (terrain-cache/draw world batch tile-size)
