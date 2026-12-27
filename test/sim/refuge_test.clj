@@ -4,6 +4,7 @@
   (:require
    [clojure.test    :refer [deftest is testing]]
    [sim.alerts      :as alerts]
+   [sim.defs        :as defs]
    [sim.entity      :as entity]
    [sim.health      :as health]
    [sim.heat        :as heat]
@@ -42,6 +43,9 @@
 (defn- at [degrees f] (with-redefs [weather/degrees (fn ^double [_] (double degrees))] (f)))
 (defn- run [w n] (nth (iterate simulation/tick w) n))
 (defn- heated "`w` once its house is warm, at -12 outside." [w] (nth (iterate #(assoc % :heat (heat/step %)) w) 600))
+
+(deftest the-letter-of-a-cold-snap-stops-the-game
+  (is (:pauses? (defs/letter :cold-snap)) "it kills, and there is time to do something about it"))
 
 (deftest whoever-is-badly-cold-goes-in-until-they-are-over-it
   (at -12
