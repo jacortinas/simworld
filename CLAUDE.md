@@ -330,8 +330,41 @@ where we differ and why.
   idle time by a fire. Warm places are looked for once per heat step for all (`refuge/havens`).
   A cold snap (often the first event, day 4.4) KILLS a colony without a warm room within 2 to 3 days, so its
   letter stops the game. One campfire in a closed 7x5 room holds 23 degrees at -19 and all live.
-  Seen with `F7`, in the note of a cell, on the bottom bar, in the Health tab, and by alerts. NOT built:
-  clothes, frostbite, coolers, anything hot enough for a heatstroke, fire that spreads, smoke.
+  Seen with `F7`, in the note of a cell, on the bottom bar, in the Health tab, and by alerts.
+  HOT AIR RISES (`:rising`, OURS): under the open sky half of what is more than 20 degrees over the
+  outside goes with every step, so a grass fire warms nobody's winter; a roofed room is an oven.
+  NOT built: clothes, frostbite, coolers, smoke that chokes.
+- **Elements (`sim.elements`): how things act on each other.** Warmth (`sim.heat`), wet (`sim.wet`),
+  flame (`sim.fire`), and whatever comes to be one. THREE RULES: elements change things, elements change
+  each other, and a thing never changes a thing, it gives off an element. So a spell, a bomb or a
+  leaking pipe is one entry, and no `if` names it. LASTING: the points `:heat` and `:wet`, or that key in
+  a building's def. AT ONCE: `(elements/pour world cells {:warmth -500 :wet 300 :flame 0.6})`, the op
+  `td/pour-op` in a job; a blow at a fire is `{:flame -0.32}`. How a thing takes them is `:reacts` in its
+  def, its material's or the terrain's: `:catches` (1 is wood; none does not burn), `:lights-at`. A new
+  element is an entry at `:element`, what it does in that moment one at `:reaction`.
+  `sim.elements-test` plugs in a fireball, a frost bomb, a pipe and rain: keep it so.
+- **Damage (`sim.damage`, `sim.repair`).** `:holds-out` in a thing def is what it takes (RimWorld's hit
+  points), `:damage` on the entity what is gone, absent while whole. ONE writer, `damage/harm`
+  (`td/harm-op`); what has had enough is removed and announced, `:destroyed`. Builders mend, unasked, for
+  no material. Combat is meant to use it.
+- **Fire (`sim.fire`, content in `fire.edn`).** `fire/grown` is the whole rule: the next size from this
+  size, how well it burns, the degrees of its cell and how wet that is. `(:fires world)` is `{cell size}`,
+  0.1 to 1.75, looked at every 75 ticks by turns. A fire gives warmth back at `:heat`, harms what is on
+  its cell, and from size 1 throws sparks, downwind more often, two cells far and never three. So a
+  burning room heats up until the rest of it lights by itself, an open door cools it, and in a hard
+  frost a spark dies; nothing of that is written down anywhere. Walls burn, and the roof falls by the
+  rules of `sim.roof-collapse`. Burnt ground, `(:burnt world)`, is black and cannot burn for 6 days.
+  LIT BY: the event `:struck`, a torch dropped by who falls down (1 in 4), heat. Campfires are safe.
+  RimWorld's numbers at 14 degrees in still air; OURS: cold and wet, heat by the cell, wind, burning walls.
+  PEOPLE (`sim.burning`): `(:burning pawn)` is a fire on them, by the same rule. They drop everything and
+  roll; air over 176 degrees burns too. Nobody goes into either of their own accord: the point `:shun`
+  says where, `pathgrid/shuns?`. Whoever CHOOSES a target for somebody asks `regions/goes-to?`, never
+  only `reachable?`, or they choose what burns again and again and stand about.
+  FIGHTING (`sim.firefighting`): the first work type. Within 10 cells of a building or zone of ours
+  people drop their work or wake up for it, one to a fire, never into burning air. OURS: no home area.
+  THE PLAYER (`sim.blaze`): a letter that stops the game and says what lit it, an alert, and a letter of
+  what it took. Speed on 250x250: 400 fires 0.2 ms a tick, none 0.003.
+  Try it: `(swap! sim.world/world sim.elements/pour [[x y]] {:flame 1.0})`.
 - **Health: body parts, wounds, capacities, bleeding, downed, dead, tend.** Plain pawn
   fields: `:health [{:def :cut :part :left-leg :severity 7.0 :age 250 :tended? false}
   ...]` + `:blood` 0..1 + `:malnutrition` 0..1 (each absent = pristine, the fast path every
@@ -359,7 +392,7 @@ where we differ and why.
   starving heal nothing. DEATH drops a `:corpse` ITEM and ENQUEUES `:pawn-died`; grief is
   an event CONSUMER in sim.simulation (keeps health below mood in the require graph).
   The body keeps its cell, and a stack that lay there moves beside it.
-  TREATMENT is three work types, the first columns: Patient (a wound to dress and a doctor
+  TREATMENT is three work types, the first columns after Fire: Patient (a wound to dress and a doctor
   free: lie down and wait; on the bare ground only for as long as one can still come,
   `think/give-up-waiting-system`), Doctor (`give-tend` only takes somebody LYING DOWN; one wound
   per 300 Medicine-scaled ticks, worst first), Bed rest (stay in a real bed until healed,
@@ -544,7 +577,8 @@ where we differ and why.
   steps, the rules and the table of POINTS: `:state`, `:tick/normal|rare|long`, `:step`, `:event`,
   `:incident`, `:place`, `:think/state|reflex|idle|view`, `:unfit-bed`, `:work/type|giver|skilled`, `:command`,
   `:mood`, `:alert`, `:doing`, `:under-way`, `:detail-tab`, `:tile-note`, `:pane`, `:main-tab`, `:architect`, `:tool`,
-  `:image`, `:minimap`, `:layer`, `:light`, `:heat`, `:stat`, `:worldgen`. The core's own parts come in by the same door. Order is a NUMBER (the core's
+  `:image`, `:minimap`, `:layer`, `:light`, `:heat`, `:wet`, `:element`, `:reaction`, `:shun`,
+  `:stat`, `:worldgen`. The core's own parts come in by the same door. Order is a NUMBER (the core's
   are 10, 20, 30...), never the order of loading; an id belongs to the file that added it.
   Where there is exactly one answer per kind of thing it is a multimethod instead:
   `job/advance-delta`, `reservation/reserved-targets`, `trigger/act`. If a system needs
@@ -607,7 +641,7 @@ where we differ and why.
 - **AI is four plugged-in lists, not a cond.** `sim.think` walks, first valid leaf wins:
   STATES (downed, mental break: the first that holds decides ALONE, even when it has
   nothing for them), REFLEXES (bleeding to death, on call for somebody who is, hungry,
-  tired), for a colonist the work types by priority then column (patient, doctor, bed rest, basic, build,
+  tired), for a colonist the work types by priority then column (fire, patient, doctor, bed rest, basic, build,
   grow, mine, plants, haul, research; within build: roofs, clear, construct, deliver,
   deconstruct), and a pastime (a stroll near home). `deliberate` is pure
   `(world,pawn) -> job-or-nil`; `sim.ai/redeliberate` routes the job through
@@ -1004,6 +1038,17 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/exposure.clj`: `discomfort`, `harmful?`, `suffer`, `exposure-system`, the moods.
   `src/sim/refuge.clj`: `havens`, `best-haven`, the `:shelter` job, its reflexes and alerts.
   `src/sim/larder.clj`: `pace`, `keep-system`.
+- `src/sim/elements.clj`: `pour`, `reacts`, `round` (the cells of a burst), `given-by-buildings`.
+  `src/sim/wet.clj`: `share` (0 dry to 1 soaked), `wet-system`.
+- `src/sim/damage.clj`: `harm`, `share`, `holds-out`. `src/sim/repair.clj`: the `:repair` job.
+- `src/sim/fire.clj`: PURE `grown`, `spark-catches`, `heat-lights`; `size`, `burns?`, `fuel` (what burns on a
+  cell), `danger` (for the storyteller and the weather), `fire-system`, the gathered lights: the fires
+  of 4x4 cells shine as one, as only 128 lights are drawn.
+- `src/sim/burning.clj`: catching fire, `:roll-about`, `:get-out`. `src/sim/firefighting.clj`: `to-fight`,
+  the `:fight-fire` job, `alarm-system`. `src/sim/blaze.clj`: the letters and the alert.
+- `src/sim/render/film.clj`: something thin over many cells, from one byte a cell and a few lines of
+  GLSL: trails, burnt ground, glowing air. `render/flames.clj`: PURE: flames and sparks at a moment, no
+  particle is kept. `render/layers/fire.clj` draws them.
 - `src/sim/ui/zone_pane.clj`: the pane of the selected zone (crop, sowing, cutting, delete).
 - `src/sim/render/layers/zones.clj`: zone floor overlay + live drag preview (pure rect
   geometry + untested GL fill); composed just above terrain.
@@ -1064,8 +1109,8 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/finds.clj`: what containers hold (`roll-goods`, `roll-sleepers`) and the
   listener of `:opened`. `src/sim/cargo.clj`: `roll`, goods for so much silver.
 - `src/sim/trails.clj`: `worn` (0 to 1 for a cell), `wear-down` (who begins a step wears the
-  cell; what has healed is forgotten once a day). `render/layers/trails.clj` draws it: one quad
-  after the water, from one byte a cell (`wear`), looked at anew every 250 ticks.
+  cell; what has healed is forgotten once a day). `render/layers/trails.clj` draws it: a film
+  after the water (`wear`), looked at anew every 250 ticks.
 - `src/sim/dirt.clj`: `ways` and `units` (what lies on a cell), `cleanliness`, `describe`,
   `doorsteps`, `tread-in`. `src/sim/render/dirt.clj`: PURE: `marks` (all on one cell, from its
   ways), `floor` (all cells, looking only at what changed). `render/layers/dirt.clj` draws them,
@@ -1280,7 +1325,7 @@ old compiled loop body until `start!` respawns it.
   panes ask; `trouble`, the worst one somebody has.
 - `src/sim/render/fonts.clj`: the letters, made anew for each size and density of screen.
 - `src/sim/render/particles.clj` + `layers/particles.clj`: pure ambient-particle
-  core (flower-anchored butterflies, closed-form campfire smoke) + the
+  core (flower-anchored butterflies, closed-form smoke: `:smoke n` in a light, 1 is a campfire) + the
   GL layer (16px early-out, 48x48 anchor window memo).
 - `dev/user.clj`: REPL helpers (`go!`/`halt!`/`restart!`, `status`,
   spawn-*, assign-*, log, `debug!`, `recache!`, `spawn-flora!`,
