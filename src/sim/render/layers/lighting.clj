@@ -31,7 +31,6 @@
    OUTSIDE OF THE MAP there is nothing: one color, that of rock nobody has seen, by day and
    night. For the ground beside it that is a wall like any other."
   (:require
-   [sim.gloom             :as gloom]
    [sim.render.contact    :as contact]
    [sim.render.daynight   :as daynight]
    [sim.render.light-tiles :as light-tiles]
@@ -529,9 +528,9 @@
 
 (defn ensure!
   "Everything that has to be ready before the world batch begins: what is dim, and the light on
-   what `cam` shows. `standing` are the frame's bodies, `bounds` the cells in view, `busy?` is
+   what `cam` shows. `people` are those of the frame (sim.render.crowd), `bounds` the cells in view, `busy?` is
    whether some of the ground was painted in this frame."
-  [world standing ^OrthographicCamera cam tile-size bounds now-ms busy?]
+  [world people ^OrthographicCamera cam tile-size bounds now-ms busy?]
   (when-not @tools (reset! tools (make-tools)))
   (let [t      @tools
         {:keys [ground]} (ensure-buffers!)
@@ -539,8 +538,8 @@
         ts     (double tile-size)
         cells  (if (behind? busy?) (:cells @stops) (do (ensure-dim! world) (ensure-stops! world)))
         lights (lighting/lights world bounds now-ms most-lights)
-        eyes   (take most-eyes (lighting/eyes world standing))]
-    (send-rows! t world cells (lighting/bodies world standing) lights)
+        eyes   (take most-eyes (lighting/eyes world people))]
+    (send-rows! t world cells (lighting/bodies people) lights)
     ;; from a pixel of the window to a point of the dim texture
     (let [pw    (double (.getBackBufferWidth Gdx/graphics))
           ph    (double (.getBackBufferHeight Gdx/graphics))
@@ -642,11 +641,6 @@
   (when-let [^Texture veil (:texture (:veil @dim))]
     (.setColor batch Color/WHITE)
     (.draw batch veil (float x) (float y) (float w) (float h))))
-
-(defn in-sight
-  "Those of `things` that somebody could see where they are."
-  [world things]
-  (filterv (complement (gloom/hides? world)) things))
 
 (defn dispose! []
   (doseq [k [:light :ground :body]] (some-> ^ShaderProgram (k @tools) .dispose))

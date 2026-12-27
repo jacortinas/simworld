@@ -1,5 +1,5 @@
 (ns sim.render.layers.standing
-  "The ONE depth-sorted body pass: walks the vector sim.render.zsort produced for
+  "The ONE depth-sorted body pass: walks what sim.render.bodies has for
    this frame (already culled and sorted far-to-near) and blits each entity
    through the body draw for its kind.
 
@@ -12,25 +12,26 @@
    Cost note: objects share one atlas page and colonists share others, so
    SpriteBatch only flushes where the sorted order crosses between the two."
   (:require
-   [sim.render.crowd            :as crowd]
+   [sim.render.bodies]
    [sim.render.layers.buildings :as buildings]
    [sim.render.layers.flora     :as flora]
    [sim.render.layers.items     :as items]
    [sim.render.layers.pawns     :as pawns])
   (:import
-   (com.badlogic.gdx.graphics.g2d SpriteBatch)))
+   (com.badlogic.gdx.graphics.g2d SpriteBatch)
+   (sim.render.bodies Body)))
 
 (set! *warn-on-reflection* true)
 
 (defn draw
-  "Blit `standing` (from sim.render.zsort/standing-entities) in order."
-  [world ^SpriteBatch batch standing tile-size height now-ms]
+  "Blit `standing`, an array of sim.render.bodies/Body, in order."
+  [world ^SpriteBatch batch ^objects standing tile-size height now-ms]
   (let [ts (long tile-size)
-        h  (long height)
-        crowd (crowd/of world)]
-    (doseq [e standing]
-      (case (:kind e)
-        :pawn     (pawns/draw-one world batch crowd e ts h)
-        :tree     (flora/draw-one batch e ts h)
-        :building (buildings/draw-one world batch e ts h now-ms)
-        (items/draw-one batch e ts h)))))
+        h  (long height)]
+    (dotimes [i (alength standing)]
+      (let [^Body b (aget standing i) e (.-e b)]
+        (case (:kind e)
+          :pawn     (pawns/draw-one world batch (.-person b) ts h)
+          :tree     (flora/draw-one batch e ts h)
+          :building (buildings/draw-one world batch e ts h now-ms)
+          (items/draw-one batch e ts h))))))

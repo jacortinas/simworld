@@ -4,7 +4,9 @@
    (RimWorld's designation tint). Drawn just above the bodies, so the mark sits on them.
    The pure cell readers are headless-tested; the GL fill is not."
   (:require
+   [sim.derived :as derived]
    [sim.entity :as entity]
+   [sim.render.ahead :as ahead]
    [sim.render.blocks :as blocks]
    [sim.render.layers.tint :as tint])
   (:import
@@ -34,10 +36,20 @@
   [world]
   (building-cells world #(and (:open? %) (entity/sealed? %) (not (:deconstruct? %)))))
 
+(defonce ^:private kept (atom nil))
+
+(defn- marks
+  "[[color cells] ...] of everything that is marked."
+  [world]
+  (derived/of-world kept world
+                    (fn [_ world] [[mark-color (vec (marked-cells world))] [mark-color (vec (to-open-cells world))]
+                                   [condemned-color (vec (condemned-cells world))]])))
+
+(ahead/look-at! :marks marks)
+
 (defn draw
   "Tint each marked cell. No-op when nothing is marked."
   [world ^SpriteBatch batch ts bounds ^Texture pixel]
-  (doseq [[color cells] [[mark-color (marked-cells world)] [mark-color (to-open-cells world)]
-                         [condemned-color (condemned-cells world)]]
+  (doseq [[color cells] (marks world)
           :when (seq cells)]
     (tint/cells! batch pixel color cells bounds ts (:height (:grid world)))))

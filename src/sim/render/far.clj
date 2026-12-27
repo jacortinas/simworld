@@ -22,6 +22,7 @@
    [sim.render.layers.lighting :as lighting]
    [sim.render.layers.standing :as standing]
    [sim.render.scenery         :as scenery]
+   [sim.render.bodies          :as bodies]
    [sim.render.blocks          :as blocks]
    [sim.render.sprites         :as sprites])
   (:import
@@ -69,7 +70,7 @@
     (.glScissor Gdx/gl (int left) (int low) (int side) (int side))
     (clear!)
     (doseq [e goods] (items/draw-one batch e tile-size height))
-    (standing/draw world batch standing tile-size height 0)
+    (standing/draw world batch (bodies/in-order standing) tile-size height 0)
     (.flush batch)))
 
 (defn- paint-page!

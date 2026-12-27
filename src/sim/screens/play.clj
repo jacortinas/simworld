@@ -37,11 +37,18 @@
    [sim.ui.scene                        :as scene]
    [sim.ui.side-list                    :as side-list]
    [sim.ui.systems]
+   [sim.gloom                           :as gloom]
+   [sim.render.ahead                    :as ahead]
+   [sim.render.bodies                   :as bodies]
+   [sim.render.contact                  :as contact]
+   [sim.render.crowd                    :as crowd]
    [sim.render.cull                     :as cull]
    [sim.render.detail                   :as detail]
    [sim.render.far                      :as far]
    [sim.render.people                   :as people]
-   [sim.render.scenery                  :as scenery]
+   [sim.render.ground                   :as ground]
+   [sim.render.rock                     :as rock]
+   [sim.render.roof-shade               :as roof-shade]
    [sim.render.sharp                    :as sharp]
    [sim.render.terrain-cache            :as terrain-cache]
    [sim.render.layers.zones             :as zones-layer]
@@ -55,7 +62,7 @@
    [sim.render.layers.blueprints        :as blueprints-layer]
    [sim.render.layers.lighting          :as lighting-layer]
    [sim.render.layers.water             :as water-layer]
-   [sim.render.zsort                    :as zsort]
+   [sim.render.water                    :as water]
    [sim.render.layers.selection         :as selection-layer]
    [sim.render.frames                   :as frames]
    [sim.render.layers.debug             :as debug-layer]
@@ -71,6 +78,16 @@
    (com.badlogic.gdx.graphics.g2d SpriteBatch)))
 
 (set! *warn-on-reflection* true)
+
+;; What nearly every layer asks of a world, and what is slow to make when somebody digs or builds.
+(ahead/look-at! :people crowd/of)
+(ahead/look-at! :land (fn [{:keys [grid] :as world}]
+                        (rock/outline grid (ground/ground-seed world))
+                        (water/waves grid)
+                        (contact/cover world)
+                        (gloom/levels world)
+                        (roof-shade/levels world)
+                        (bodies/standing world)))
 
 ;; Tile size lives in sim.render.gdx (the GL ns owns pixels-per-tile); we
 ;; pull it in here via the ctx map rather than re-requiring gdx (would be a
@@ -115,9 +132,7 @@
         far?     (far/ensure! world tile-size bounds)
         ;; The frame's depth-sorted bodies, computed ONCE and consumed by the lighting, the
         ;; shadow sub-pass and the body pass. Nobody sees what is in the dark.
-        standing (lighting-layer/in-sight world (if far?
-                                                  (zsort/standing-entities world bounds (complement scenery/still?))
-                                                  (zsort/standing-entities world bounds)))
+        standing (bodies/in-frame world bounds far?)
         frame    {:batch batch :pixel pixel :world world :now-ms now-ms
                   :tile-size tile-size :bounds bounds}
         ;; What of the ground was painted anew: rects, :all or nil.
@@ -134,7 +149,7 @@
     (set! (.zoom world-cam) (float (:zoom cam)))
     (.update world-cam)
     ;; The light on the screen is added up in a buffer of its own, so before the batch too.
-    (lighting-layer/ensure! world standing world-cam tile-size bounds now-ms (and painted (not= :all painted)))
+    (lighting-layer/ensure! world (bodies/people standing) world-cam tile-size bounds now-ms (and painted (not= :all painted)))
     (.setProjectionMatrix batch (.combined world-cam))
     (lighting-layer/below!)
     (.begin batch)

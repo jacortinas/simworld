@@ -33,12 +33,12 @@
              (#(sprites/draw-graphic! batch % corner tile-size {:seed (buildings/variant bed)})))))
 
 (defn draw-one
-  "Blit `pawn`, one of `crowd`, at its interpolated anchor, facing along its in-flight move; or lying down,
+  "Blit `p`, a Person of sim.render.crowd, where they are drawn, facing along their in-flight move; or lying down,
    asleep or downed, in bed or on the ground. Nothing for somebody being carried: they are
    drawn with their carrier, in front of them."
-  [world ^SpriteBatch batch crowd pawn tile-size height]
-  (when-not (:carried-by pawn)
-    (let [^Person p (crowd/person crowd pawn)]
+  [world ^SpriteBatch batch ^Person p tile-size height]
+  (let [pawn (.-e p)]
+    (when-not (:carried-by pawn)
       (case (.-pose p)
         :tucked-in (draw-in-bed! batch pawn (entity/entity world (rest/bed-of pawn)) tile-size height)
         :lying     (people/draw-lying! batch pawn :asleep Color/WHITE tile-size height)

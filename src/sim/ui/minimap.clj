@@ -11,6 +11,7 @@
    [sim.gloom                  :as gloom]
    [sim.health                 :as health]
    [sim.plug                   :as plug]
+   [sim.render.ahead           :as ahead]
    [sim.render.layers.lighting :as lighting-layer]
    [sim.render.terrain-cache   :as terrain-cache]
    [sim.ui-state               :as ui]
@@ -89,6 +90,8 @@
   [world]
   (derived/of-world kept world
                     (fn [_ world] (mapv (fn [{:keys [tiles] :as entry}] [entry (vec (tiles world))]) (plug/entries :minimap)))))
+
+(ahead/look-at! :minimap dots)
 
 ;; --- GL edge ----------------------------------------------------------------
 

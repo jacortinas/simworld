@@ -14,6 +14,7 @@
      :buildings  built or not
    People are on no shelf: they are few, and never still."
   (:require
+   [sim.derived :as derived]
    [sim.differs :as differs]))
 
 (set! *warn-on-reflection* true)
@@ -76,10 +77,7 @@
 (defn of
   "The blocks of `world`."
   [world]
-  (let [was @latest
-        now (brought-up was world)]
-    (when-not (identical? was now) (reset! latest now))
-    now))
+  (derived/of-world latest world brought-up))
 
 (defn numbers
   "The numbers of the blocks that the cells [x0 y0 x1 y1] touch, in rows from the top."

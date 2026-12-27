@@ -4,8 +4,8 @@
    (sim.render.layers.lighting).
 
    Drawn as one sub-pass immediately BEFORE the bodies: a shadow drawn after them would land on
-   top of one already blitted. It walks the SAME vector the body pass walks (sim.render.zsort
-   produced it once for this frame), and all the math is pure and elsewhere, so this layer is a
+   top of one already blitted. It walks the SAME bodies the body pass walks (sim.render.bodies has
+   them once for this frame), and all the math is pure and elsewhere, so this layer is a
    dumb blitter. The two pictures are two textures, hence one round for each.
 
    Degrades to a no-op before sprites/load! has run, like every other layer."
@@ -15,10 +15,11 @@
    [sim.render.crowd   :as crowd]
    [sim.render.layers.buildings :as buildings]
    [sim.render.sprites :as sprites]
-   [sim.render.zsort   :as zsort])
+   [sim.render.bodies])
   (:import
    (com.badlogic.gdx.graphics Color Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)
+   (sim.render.bodies Body)
    (sim.render.crowd Person)))
 
 (set! *warn-on-reflection* true)
@@ -48,24 +49,24 @@
     (.setColor batch Color/WHITE)))
 
 (defn- box-of
-  "Where `e` touches the ground, if it is a person or furniture. Nobody does in a bed, or when
+  "Where `b` touches the ground, if it is a person or furniture. Nobody does in a bed, or when
    carried."
-  [world crowd e tile-size height]
-  (cond
-    (contact/box? e)    (contact/furniture-box e (sprites/drawn (:graphic e) {:seed (buildings/variant e) :opened? (:opened? e)}) tile-size height)
-    (= :pawn (:kind e)) (let [^Person p (crowd/person crowd e) pose (.-pose p)]
-                          (when-not (or (= :tucked-in pose) (:carried-by e))
-                            (contact/person-box (crowd/body-rect world p tile-size height) (= :lying pose) tile-size)))))
+  [world ^Body b tile-size height]
+  (let [e (.-e b) ^Person p (.-person b)]
+    (cond
+      (.-box_QMARK_ b)
+      (contact/furniture-box e (sprites/drawn (:graphic e) {:seed (buildings/variant e) :opened? (:opened? e)}) tile-size height)
+      (and p (not= :tucked-in (.-pose p)) (not (:carried-by e)))
+      (contact/person-box (crowd/body-rect world p tile-size height) (= :lying (.-pose p)) tile-size))))
 
 (defn draw
-  "The shadows of `standing`, the frame's sorted vector, as strong as `strength` (0 to 1). What
+  "The shadows of `standing`, the bodies of the frame (sim.render.bodies), as strong as `strength` (0 to 1). What
    lies on the ground has its own already (sim.render.layers.goods)."
-  [world ^SpriteBatch batch standing strength tile-size]
+  [world ^SpriteBatch batch ^objects standing strength tile-size]
   (when-let [^TextureRegion blob (when (pos? (double strength)) (sprites/blob-region))]
-    (let [height (:height (:grid world))]
+    (let [height (:height (:grid world)) ts (double tile-size)]
       (.setColor batch (float 0.0) (float 0.0) (float 0.0) (float (* (double blob-strength) (double strength))))
-      (doseq [e standing
-              :when (and (#{:tree :building} (:kind e)) (not (contact/wall? e)) (not (contact/box? e)))]
-        (let [[x y w h] (zsort/shadow-rect e tile-size height)]
-          (.draw batch blob (float x) (float y) (float w) (float h))))
-      (draw-boxes! batch (let [crowd (crowd/of world)] (keep #(box-of world crowd % tile-size height) standing)) strength tile-size))))
+      (dotimes [i (alength standing)]
+        (when-let [^doubles s (.-shadow ^Body (aget standing i))]
+          (.draw batch blob (float (* ts (aget s 0))) (float (* ts (aget s 1))) (float (* ts (aget s 2))) (float (* ts (aget s 3))))))
+      (draw-boxes! batch (keep #(box-of world % tile-size height) standing) strength tile-size))))

@@ -11,6 +11,7 @@
    [sim.derived        :as derived]
    [sim.entity         :as entity]
    [sim.plug           :as plug]
+   [sim.render.ahead   :as ahead]
    [sim.render.body    :as body]
    [sim.render.cull    :as cull]
    [sim.render.sprites :as sprites]
@@ -145,6 +146,8 @@
   [world]
   (derived/of-world kept world
                     (fn [_ world] (into [] (keep (fn [pawn] (when-let [said (said-now world pawn)] [pawn said]))) (entity/pawns world)))))
+
+(ahead/look-at! :speech speakers)
 
 (defn- draw-signs
   "Bubbles over whoever is talking, and every brawl. Over the night, which would hide them."

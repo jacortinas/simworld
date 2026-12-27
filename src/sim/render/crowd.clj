@@ -3,8 +3,7 @@
    PURE. A dozen layers ask that about everybody, so it is worked out once for each world and not
    by each layer and frame.
 
-   `of` gives the people of a world, `person` one of them. Whoever draws all of them walks over
-   `all`; whoever has the frame's bodies asks for each."
+   Those in the picture are among the bodies of the frame (sim.render.bodies)."
   (:require
    [sim.derived        :as derived]
    [sim.entity         :as entity]
@@ -25,7 +24,7 @@
    pose             ; see sim.render.body/pose
    facing])         ; see sim.render.graphic/facing-for
 
-(deftype Crowd [world ^objects all ^HashMap by-id])
+(deftype Crowd [^objects all ^HashMap by-id])
 
 (defn- seen [world e]
   (let [[x y] (interp/interp-cell e)]
@@ -45,7 +44,7 @@
                      (.put by-id (:id e) now))))]
     (run! add! (entity/pawns world))
     (run! add! (letters/waiting world))
-    (Crowd. world (.toArray found) by-id)))
+    (Crowd. (.toArray found) by-id)))
 
 (defn of
   "Everybody on the map of `world`, and whoever waits somewhere for an answer to a letter."
@@ -56,12 +55,6 @@
   "Every Person, ascending by id, and after them those who wait."
   ^objects [^Crowd crowd]
   (.-all crowd))
-
-(defn person
-  "The Person that pawn `e` is. Somebody who is not in that world as they are here is looked at anew."
-  ^Person [^Crowd crowd e]
-  (let [^Person p (.get ^HashMap (.-by_id crowd) (:id e))]
-    (if (and p (identical? e (.-e p))) p (seen (.-world crowd) e))))
 
 (defn corner
   "The bottom-left corner of the cell `p` is drawn on, in world pixels, y up, for tiles of `ts` pixels on

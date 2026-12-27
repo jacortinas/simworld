@@ -33,6 +33,7 @@
    [sim.ui-state      :as ui]
    [sim.ui.size       :as size]
    [sim.world         :as world]
+   [sim.render.ahead     :as ahead]
    [sim.render.fonts     :as fonts]
    [sim.render.layers.lighting :as lighting-layer]
    [sim.render.layers.water :as water-layer]
@@ -166,7 +167,7 @@
               ^Texture            px  @pixel
               ^OrthographicCamera wc  @world-cam
               ^OrthographicCamera uc  @ui-cam
-              w   @world-atom
+              w   (ahead/world-to-draw @world-atom (clock/standing?))
               ctx {:batch      b
                    :pixel     px
                    :world-cam wc

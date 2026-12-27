@@ -6,6 +6,7 @@
    [sim.derived        :as derived]
    [sim.plug           :as plug]
    [sim.render.cull    :as cull]
+   [sim.render.ahead   :as ahead]
    [sim.render.crowd   :as crowd]
    [sim.render.sprites :as sprites]
    [sim.torches        :as torches])
@@ -26,6 +27,8 @@
   [world]
   (derived/of-world kept world
                     (fn [_ world] (filterv (fn [^Person p] (torches/holds-torch? (.-e p))) (crowd/all (crowd/of world))))))
+
+(ahead/look-at! :torches bearers)
 
 (defn- draw [{:keys [batch world tile-size bounds now-ms]}]
   (let [ts     (double tile-size)

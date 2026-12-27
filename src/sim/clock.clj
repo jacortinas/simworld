@@ -182,6 +182,11 @@
 
 (defn paused?* [] @paused?)
 
+(defn standing?
+  "Is there no new world to come by itself: paused, or not started?"
+  []
+  (or @paused? (nil? @clock-thread)))
+
 ;; ---------------------------------------------------------------------------
 ;; Speed control. set-speed! only sets the multiplier (orthogonal to pause);
 ;; the UI's "select a speed = un-pause" policy lives in the caller (it pairs

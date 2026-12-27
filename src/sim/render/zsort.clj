@@ -27,13 +27,13 @@
    [sim.defs          :as defs]
    [sim.entity        :as entity]
    [sim.health        :as health]
+   [sim.letters       :as letters]
    [sim.render.blocks :as blocks]
-   [sim.render.crowd  :as crowd]
+   [sim.render.cull   :as cull]
    [sim.render.graphic :as graphic]
    [sim.render.interp :as interp])
   (:import
-   (java.util ArrayList Arrays)
-   (sim.render.crowd Person)))
+   (java.util ArrayList Arrays)))
 
 (set! *warn-on-reflection* true)
 
@@ -52,7 +52,8 @@
           :building     (entity/built? e)
           (:standing? e)))))
 
-(defn- key-at
+(defn key-at
+  "`sort-key` of something on row `y`, `above` being 0 or 1."
   ^long [y above id]
   (+ (bit-shift-left (+ (* 2 (long (* 4096.0 (double y)))) (long above)) 32) (long id)))
 
@@ -83,12 +84,11 @@
   (compareTo [_ other] (Long/compare key (.-key ^Placed other))))
 
 (defn far-to-near
-  "The entities in the list `found`, each of them alone or as a Placed, in the order in which they
-   are drawn."
+  "The entities in the list `found`, in the order in which they are drawn."
   [^ArrayList found]
   (let [n       (.size found)
         ordered (object-array n)]
-    (dotimes [i n] (let [e (.get found i)] (aset ordered i (if (instance? Placed e) e (Placed. (sort-key e) e)))))
+    (dotimes [i n] (let [e (.get found i)] (aset ordered i (Placed. (sort-key e) e))))
     (Arrays/sort ordered)
     (mapv (fn [^Placed p] (.-e p)) ordered)))
 
@@ -118,22 +118,16 @@
    is the cull rect from sim.render.cull; membership is tested against it grown by
    blocks/reach so oversized sprites anchored just off-screen still draw.
 
-   Looks only at the blocks in view (sim.render.blocks) and at the people, not at the world.
-   Computed ONCE per frame in the play screen and handed to both the shadow and
-   body passes.
+   This is the rule. The frames of the game take theirs from sim.render.bodies, which keeps them.
 
    `wanted?`, if given, says which of them. Far away what stands still comes from a picture
    (sim.render.scenery), and only what moves is drawn one by one."
   ([world bounds] (standing-entities world bounds any?))
   ([world bounds wanted?]
-   (let [[x0 y0 x1 y1 :as b] (expand-bounds bounds blocks/reach)
-         x0     (long x0) y0 (long y0) x1 (long x1) y1 (long y1)
-         found  (ArrayList.)
-         people (crowd/all (crowd/of world))]
-     (dotimes [i (alength people)]
-       (let [^Person p (aget people i) e (.-e p) pos (:pos e) x (long (nth pos 0)) y (long (nth pos 1))]
-         (when (and (<= x0 x x1) (<= y0 y y1) (wanted? e))
-           (.add found (Placed. (key-at (.-y p) 1 (.-id p)) e)))))
+   (let [b     (expand-bounds bounds blocks/reach)
+         found (ArrayList.)]
+     (run! (fn [e] (when (and (:pos e) (cull/in-bounds? b (:pos e)) (standing? e) (wanted? e)) (.add found e)))
+           (concat (entity/pawns world) (letters/waiting world)))
      (add-still! found world b wanted?)
      (far-to-near found))))
 
