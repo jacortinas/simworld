@@ -14,7 +14,8 @@
 
    What was drawn last is what is clicked on: click!, wheel! and the others look at those very
    panes, so what one sees and what one hits cannot differ. On top of a pane with :modal? there
-   is nothing else to hit: a click beside it calls its (:outside).
+   is nothing else to hit: a click beside it calls its (:outside). One with :through? is only to
+   be read: the mouse does not see it.
 
    EXPLANATIONS open after a moment under a resting mouse, and stay while it goes over to them,
    for they may have words that explain themselves, or something to click on. Two at most.
@@ -54,7 +55,7 @@
   "Those of `panes` that can be clicked on: all, or the last modal one and what lies on it."
   [panes]
   (let [i (last (keep-indexed (fn [i p] (when (:modal? p) i)) panes))]
-    (if i (subvec (vec panes) i) panes)))
+    (remove :through? (if i (subvec (vec panes) i) panes))))
 
 (defn under
   "The topmost of `panes` at `point`, or nil."
@@ -158,7 +159,7 @@
         frame  {:screen screen :world (:world seen) :ui (ui/standing) :room (size/room)
                 :tile-size tile-size :wall-ms wall-ms}
         now    (into [] (map (fn [e] [(:id e) (panes-of kept e frame)])) (on-screen screen))]
-    (swap! state assoc :seen seen :kept (into {} now) :panes (into [] (mapcat (comp second second)) now))))
+    (swap! state assoc :seen seen :kept (into kept now) :panes (into [] (mapcat (comp second second)) now))))
 
 (defonce ^:private cursor (atom nil))
 
@@ -184,6 +185,13 @@
                                  :now-ms now-ms :world world :tile-size tile-size}))
     (show-cursor! (boolean (when top (hit (:parts top) mouse scrolled
                                           #(or (= :explain (:part %)) (and (press? %) (:do %)))))))))
+
+(defn draw-still!
+  "The same for a screen that lies under another one: nothing on it answers to the mouse."
+  [batch screen world tile-size now-ms wall-ms]
+  (let [{:keys [panes scrolled]} (look! screen world tile-size wall-ms)]
+    (doseq [p panes]
+      (panel/draw-pane! batch p {:mouse nil :scrolled scrolled :now-ms now-ms :world world :tile-size tile-size}))))
 
 (defn stale!
   "Show what there is now, and no longer the last look at it."

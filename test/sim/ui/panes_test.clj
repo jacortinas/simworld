@@ -1,0 +1,103 @@
+(ns sim.ui.panes-test
+  "Every pane, in every state worth looking at, in windows of many sizes and at every size of the
+   interface: nothing may leave the window, cover anything else, be cut short or lie between two
+   pixels. sim.ui.measure does the looking."
+  (:require
+   [clojure.string     :as str]
+   [clojure.test       :refer [deftest is testing]]
+   [sim.entity         :as entity]
+   [sim.letters        :as letters]
+   [sim.research       :as research]
+   [sim.ui.colony      :as colony]
+   [sim.ui.crash-notice :as crash-notice]
+   [sim.ui.kit         :as kit]
+   [sim.ui.measure     :as measure]
+   [sim.ui.scene       :as scene]
+   [sim.ui.side-list   :as side-list]
+   [sim.ui.size-pane   :as size-pane]
+   [sim.screens.worldgen :as making]
+   [sim.zone           :as zone]))
+
+(def ^:private world (delay (colony/busy)))
+
+(defn- zone-of [w kind] (:id (first (zone/zones w kind))))
+
+(defn- views
+  "[what view] for everything that can be open."
+  [w]
+  (let [ids (map :id (entity/pawns w))]
+    (concat
+     [["nothing" {}]
+      ["all folded" {:folded #{:needs :under-way :news :advice}}]
+      ["a letter" {:open-letter (:id (last (letters/letters w)))}]
+      ["a question" {:open-letter (:id (first (filter :joiner (letters/letters w))))}]
+      ["a field" {:selected-zone (zone-of w :growing)}]
+      ["a stockpile" {:selected-zone (zone-of w :stockpile)}]]
+     (for [tab [:structure :furniture :zone :orders]] [tab {:open :build :build-tab tab :last-used [:build/wood-wall :build/door :mine]}])
+     (for [[tool tab] [[:build/wall :structure] [:build/wood-wall :structure] [:build/bed :furniture] [:zone-growing :zone] [:mine :orders]]]
+       [tool {:open :build :build-tab tab :mode tool}])
+     (for [tab [:everyone :unwell :idle :travelers]] [tab {:open :people :people {:tab tab :sort :mood}}])
+     [[:work {:open :work}]]
+     (for [n (research/nodes)] [n {:open :research :node n}])
+     (for [id (cons (last ids) (take 4 ids)), tab [:skills :mood :health :social :gear]]
+       [[id tab] {:selected id :detail-tab tab}])
+     [["short" {:selected (first ids) :short? true}]])))
+
+(def ^:private may-cut?
+  "Names may be too long for their place, and what somebody does for its line. All else has to
+   fit."
+  #(or (some (fn [nm] (str/starts-with? nm (subs % 0 (dec (count %)))))
+             (mapcat (fn [p] [(:name p) (first (str/split (:name p) #" "))]) (entity/pawns @world)))
+       (str/starts-with? % "Bartholomew") (str/starts-with? % "Featherst")))
+
+(deftest nothing-is-where-it-should-not-be
+  (doseq [[room percent] measure/rooms]
+    (is (= []
+           (measure/at-real-pixels
+            percent
+            (fn []
+              (into [] (comp (mapcat (fn [[what view]]
+                                       (map #(str what ": " %)
+                                            (measure/faults room (scene/look (colony/frame room @world view)) {:may-cut? may-cut?}))))
+                             (take 5))
+                    (views @world)))))
+        (str room " at " percent "%"))))
+
+(deftest a-fault-would-be-found
+  (testing "the same look, with one part moved out of its pane and one put on another"
+    (let [room  [960 600]
+          panes (scene/look (colony/frame room @world {:open :build}))
+          moved (fn [id f] (mapv #(if (= id (:id %)) (f %) %) panes))]
+      (is (seq (measure/faults room (moved :bar #(update % :parts conj (kit/sign [2000 0 16 16] :ok :ink))))))
+      (is (seq (measure/faults room (moved :minimap #(update-in % [:rect 0] - 400))))))))
+
+(deftest the-other-screens-fit-too
+  (doseq [[[rw rh :as room] _] measure/rooms
+          :let [frame {:room room :world @world :tile-size 32 :wall-ms 0}]]
+    (doseq [panes [(scene/look (assoc frame :screen :main-menu :ui {}))
+                   (scene/look (assoc frame :screen :pause-menu :ui {}))
+                   [(size-pane/page room [rw rh] :auto 100)]
+                   [(size-pane/page room [4000 3000] 200 200)]
+                   [(size-pane/question room 12)]
+                   [(making/panes room {:status :running :phase :terrain} 4)]
+                   [(making/panes room {:status :failed :error (ex-info (str/join " " (repeat 200 "too bad")) {})} 1)]
+                   [(crash-notice/panes room {:tick 123456 :error (apply str (repeat 40 "trouble ")) :file "saves/crash-123456.npy"})]]]
+      (is (seq panes))
+      (is (= [] (measure/faults room panes {:may-cut? #(str/starts-with? % "trouble")})) (str room)))))
+
+(deftest a-large-colony-keeps-its-people-in-the-window
+  (let [w (colony/busy 300)]
+    (doseq [room [[960 600] [1280 800] [1920 1080]]
+            :let [panes (scene/look (colony/frame room w {}))]]
+      (is (= [] (measure/faults room panes {:may-cut? (constantly true)})))
+      (is (some? (colony/pane (colony/frame room w {}) [:chip :more])) "the rest is counted"))))
+
+(deftest what-needs-the-player-comes-first
+  (let [groups (fn [& ns] (map (fn [id n] {:id id :lines (range n)}) [:needs :under-way :news :advice] ns))
+        shown  (fn [rows shut? & ns] (side-list/share-out (apply groups ns) shut? rows))]
+    (is (= [3 4 5 2] (shown 18 #{} 3 4 5 2)) "all of it, where there is room")
+    (is (= [3 4 5 0] (shown 16 #{} 3 4 5 2)) "the last group is folded first")
+    (is (= [3 4 2 0] (shown 13 #{} 3 4 5 2)) "then the news are scrolled,")
+    (is (= [3 0 0 0] (shown 7 #{} 3 4 5 2)) "and gone but for their head")
+    (is (= [2 0 0 0] (shown 6 #{} 3 4 5 2)) "what needs the player is scrolled, never folded")
+    (is (= [0 4 5 2] (shown 15 #{:needs} 3 4 5 2)) "but by the player")))

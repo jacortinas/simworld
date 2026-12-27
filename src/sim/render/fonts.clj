@@ -143,8 +143,8 @@
 
 (defn font
   "The letters of `size` units, 14, 16 or 20, bold or not."
-  (^BitmapFont [size bold?] (get (:fonts @made) [size (boolean bold?)]))
-  (^BitmapFont [old-name] (case old-name :small (font 14 false) :title (font 20 true) (font 16 false))))
+  ^BitmapFont [size bold?]
+  (get (:fonts @made) [size (boolean bold?)]))
 
 (defn sign
   "The sign `id` at 12, 16 or 24 units, white."

@@ -1,247 +1,95 @@
 (ns sim.ui.colonist-bar
-  "Top-center colonist bar: one chip per living colonist, tinted by mood, with a
-   corner pip for the states that need acting on. RimWorld's colonist bar, and
-   the fastest read in the whole UI: how many colonists are there, and is any of
-   them in trouble.
+  "Our people, at the top middle: a chip for each with their face, what they are called, and how
+   their mood is. Who has a trouble has ONE color and its sign, that of the worst
+   (sim.alerts/trouble).
 
-   A chip shows the colonist's own face: the head of the sprite walking the map.
-
-   Reads, all of them already defined elsewhere so the bar can never disagree
-   with the sim: mental/mood-band of their mood for the tint,
-   health/downed?, mental/break-label and health/needs-tending? for the pips
-   (the same predicates sim.alerts uses), health/dead? for exclusion.
-
-   Order is entity/pawns order, i.e. ascending by id, which is stable frame to
-   frame (that is why the :kinds index uses sorted sets). Wrapping, not
-   scrolling: past ~12 colonists a row would run off the edge, so chip-rects
-   wraps to another row. Cheap, deterministic, no state. The bar stops at the top
-   third of the screen: a colony too big to fit ends in a \"+N\" chip.
-
-   A click selects; a DOUBLE click also centers the camera on the colonist, like
-   RimWorld's bar."
+   A click selects, and a second one right after it takes the camera there at the usual
+   distance. The chips go on in further rows; what does not fit in the upper third of the window
+   is counted in a last one, which opens the table of all."
   (:require
-   [clojure.string :as str]
-   [sim.entity     :as entity]
-   [sim.health     :as health]
-   [sim.mental     :as mental]
-   [sim.mood       :as mood]
-   [sim.render.people :as people]
-   [sim.screens    :as screens]
-   [sim.ui.size  :as size]
-   [sim.ui-state   :as ui]
-   [sim.ui.alert-stack :as alert-stack]
-   [sim.ui.layout  :as layout]
-   [sim.ui.old-panel   :as panel]
-   [sim.world      :as world])
-  (:import
-   (com.badlogic.gdx.graphics Color Texture)
-   (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont GlyphLayout TextureRegion)))
+   [sim.alerts    :as alerts]
+   [sim.entity    :as entity]
+   [sim.health    :as health]
+   [sim.mood      :as mood]
+   [sim.people    :as people]
+   [sim.plug      :as plug]
+   [sim.ui-state  :as ui]
+   [sim.ui.go     :as go]
+   [sim.ui.kit    :as kit]
+   [sim.ui.layout :as layout]
+   [sim.world     :as world]))
 
 (set! *warn-on-reflection* true)
 
-(def ^:const chip-w 58)
-(def ^:const chip-h 34)
-(def ^:const ^:private pip 6)         ; state marker, top-right corner of a chip
-(def ^:const ^:private face-size 30.0)
-(def ^:const ^:private meter-h 3)     ; mood fraction bar along the chip bottom
+(def ^:const ^:private chip-w 92)
+(def ^:const ^:private chip-h 40)
+(def ^:const ^:private gap 4)
 
-(defn initials
-  "Display initials for a pawn name: \"Jane Doe\" -> \"JD\", \"pawn-3\" -> \"P3\",
-   \"\" -> \"?\". Splits on whitespace AND hyphens so the bare spawn names the
-   REPL produces still read as something, and takes the FIRST and LAST part (not
-   the first two), so a middle name does not push the family name out."
-  ^String [name]
-  (let [parts (remove str/blank? (str/split (str name) #"[\s-]+"))]
-    (if (empty? parts)
-      "?"
-      (->> (if (= 1 (count parts)) parts [(first parts) (last parts)])
-           (map #(str/upper-case (subs % 0 1)))
-           (apply str)))))
+(defn colonists "Those who have a chip." [world] (remove health/dead? (entity/colonists world)))
 
-(defn- chips-per-row
-  "How many chips fit side by side in the top band of a `vw`-wide viewport."
-  ^long [vw]
-  (max 1 (long (quot (+ (long (layout/top-band-width vw)) (long layout/gap))
-                     (+ (long chip-w) (long layout/gap))))))
-
-(defn capacity
-  "Pure: the most chips the bar shows on a `vw` x `vh` viewport, namely the full
-   rows that fit in the top third of the screen (always at least one)."
-  ^long [vw vh]
-  (* (chips-per-row vw)
-     (max 1 (long (quot (- (quot (long vh) 3) (long layout/pad))
-                        (+ (long chip-h) (long layout/gap)))))))
-
-(defn visible-ids
-  "Pure: the chip ids to lay out for `pawn-ids`. All of them when they fit
-   `capacity`; otherwise the first capacity-1 followed by ::more, the \"+N\" chip."
-  [pawn-ids capacity]
-  (let [ids (vec pawn-ids)
-        cap (long capacity)]
-    (if (<= (count ids) cap)
-      ids
-      (conj (subvec ids 0 (dec cap)) ::more))))
-
-(defn chip-rects
-  "Pure: [{:pawn-id id :rect [x y w h]} ...] for `pawn-ids`, centered along the
-   TOP edge of a `vw` x `vh` viewport and wrapping to further rows when a row
-   would exceed the usable width. UI-cam coords (Y-up); each row is centered
-   independently, and rects never overlap.
-
-   'Usable width' is sim.ui.layout's top band, not the whole viewport: the Work
-   button and the overlay toggles own the top corners, and a row centered on the
-   raw viewport width sits right on top of them at 800px (which is exactly what
-   the first layout snapshot showed)."
-  [vw vh pawn-ids]
-  (let [ids     (vec pawn-ids)
-        step    (+ (long chip-w) (long layout/gap))
-        per-row (chips-per-row vw)
-        top     (- (long vh) (long layout/pad) (long chip-h))]
-    (vec
-     (map-indexed
-      (fn [i id]
-        (let [row     (quot (long i) per-row)
-              col     (rem (long i) per-row)
-              in-row  (min per-row (- (count ids) (* row per-row)))
-              row-w   (- (* in-row step) (long layout/gap))
-              x0      (layout/center-x vw row-w)]
-          {:pawn-id id
-           :rect    [(+ x0 (* col step))
-                     (- top (* row (+ (long chip-h) (long layout/gap))))
-                     (long chip-w) (long chip-h)]}))
-      ids))))
-
-(defn hit-id
-  "Pure hit-test: the pawn id of the chip under screen click (sx,sy), or nil.
-   Screen coords are libGDX touch coords (Y-DOWN), so each Y-up rect is flipped
-   against `vh` first."
-  [rects vh sx sy]
-  (let [vh (double vh) sx (double sx) sy (double sy)]
-    (some (fn [{:keys [pawn-id rect]}]
-            (let [[x y w h] rect
-                  x   (double x) y (double y) w (double w) h (double h)
-                  top (- vh (+ y h))]
-              (when (and (<= x sx (+ x w)) (<= top sy (+ top h)))
-                pawn-id)))
-          rects)))
-
-(defn colonists
-  "Living colonists, in id order. A corpse is an item, not a colonist, so the
-   dead drop off the bar."
-  [world]
-  (remove health/dead? (entity/colonists world)))
-
-(defn pip-color
-  "Corner-pip Color for a colonist's most urgent state, or nil when nothing
-   needs acting on: downed (critical), breaking (warn), untended wound (white).
-   Reuses sim.alerts' predicates rather than re-detecting anything."
-  ^Color [pawn]
-  (cond
-    (health/downed? pawn)          panel/sev-critical
-    (mental/break-label pawn)      panel/sev-warn
-    (health/needs-tending? pawn)   panel/label
-    :else                          nil))
-
-;; --- GL edge ---------------------------------------------------------------
-
-(defn- draw-face!
-  "The colonist's own head (sim.render.people), or their initials for the frame or
-   two before it has been composed."
-  [^SpriteBatch batch ^BitmapFont font [x y w h] pawn]
-  (if-let [^TextureRegion region (people/face pawn)]
-    (let [s  face-size
-          ix (+ (double x) (/ (- (double w) s) 2.0))]
-      (.setColor batch Color/WHITE)
-      (.draw batch region (float ix) (float (+ (double y) meter-h 1.0)) (float s) (float s)))
-    (let [s   (initials (:name pawn))
-          cap (.getCapHeight font)
-          tw  (.width (GlyphLayout. font s))]
-      (.setColor font panel/label)
-      (.draw font batch s
-             (float (+ (double x) (/ (- (double w) tw) 2.0)))
-             (float (+ (double y) (/ (+ (double h) cap) 2.0) 1.0))))))
-
-(defn- draw-chip!
-  [^SpriteBatch batch ^BitmapFont font ^Texture pixel world pawn [x y w h]]
-  (let [m    (mood/mood world pawn)
-        band (mental/mood-band pawn m)]
-    (panel/draw! batch pixel [x y w h] {:fill (panel/mood-fill band)})
-    (draw-face! batch font [x y w h] pawn)
-    ;; mood FRACTION along the bottom edge: the categorical tint says which
-    ;; bucket, this says how far into it
-    (.setColor batch (panel/bar-color m))
-    (.draw batch pixel (float (+ (double x) 1.0)) (float (+ (double y) 1.0))
-           (float (* (- (double w) 2.0) (double m))) (float meter-h))
-    (when-let [c (pip-color pawn)]
-      (.setColor batch c)
-      (.draw batch pixel (float (- (+ (double x) (double w)) pip 1.0))
-             (float (- (+ (double y) (double h)) pip 1.0))
-             (float pip) (float pip)))
-    (.setColor batch Color/WHITE)))
-
-(defn- draw-more!
-  "The \"+N\" chip: how many colonists did not fit."
-  [^SpriteBatch batch ^BitmapFont font ^Texture pixel hidden [x y w h]]
-  (let [s   (str "+" hidden)
-        cap (.getCapHeight font)
-        tw  (.width (GlyphLayout. font s))]
-    (panel/draw! batch pixel [x y w h])
-    (.setColor font panel/label)
-    (.draw font batch s
-           (float (+ (double x) (/ (- (double w) tw) 2.0)))
-           (float (+ (double y) (/ (+ (double h) cap) 2.0))))))
-
-(defn draw
-  "Draw the colonist bar. No-op for an empty colony. `font` is the small font
-   (chip initials); the caller passes whichever size it wants the faces in."
-  [^SpriteBatch batch ^BitmapFont font ^Texture pixel world]
-  (let [pawns (vec (colonists world))]
-    (when (seq pawns)
-      (let [vw    (size/width)
-            vh    (size/height)
-            ids   (visible-ids (map :id pawns) (capacity vw vh))
-            rects (chip-rects vw vh ids)]
-        (doseq [[i {:keys [pawn-id rect]}] (map-indexed vector rects)]
-          (if (= ::more pawn-id)
-            (draw-more! batch font pixel (- (count pawns) (long i)) rect)
-            (draw-chip! batch font pixel world (nth pawns i) rect)))
-        (screens/hover-cursor! (mapv :rect rects))))))
-
-;; {:id <chip> :ms <when>} of the last chip press, or nil. Input plumbing, not
-;; view state: nothing draws it. GL thread only.
-(defonce ^:private last-click (atom nil))
+(def ^:private tones {:critical :bad :warn :warn})
 
 (def ^:const ^:private double-click-ms 400)
 
-(defn double-click?
-  "Pure: does a press on chip `id` at `now-ms` complete a double click, given the
-   `prev` press {:id :ms}? The same chip, soon enough."
-  [prev id now-ms]
-  (boolean (and prev
-                (= id (:id prev))
-                (<= 0 (- (long now-ms) (long (:ms prev))) double-click-ms))))
+;; {:id :ms} of the last click on a chip: nothing shows it, so it is no view state.
+(defonce ^:private last-click (atom nil))
 
-(defn click!
-  "Offer screen click (sx,sy) to the bar. A hit SELECTS that colonist, which is
-   all it takes to open the detail pane (the pane is selection-driven); a second
-   hit in quick succession centers the camera on them at the standard zoom
-   (`tile-size` converts tile to world pixels). Returns true if consumed."
-  [sx sy tile-size]
-  (let [world @world/world
-        ids   (mapv :id (colonists world))]
-    (when (seq ids)
-      (let [vw    (size/width)
-            vh    (size/height)
-            rects (chip-rects vw vh (visible-ids ids (capacity vw vh)))]
-        (when-let [id (hit-id rects vh sx sy)]
-          ;; the "+N" chip selects nobody but still eats the click
-          (when-not (= ::more id)
-            (ui/select! id)
-            ;; wall-clock, so it works while paused
-            (let [now (System/currentTimeMillis)]
-              (if (double-click? @last-click id now)
-                (do (reset! last-click nil)     ; a third press starts over
-                    (when-let [[wx wy] (alert-stack/jump-target world id tile-size)]
-                      (ui/center-camera! wx wy ui/standard-zoom)))
-                (reset! last-click {:id id :ms now}))))
-          true)))))
+(defn double-click?
+  "PURE: is a click on chip `id` at `now-ms` the second of two, after `was` {:id :ms}?"
+  [was id now-ms]
+  (boolean (and was (= id (:id was)) (<= 0 (- (long now-ms) (long (:ms was))) (long double-click-ms)))))
+
+(defn- click! [id tile-size]
+  (let [now (System/currentTimeMillis)]
+    (ui/select! id)
+    (if (double-click? @last-click id now)
+      (do (reset! last-click nil)
+          (when-let [[wx wy] (go/jump-target @world/world id tile-size)]
+            (ui/center-camera! wx wy ui/standard-zoom)))
+      (reset! last-click {:id id :ms now}))))
+
+(defn places
+  "PURE: where `n` chips go: [[x y] ...], centered in the band at the top, row by row, as many as
+   have room in the upper third."
+  [[_ rh :as room] n]
+  (let [[bx bw] (layout/top-band room)
+        step    (+ (long chip-w) (long gap))
+        per-row (max 1 (quot (+ (long bw) (long gap)) step))
+        rows    (max 1 (quot (- (quot (long rh) 3) (long layout/edge)) (+ (long chip-h) (long gap))))
+        n       (min (long n) (* per-row rows))]
+    (vec (for [i (range n)
+               :let [row (quot (long i) per-row)
+                     in  (min per-row (- n (* row per-row)))
+                     x0  (* 4 (quot (+ (long bx) (quot (- (long bw) (- (* in step) (long gap))) 2)) 4))]]
+           [(+ x0 (* step (rem (long i) per-row))) (+ (long layout/edge) (* row (+ (long chip-h) (long gap))))]))))
+
+(defn- chip [{:keys [world ui tile-size]} pawn [x y]]
+  (let [x (long x) y (long y) id (:id pawn)
+        {:keys [severity sign says]} (alerts/trouble world pawn)
+        tone (tones severity)
+        on?  (= id (:selected ui))
+        rect [x y chip-w chip-h]]
+    (kit/pane [:chip id] rect
+              {:frame {:line (if on? :pick :edge) :thick? on? :over? true}}
+              (concat [(kit/face [(+ x 4) (+ y 4) 28 28] pawn)
+                       (when tone (kit/box [(+ x 20) (+ y 20) 12 12] {:fill :sunk}))
+                       (when tone (kit/sign [(+ x 20) (+ y 20) 12 12] sign tone 12))
+                       (kit/text [(+ x 40) (+ y 4) (- (long chip-w) 44) 28] (people/first-name pawn) {:size 14 :bold? true})]
+                      (kit/bar [(+ x 4) (+ y 34) (- (long chip-w) 8) 4] (mood/mood world pawn) (or tone :calm))
+                      [(kit/press rect #(click! id tile-size)
+                                  (when says {:tip (str (people/first-name pawn) " " says ".")}))]))))
+
+(defn- more [n [x y]]
+  (let [rect [x y chip-w chip-h]]
+    (kit/pane [:chip :more] rect
+              [(kit/text rect (str n " more") {:size 14 :bold? true :align :center :color :dim})
+               (kit/press rect #(ui/open-pane! :people) {:tip "All of them, in a table."})])))
+
+(defn- panes [{:keys [room world] :as frame}]
+  (let [who    (vec (colonists world))
+        places (places room (count who))
+        room?  (= (count places) (count who))]
+    (concat (map #(chip frame %1 %2) who (if room? places (butlast places)))
+            (when-not room? [(more (- (count who) (dec (count places))) (peek places))]))))
+
+(plug/add! :pane {:id :colonists :order 30 :pane panes})

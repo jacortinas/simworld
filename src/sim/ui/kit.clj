@@ -19,9 +19,10 @@
 
    THE SIMPLE PARTS, which is all that is ever drawn:
      :box     :fill :line, names of colors; :sides of the line (all); :dashed?; :out? a dark line
-              around it; :over? it lights up under the mouse
+              around it; :over? it lights up under the mouse; :bleed? it goes on to the right edge
+              of the window
      :mark    a strip of plain color, as thin as one likes
-     :text    :s :size :bold? :color :align :under?
+     :text    :s :size :bold? :color :align :under? ; :on-map? with a shadow, for no pane is there
      :sign    :sign :color :size
      :picture :graphic, a picture out of the game; :dim? :count
      :face    :pawn
@@ -44,7 +45,8 @@
 (def ^:const pad "Between the edge of a pane and what is in it." 12)
 (def ^:const gap 8)
 (def ^:const pane-h "Every pane at the bottom left is this high." 228)
-(def ^:const tile-size 88)
+(def ^:const tile-w 108)
+(def ^:const tile-h 88)
 
 (def ^:private line-h "The height of a line of text by its size." {14 16, 16 20, 20 24})
 
@@ -96,6 +98,8 @@
   ([rect id color] (sign rect id color 16))
   ([rect id color size] {:part :sign :rect rect :sign id :color color :size size}))
 
+(def ^:const heap "The :count at which goods are drawn as a heap, which is easier to tell apart when small." 1000)
+
 (defn picture [rect graphic opts] (assoc opts :part :picture :rect rect :graphic graphic))
 (defn face [rect pawn] {:part :face :rect rect :pawn pawn})
 
@@ -121,6 +125,18 @@
     [{:part :scroll :id id :rect rect :h (long h) :parts (vec parts)}]))
 
 (def ^:const bar-w "What the bar of a scroll takes at its right." 12)
+
+(defn fitted
+  "What (make w) gives, {:h :parts} for so many units of width with its corner at that of `rect`,
+   in `rect`: scrolled when it is too high, and then laid out for what the bar leaves."
+  [id [_ _ w h :as rect] make]
+  (let [{mh :h :as made} (make w)]
+    (if (<= (long mh) (long h))
+      (:parts made)
+      (let [{:keys [h parts]} (make (- (long w) (long bar-w)))]
+        (scroll id rect (grid h) parts)))))
+
+(def bare "The :frame of a pane that shows nothing of itself." {:fill nil :line nil :out? false})
 
 (defn pane
   "A pane: a framed surface that catches what is clicked on it."
@@ -185,8 +201,8 @@
 (defn tab-w ^long [label] (grid (+ 24 (width-of label 16 true))))
 
 (defn tabs
-  "The strip at the top of a pane: `options` are {:label :on? :do :tip}. With :fold {:open? :do}
-   there is a button at its right end that makes the pane short and long again. Tabs that
+  "The strip at the top of a pane: `options` are {:label :on? :do :tip}. With :fold {:open? :do
+   :tip} there is a button at its right end that makes the pane short and long again, or shuts it. Tabs that
    would not fit become narrower."
   [[x y w] options & [{:keys [fold]}]]
   (let [x      (long x) y (long y) w (long w)
@@ -214,7 +230,7 @@
              (let [rect [(+ x (- w tabs-h)) y tabs-h tabs-h]]
                [(box rect {:line :line :sides #{:left :bottom} :over? true})
                 (sign rect (if (:open? fold) :down :up) :dim)
-                (press rect (:do fold) {:tip (if (:open? fold) "Make this short" "Show all of it")})]))))))
+                (press rect (:do fold) {:tip (:tip fold)})]))))))
 
 (defn tick
   "A box to tick, with its label."
@@ -253,7 +269,7 @@
   (let [x (long x) label-w (long label-w)
         bx (+ x label-w gap)
         bw (- (long w) label-w gap (if written (long value-w) 0))]
-    (cond-> (into [(text [x y label-w 20] label)] (bar [bx (+ (long y) 6) bw 8] value color threshold))
+    (cond-> (into [(text [x y label-w 20] label (when (= :bad color) {:color :bad}))] (bar [bx (+ (long y) 6) bw 8] value color threshold))
       written (conj (text [(+ bx bw 4) y (- (long value-w) 4) 20] written {:bold? true :align :right :color (if (= :calm color) :ink color)})))))
 
 (defn tile
@@ -270,13 +286,13 @@
                                    on?     {:fill :raise :line :pick :thick? true}
                                    :else   {:fill :raise :line :line :over? true}))
                    (picture [(+ x (quot (- w 40) 2)) (+ y 8) 40 40] graphic {:dim? locked?})
-                   (text [(+ x 4) (+ y 48) (- w 8) 16] label {:size 14 :bold? true :align :center :color (if locked? :off :ink)})
+                   (text [x (+ y 48) w 16] label {:size 14 :bold? true :align :center :color (if locked? :off :ink)})
                    (cond-> (press rect (when-not locked? f)) tip (assoc :tip tip))])
           (first
            (reduce (fn [[parts cx] {:keys [graphic s] sg :sign :as item}]
                      (let [tw (- (long (size item)) 20)]
                        [(conj parts
-                              (if sg (sign [cx (+ y 66) 16 16] sg :off) (picture [cx (+ y 66) 16 16] graphic {:count 1}))
+                              (if sg (sign [cx (+ y 66) 16 16] sg :off) (picture [cx (+ y 66) 16 16] graphic {:count heap}))
                               (text [(+ (long cx) 20) (+ y 66) tw 16] s {:size 14 :color (if locked? :off :dim)}))
                         (+ (long cx) (long (size item)) 4)]))
                    [[] (+ x (quot (- w all) 2))]

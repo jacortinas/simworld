@@ -135,14 +135,12 @@
 (deftest right-click-steps-back-to-the-default-view
   (setup! [{:id 1 :kind :tree :pos [3 3]}])
   (swap! ui/ui-state assoc :mode :build/wall :drag {:start [0 0] :current [1 1]}
-         :selected 1 :build-menu-open :structure :architect-open? true)
-  (let [view  #(select-keys @ui/ui-state [:mode :drag :selected :build-menu-open :architect-open?])
+         :selected 1 :open :build)
+  (let [view  #(select-keys @ui/ui-state [:mode :drag :selected :open])
         after (fn [] (command/right-click! 4 4) (view))]
-    (is (= {:mode :select :drag nil :selected 1 :build-menu-open :structure :architect-open? true}
-           (after)) "first the armed tool")
+    (is (= {:mode :select :drag nil :selected 1 :open :build} (after)) "first the armed tool")
+    (is (= [nil 1] ((juxt :open :selected) (after))) "then the open pane")
     (is (nil? (:selected (after))) "then the selection")
-    (is (nil? (:build-menu-open (after))) "then the open category")
-    (is (false? (:architect-open? (after))) "then the build menu")
     (is (= (view) (after)) "and at the default view it does nothing")))
 
 (deftest right-click-with-a-tool-armed-never-orders-the-pawn

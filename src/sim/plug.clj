@@ -51,7 +51,7 @@
    :think/reflex [#{:when :give} "What comes before all work. :minds is the set of minds that have it, #{:colonist} if not given, or :all"]
    :think/idle   [#{:give} "What to do when there is nothing else to do. :minds as for a reflex"]
    :think/view   [#{:view} "(view world), worked out once a tick and only if asked for, is @(:id ctx) for every giver. A giver never goes through all the pawns, items or trees itself"]
-   :work/type    [#{:label} "A kind of work, a column of the Work tab. :handless? if it takes no hands"]
+   :work/type    [#{:label} "A kind of work, a column of the work table, with its :sign there. :handless? if it takes no hands"]
    :work/giver   [#{:work :give} "(give world pawn ctx) -> a job or nil. :work is {work-type order}, its place among the givers of each type"]
    :work/skilled [#{:phase :work} "A job of type :id is skilled work of type :work while in :phase, so whoever loves that work enjoys it"]
    :worldgen     [#{:pass} "A pass over a new map, (pass state) -> state, see sim.worldgen for the state and the order of the core's own"]
@@ -62,16 +62,18 @@
 
    :mood         [#{:thoughts} "(thoughts world pawn) -> [{:id :label :offset} ...], what weighs on somebody or cheers them right now. What lasts is a memory instead (mood/add-thought)"]
    :alert        [#{:severity :detect} "(detect world colonists) -> an alert or nil, see sim.alerts"]
+   :doing        [#{:says} "What somebody with a job of type :id is doing, or who is in the state :id: a few words like \"Hauling wood\", or (says world pawn job) that gives them"]
+   :under-way    [#{:look} "(look world) -> [{:key :label :sign :value :progress :lines :go} ...], work that takes a while, for the list at the right, see sim.under-way"]
    :detail-tab   [#{:label :rows} "A tab of the details pane: (rows world pawn) -> rows, see sim.detail. (shown? world pawn), if given, says whether they have it at all: not everybody is ours"]
 
    :tile-note    [#{:note} "(note world cell) -> a short line about a cell that people can see, for the hover panel, or nil"]
-   :main-tab     [#{:label :icon :open? :on-click} "A tab on the bottom bar"]
-   :architect    [#{:label} "A category of the Architect menu"]
-   :tool         [#{:in :label :icon :drag?} "A tool in category :in of the Architect menu, see sim.tools. A building needs none: its def says :architect"]
+   :main-tab     [#{:label :sign} "A button on the bottom bar. It opens the pane :id at the bottom left, or calls (:do)"]
+   :architect    [#{:label} "A category of the build menu"]
+   :tool         [#{:in :label :icon :drag?} "A tool in category :in of the build menu, see sim.tools. A building needs none: its def says :architect"]
    :pane         [#{:pane} "A pane of the interface: (pane frame) -> a pane, several or nil, on the screens in the set :on, #{:play} if not given; see sim.ui.scene"]
    :image        [#{:draw} "The picture graphics/<id>.png, see sim.art.forge"]
-   :minimap      [#{:color :px :tiles} "Dots on the minimap, at the cells (tiles world)"]
-   :layer        [#{:at :draw} "Something to draw, (draw frame), see sim.screens.play for :at and the frame. (click! x y), if given, is true if it took the click; (dispose!), if given, frees what it holds on the graphics card when the window closes"]})
+   :minimap      [#{:color :px :tiles} "Dots on the minimap, at the cells (tiles world); :color is the name of one in sim.ui.panel"]
+   :layer        [#{:at :draw} "Something to draw on the map, (draw frame), see sim.screens.play for :at and the frame. (dispose!), if given, frees what it holds on the graphics card when the window closes"]})
 
 (defonce ^:private plugged (atom {}))   ; {point {:by-id {id entry} :in-order [entry ...]}}
 

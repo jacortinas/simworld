@@ -13,9 +13,8 @@
 
    Labels vanish past max-label-zoom: zoomed that far out the colony is dots,
    and a screenful of names would be pure noise. A hard cutoff, not a fade:
-   an alpha ramp needs a per-label Color allocation per frame (or batch alpha
-   plumbing through shadow-text!) and earns it only if the pop ever reads
-   badly in play.
+   fading would need a color for every label and frame, and earns that only if the
+   pop ever reads badly in play.
 
    Pure core (world->screen, label-anchor, visible-at-zoom?) headless-tested;
    draw is the dumb GL edge."
@@ -26,10 +25,11 @@
    [sim.letters       :as letters]
    [sim.render.interp :as interp]
    [sim.ui-state      :as ui]
-   [sim.ui.size  :as size]
-   [sim.ui.old-panel      :as panel])
+   [sim.text          :as text]
+   [sim.ui.panel      :as panel]
+   [sim.ui.size       :as size])
   (:import
-   (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
+   (com.badlogic.gdx.graphics.g2d SpriteBatch)))
 
 (set! *warn-on-reflection* true)
 
@@ -61,10 +61,9 @@
     [(+ (double px) (/ (double tile-size) 2.0)) (double py)]))
 
 (defn draw
-  "Draw a name label under every living, on-map colonist. `font` is the small
-   font. No-op when zoomed out past max-label-zoom. Somebody being carried has none: it
+  "Draw a name label under every living, on-map colonist. No-op when zoomed out past max-label-zoom. Somebody being carried has none: it
    would sit right on top of their carrier's."
-  [^SpriteBatch batch ^BitmapFont font world tile-size]
+  [^SpriteBatch batch world tile-size]
   (let [cam (ui/camera)]
     (when (visible-at-zoom? (:zoom cam))
       (let [[vw vh] (size/window)
@@ -79,7 +78,6 @@
                        (< -20.0 (double sy) (+ (double vh) 20.0)))
               (let [[sx sy] (size/over-map [sx sy])
                     nm (str (:name p "colonist"))
-                    tw (panel/text-width font nm)]
-                (panel/shadow-text! batch font (if (entity/ours? p) panel/label panel/stranger) nm
-                                    (- (double sx) (/ (double tw) 2.0))
-                                    (- (double sy) 3.0))))))))))
+                    tw (text/width nm 14 false)]
+                (panel/text-over-map! batch nm (- (double sx) (/ (double tw) 2.0)) (- (double sy) 3.0) 14 false
+                                      (panel/color (if (entity/ours? p) :ink :stranger)))))))))))

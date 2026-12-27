@@ -5,8 +5,8 @@
    private draw-fns called from `draw`, all under the same one toggle.
 
    Like the other layers this is a pure projection: the caller owns begin/end
-   and sets the batch tint; we draw with the shared 1px pixel texture (the
-   solid-rect trick from sim.ui.hud) and reset the tint to white when done.
+   and sets the batch tint; we draw with the shared 1px pixel texture (a
+   solid rect is that one, stretched) and reset the tint to white when done.
 
    The geometry (path->segments) is split out as a pure fn so it's unit-tested
    without a GL context — see sim.debug-layer-test."

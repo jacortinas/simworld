@@ -911,16 +911,16 @@
 ;; all else is done, so a colony that wants to learn faster gives somebody a better priority
 ;; for it.
 (plug/add-all! :work/type
-  [{:id :patient  :label "Patient"  :handless? true}
-   {:id :doctor   :label "Doctor"}
-   {:id :bed-rest :label "Bed rest" :handless? true}
-   {:id :basic    :label "Basic"}
-   {:id :build    :label "Build"}
-   {:id :grow     :label "Grow"}
-   {:id :mine     :label "Mine"}
-   {:id :chop     :label "Plant cut"}
-   {:id :haul     :label "Haul"}
-   {:id :research :label "Research"}])
+  [{:id :patient  :label "Patient"  :sign :patient  :handless? true}
+   {:id :doctor   :label "Doctor"   :sign :doctor}
+   {:id :bed-rest :label "Bed rest" :sign :bed      :handless? true}
+   {:id :basic    :label "Basic"    :sign :basic}
+   {:id :build    :label "Build"    :sign :build}
+   {:id :grow     :label "Grow"     :sign :grow}
+   {:id :mine     :label "Mine"     :sign :mine}
+   {:id :chop     :label "Plants"   :sign :plants}
+   {:id :haul     :label "Haul"     :sign :haul}
+   {:id :research :label "Research" :sign :research}])
 
 ;; Haulers bring material to building sites too, once nothing is left lying about.
 (plug/add-all! :work/giver

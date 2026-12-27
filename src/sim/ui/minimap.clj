@@ -1,48 +1,26 @@
 (ns sim.ui.minimap
-  "Top-right minimap: the whole map at a glance, with a viewport rectangle
-   showing where the camera is and colored dots for the things that move.
-   Wave 3 of the UI campaign, and the cheapest 'modern' feature on the board:
-   the FBO terrain cache is ALREADY a mipmapped texture of the entire map
-   (terrain-cache/snapshot), so the base image is one extra blit, not a second
-   render path.
+  "The little map at the top right: all of the land, everybody on it, and a frame round what the
+   camera shows. A click takes the camera there.
 
-   It owns the :minimap slot of the top-right column, between the overlay
-   toggles and the alert stack. Pure core: map-rect (aspect-fit the map into
-   the panel), world->mini / mini->world (the coordinate bridge, both in
-   world PIXELS so no tile math leaks in), tile-center-px (the render Y-flip
-   for dot placement). GL edge: draw + click.
-
-   DOTS are a provider registry, the alert-detector pattern: each entry is
-   (world) -> [tile ...] plus a color/size, so threats, wildlife or blueprints
-   later are one entry each, never an edit to draw. Click warps the camera to
-   the clicked world point; drag-to-pan is deferred (touchDragged does not
-   flow through on-ui-click, and the click warp covers the need)."
+   The land is the picture of it that is kept anyway (terrain-cache/snapshot), drawn small. What
+   moves is plugged in at the point :minimap, as dots. The sums are pure, in world pixels and y
+   UP like the camera."
   (:require
-   [sim.entity               :as entity]
-   [sim.gloom                :as gloom]
-   [sim.health               :as health]
-   [sim.plug                 :as plug]
+   [sim.entity                 :as entity]
+   [sim.gloom                  :as gloom]
+   [sim.health                 :as health]
+   [sim.plug                   :as plug]
    [sim.render.layers.lighting :as lighting-layer]
-   [sim.render.terrain-cache :as terrain-cache]
-   [sim.ui-state             :as ui]
-   [sim.ui.size  :as size]
-   [sim.ui.layout            :as layout]
-   [sim.ui.old-panel             :as panel]
-   [sim.world                :as world])
+   [sim.render.terrain-cache   :as terrain-cache]
+   [sim.ui-state               :as ui]
+   [sim.ui.kit                 :as kit]
+   [sim.ui.layout              :as layout]
+   [sim.ui.size                :as size])
   (:import
-   (com.badlogic.gdx.graphics Color Texture)
+   (com.badlogic.gdx.graphics Color)
    (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)))
 
 (set! *warn-on-reflection* true)
-
-(def ^:const panel-w 160)
-(def ^:const panel-h 160)
-
-(defn panel-rect
-  "Pure: the minimap panel's [x y w h] in its top-right column slot."
-  [vw vh]
-  (let [[x y] (layout/slot :top-right :minimap vw vh panel-w panel-h)]
-    [x y panel-w panel-h]))
 
 (defn map-rect
   "Pure: the [x y w h] the map texture occupies inside content rect `crect`,
@@ -97,78 +75,60 @@
 
 ;; Later ones are drawn on top.
 (plug/add-all! :minimap
-  [{:id :buildings :color panel/note :px 2
+  [{:id :buildings :color :dim :px 2
     :tiles (fn [world] (keep :pos (in-sight world (entity/buildings world))))}
-   {:id :strangers :color panel/stranger :px 3
+   {:id :strangers :color :stranger :px 3
     :tiles (fn [world] (keep :pos (in-sight world (remove entity/ours? (entity/pawns world)))))}
-   {:id :colonists :color panel/label :px 3
+   {:id :colonists :color :ink :px 3
     :tiles (fn [world] (keep :pos (remove health/dead? (entity/colonists world))))}])
 
-;; --- GL edge ---------------------------------------------------------------
+;; --- GL edge ----------------------------------------------------------------
 
-(defn- draw-frame!
-  "1px hairline rectangle (the viewport indicator) via four thin quads."
-  [^SpriteBatch batch ^Texture pixel ^Color color [x y w h]]
-  (.setColor batch color)
-  (.draw batch pixel (float x) (float y) (float w) (float 1))
-  (.draw batch pixel (float x) (float (+ (double y) (double h) -1.0)) (float w) (float 1))
-  (.draw batch pixel (float x) (float y) (float 1) (float h))
-  (.draw batch pixel (float (+ (double x) (double w) -1.0)) (float y) (float 1) (float h))
-  (.setColor batch Color/WHITE))
+(defn- view
+  "What the camera shows, inside of `mrect`."
+  [mrect w-px h-px]
+  (let [{:keys [x y zoom]} (ui/camera)
+        [ww wh] (size/window)                  ; the map is shown in pixels of the window
+        w (* (double ww) (double zoom)) h (* (double wh) (double zoom))
+        [rx ry] (world->mini mrect w-px h-px (- (double x) (/ w 2.0)) (- (double y) (/ h 2.0)))
+        [_ _ mw mh] mrect]
+    (clamp-rect [rx ry (* (/ w (double w-px)) (double mw)) (* (/ h (double h-px)) (double mh))] mrect)))
 
-(defn draw
-  "Draw the minimap for `world`. No-op until the terrain cache has baked
-   (terrain-cache/snapshot -> nil only before the first :play frame)."
-  [^SpriteBatch batch ^Texture pixel world tile-size]
+(defn- draw
+  "The map in `rect`, y up. Nothing until the land has been drawn for the first time."
+  [^SpriteBatch batch rect {:keys [world tile-size color fill!]}]
   (when-let [{:keys [^TextureRegion region w-px h-px]} (terrain-cache/snapshot)]
-    (let [vw    (size/width)
-          vh    (size/height)
-          prect (panel-rect vw vh)
-          crect (panel/content-rect prect false)
-          mrect (map-rect crect w-px h-px)
-          [mx my mw mh] mrect
-          gh    (:height (:grid world))]
-      (panel/draw! batch pixel prect)
+    (let [[mx my mw mh :as mrect] (map-rect rect w-px h-px)
+          gh (:height (:grid world))]
+      (.setColor batch Color/WHITE)
       (.draw batch region (float mx) (float my) (float mw) (float mh))
       (lighting-layer/draw-veil batch mrect)
-      ;; dots: each provider's tiles, through the same world->mini bridge
-      (doseq [{:keys [color px tiles]} (plug/entries :minimap)]
-        (.setColor batch ^Color color)
+      (doseq [{:keys [px tiles] c :color} (plug/entries :minimap)]
+        (.setColor batch ^Color (color c))
         (doseq [tile (tiles world)]
           (let [[wx wy] (tile-center-px tile tile-size gh)
                 [dx dy] (world->mini mrect w-px h-px wx wy)
                 half    (/ (double px) 2.0)]
-            (.draw batch pixel (float (- dx half)) (float (- dy half))
-                   (float px) (float px)))))
-      (.setColor batch Color/WHITE)
-      ;; the camera's visible world rect, mapped into the panel and clamped
-      (let [{:keys [x y zoom]} (ui/camera)
-            z  (double zoom)
-            [ww wh] (size/window)              ; the map is shown in window pixels
-            vwx (* (double ww) z)
-            vwy (* (double wh) z)
-            [rx ry]  (world->mini mrect w-px h-px (- (double x) (/ vwx 2.0)) (- (double y) (/ vwy 2.0)))
-            rw (* (/ vwx (double w-px)) (double mw))
-            rh (* (/ vwy (double h-px)) (double mh))]
-        (when-let [r (clamp-rect [rx ry rw rh] mrect)]
-          (draw-frame! batch pixel panel/label r))))))
+            (fill! (- (double dx) half) (- (double dy) half) px px))))
+      (when-let [[x y w h] (view mrect w-px h-px)]
+        (let [x (double x) y (double y) w (double w) h (double h) t (double (:hairline @size/now))]
+          (.setColor batch ^Color (color :pick))
+          (fill! x y w t) (fill! x (- (+ y h) t) w t)
+          (fill! x y t h) (fill! (- (+ x w) t) y t h))))))
 
-(defn click!
-  "Offer screen click (sx,sy) to the minimap. A hit inside the map image warps
-   the camera there; any hit on the panel consumes the click. Returns true if
-   consumed."
-  [sx sy]
+(defn- go! [[x y w h]]
   (when-let [{:keys [w-px h-px]} (terrain-cache/snapshot)]
-    (let [vw    (size/width)
-          vh    (size/height)
-          prect (panel-rect vw vh)
-          [px py pw ph] prect
-          ux    (double sx)
-          uy    (- (double vh) (double sy))]      ; touch is Y-down; flip once
-      (when (and (<= (double px) ux (+ (double px) (double pw)))
-                 (<= (double py) uy (+ (double py) (double ph))))
-        (let [crect (panel/content-rect prect false)
-              mrect (map-rect crect w-px h-px)]
-          (when-let [[wx wy] (mini->world mrect w-px h-px ux uy)]
-            (ui/center-camera! wx wy))
-          true)))))
+    (let [[mx my] (size/mouse)
+          top     (size/height)
+          mrect   (map-rect [x (- top (+ (double y) (double h))) w h] w-px h-px)]
+      (when-let [[wx wy] (mini->world mrect w-px h-px mx (- top (double my)))]
+        (ui/center-camera! wx wy)))))
+
+(defn- pane [{:keys [room]}]
+  (let [[x y w h :as rect] (layout/little-map room)
+        inner [(+ (long x) 4) (+ (long y) 4) (- (long w) 8) (- (long h) 8)]]
+    (kit/pane :minimap rect {:frame {:fill :sunk}}
+              [{:part :paint :rect inner :draw draw}
+               (kit/press inner #(go! inner))])))
+
+(plug/add! :pane {:id :minimap :order 40 :pane pane})

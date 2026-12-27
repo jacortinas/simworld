@@ -8,33 +8,28 @@
    see sim.render.gdx.
 
    RimWorld mapping:
-     left-click   → UI hit-test first; if nothing caught it, select who or what is
-                    under the mouse (people by their drawn body)
-                    (in zoning mode: left-DRAG paints a stockpile rectangle;
-                     SHIFT+left-DRAG erases cells from existing stockpiles)
-     right-click  → disarm the active tool; else order the selected pawn; else
-                    step back to the default view (sim.command/right-click!)
+     left-click   → the panes first; if there is none, select who or what is
+                    under the mouse (people by their drawn body), or use the tool in hand
+     right-click  → the panes first; else disarm the active tool; else order the selected
+                    pawn; else step back to the default view (sim.command/right-click!)
      middle-drag  → pan
-     wheel        → zoom
+     wheel        → scrolls the pane under the mouse, zooms over the map
      space        → toggle pause
      1 / 2 / 3    → set sim speed (slow / medium / fast)
-     Z            → enter stockpile zoning mode
-     B            → enter wall build mode
-     O            → enter door build mode
-     Esc          → cancel the active zoning tool; else open the pause menu
-     mouse-move   → record hovered tile (sim.ui-state/set-hover!)
+     N            → go to the next of all that needs the player
+     Esc          → one step back to the default view; else open the pause menu
+     mouse-move   → record hovered tile (sim.ui-state/set-hover!), none over a pane
 
-   UI-eats-the-click: on-screen widgets (the pause button) live in fixed
-   screen space and sit ON TOP of the world visually. Input mirrors that
-   z-order — a left click is offered to the HUD first, and only falls
-   through to a world command if the HUD didn't consume it.
+   The panes lie ON TOP of the world, so whatever the mouse does is offered to them first
+   (injected, see make-processor), and only what they do not take becomes a world command.
 
    Events fire on the GL thread, same as render, so swap!-ing the atoms is
    safe with no extra coordination."
   (:require
    [sim.command  :as command]
    [sim.tools    :as tools]
-   [sim.ui-state :as ui])
+   [sim.ui-state :as ui]
+   [sim.ui.size  :as size])
   (:import
    (com.badlogic.gdx Gdx InputAdapter Input$Buttons Input$Keys)
    (com.badlogic.gdx.graphics OrthographicCamera)
@@ -44,10 +39,9 @@
 
 (def ^:private tool-keys
   "Keycode -> the ui-state :mode it enters. The keyboard half of a tool (libGDX
-   keys here, behavior in sim.tools). Now EMPTY: the bottom-left build menu
-   (sim.ui.build-menu) is the entry point for placement tools, so the old per-key
-   modes (B wall, O door, Z stockpile) were retired. The map + the keyDown lookup
-   stay as the seam to re-add an accelerator key later (one entry, no new branch)."
+   keys here, behavior in sim.tools). EMPTY: tools are taken from the build menu
+   (sim.ui.build-pane). The map and the lookup in keyDown are the seam for giving one a
+   key later (one entry, no new branch)."
   {})
 
 (defn- shift-down?
@@ -82,31 +76,39 @@
      :camera-fn            -> live world OrthographicCamera (to unproject clicks)
      :tile-size            -> tile pixel size
      :world-fn             -> current world value (for grid height)
-     :on-ui-click          -> (fn [sx sy] -> consumed?) offered every left click
-                              BEFORE it becomes a world command
+     :on-pane?             -> (fn [point] -> is there a pane?), point in units
+     :on-pane-click        -> (fn [point button] -> consumed?), :left or :right, offered
+                              every click BEFORE it becomes a world command
+     :on-pane-drag         -> (fn [point] -> consumed?), the left button held
+     :on-release           -> (fn []) the button is up again
+     :on-pane-wheel        -> (fn [point amount] -> consumed?)
+     :on-next-need         -> (fn []) invoked on the N key
      :on-toggle-pause      -> (fn []) invoked on the space key
-     :on-set-speed         -> (fn [mult]) invoked on the 1/2/3 keys (optional)
-     :on-open-pause-menu   -> (fn []) invoked on the Escape key (optional)
+     :on-set-speed         -> (fn [mult]) invoked on the 1/2/3 keys
+     :on-open-pause-menu   -> (fn []) invoked on Escape when there is nothing to step back from
 
-   on-ui-click / on-toggle-pause / on-set-speed / on-open-pause-menu are
-   injected (rather than required) so this namespace stays decoupled from the
-   clock, the HUD, and the game loop: easy to test with stub fns."
-  [{:keys [camera-fn tile-size world-fn on-ui-click on-toggle-pause on-set-speed on-open-pause-menu]}]
+   They are injected (rather than required) so this namespace stays decoupled from the
+   clock, the panes, and the game loop: easy to test with stub fns. Each may be left out."
+  [{:keys [camera-fn tile-size world-fn on-pane? on-pane-click on-pane-drag on-release on-pane-wheel
+           on-next-need on-toggle-pause on-set-speed on-open-pause-menu]}]
   (let [drag (atom nil)]            ; {:button b :x sx :y sy}
     (proxy [InputAdapter] []
       (scrolled [_amount-x amount-y]
-        (ui/zoom-by! (if (pos? (double amount-y)) 1.1 0.9))
+        (when-not (and on-pane-wheel (on-pane-wheel (size/mouse) amount-y))
+          (ui/zoom-by! (if (pos? (double amount-y)) 1.1 0.9)))
         true)
 
       ;; Cursor moved with no button down: record the hovered tile so the
-      ;; inspect panel can read it. Returns false — hover must NEVER consume
+      ;; note at the bottom left can tell of it. Returns false — hover must NEVER consume
       ;; the event. Calls ui/set-hover! directly (we already depend on
       ;; sim.ui-state), same precedent as backtick->debug. Stores raw,
       ;; possibly off-map coords; sim.inspect bounds-checks.
       (mouseMoved [screen-x screen-y]
         (let [height (long (:height (:grid (world-fn))))
               point  (screen->point (camera-fn) tile-size height screen-x screen-y)]
-          (ui/set-hover! (point->tile point) point))
+          (if (and on-pane? (on-pane? (size/at-px screen-x screen-y)))
+            (ui/set-hover! nil nil)
+            (ui/set-hover! (point->tile point) point)))
         false)
 
       (keyDown [keycode]
@@ -118,8 +120,8 @@
               ;; importing sim.clock. The debug toggle is called DIRECTLY because
               ;; we already depend on sim.ui-state (zoom/pan) -- no new coupling.
               Input$Keys/SPACE  (do (when on-toggle-pause (on-toggle-pause)) true)
-              ;; 1/2/3 set sim speed (1x / 5x / 15x, matching the time-controls
-              ;; buttons). Injected (on-set-speed) for the same reason space is:
+              Input$Keys/N      (do (when on-next-need (on-next-need)) true)
+              ;; 1/2/3 set sim speed (1x / 5x / 15x, matching the buttons on the bottom bar). Injected (on-set-speed) for the same reason space is:
               ;; keep this proxy from importing sim.clock.
               Input$Keys/NUM_1  (do (when on-set-speed (on-set-speed 1.0))  true)
               Input$Keys/NUM_2  (do (when on-set-speed (on-set-speed 5.0))  true)
@@ -131,26 +133,22 @@
               Input$Keys/F4     (do (ui/toggle-debug-roof?) true)        ; toggle roof (indoor/outdoor) overlay
               Input$Keys/F5     (do (ui/toggle-debug-hitboxes?) true)    ; toggle hitbox overlay
               Input$Keys/F6     (do (ui/next-traffic-view!) true)        ; traffic: people, ways, off
-              ;; Escape is context-sensitive (RimWorld backs out a level at a time):
-              ;; close the Research tab (it covers the map), disarm the active tool,
-              ;; collapse an open build-menu category, close the Work tab, and only
-              ;; with none of those open the pause menu.
+              ;; Escape goes back one step at a time: a new size on trial, a letter, then
+              ;; sim.ui-state/back-out; only with nothing of that open the pause menu.
               Input$Keys/ESCAPE (do (cond
-                                      (ui/research-tab-open?) (ui/toggle-research-tab!)
-                                      (tools/tool (ui/mode))  (do (ui/set-mode! :select) (ui/clear-drag!))
-                                      (ui/build-menu-open)    (ui/set-build-menu-open! nil)
-                                      (ui/work-tab-open?)     (ui/toggle-work-tab!)
+                                      @size/trial             (size/back!)
+                                      (ui/open-letter)        (ui/set-open-letter! nil)
+                                      (ui/back-out @ui/ui-state) (ui/back-out!)
                                       :else                   (when on-open-pause-menu (on-open-pause-menu)))
                                     true)
               false))))
 
       (touchDown [screen-x screen-y _pointer button]
-        (reset! drag {:button button :x screen-x :y screen-y})
-        (if (and (= (int button) Input$Buttons/LEFT)
-                 on-ui-click
-                 (on-ui-click screen-x screen-y))
-          true                        ; HUD consumed the click — no world cmd
+        (if (when-let [side (condp = (int button) Input$Buttons/LEFT :left Input$Buttons/RIGHT :right nil)]
+              (and on-pane-click (on-pane-click (size/at-px screen-x screen-y) side)))
+          (reset! drag {:button button :pane? true :x screen-x :y screen-y})
           (do
+            (reset! drag {:button button :x screen-x :y screen-y})
             (let [height  (long (:height (:grid (world-fn))))
                   point   (screen->point (camera-fn) tile-size height screen-x screen-y)
                   [tx ty] (point->tile point)]
@@ -169,21 +167,17 @@
                   (command/left-click! tx ty point (ui/click-slack tile-size)))
 
                 Input$Buttons/RIGHT
-                (cond
-                  ;; The letter dialog is MODAL, and only LEFT clicks flow
-                  ;; through on-ui-click, so the right button must honor the
-                  ;; modality here: close the dialog, never a move order.
-                  (ui/open-letter)        (ui/set-open-letter! nil)
-                  ;; so does the Research tab, which covers the middle of the map
-                  (ui/research-tab-open?) (ui/toggle-research-tab!)
-                  :else                   (command/right-click! tx ty))
+                (command/right-click! tx ty)
 
-                nil))
-            true)))
+                nil))))
+        true)
 
       (touchDragged [screen-x screen-y _pointer]
-        (when-let [{:keys [button x y]} @drag]
+        (when-let [{:keys [button x y pane?]} @drag]
           (cond
+            pane? (when (and on-pane-drag (= (int button) Input$Buttons/LEFT))
+                    (on-pane-drag (size/at-px screen-x screen-y)))
+
             (= (int button) Input$Buttons/MIDDLE)
             (let [zoom (double (:zoom (ui/camera)))
                   dx   (- (long screen-x) (long x))
@@ -204,10 +198,11 @@
         true)
 
       (touchUp [_screen-x _screen-y _pointer _button]
-        (let [button (:button @drag)
-              t      (tools/tool (ui/mode))]
+        (let [{:keys [button pane?]} @drag
+              t (tools/tool (ui/mode))]
           (reset! drag nil)
-          (if (and button
+          (when on-release (on-release))
+          (if (and button (not pane?)
                    (= (int button) Input$Buttons/LEFT)
                    (:drag? t)
                    (ui/drag))

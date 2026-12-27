@@ -1,89 +1,51 @@
 (ns sim.screens
-  "Per-screen draw + input dispatch.
+  "What each screen draws and how it listens to the player.
 
-   draw-screen is a multimethod keyed on the current :screen value from
-   sim.app. Each concrete screen (sim.screens.main-menu, .worldgen, .play,
-   .pause-menu) registers its draw via defmethod. sim.render.gdx/render
-   calls (draw-screen (app/current-screen) ctx) every frame.
+   draw-screen is a multimethod keyed on the :screen of sim.app; every screen has a file of its
+   own that adds its method. sim.render.gdx calls it in every frame with
+     {:batch :pixel :world-cam :ui-cam :tile-size
+      :world  the world, a value
+      :app    the value of sim.app/app}
 
-   ctx is a map of GL resources + atom snapshots:
-     {:batch ^SpriteBatch
-      :font  ^BitmapFont
-      :pixel ^Texture                 ; the 1x1 white tex from sim.ui.hud
-      :world-cam ^OrthographicCamera
-      :ui-cam    ^OrthographicCamera
-      :world  <world-value>
-      :app    <app-value>}
-
-   Input processors are *built* by each screen's make-processor (one per
-   screen) once GL is up, then stored in sim.app/processors keyed by screen.
-   sim.app/transition! does the setInputProcessor swap; sim.screens isn't
-   involved in that — only in draw dispatch.
-
-   This namespace also hosts two small shared widget helpers that more
-   than one screen uses: inside? (rect hit-test) and draw-button! (the
-   1px-texture button-rendering grammar)."
+   The interface of a screen is the panes that are plugged in for it (sim.ui.scene). A screen
+   that has nothing else draws them with `draw-panes!` and listens with `make-processor`; what
+   listens is built once there is a window and kept in sim.app/processors."
   (:require
-   [sim.ui.size :as size])
+   [sim.ui.scene :as scene]
+   [sim.ui.size  :as size])
   (:import
-   (com.badlogic.gdx Gdx)
-   (com.badlogic.gdx.graphics Color Cursor$SystemCursor Texture)
-   (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont GlyphLayout)))
+   (com.badlogic.gdx Input$Buttons Input$Keys InputAdapter)
+   (com.badlogic.gdx.graphics OrthographicCamera)
+   (com.badlogic.gdx.graphics.g2d SpriteBatch)))
 
 (set! *warn-on-reflection* true)
 
 (defmulti draw-screen
-  "Draw the current screen. Dispatches on the screen keyword.
-   ctx is the resource map described in the namespace docstring."
+  "Draw the screen, with the ctx of the namespace docstring."
   (fn [screen _ctx] screen))
 
-;; ---------------------------------------------------------------------------
-;; Shared widget helpers — reused by main-menu, worldgen, pause-menu.
-;; ---------------------------------------------------------------------------
+(defn draw-panes!
+  "Draw the panes of `screen`. `now-ms` is the time that moves pictures."
+  [{:keys [^SpriteBatch batch ^OrthographicCamera ui-cam world tile-size]} screen now-ms]
+  (.setProjectionMatrix batch (.combined ui-cam))
+  (.begin batch)
+  (scene/draw! batch screen world tile-size now-ms (System/currentTimeMillis))
+  (.end batch))
 
-(defn inside?
-  "Pure axis-aligned hit-test: is pixel coord (x, y) inside [rx ry rw rh]?"
-  [[rx ry rw rh] x y]
-  (and (<= (long rx) (long x) (+ (long rx) (long rw)))
-       (<= (long ry) (long y) (+ (long ry) (long rh)))))
-
-(defn hovered?
-  "Pure: is UI-cam-space coord (x, y) inside any of `rects`?"
-  [rects x y]
-  (boolean (some #(inside? % x y) rects)))
-
-(defn hover-cursor!
-  "Set the system cursor to Hand if the mouse is over any rect, else Arrow.
-   Reads the current mouse position from libGDX and flips screen-Y-down to
-   UI-cam-Y-up. setSystemCursor is idempotent at the OS level, so calling
-   this every frame is fine. Screens call this near the end of their draw fn
-   with their currently clickable rects."
-  [rects]
-  (let [[x y]  (size/mouse)
-        y      (- (size/height) (double y))
-        cursor (if (hovered? rects x y)
-                 Cursor$SystemCursor/Hand
-                 Cursor$SystemCursor/Arrow)]
-    (.setSystemCursor Gdx/graphics cursor)))
-
-(defn draw-button!
-  "Draw a 1px-texture button: bordered rect + inset fill + centered label.
-   `border-color`, `fill-color`, and `label-color` are all libGDX Colors.
-   The screen passes whatever colors match its palette."
-  [^SpriteBatch batch ^BitmapFont font ^Texture pixel
-   ^Color border-color ^Color fill-color ^Color label-color
-   [x y w h] label]
-  (let [bx (float x) by (float y) bw (float w) bh (float h)
-        ix (float (+ bx 2)) iy (float (+ by 2))
-        iw (float (- bw 4)) ih (float (- bh 4))]
-    (.setColor batch border-color)
-    (.draw batch pixel bx by bw bh)
-    (.setColor batch fill-color)
-    (.draw batch pixel ix iy iw ih)
-    (.setColor batch Color/WHITE)
-    (.setColor font label-color)
-    (let [cap (.getCapHeight font)
-          tw  (.width (GlyphLayout. font ^String label))
-          tx  (float (+ bx (/ (- bw tw) 2.0)))
-          ty  (float (+ by (/ (+ bh cap) 2.0)))]
-      (.draw font batch ^String label tx ty))))
+(defn make-processor
+  "Gives the panes of a screen the mouse. (on-escape) is what the Esc key does."
+  [on-escape]
+  (proxy [InputAdapter] []
+    (keyDown [keycode]
+      (if (= (int keycode) Input$Keys/ESCAPE)
+        (do (if @size/trial (size/back!) (on-escape)) true)
+        false))
+    (touchDown [x y _pointer button]
+      (condp = (int button)
+        Input$Buttons/LEFT  (scene/click! (size/at-px x y) :left)
+        Input$Buttons/RIGHT (scene/click! (size/at-px x y) :right)
+        nil)
+      true)
+    (touchDragged [x y _pointer] (scene/drag! (size/at-px x y)) true)
+    (touchUp [_x _y _pointer _button] (scene/release!) true)
+    (scrolled [_amount-x amount-y] (scene/wheel! (size/mouse) amount-y) true)))

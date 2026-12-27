@@ -3,7 +3,7 @@
    worth a road, a door or a lamp, and what is a detour; and for whoever builds something that
    asks for places.
 
-   Two views (ui/traffic-view), one button (sim.ui.overlay-toggles):
+   Two views (ui/traffic-view), one button (sim.ui.overlay-row):
      :people   every step, strolls as well: where they are
      :ways     only the steps that lead somewhere: how they get there
    The land goes dark and the steps shine on it, from a dull red to a pale yellow, each shade

@@ -6,18 +6,30 @@
 ;; of it one can carry at once (omit: only one, and a repeat starts it afresh), each worth
 ;; :stack-falloff of the one before (omit: 0.75). Distinct from sim.mood's
 ;; SITUATIONAL thoughts (Hungry/Starving), which are code detectors over current state
-;; and carry no memory. Pure content: edit + (reload-defs!).
+;; and carry no memory. :says is what the player is told about it, with links as in
+;; topics.edn; what it weighs and how long is said by itself. Pure content: edit + (reload-defs!).
 ;; An ordinary meal and a plain bed cheer nobody up: they only spare a colonist the
 ;; thoughts below.
-{:ate-without-table {:label "Ate without a table" :mood-offset -0.03 :duration 30000}  ; a day
- :ate-raw-food  {:label "Ate raw food"         :mood-offset -0.07 :duration 30000}
- :slept-on-ground {:label "Slept on the ground" :mood-offset -0.04 :duration 30000}
- :slept-outside {:label "Slept outside"        :mood-offset -0.04 :duration 30000}  ; bed or no bed
- :disturbed-sleep {:label "Disturbed sleep"    :mood-offset -0.01 :duration 30000 :stack-limit 3 :stack-falloff 1.0}
- :catharsis     {:label "Catharsis"            :mood-offset 0.40 :duration 90000 :stack-limit 5}   ; 3 days of relief after a breakdown
- :paid-respects {:label "Stood at an old grave" :mood-offset 0.04 :duration 30000}  ; a quiet moment
- :had-idea      {:label "Had a bright idea"     :mood-offset 0.08 :duration 15000}  ; half a day of feeling clever
- :turned-away   {:label "Turned somebody away"  :mood-offset -0.03 :duration 180000 :stack-limit 5}   ; 6 days
- :colonist-died {:label "A colonist died"       :mood-offset -0.03 :duration 180000 :stack-limit 5}   ; 6 days
+{:ate-without-table {:label "Ate without a table" :mood-offset -0.03 :duration 30000
+   :says "Nobody here can build a table yet."}  ; a day
+ :ate-raw-food  {:label "Ate raw food"         :mood-offset -0.07 :duration 30000
+   :says "They do that when they are starving and find no [meal](food)."}
+ :slept-on-ground {:label "Slept on the ground" :mood-offset -0.04 :duration 30000
+   :says "A [free bed](free-bed) prevents it."}
+ :slept-outside {:label "Slept outside"        :mood-offset -0.04 :duration 30000
+   :says "A bed under the open sky is not enough. It takes a [roofed room](shelter)."}  ; bed or no bed
+ :disturbed-sleep {:label "Disturbed sleep"    :mood-offset -0.01 :duration 30000 :stack-limit 3 :stack-falloff 1.0
+   :says "Somebody walked through the room. Beds in rooms of their own prevent it."}
+ :catharsis     {:label "Catharsis"            :mood-offset 0.40 :duration 90000 :stack-limit 5
+   :says "What a breakdown is good for."}   ; 3 days of relief after a breakdown
+ :paid-respects {:label "Stood at an old grave" :mood-offset 0.04 :duration 30000
+   :says "A quiet moment."}  ; a quiet moment
+ :had-idea      {:label "Had a bright idea"     :mood-offset 0.08 :duration 15000
+   :says "It will not last, but the idea will."}  ; half a day of feeling clever
+ :turned-away   {:label "Turned somebody away"  :mood-offset -0.03 :duration 180000 :stack-limit 5
+   :says "Somebody asked to join and was refused."}   ; 6 days
+ :colonist-died {:label "A colonist died"       :mood-offset -0.03 :duration 180000 :stack-limit 5
+   :says "It passes."}   ; 6 days
  ;; instead of the above, for those who were there
- :witnessed-death {:label "Saw a colonist die"  :mood-offset -0.05 :duration 60000 :stack-limit 5}}
+ :witnessed-death {:label "Saw a colonist die"  :mood-offset -0.05 :duration 60000 :stack-limit 5
+   :says "They were there when it happened."}}

@@ -68,7 +68,7 @@
 (def ^:private not-rules
   "What may ask the wall clock or be random: the screen, the clock itself, a new game's seed;
    and sim.rng, which defines a shuffle of its own."
-  #"src/sim/(render|ui|screens|art)/.*|src/sim/(app|clock|core|input|render|rng)\.clj")
+  #"src/sim/(render|ui|screens|art)/.*|src/sim/(app|clock|core|input|render|rng|screens)\.clj")
 
 (defn- by-chance?
   "Does `form` give another answer each time the same story is played?"
@@ -86,7 +86,7 @@
       (is (empty? (offenders files by-chance?))))))
 
 (deftest only-the-panel-mixes-colors
-  (let [files (remove #(re-find #"/(old_)?panel\.clj$" (str %)) (sources "src/sim/ui"))]
+  (let [files (remove #(re-find #"/panel\.clj$" (str %)) (mapcat sources ["src/sim/ui" "src/sim/screens"]))]
     (is (< 15 (count files)))
     (is (empty? (offenders files #(and (seq? %) (contains? '#{Color. com.badlogic.gdx.graphics.Color.} (first %))))))))
 

@@ -11,7 +11,7 @@
      - one SpriteBatch for all draw calls
      - the letters of the interface (sim.render.fonts), made at their final size
      - one OrthographicCamera for the world view
-     - layers added incrementally — for now we just render the status line.
+     - the interface is panes made of parts (sim.ui.scene)
 
    Camera model: TWO OrthographicCameras.
      - world-cam pans/zooms; world layers draw under it
@@ -31,7 +31,6 @@
    [sim.plug          :as plug]
    [sim.settings      :as settings]
    [sim.ui-state      :as ui]
-   [sim.ui.hud        :as hud]
    [sim.ui.size       :as size]
    [sim.world         :as world]
    [sim.render.fonts     :as fonts]
@@ -43,7 +42,7 @@
    (com.badlogic.gdx ApplicationAdapter Gdx Input$Keys InputAdapter InputMultiplexer InputProcessor)
    (com.badlogic.gdx.backends.lwjgl3
     Lwjgl3Application Lwjgl3ApplicationConfiguration)
-   (com.badlogic.gdx.graphics GL20 OrthographicCamera Texture)
+   (com.badlogic.gdx.graphics Color GL20 OrthographicCamera Pixmap Pixmap$Format Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch)))
 
 (set! *warn-on-reflection* true)
@@ -55,6 +54,15 @@
 (def ^:const tile-size  32)
 (def ^:const ^:private screen-w   800)
 (def ^:const ^:private screen-h   600)
+
+(defn- make-pixel
+  "One white pixel: tinted and stretched through the SpriteBatch it is every plain surface.
+   GL thread."
+  ^Texture []
+  (let [pm (doto (Pixmap. 1 1 Pixmap$Format/RGBA8888) (.setColor Color/WHITE) (.fill))
+        t  (Texture. pm)]
+    (.dispose pm)
+    t))
 
 (defn- poll-camera-keys!
   "Pan the camera from held arrow / WASD keys. Polled once per frame rather
@@ -116,7 +124,7 @@
         ;; All GL-resource creation MUST happen here: at this point libGDX
         ;; has bound the OpenGL context to this thread.
         (reset! batch (SpriteBatch.))
-        (reset! pixel (hud/make-pixel-texture))
+        (reset! pixel (make-pixel))
         (settings/load!)
         (measure-window!)
         (size/start!)
@@ -155,11 +163,6 @@
               ^OrthographicCamera uc  @ui-cam
               w   @world-atom
               ctx {:batch      b
-                   :font       (fonts/font :body)
-                   ;; The other two generated sizes, so a widget can pick one
-                   ;; without reaching into sim.render.fonts itself.
-                   :font-small (fonts/font :small)
-                   :font-title (fonts/font :title)
                    :pixel     px
                    :world-cam wc
                    :ui-cam    uc

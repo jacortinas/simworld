@@ -26,16 +26,8 @@
    [sim.render.snapshot :as snapshot]
    [sim.render.terrain-cache :as terrain-cache]
    [sim.ui-state  :as ui]
-   [sim.ui.layout        :as ui-layout]
-   [sim.ui.build-menu    :as build-menu]
-   [sim.ui.colonist-bar  :as colonist-bar]
-   [sim.ui.alert-stack   :as alert-stack]
-   [sim.detail           :as detail]
-   [sim.ui.detail-pane   :as detail-pane]
-   [sim.ui.environment   :as environment]
-   [sim.ui.overlay-toggles :as overlay-toggles]
-   [sim.ui.time-controls :as time-controls]
-   [sim.ui.main-tabs     :as main-tabs]
+   [sim.ui.scene  :as scene]
+   [sim.ui.systems]
    [sim.tile      :as tile]
    [sim.entity    :as entity]
    [sim.events    :as events]
@@ -182,44 +174,21 @@
      out)))
 
 (defn ui-rects
-  "Every UI widget's PURE rects for a `vw` x `vh` viewport, as snapshot
-   {:rect :label :fill} specs. The headless way to catch two widgets overlapping
-   before running the app: the GL draws cannot run without a window, but every
-   widget's GEOMETRY is a pure fn, and this collects all of them.
-
-   `opts` fakes the interactive state the layout depends on: {:build-menu-open
-   :alerts n}."
+  "Where every pane lies in a window of `vw` x `vh` units, as the {:rect :label :fill} that
+   snapshot draws. It shows without a window how the interface is laid out. `opts` is view state
+   to go by, like {:open :work}."
   ([vw vh] (ui-rects vw vh {}))
-  ([vw vh {:keys [build-menu-open alerts]
-           :or   {build-menu-open :structure alerts 3}}]
-   (let [spec (fn [fill label rect] {:rect rect :label label :fill fill})
-         hud  [0.10 0.10 0.13 0.92]
-         warm [0.32 0.29 0.18 0.92]
-         cool [0.20 0.34 0.46 0.92]
-         live [0.20 0.42 0.30 0.92]
-         alrt [0.60 0.22 0.20 0.92]
-         pawn-ids (mapv :id (entity/pawns @world/world))]
-     (concat
-      [(spec hud "hud" [0 0 vw ui-layout/hud-bar-h])]
-      (map #(spec cool (name (:id %)) (:rect %)) (overlay-toggles/button-rects vw vh))
-      (map #(spec alrt (str "alert " (:index %)) (:rect %)) (alert-stack/stack-rects vw vh alerts))
-      (map #(spec live (str "c" (:pawn-id %)) (:rect %))
-           (colonist-bar/chip-rects vw vh (if (seq pawn-ids) pawn-ids [1 2 3])))
-      (map #(spec cool (name (:id %)) (:rect %)) (main-tabs/tab-rects))
-      (map #(spec warm (str (:label %)) (:rect %)) (build-menu/all-rects build-menu-open))
-      [(spec cool "detail" (:pane (detail-pane/layout (detail/tabs @world/world {}) [] :bio)))]
-      (map #(spec live (:label %) (:rect %)) (time-controls/button-rects vw vh))
-      [(spec hud "environment" (environment/panel-rect vw vh))
-       ;; The hover panel measures its own text, so a nominal size stands in for
-       ;; its footprint; the SLOT is what this image is meant to verify.
-       (spec hud "inspect (hover)"
-             (let [[x y] (ui-layout/slot :bottom-right :inspect vw vh 180 64)]
-               [x y 180 64]))]))))
+  ([vw vh opts]
+   (let [frame {:screen :play :room [vw vh] :tile-size gdx/tile-size :world @world/world
+                :ui (merge (ui/standing) opts) :wall-ms 0}]
+     (for [{:keys [id rect]} (scene/look frame)
+           :let [[x y w h] rect]]
+       {:rect [x (- (long vh) (long y) (long h)) w h] :label (str id) :fill [0.20 0.21 0.23 0.92]}))))
 
 (defn snap-ui!
-  "Snapshot the world with every UI widget's pure rects overlaid. Uses the
+  "Snapshot the world with the place of every pane over it. Uses the
    snapshot IMAGE dims as the viewport, because the snapshot is GRID-sized, not
-   viewport-sized: passing live Gdx dims would silently put half the widgets off
+   viewport-sized: passing live Gdx dims would silently put half of them off
    the image and read as a broken layout."
   ([] (snap-ui! "ui"))
   ([name] (snap-ui! name {}))

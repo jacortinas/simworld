@@ -18,6 +18,7 @@
    [sim.entity      :as entity]
    [sim.health      :as health]
    [sim.letters     :as letters]
+   [sim.text :as text]
    [sim.pawngen     :as pawngen]
    [sim.plug        :as plug]
    [sim.research    :as research]
@@ -77,7 +78,7 @@
     (cond-> (letters/post world {:def     :crate-opened
                                  :targets [id]
                                  :params  {:name (:name (entity/entity world pawn-id) "Somebody")
-                                           :what (if (seq what) (letters/in-words what) "nothing but dust")}})
+                                           :what (if (seq what) (text/in-words what) "nothing but dust")}})
       notes (read-notes crate notes pawn-id))))
 
 (defn- beside

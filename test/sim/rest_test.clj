@@ -55,7 +55,7 @@
         (is (some? up))
         (is (= 1.0 (rest/level (mira up))))
         (is (= #{:slept-outside} (memories up)) "a bed under the open sky")
-        (is (<= 4 (calendar/hour up) 6) (calendar/label up))))))
+        (is (<= 4 (calendar/hour up) 6) (calendar/clock-label up))))))
 
 (deftest a-bed-sleeps-one
   (let [w  (-> (colony 0.5 evening [6 6])
@@ -238,5 +238,5 @@
           w     (reduce #(entity/add-entity %1 (entity/make-item :food [%2 10])) w (range 12))
           night (run w (calendar/tick-of 2 23))
           noon  (run night (- (calendar/tick-of 3 12) (calendar/tick-of 2 23)))]
-      (is (rest/asleep? (mira night)) (calendar/label night))
-      (is (not (rest/asleep? (mira noon))) (calendar/label noon)))))
+      (is (rest/asleep? (mira night)) (calendar/clock-label night))
+      (is (not (rest/asleep? (mira noon))) (calendar/clock-label noon)))))

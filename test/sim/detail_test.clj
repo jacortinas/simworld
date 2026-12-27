@@ -1,100 +1,65 @@
 (ns sim.detail-test
-  "The pure detail-tab content: each tab producer emits the right row vocabulary
-   over a pawn. Headless (the GL pane is untested), like sim.inspect / sim.mood."
+  "What the tabs of a person say, as rows."
   (:require
+   [clojure.string :as str]
    [clojure.test :refer [deftest is testing use-fixtures]]
    [sim.defs   :as defs]
    [sim.detail :as detail]))
 
-;; Bio/Needs read trait/backstory/skill defs; reload bundled defs each test so a
+;; Rows read trait/backstory/skill defs; reload bundled defs each test so a
 ;; sibling ns can't leave the registry partial (mirrors sim.inspect-test).
 (use-fixtures :each (fn [t] (defs/load!) (t)))
 
-(deftest bio-rows-surface-identity
-  (testing "a generated pawn yields name, gender/age, backstories, traits, skills"
-    (let [pawn {:kind :pawn :name "Mira Kade" :gender :female :age 43
-                :backstory {:childhood :colony-kid :adulthood :cook}
-                :traits #{:steadfast}
-                :skills {:shooting {:level 6 :passion :minor :xp 0.0}}}]
-      (is (= [{:type :text   :s "Mira Kade"}
-              {:type :text   :s "female, 43"}
-              {:type :text   :s "Childhood: Colony Kid"}
-              {:type :text   :s "Adulthood: Line Cook"}
-              {:type :header :s "Traits"}
-              {:type :text   :s "Steadfast"}
-              {:type :header :s "Skills"}
-              {:type :text   :s "Shooting 6 *"}]            ; minor passion -> " *"
-             (detail/bio-rows nil pawn))))))
+(defn- said [{:keys [items]}] (str/join (map #(or (:s %) %) items)))
+(defn- line [rows label] (first (filter #(= label (:label %)) rows)))
 
-(deftest bio-rows-degrade-for-a-bare-pawn
-  (testing "an un-generated pawn yields just its name (every absent field skipped)"
-    (is (= [{:type :text :s "Dave"}]
-           (detail/bio-rows nil {:kind :pawn :name "Dave"})))))
+(deftest the-first-tab-says-who-it-is-and-what-they-can-do
+  (let [pawn {:kind :pawn :name "Mira Kade" :gender :female :age 43
+              :backstory {:childhood :colony-kid :adulthood :cook}
+              :traits #{:steadfast}
+              :skills {:medicine {:level 0 :xp 0.0} :shooting {:level 6 :passion :minor :xp 0.0}
+                       :mining {:level 9 :passion :major :xp 0.0}}}
+        [who & skills] (detail/skill-rows nil pawn)]
+    (is (= "Woman, 43. Colony Kid, then line Cook. Steadfast." (said who)))
+    (is (= [["Mining" 9 2] ["Shooting" 6 1] ["Medicine" 0 0]] (map (juxt :label :value :passion) skills)) "the best first"))
+  (testing "somebody of whom nothing is known has a name"
+    (is (= [{:type :text :items ["Dave"]}] (detail/skill-rows nil {:kind :pawn :name "Dave"})))))
 
-(deftest needs-rows-bars-mood-and-thoughts
-  (testing "a bar per need the player can do something about, then a Mood bar, then a note
-            per active thought"
-    (let [pawn {:kind :pawn :needs {:food 0.2 :rest 0.8 :recreation 0.5}}
-          rows (detail/needs-rows nil pawn)]
-      (is (= [:header :bar :bar :header :bar :note :note] (mapv :type rows)))
-      (is (= ["Food" "Rest"]
-             (->> rows (filter #(= :bar (:type %))) (map :label) butlast)))
-      (is (== 0.2 (:frac (nth rows 1))) "Food bar reads the need value")
-      (is (= "Mood 56%" (:label (nth rows 4))))
-      (is (= ["Hungry  -6%" "Extremely low expectations  +30%"] (map :s (drop 5 rows)))))))
+(deftest mood-says-where-it-is-heading-and-why
+  (let [rows (fn [m] (detail/mood-rows nil (merge {:kind :pawn :needs {:food 0.2 :rest 0.8 :recreation 0.5}} m)))
+        head #(said (first (rows {:mood %})))]
+    (is (= ["Mood 40, rising to 56" "Mood 70, falling to 56" "Mood 56, steady"] (map head [0.4 0.7 0.56])))
+    (is (= ["−6" :bad] ((juxt :value :tone) (line (rows {}) "Hungry"))))
+    (is (= ["+30" :good] ((juxt :value :tone) (line (rows {}) "Extremely low expectations"))))
+    (is (= ["−6" "+32" "+30"] (keep :value (rows {}))) "what weighs on them first, then what cheers them")
+    (testing "a memory says for how long"
+      (is (some #(re-find #"Costs 4 mood, for 1 day more" %)
+                (:lines (:explain (line (rows {:thoughts [{:def :slept-outside :age 0}]}) "Slept outside"))))))
+    (is (re-find #"below 35" (:s (last (rows {})))))
+    (testing "a break is the headline"
+      (is (= {:type :header :s "Sad wandering" :tone :warn} (first (rows {:mental-state {:id :sad-wander :age 0}})))))))
 
-(deftest the-mood-meter-says-where-mood-is-heading
-  (let [meter (fn [mood] (nth (detail/needs-rows nil {:kind :pawn :mood mood}) 4))]
-    (is (= ["Mood 40%, rising to 62%" 0.4] ((juxt :label :frac) (meter 0.4))))
-    (is (= "Mood 70%, falling to 62%" (:label (meter 0.7))))
-    (is (= "Mood 62%" (:label (meter 0.62))))))
+(deftest health-says-what-is-missing-and-what-wants-a-bandage
+  (is (= "No injuries." (said (first (detail/health-rows nil {})))))
+  (let [gone {:def :missing :part :left-leg :severity 30.0 :age 0 :tended? false}
+        leg  (fn [& health] (line (detail/health-rows nil {:health (vec health)}) "Missing left leg"))]
+    (is (= ["no bandage" :warn] ((juxt :value :tone) (leg gone))))
+    (is (= ["bandaged" nil] ((juxt :value :tone) (leg (assoc gone :tended? true)))))
+    (is (some? (line (detail/health-rows nil {:health [gone]}) "Pain")) "and what it does to them")))
 
-(deftest needs-rows-show-memory-thoughts
-  (testing "a stored memory thought appears as a note alongside situational ones"
-    (let [pawn {:kind :pawn :needs {:food 0.9} :thoughts [{:def :slept-outside :age 0}]}
-          rows (detail/needs-rows nil pawn)]
-      (is (some #(= {:type :note :s "Slept outside  -4%"} %) rows)))))
+(deftest health-says-how-far-hunger-has-gone
+  (is (= {:type :bar :label "Hunger, moderate" :frac 0.43 :tone :warn}
+         (line (detail/health-rows nil {:malnutrition 0.43}) "Hunger, moderate"))))
 
-(deftest needs-rows-headlines-a-mental-break
-  (testing "a breaking pawn's Needs tab leads with the break (the most urgent thing)"
-    (let [pawn {:kind :pawn :needs {:food 0.05}
-                :mental-state {:id :sad-wander :age 0}}
-          rows (detail/needs-rows nil pawn)]
-      (is (= {:type :header :s "! Mental break: Sad wandering"} (first rows))))))
-
-(deftest stub-tabs-have-placeholders
-  (is (= [{:type :note :s "No injuries"}]        (detail/health-rows nil {})))
-  (is (= [{:type :note :s "Unarmed, no apparel"}] (detail/gear-rows nil {}))))
-
-(deftest the-health-tab-says-what-is-missing
-  (let [gone  {:def :missing :part :left-leg :severity 30.0 :age 0 :tended? false}
-        lines (fn [& health] (set (map :s (detail/health-rows nil {:health (vec health)}))))]
-    (is (contains? (lines gone) "Missing left leg (fresh)"))
-    (is (contains? (lines (assoc gone :tended? true)) "Missing left leg"))))
-
-(deftest the-health-tab-says-how-far-hunger-has-gone
-  (let [rows (detail/health-rows nil {:malnutrition 0.43})]
-    (is (some #{{:type :bad-bar :label "Malnutrition 43%, moderate" :frac 0.43}} rows))
-    (is (not-any? #(= "Injuries" (:s %)) rows))))
-
-(deftest rows-dispatches-by-tab-id
+(deftest rows-goes-by-the-tab
   (let [pawn {:kind :pawn :name "X" :needs {:food 0.9}}]
-    (is (= (detail/bio-rows   nil pawn) (detail/rows nil pawn :bio)))
-    (is (= (detail/needs-rows nil pawn) (detail/rows nil pawn :needs)))
-    (testing "an unknown tab id falls back to the first tab (reload-safe)"
-      (is (= (detail/bio-rows nil pawn) (detail/rows nil pawn :bogus))))))
-
-(deftest tabs-registry-is-complete
-  (is (= [:bio :needs :health :gear] (map :id (take 4 (detail/tabs nil {:kind :pawn}))))
-      "and after them whatever the systems bring"))
+    (is (= (detail/skill-rows nil pawn) (detail/rows nil pawn :skills)))
+    (is (= (detail/mood-rows nil pawn) (detail/rows nil pawn :mood)))
+    (is (= (detail/skill-rows nil pawn) (detail/rows nil pawn :bogus)) "the first one if there is no such tab")))
 
 (deftest a-stranger-shows-who-they-are-but-not-how-they-feel
   (let [them {:kind :pawn :name "Odo" :gender :male :age 51 :faction :elsewhere :needs {:food 0.1}}]
-    (is (= [:bio :health :gear] (map :id (take 3 (detail/tabs nil them)))))
-    (is (= ["Odo" "male, 51, Stranger"] (map :s (detail/rows nil them :bio))) "whose side they are on")
-    (is (= [{:type :text :s "Ada"} {:type :text :s "Stranger"}]
-           (detail/rows nil {:kind :pawn :name "Ada" :faction :elsewhere} :bio)))
-    (testing "with Needs left open from a colonist, the pane shows something they do have"
-      (is (= :bio (:id (detail/tab nil them :needs))))
-      (is (= (detail/bio-rows nil them) (detail/rows nil them :needs)))
-      (is (= :needs (:id (detail/tab nil (dissoc them :faction) :needs)))))))
+    (is (not-any? #{:mood} (map :id (detail/tabs nil them))))
+    (is (some #{:mood} (map :id (detail/tabs nil (dissoc them :faction)))))
+    (is (= "Man, 51. Stranger." (said (first (detail/rows nil them :skills)))) "whose side they are on")
+    (is (= :skills (:id (detail/tab nil them :mood))) "with Mood left open from a colonist")))

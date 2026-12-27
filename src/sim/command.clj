@@ -483,6 +483,12 @@
   (swap! world/world mark-passable-cells :no-roof-cells start current false)
   nil)
 
+(defn set-work-priority!
+  "Give work type `wt-id` the priority `p` for pawn `pawn-id`: 1 comes first, 4 last, 0 is never."
+  [pawn-id wt-id p]
+  (swap! world/world entity/update-entity pawn-id assoc-in [:work-priorities wt-id] p)
+  nil)
+
 (defn cycle-work-priority!
   "Cycle pawn `pawn-id`'s priority for work-type `wt-id` to the next value
    (think/next-priority: 1->2->3->4->off->1). The Work-tab click verb; the

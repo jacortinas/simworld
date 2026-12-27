@@ -16,9 +16,7 @@
    [sim.social.brawl          :as brawl]
    [sim.social.opinion        :as opinion]
    [sim.social.tab            :as tab]
-   [sim.text                  :as text]
    [sim.social.talk           :as talk]
-   [sim.ui.detail-pane        :as detail-pane]
    [sim.world                 :as world]))
 
 (use-fixtures :each (fn [t] (defs/load!) (t)))
@@ -126,48 +124,36 @@
 ;; --- the tab -----------------------------------------------------------------
 
 (defn- crowd [n] (apply camp (for [i (range n)] (pawn (str "Person" i " Longish-Lastname") (+ 2 i)))))
-(defn- shown [w] (map :s (tab/rows w (person w 0))))
+(defn- about [w nm] (first (filter #(str/starts-with? (str (:label %)) nm) (tab/rows w (person w 0)))))
+(defn- said [w] (map #(or (:s %) (first (:items %))) (rest (drop-while #(not= "Lately" (:s %)) (tab/rows w (person w 0))))))
 
 (deftest the-tab-puts-the-strongest-feelings-first
-  (let [w (-> (crowd 4) (feel 0 1 :small-talk 4) (feel 0 2 :insulted 3) (feel 0 3 :deep-talk 2))
-        s (str/join "\n" (shown w))]
-    (is (< (str/index-of s "Person2") (str/index-of s "Person3") (str/index-of s "Person1")))
-    (is (re-find #"Person2 Longish-Lastname, rival" s))
-    (is (re-find #"Person3 Longish-Lastname, friend" s))
-    (is (re-find #"insults -41" s) "and says why")
-    (is (= [:text :text :note] (map #(some (fn [r] (when (str/includes? (:s r) %) (:type r))) (tab/rows w (person w 0)))
-                                    ["Person2" "Person3" "Person1"]))
-        "those one feels little about are dim")))
+  (let [w (-> (crowd 4) (feel 0 1 :small-talk 4) (feel 0 2 :insulted 3) (feel 0 3 :deep-talk 2))]
+    (is (= ["Person2 Longish-Lastname, rival" "Person3 Longish-Lastname, friend" "Person1 Longish-Lastname"]
+           (keep :label (tab/rows w (person w 0)))))
+    (is (= [:bad :good nil] (map #(:tone (about w %)) ["Person2" "Person3" "Person1"])))
+    (is (some #(re-find #"insults −41" %) (:lines (:explain (about w "Person2")))) "and says why")
+    (is (some #(re-find #"think \+10 in return" %) (:lines (:explain (about w "Person2")))))))
 
-(deftest the-tab-always-fits-and-shows-both-halves
-  (doseq [n [1 2 5 12 40]]
-    (let [w (reduce (fn [w j] (talk/talk w :small-talk (person w 0) (person w j) j)) (crowd n) (range 1 n))
-          s (shown w)]
-      (is (<= (count s) detail-pane/max-rows) (str n " people"))
-      (is (some #{"Lately"} s))
-      (when (< 1 n) (is (< (inc (.indexOf ^java.util.List (vec s) "Lately")) (count s)) "something said is shown"))
-      (when (= 40 n) (is (some #(re-find #"^and \d+ others$" %) s))))))
-
-(deftest no-row-is-wider-than-the-pane
-  (is (every? #(<= (long (text/width %)) 248)
-              (mapcat tab/wrap (for [id (defs/ids :talk) line (:lines (defs/entry :talk id)) about (:about (defs/entry :talk id))]
-                                 (-> line (str/replace "{about}" about) (str/replace #"\{.\}" "Gideon"))))))
-  (testing "nor is a line of the Needs tab, whoever it is about"
-    (is (empty? (for [{:keys [mood-label]} (vals (defs/all :feeling))
-                      who ["Hassan Greaves" "a few people"]
-                      :when (and mood-label (< 248 (long (text/width (str (str/replace mood-label "{name}" who) "  -19%")))))]
-                  [mood-label who]))))
-  (is (= ["Ana and Bo talked about the" "   weather, at some length."]
-         (tab/wrap "Ana and Bo talked about the weather, at some length."))))
+(deftest the-tab-shows-both-halves
+  (is (= ["Has not said a word yet."] (said (crowd 1))))
+  (doseq [n [2 40]]
+    (let [w (reduce (fn [w j] (talk/talk w :small-talk (person w 0) (person w j) j)) (crowd n) (range 1 n))]
+      (is (= (dec n) (count (filter #(= :line (:type %)) (tab/rows w (person w 0))))))
+      (is (seq (said w)))))
+  (testing "older words are dim"
+    (let [w (talk/talk (crowd 2) :small-talk (person (crowd 2) 0) (person (crowd 2) 1) 1)
+          kind #(:type (last (tab/rows % (person % 0))))]
+      (is (= [:text :note] [(kind w) (kind (update w :clock + 30000))])))))
 
 (deftest a-brawl-is-the-headline
   (let [w (camp (pawn "Ana" 5) (pawn "Bo Vance" 7))
         w (brawl/start w (person w 0) (person w 1) "Because.")]
-    (is (= "! Brawling with Bo Vance" (first (shown w))))))
+    (is (= {:type :header :s "Fighting Bo Vance" :tone :warn} (first (tab/rows w (person w 0)))))))
 
 (deftest strangers-keep-to-their-own
   (let [w (camp (pawn "Ana" 5) (pawn "Grub" 7 :faction :raiders))
         grub (first (remove entity/ours? (entity/pawns w)))]
     (is (not-any? #{:social} (map :id (detail/tabs w grub))))
     (is (some #{:social} (map :id (detail/tabs w (person w 0)))) "ours have the tab")
-    (is (not (str/includes? (str/join (shown w)) "Grub")))))
+    (is (nil? (about w "Grub")))))

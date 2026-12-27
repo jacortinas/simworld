@@ -19,10 +19,6 @@
 
 ;; --- the model -------------------------------------------------------------
 
-(deftest a-list-in-words
-  (is (= ["" "Ana" "Ana and Bo" "Ana, Bo and Cy"]
-         (map letters/in-words [[] ["Ana"] ["Ana" "Bo"] ["Ana" "Bo" "Cy"]]))))
-
 (deftest post-mints-ids-and-stamps-ticks
   (let [w (-> (assoc (base-world) :clock 42)
               (letters/post {:def :cold-snap})
@@ -44,17 +40,18 @@
                   (base-world) (range 200))]
     (is (= (map str (range 200)) (map :subject (letters/letters w))))))
 
-(deftest a-letter-that-will-not-wait-counts-the-hours-and-then-goes
+(deftest a-letter-that-will-not-wait-goes
   (let [w  (-> (base-world)
                (letters/post {:def :cold-snap})
                (letters/post {:def :colonist-died :subject "Bo" :expires 30000}))
-        at (fn [tick] (letters/lapse (assoc w :clock tick)))
-        l  (letters/by-id w 2)]
-    (is (= ["Colonist died: Bo (24h)" "Colonist died: Bo (1h)"]
-           [(letters/heading w l) (letters/heading (at 29000) l)]))
-    (is (= "Cold snap" (letters/heading w (letters/by-id w 1))))
+        at (fn [tick] (letters/lapse (assoc w :clock tick)))]
     (is (= [1 2] (map :id (letters/letters (at 29999)))))
     (is (= [1] (map :id (letters/letters (at 30000)))) "the other one stays")))
+
+(deftest a-title-for-as-much-room-as-there-is
+  (is (= ["Ada Vex died" "Ada died" "Colonist died: Ada Vex" "Colonist died"]
+         (letters/titles {:def :colonist-died :subject "Ada Vex"})))
+  (is (= ["Cold snap"] (letters/titles {:def :cold-snap}))))
 
 (deftest dismiss-removes-by-id-and-tolerates-absence
   (let [w  (-> (base-world)

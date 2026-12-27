@@ -8,6 +8,7 @@
      - text cut short, but for what is in `:may-cut?`"
   (:require
    [clojure.string :as str]
+   [sim.text       :as text]
    [sim.ui.kit     :as kit]
    [sim.ui.size    :as size]))
 
@@ -16,6 +17,16 @@
   (vec (for [[w h] [[800 600] [1024 768] [1280 720] [1280 800] [1440 900] [1920 1080] [2560 1440] [3840 2160]]
              size  (size/offered w h)]
          [(:room (size/measure w h 1.0 size)) size])))
+
+(defn at-real-pixels
+  "Call `f` with letters as wide as they are drawn at `percent`: each takes whole pixels, so a
+   line is a little longer or shorter than it is by the table."
+  [percent f]
+  (let [fine (/ (double percent) 100.0)]
+    (text/go-by! (into {} (for [[size bold? :as style] text/styles
+                                :let [wide (into {} (for [c text/letters] [c (text/width (str c) size bold?)]))]]
+                            [style #(some-> (wide %) (* fine) Math/round (/ fine))])))
+    (try (f) (finally (text/go-by!)))))
 
 (defn- within? [[ax ay aw ah] [bx by bw bh] slack]
   (let [s (double slack)]

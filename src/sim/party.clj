@@ -19,6 +19,7 @@
    [sim.entity      :as entity]
    [sim.fog         :as fog]
    [sim.health      :as health]
+   [sim.plug :as plug]
    [sim.job         :as job]
    [sim.look        :as look]
    [sim.movement    :as movement]
@@ -223,3 +224,5 @@
                         out
                         (way-out world (:pos pawn)))]
       (depart target (when (hands? pawn) (:id (first (to-see-to world pawn ctx party))))))))
+
+(plug/add! :doing {:id :depart :says "Leaving"})

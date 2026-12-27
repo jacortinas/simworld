@@ -37,6 +37,7 @@
    [sim.health      :as health]
    [sim.job         :as job]
    [sim.letters     :as letters]
+   [sim.text :as text]
    [sim.log         :as log]
    [sim.mood        :as mood]
    [sim.party       :as party]
@@ -105,7 +106,7 @@
     (change (letters/dismiss world letter) id k nil)
     world))
 
-(defn- names [people] (letters/in-words (map :name people)))
+(defn- names [people] (text/in-words (map :name people)))
 
 (defn- set-out
   "A new party of `incident` comes in at `at` with the `plan`, and `letter` says so."

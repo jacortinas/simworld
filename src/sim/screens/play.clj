@@ -13,29 +13,19 @@
    them, and the light is done before the first player affordance, so night dims the
    world and never the UI.
 
-   UI order (Phase C's overhaul): the HUD bar, then the top-right column
-   (overlay toggles, alert stack), the top-center colonist bar, the bottom-left
-   column (build menu, detail pane), the top-left Work tab, and the bottom-right
-   column (time controls, environment cluster, hover inspect panel). Placement is
-   sim.ui.layout's business, not this fn's: every widget asks for its column slot,
-   so no widget hardcodes a neighbour's height. Chrome and color are
-   sim.ui.panel's business, likewise.
+   Over it, under the UI cam, come the names of people and then the interface: the panes that
+   are plugged in for this screen (sim.ui.scene, sim.ui.systems). Where each one goes is told by
+   sim.ui.layout, how it looks by sim.ui.panel.
 
-   A system plugs in what it draws at the point :layer, {:id :at :draw :click!}, and
+   A system plugs in what it draws on the map at the point :layer, {:id :at :draw}, and
    (draw frame) gets a map of what there is to draw with:
      :batch :pixel :world :now-ms        now-ms is the world's own time, which stops on pause
      :tile-size :bounds                  the cells in view
-     :font :font-small :font-title
-   :at says when, and under which camera:
-     :land    under the world cam, a part of the land itself: under the zones and all signs
-     :ground  under the world cam, on the floor: over the terrain and zones, under everybody
-     :air     under the world cam, over the bodies, but it gets dark with the world at night
-     :marks   under the world cam, over all of that, the night as well: signs for the player
-     :screen  under the UI cam: a pane, over the other widgets and under a letter. Its click!
-              gets the click before they do
-
-   make-processor wraps sim.input/make-processor with one extra injected
-   callback: :on-open-pause-menu (Esc -> app/enter-pause-menu!)."
+   :at says when:
+     :land    a part of the land itself: under the zones and all signs
+     :ground  on the floor: over the terrain and zones, under everybody
+     :air     over the bodies, but it gets dark with the world at night
+     :marks   over all of that, the night as well: signs for the player"
   (:require
    [sim.app                             :as app]
    [sim.clock                           :as clock]
@@ -43,27 +33,9 @@
    [sim.plug                            :as plug]
    [sim.screens                         :as screens]
    [sim.ui-state                        :as ui]
-   [sim.ui.hud                          :as hud]
-   [sim.ui.size                         :as size]
-   [sim.ui.crash-notice                 :as crash-notice]
-   [sim.ui.time-controls                :as time-controls]
-   [sim.ui.overlay-toggles              :as overlay-toggles]
-   [sim.ui.alert-stack                  :as alert-stack]
-   [sim.ui.letter-stack                 :as letter-stack]
-   [sim.ui.minimap                      :as minimap]
-   [sim.ui.main-tabs                    :as main-tabs]
-   [sim.ui.letter-dialog                :as letter-dialog]
-   [sim.ui.environment                  :as environment]
-   [sim.ui.colonist-bar                 :as colonist-bar]
-   [sim.ui.resource-readout             :as resource-readout]
-   [sim.ui.colony-plate                 :as colony-plate]
    [sim.ui.pawn-labels                  :as pawn-labels]
-   [sim.ui.build-menu                   :as build-menu]
-   [sim.ui.work-tab                     :as work-tab]
-   [sim.ui.research-tab                 :as research-tab]
-   [sim.ui.detail-pane                  :as detail-pane]
-   [sim.ui.zone-pane                    :as zone-pane]
-   [sim.ui.inspect-panel                :as inspect-panel]
+   [sim.ui.scene                        :as scene]
+   [sim.ui.side-list                    :as side-list]
    [sim.ui.systems]
    [sim.render.cull                     :as cull]
    [sim.render.people                   :as people]
@@ -90,7 +62,7 @@
    [sim.render.layers.build-cursor      :as build-cursor-layer])
   (:import
    (com.badlogic.gdx.graphics Color OrthographicCamera Texture)
-   (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
+   (com.badlogic.gdx.graphics.g2d SpriteBatch)))
 
 (set! *warn-on-reflection* true)
 
@@ -105,16 +77,15 @@
     (when (= place at) (draw frame))))
 
 (defn draw
-  "Render :play. ctx provides GL resources + world/app snapshots + tile-size."
+  "Render :play. ctx provides GL resources + world/app snapshots + tile-size. With :still? true
+   another screen lies over this one: the panes are as they were and answer to nothing."
   [{:keys [^SpriteBatch        batch
-           ^BitmapFont         font
-           ^BitmapFont         font-small
-           ^BitmapFont         font-title
            ^Texture            pixel
            ^OrthographicCamera world-cam
            ^OrthographicCamera ui-cam
            tile-size
-           world]}]
+           world
+           still?]}]
   (let [cam    (ui/camera)
         ;; Every picture that moves goes by the world's own time, so a paused world
         ;; stands still, and so do the same pictures on buttons.
@@ -130,8 +101,7 @@
         ;; shadow sub-pass and the body pass. Nobody sees what is in the dark.
         standing (lighting-layer/in-sight world (zsort/standing-entities world bounds tile-size height))
         frame    {:batch batch :pixel pixel :world world :now-ms now-ms
-                  :tile-size tile-size :bounds bounds
-                  :font font :font-small (or font-small font) :font-title (or font-title font)}]
+                  :tile-size tile-size :bounds bounds}]
     ;; Terrain + rock fog come from the FBO cache (sim.render.terrain-cache):
     ;; repainted only where the grid changed (mining), then blitted
     ;; as ONE quad per frame at full fidelity, which retired the per-frame
@@ -217,126 +187,33 @@
     ;; --- Fixed UI cam: HUD that ignores pan/zoom ---
     (.setProjectionMatrix batch (.combined ui-cam))
     (.begin batch)
-    ;; Colonist name labels FIRST in the UI block: world-anchored (projected
-    ;; from the camera each frame) but drawn under the UI cam so the text stays
-    ;; crisp at any zoom; everything below draws over them.
-    (pawn-labels/draw batch (or font-small font) world tile-size)
-    (debug-hitboxes-layer/draw-labels batch (or font-small font) world tile-size)
-    (hud/draw batch font pixel world)
-    ;; The main-tab row ON the HUD bar (Architect / Work / Menu): the command
-    ;; frame. Panes it opens are the widgets below.
-    (main-tabs/draw batch font pixel now-ms)
-    ;; Top-right overlay toggles, flush with the corner: clickable buttons for the
-    ;; path/region/grid/room/roof/hitbox/traffic overlays (also on backtick/F1-F6).
-    (overlay-toggles/draw batch font pixel)
-    ;; Minimap under the toggles: the terrain FBO blitted small, entity dots,
-    ;; and the camera's viewport rectangle. Click warps the camera.
-    (minimap/draw batch pixel world tile-size)
-    ;; Top-right alert stack, under the toggles: one severity-colored pill per
-    ;; firing alert (sim.alerts). Nothing is drawn for a healthy colony;
-    ;; critical accent bars breathe by the wall clock, so they do under pause too.
-    (alert-stack/draw batch font pixel world (System/currentTimeMillis))
-    ;; Right-edge letter stack, below the alert corner: pending event letters
-    ;; (sim.letters), newest at the bottom. Quiet when the feed is empty.
-    (letter-stack/draw batch font pixel world)
-    ;; Top-CENTER colonist bar: one mood-tinted chip per living colonist. Uses the
-    ;; small font, since a chip is 58px wide and holds two letters.
-    (colonist-bar/draw batch (or font-small font) pixel world)
-    ;; Colony name plate, left of the bar's first chip: the settlement's name
-    ;; (worldgen's name-pass). Skipped when the top band cannot fit it.
-    (colony-plate/draw batch (or font-small font) pixel world)
-    (overlay-toggles/draw-tooltip batch (or font-small font) pixel)
-    ;; Top-left resource readout, under the Work button: frameless shadowed
-    ;; tallies of the colony's item holdings (sim.readout). Quiet when empty.
-    (resource-readout/draw batch (or font-small font) world now-ms)
-    ;; Bottom-left build menu (RimWorld's Architect): category row + the open
-    ;; category's buildables. Arms a tool by setting ui-state/:mode.
-    (build-menu/draw batch font (or font-small font) pixel world now-ms)
-    ;; Top-left Work tab: a toggle button + (when open) the pawns x work-types
-    ;; priority grid (RimWorld's Work tab). Reads per-pawn :work-priorities.
-    (work-tab/draw batch font pixel world)
-    ;; Bottom-left selection detail pane (RimWorld's inspect pane): tabs (Bio /
-    ;; Needs / ...) for the selected PAWN. Drawn after the build menu so it sits on
-    ;; top in the shared bottom-left corner; no-op when no pawn is selected.
-    (detail-pane/draw batch font pixel world)
-    ;; The same corner for a selected ZONE. Only one of the two is ever selected.
-    (zone-pane/draw batch (or font-small font) pixel world)
-    ;; The bottom-right column, outermost first: the time controls resting on the
-    ;; HUD bar, the environment cluster (date / conditions / rates) above them,
-    ;; and the hover inspect panel on top of both. All three are right-aligned, so
-    ;; the corner reads as one stack (see sim.ui.layout/columns).
-    (time-controls/draw batch font pixel)
-    (environment/draw batch font font-title pixel world)
-    ;; Hover inspect panel: reads (ui/hover). No-op when nothing is hovered.
-    (inspect-panel/draw batch font pixel world tile-size)
-    (draw-plugged! :screen frame)
-    ;; The Research tab, centered: it covers the map, so it draws over every widget
-    ;; except a letter.
-    (research-tab/draw batch font (or font-small font) pixel world)
-    ;; Why time has stopped, when a tick has crashed.
-    (crash-notice/draw batch font (or font-small font) pixel (clock/crash))
-    ;; The letter dialog LAST: it is modal, so it must draw over every widget
-    ;; (its click handler is likewise first in the click chain).
-    (letter-dialog/draw batch font (or font-small font) pixel world tile-size)
+    ;; Names first: they are found from the camera anew in every frame, but drawn under the UI
+    ;; cam, so they are sharp at any zoom, and every pane lies over them.
+    (pawn-labels/draw batch world tile-size)
+    (debug-hitboxes-layer/draw-labels batch world tile-size)
+    (if still?
+      (scene/draw-still! batch :play world tile-size now-ms (System/currentTimeMillis))
+      (scene/draw! batch :play world tile-size now-ms (System/currentTimeMillis)))
     (.end batch)))
 
 (defmethod screens/draw-screen :play [_ ctx]
   (draw ctx))
 
 (defn make-processor
-  "Build the InputProcessor for the :play screen. Wraps
-   sim.input/make-processor with the existing two injected callbacks, plus
-   on-open-pause-menu for the Esc key."
+  "Build the InputProcessor for the :play screen: sim.input's, told about the panes, the clock
+   and the pause menu, none of which it knows."
   [{:keys [camera-fn tile-size world-fn]}]
   (input/make-processor
    {:camera-fn          camera-fn
     :tile-size          tile-size
     :world-fn           world-fn
-    ;; UI eats the click first, in roughly topmost-widget order, and the HUD bar
-    ;; is the bottom catch-all: the input-side mirror of the draw z-order.
-    :on-ui-click        (fn [px py]
-                          (let [[x y] (size/at-px px py)]
-                               (or ;; the letter dialog is MODAL: while a
-                                      ;; letter is open it consumes everything
-                                      (letter-dialog/click! x y tile-size)
-                                      (crash-notice/click! x y (clock/crash))
-                                      (research-tab/click! x y)
-                                      (some (fn [{:keys [click!]}] (when click! (click! x y)))
-                                            (rseq (plug/entries :layer)))
-                                      (time-controls/click! x y)
-                                      ;; The top-right column: overlay toggles at
-                                      ;; the corner, then the alert stack under
-                                      ;; them. Both sit ON TOP of the world, so
-                                      ;; they eat the click before it can become a
-                                      ;; world command.
-                                      (overlay-toggles/click! x y)
-                                      ;; minimap click warps the camera
-                                      (minimap/click! x y)
-                                      ;; an alert click also centers the camera
-                                      ;; on the colonist, hence tile-size
-                                      (alert-stack/click! x y tile-size)
-                                      ;; a letter click opens the dialog
-                                      (letter-stack/click! x y)
-                                      ;; top-center: uncontested, so order here is
-                                      ;; free; a chip click selects, a double
-                                      ;; click also centers the camera.
-                                      (colonist-bar/click! x y tile-size)
-                                      ;; top-left readout: header clicks fold a
-                                      ;; category; any row hit is consumed.
-                                      (resource-readout/click! x y)
-                                      ;; the detail pane sits on top in the bottom-
-                                      ;; left, so it gets first dibs there (over the
-                                      ;; build menu) and swallows clicks within it.
-                                      (detail-pane/click! x y)
-                                      (zone-pane/click! x y)
-                                      (build-menu/click! x y)
-                                      (work-tab/click! x y)
-                                      ;; the tab row sits ON the bar, so it must
-                                      ;; run before the bar's catch-all
-                                      (main-tabs/click! x y)
-                                      (hud/click! x y))))
+    :on-pane?           (fn [point] (scene/on-pane? point))
+    :on-pane-click      (fn [point button] (scene/click! point button))
+    :on-pane-drag       (fn [point] (scene/drag! point))
+    :on-release         (fn [] (scene/release!))
+    :on-pane-wheel      (fn [point amount] (scene/wheel! point amount))
+    :on-next-need       (fn [] (side-list/next-need! tile-size))
     :on-toggle-pause    (fn [] (clock/toggle-pause!))
-    ;; Selecting a speed un-pauses (RimWorld feel); set-speed! itself is
-    ;; pause-orthogonal, the resume! is the UI policy.
+    ;; Choosing a speed lets time go on; set-speed! by itself leaves a pause alone.
     :on-set-speed       (fn [n] (clock/set-speed! n) (clock/resume!))
     :on-open-pause-menu (fn [] (app/enter-pause-menu!))}))

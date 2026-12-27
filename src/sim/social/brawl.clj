@@ -317,12 +317,19 @@
 
 (plug/add! :tick/normal {:id :brawls :run brawl-system})
 
+(plug/add! :doing {:id :brawl :says (fn [world pawn _]
+                                      (if-let [f (some->> (foe world (:id pawn)) (entity/entity world))]
+                                        (str "Fighting " (first (words/called f pawn)))
+                                        "Fighting"))})
+
 (plug/add! :alert
-           {:id :brawl :severity :warn :tab :social
+           {:id :brawl :severity :warn :sign :alert :tab :social
+            :says "Two who could not stand each other any longer. It ends by itself before a blow that could kill."
             :detect (fn [world _colonists]
                       (when-let [{:keys [who]} (first (brawls world))]
                         (let [[a b] (map #(entity/entity world %) who)]
                           (when (and a b)
                             {:count   (* 2 (count (brawls world)))
                              :pawn-id (:id a)
-                             :label   (str "Brawl: " (str/join " and " (words/called a b)))}))))})
+                             :pawn-ids [(:id a) (:id b)]
+                             :label   (str (str/join " and " (words/called a b)) " brawl")}))))})

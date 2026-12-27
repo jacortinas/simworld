@@ -112,9 +112,14 @@
     (when (sides :left)   (upward x y))
     (when (sides :right)  (upward (- (+ x w) t) y))))
 
+(defn- to-the-edge
+  "A place with y up, going on to where the window ends at the right."
+  [[x y _ h]]
+  [x y (- (Math/ceil (double (first (:full @size/now)))) (double x)) h])
+
 (defn- draw-box!
-  [^SpriteBatch batch {:keys [rect fill line sides dashed? thick? out? over?]} lit?]
-  (let [[x y w h :as r] (upside rect)
+  [^SpriteBatch batch {:keys [rect fill line sides dashed? thick? out? over? bleed?]} lit?]
+  (let [[x y w h :as r] (cond-> (upside rect) bleed? to-the-edge)
         hair  (double (:hairline @size/now))
         lit?  (and lit? over?)
         fill  (if lit? :hover fill)]
@@ -147,7 +152,7 @@
     (text! batch s x y size bold? c)))
 
 (defn- draw-text!
-  [^SpriteBatch batch {:keys [rect ^String s size bold? align under?] c :color}]
+  [^SpriteBatch batch {:keys [rect ^String s size bold? align under? on-map?] c :color}]
   (let [[x y w h] rect
         x    (double x)
         tw   (if (and (= :left align) (not under?)) 0.0 (text/width s size bold?))
@@ -156,7 +161,7 @@
                :center (+ x (/ (- (double w) tw) 2.0))
                x)
         mid  (- (size/height) (+ (double y) (/ (double h) 2.0)))]
-    (text! batch s tx mid size bold? (color c))
+    ((if on-map? text-over-map! text!) batch s tx mid size bold? (color c))
     (when under?
       (.setColor batch (color :edge))
       (fill! batch (snap tx) (snap (- mid (* 0.5 (double size)) 1.0)) (snap tw) (:hairline @size/now)))))

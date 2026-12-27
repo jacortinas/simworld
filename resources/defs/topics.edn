@@ -1,0 +1,17 @@
+;; What the interface explains (sim.ui.says). A topic is opened by a word that leads to it:
+;; [free bed](free-bed) in the :says of an alert, a thought or another topic. What stands in
+;; the round brackets is a topic of this file, or something to open: a pane (work, research,
+;; people), a tool (build/bed, zone-stockpile, chop) or a node of research (planting).
+;; {words in braces} are counted at that moment, see `facts` in sim.ui.says.
+;; Two or three short sentences, and the last one leads to what can be done about it.
+{:topic
+ {:free-bed  {:title "Free bed"
+              :says "{beds}, {people}. Everybody keeps the bed they lay down in last. [Build one](build/bed)"}
+  :food      {:title "Food"
+              :says "{meals} in stockpiles. Berries grow wild: [mark them](harvest) to be picked. A [field](planting) feeds more people, some days later."}
+  :treatment {:title "Treatment"
+              :says "{doctors} with Doctor work, by day or night. A wound that was dressed stops bleeding and closes faster, and faster still in a [free bed](free-bed)."}
+  :breaking  {:title "Breaking down"
+              :says "Somebody whose mood stays under their line walks off sooner or later, and does as they please for most of a day. See what weighs on them under Mood, the heaviest first."}
+  :shelter   {:title "Roofed room"
+              :says "Close a room with [walls](build/wood-wall) and a [door](build/door), and a roof goes up by itself. It holds within 6 cells of a wall."}}}
