@@ -118,20 +118,22 @@
                                                   (zsort/standing-entities world bounds (complement scenery/still?))
                                                   (zsort/standing-entities world bounds)))
         frame    {:batch batch :pixel pixel :world world :now-ms now-ms
-                  :tile-size tile-size :bounds bounds}]
+                  :tile-size tile-size :bounds bounds}
+        ;; What of the ground was painted anew: rects, :all or nil.
+        painted  (terrain-cache/ensure! world tile-size pixel)]
     ;; Terrain + rock fog come from the FBO cache (sim.render.terrain-cache):
     ;; repainted only where the grid changed (mining), then blitted
     ;; as ONE quad per frame at full fidelity, which retired the per-frame
     ;; cull/LOD computation that used to live here. ensure! must run BEFORE the
     ;; world batch begins (the FBO render pass owns the GL target).
-    (sharp/ensure! world tile-size pixel vw vh (terrain-cache/ensure! world tile-size pixel))
+    (sharp/ensure! world tile-size pixel vw vh painted)
     (people/tidy!)                    ; changes textures, so also before any batch
     ;; --- Sync world cam from ui-state data, then draw world layers ---
     (.set (.position world-cam) (float (:x cam)) (float (:y cam)) (float 0.0))
     (set! (.zoom world-cam) (float (:zoom cam)))
     (.update world-cam)
     ;; The light on the screen is added up in a buffer of its own, so before the batch too.
-    (lighting-layer/ensure! world standing world-cam tile-size bounds now-ms)
+    (lighting-layer/ensure! world standing world-cam tile-size bounds now-ms (and painted (not= :all painted)))
     (.setProjectionMatrix batch (.combined world-cam))
     (lighting-layer/below!)
     (.begin batch)

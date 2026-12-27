@@ -5,7 +5,9 @@
    The pictures are made by the same painters that draw close up, `px` pixels a tile, with
    nothing behind them. Many lie side by side on a page, which has mipmaps like any other picture.
    They are begun when the camera comes near to the level where they are used
-   (detail/far-soon), a few milliseconds in each frame, the middle of the view first. If they are
+   (detail/far-soon), a few milliseconds in each frame, the middle of the view first. From then on
+   what has changed is noted at any zoom, or whoever had played for an hour close up would pay
+   for all of that hour in the frame in which they look from afar. If they are
    not ready, as after a jump, all is drawn one by one until they are. One that no longer holds
    is shown until the new one is painted, some frames later at most.
 
@@ -115,13 +117,14 @@
   "Get on with the pictures if they are needed now or soon, for the cells `view`. True if this
    frame is to be drawn from them."
   [world tile-size view]
-  (let [{:keys [far?]} @detail/now]
-    (when (and (sprites/made) (or far? (< (double (:px @detail/now)) (double detail/far-soon))))
-      (let [{:keys [plan]} @state
-            now (scenery/caught-up plan world (sprites/made))]
+  (let [{:keys [far?]} @detail/now
+        {:keys [plan]} @state
+        soon? (or far? (< (double (:px @detail/now)) (double detail/far-soon)))]
+    (when (and (sprites/made) (or soon? plan))
+      (let [now (scenery/caught-up plan world (sprites/made))]
         (when-not (identical? (:from plan) (:from now)) (dispose-pages!))
         (swap! state assoc :plan now)
-        (paint-due! world tile-size view)
+        (when soon? (paint-due! world tile-size view))
         (boolean (and far? (scenery/ready? (:plan @state) view)))))))
 
 (defn draw

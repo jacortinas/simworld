@@ -300,6 +300,17 @@
     (when (and old (not (identical? (:texture old) (:texture new)))) (.dispose ^Texture (:texture old)))
     new))
 
+(defonce ^:private waited? (atom false)) ; did the walls and the shade stay behind in the last frame
+
+(defn- behind?
+  "Is the light to go by the walls and the shade of the frame before? When somebody digs, the ground
+   is painted anew (`busy?`), and all the maps of the light change as well: those come one frame
+   later, but never two."
+  [busy?]
+  (let [wait? (boolean (and busy? @dim @stops (not @waited?)))]
+    (reset! waited? wait?)
+    wait?))
+
 (defn- ensure-dim! [world]
   (let [now (lighting/made-from world)
         old @dim]
@@ -425,15 +436,15 @@
 
 (defn ensure!
   "Everything that has to be ready before the world batch begins: what is dim, and the light on
-   what `cam` shows. `standing` are the frame's bodies, `bounds` the cells in view."
-  [world standing ^OrthographicCamera cam tile-size bounds now-ms]
+   what `cam` shows. `standing` are the frame's bodies, `bounds` the cells in view, `busy?` is
+   whether some of the ground was painted in this frame."
+  [world standing ^OrthographicCamera cam tile-size bounds now-ms busy?]
   (when-not @tools (reset! tools (make-tools)))
-  (ensure-dim! world)
   (let [t      @tools
         {:keys [ground]} (ensure-buffers!)
         {:keys [width height]} (:grid world)
         ts     (double tile-size)
-        cells  (ensure-stops! world)
+        cells  (if (behind? busy?) (:cells @stops) (do (ensure-dim! world) (ensure-stops! world)))
         lights (lighting/lights world bounds now-ms most-lights)
         eyes   (take 32 (lighting/eyes world standing))
         view   (doto (Matrix4. (.combined cam))          ; from cells, y down, to the screen
