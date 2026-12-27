@@ -17,6 +17,7 @@
    [sim.roof        :as roof]
    [sim.storyteller :as storyteller]
    [sim.tile        :as tile]
+   [sim.traffic     :as traffic]
    [sim.world       :as world]))
 
 (use-fixtures :each (fn [t] (defs/load!) (t)))
@@ -221,6 +222,24 @@
       (is (seq (entity/items w)) "still comes when there is no open ground")
       (doseq [[x y] (map :pos (entity/items w))]
         (is (not (roof/roofed? w x y)) "and leaves a hole")))))
+
+(deftest cargo-lands-where-people-will-find-it
+  (let [meadow  (entity/add-entity (world/initial-world {:width 80 :height 60 :seed 1})
+                                   (entity/make-pawn "Ana" [12 30]))
+        step    (fn [cell] {:kind :pawn :pos cell :move {:from cell :to cell :elapsed 0.2 :cost 9}})
+        walked  (traffic/count-steps meadow (for [_ (range 40), x (range 10 20)] (step [x 30])))
+        pond    (fill walked :water (for [x (range 80) y (range 30 45)] [x y]))
+        house   (reduce (fn [w [x y]] (roof/set-roof-in w x y :thin)) walked
+                        (for [x (range 18) y (range 60)] [x y]))
+        lands   (fn [w] (for [seed (range 40)]
+                          (:pos (first (entity/items (happen (assoc w :rng-seed seed) :resource-drop))))))
+        ;; the spot is within 8 cells of the walkers, and the stacks lie a little way round it
+        found?  (fn [[x y]] (and (<= (long x) 32) (<= 17 (long y) 43)))]
+    (is (every? found? (lands walked)))
+    (is (not-every? found? (lands meadow)) "nobody has walked anywhere yet: it comes down as it always did")
+    (testing "and the old rules hold"
+      (is (every? (fn [[_ y :as cell]] (and (found? cell) (< (long y) 30))) (lands pond)) "never in water")
+      (is (every? (fn [[x _ :as cell]] (and (found? cell) (<= 18 (long x)))) (lands house)) "not on a roof"))))
 
 ;; --- the cold --------------------------------------------------------------
 

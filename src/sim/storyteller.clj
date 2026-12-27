@@ -21,7 +21,7 @@
                       They exist only in that letter until the player says yes; then they
                       walk in at the map edge.
      :resource-drop   cargo pods: stacks of one material come down around a spot under
-                      the open sky.
+                      the open sky, where people will find them (point :place).
      :cold-snap       a lingering weather beat in :active-incidents; while it
                       lasts, OUTDOOR pawns are cold (sim.mood).
 
@@ -132,6 +132,15 @@
                      (not (fog/fogged? grid x y))
                      (not= :thick (some-> (:roof-grid world) (roof/roof-at x y))))]
       [x y])))
+
+(defn- advised
+  "Those of `cells` that are good for something meant as `purpose`, by the first who has any to
+   name (point :place); nil when nobody can say."
+  [world purpose cells]
+  (some (fn [entry]
+          (when (= purpose (:for entry))
+            (not-empty (filterv (set ((:cells entry) world)) cells))))
+        (plug/entries :place)))
 
 ;; ---------------------------------------------------------------------------
 ;; When, and which.
@@ -356,13 +365,13 @@
     (roof/roofed? world x y) (roof/set-roof-in x y nil)))
 
 (defn- fire-resource-drop
-  "Cargo pods: stacks of one material come down around a seeded spot under the open sky,
-   or, where there is no such spot, through a roof."
+  "Cargo pods: stacks of one material come down around a seeded spot under the open sky, if
+   possible one that is good for a present; or, where there is no such spot, through a roof."
   [world]
   (let [cells     (drop-cells world)
+        open      (remove (fn [[x y]] (roof/roofed? world x y)) cells)
         [spot s0] (rng/pick (seed-for world fire-salt)
-                            (or (seq (remove (fn [[x y]] (roof/roofed? world x y)) cells))
-                                cells))]
+                            (or (advised world :present open) (seq open) cells))]
     (if-not spot
       (log/append world {:type :incident/fizzled :incident :resource-drop})
       (let [[item sizes s1] (cargo/roll s0 (defs/incident :resource-drop))

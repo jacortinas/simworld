@@ -320,3 +320,4 @@
 
 (plug/add! :state {:id :traffic :fresh (constantly {})})
 (plug/add! :step {:id :traffic :run count-steps})
+(plug/add! :place {:id :traffic :for :present :cells within-sight})
