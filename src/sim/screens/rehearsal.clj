@@ -4,13 +4,15 @@
    The first time anything is drawn it is slow: shaders are translated, pictures made and code
    compiled, the ground of the whole map is painted. All of that came in the first seconds of a
    game, and again when somebody first zoomed out, first lit a torch, first dug. So each of
-   those is done once beforehand: every zoom, by day and by night, and with a cell dug out.
+   those is done once beforehand: every zoom, by day and by night, and with a cell dug out; and first of all
+   what the layers themselves ask for (:rehearse, point :layer), like all kinds of weather.
 
    The worlds in here are copies, made without a tick and without a new entity, so that a game
    goes on exactly as it would have. The seeds, the ids and the world itself are untouched."
   (:require
    [sim.calendar :as calendar]
    [sim.entity   :as entity]
+   [sim.plug     :as plug]
    [sim.tile     :as tile]
    [sim.ui-state :as ui]))
 
@@ -44,12 +46,15 @@
   (let [x (double x) y (double y)
         [cx cy] (to-dig (:grid world))
         dug     (if cx (update world :grid tile/set-tile cx cy :rough-stone) world)]
-    (vec (for [zoom zooms, i (range frames)
-               :let [w (nth [world world dug world] (rem (long i) 4))
-                     w (if (even? (long i)) w (by-night w))]]
-           ;; the clock goes on, so that all that asks for it looks again
-           {:world (update w :clock (fnil + 0) i) :zoom zoom
-            :x (+ x (* 40.0 (double zoom) (long i))) :y y}))))
+    (into (vec (for [{:keys [rehearse]} (plug/entries :layer) :when rehearse
+                     w (rehearse world)]
+                 {:world w :zoom 0.8 :x x :y y}))
+          (for [zoom zooms, i (range frames)
+                :let [w (nth [world world dug world] (rem (long i) 4))
+                      w (if (even? (long i)) w (by-night w))]]
+            ;; the clock goes on, so that all that asks for it looks again
+            {:world (update w :clock (fnil + 0) i) :zoom zoom
+             :x (+ x (* 40.0 (double zoom) (long i))) :y y}))))
 
 (defn draw!
   "Draw `scene` with `draw`, a function of a world. The camera is where it was afterwards."

@@ -4,7 +4,8 @@
    none for miles: so it is drawn in patches, only where its picture of the cells is not empty."
   (:import
    (com.badlogic.gdx.graphics Pixmap Pixmap$Format Texture Texture$TextureFilter)
-   (com.badlogic.gdx.graphics.g2d SpriteBatch)))
+   (com.badlogic.gdx.graphics.g2d SpriteBatch)
+   (com.badlogic.gdx.graphics.glutils ShaderProgram)))
 
 (set! *warn-on-reflection* true)
 
@@ -47,6 +48,18 @@
       (.setFilter t Texture$TextureFilter/Linear Texture$TextureFilter/Linear)
       (.dispose pix)
       t)))
+
+(def ^:private vertex
+  "attribute vec4 a_position; attribute vec4 a_color; attribute vec2 a_texCoord0;
+   uniform mat4 u_projTrans; varying vec2 v_uv;
+   void main() { v_uv = a_texCoord0; gl_Position = u_projTrans * a_position; }")
+
+(defn shader
+  "A shader to draw such a picture with. `v_uv` is 0 to 1 over the map, `what` is for whoever reads of a mistake in it."
+  ^ShaderProgram [what ^String fragment]
+  (let [s (ShaderProgram. ^String vertex fragment)]
+    (when-not (.isCompiled s) (throw (ex-info (str "The shader of the " what " does not compile: " (.getLog s)) {})))
+    s))
 
 (defn draw!
   "Draw those of `patches` that are in sight of `bounds` out of `picture`, one of the whole map

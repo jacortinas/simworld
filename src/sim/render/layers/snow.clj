@@ -37,11 +37,6 @@
                           (endless/noise 4 83)
                           (endless/noise 5 83)])))
 
-(def ^:private vertex
-  "attribute vec4 a_position; attribute vec4 a_color; attribute vec2 a_texCoord0;
-   uniform mat4 u_projTrans; varying vec2 v_uv;
-   void main() { v_uv = a_texCoord0; gl_Position = u_projTrans * a_position; }")
-
 (def ^:private fragment
   "u_texture has the depth of every cell, u_lumps how high the ground is, whose hollows fill first, and how
    far to look to the side. `at` counts cells, y down."
@@ -69,11 +64,6 @@
 (defonce ^:private lumps (atom nil))
 (defonce ^:private mask (atom nil))      ; {:grid :look :texture}, no :texture without snow
 
-(defn- make-shader ^ShaderProgram []
-  (let [s (ShaderProgram. ^String vertex ^String fragment)]
-    (when-not (.isCompiled s) (throw (ex-info (str "The shader of the snow does not compile: " (.getLog s)) {})))
-    s))
-
 (defn- mask-of ^Texture [{:keys [grid clock snow] :as world}]
   (let [look [(some? snow) (quot (long (or clock 0)) (long every))]]
     (when-not (and (identical? grid (:grid @mask)) (= look (:look @mask)))
@@ -83,7 +73,7 @@
 
 (defn- draw [{:keys [world ^SpriteBatch batch tile-size bounds]}]
   (when-let [cells (mask-of world)]
-    (let [^ShaderProgram s (or @shader (reset! shader (make-shader)))
+    (let [^ShaderProgram s (or @shader (reset! shader (patches/shader "snow" fragment)))
           {:keys [width height]} (:grid world)]
       (.setShader batch s)
       (.setUniformf s "u_cells" (float width) (float height))
@@ -104,4 +94,6 @@
   (reset! mask nil))
 
 ;; Over the trails and the dirt, which it covers.
-(plug/add! :layer {:id :snow :order 1020 :at :land :draw draw :dispose! dispose!})
+(plug/add! :layer {:id :snow :order 1020 :at :land :draw draw :dispose! dispose!
+                   :rehearse (fn [{{:keys [width height]} :grid :as world}]
+                               [(assoc world :snow (field/field width height (int-array (* (long width) (long height)) 500)))])})

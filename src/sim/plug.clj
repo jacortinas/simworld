@@ -77,7 +77,7 @@
    :pane         [#{:pane} "A pane of the interface: (pane frame) -> a pane, several or nil, on the screens in the set :on, #{:play} if not given. (ahead world), if given, asks beforehand and beside the game what takes long and is kept; see sim.ui.scene"]
    :image        [#{:draw} "The picture graphics/<id>.png, see sim.art.forge"]
    :minimap      [#{:color :px :tiles} "Dots on the minimap, at the cells (tiles world); :color is the name of one in sim.ui.panel"]
-   :layer        [#{:at :draw} "Something to draw on the map, (draw frame), see sim.screens.play for :at and the frame. (dispose!), if given, frees what it holds on the graphics card when the window closes"]})
+   :layer        [#{:at :draw} "Something to draw on the map, (draw frame), see sim.screens.play for :at and the frame. (dispose!), if given, frees what it holds on the graphics card when the window closes; (rehearse world), if given, is worlds to be drawn once behind the loading screen, with what this one may not have yet"]})
 
 (defonce ^:private plugged (atom {}))   ; {point {:by-id {id entry} :in-order [entry ...]}}
 

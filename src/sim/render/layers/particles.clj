@@ -41,6 +41,7 @@
    [sim.render.particles  :as particles]
    [sim.render.sprites    :as sprites]
    [sim.rng               :as rng]
+   [sim.roof              :as roof]
    [sim.ui-state          :as ui]
    [sim.weather           :as weather])
   (:import
@@ -163,13 +164,13 @@
         base   (rng/derive-seed (ground/ground-seed world) layer-salt)
         ;; a puff is half a tile at scale 1; the pure core's scale grows it
         size   (* 0.5 ts)
-        [wx wy] (weather/wind world)
-        wind   [wx (- (double wy))]]
+        [wx wy] (weather/wind world)]
     (doseq [l (filter :smoke? (light/lights world bounds))]
       (let [[cx cy] (:pos l)
             ;; the fire's cell centre, a little above the flame's base
             origin  [(+ (double cx) 0.5) (+ (- h (double cy) 1.0) 0.7)]
-            seed    (rng/derive-seed base (long (:id l)))]
+            seed    (rng/derive-seed base (long (:id l)))
+            wind    (if (roof/roofed? world cx cy) [0.0 0.0] [wx (- (double wy))])]
         (doseq [{:keys [pos alpha scale variant]} (particles/smoke-puffs origin now-ms seed wind)]
           (blit batch :ambient/smoke variant
                 (* (double (nth pos 0)) ts) (* (double (nth pos 1)) ts)

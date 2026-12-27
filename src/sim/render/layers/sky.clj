@@ -11,6 +11,7 @@
    looks at the pixels that a drop is on. Asking every pixel of the screen whether there is a
    drop cost ten times as much."
   (:require
+   [sim.defs                   :as defs]
    [sim.plug                   :as plug]
    [sim.render.endless         :as endless]
    [sim.render.layers.lighting :as lighting]
@@ -46,7 +47,8 @@
    vec3 litUp(vec3 c, vec3 keep, vec3 add, float much) { return c * (keep + much * texture2D(u_light, gl_FragCoord.xy / u_size).rgb) + add; }\n")
 
 (def ^:private drop-vertex
-  "What is less than a pixel wide is drawn as one, and paler."
+  "What is less than a pixel wide is drawn as one, and paler. How far it is blown aside is counted from the top of
+   its box and not of the map, or it would all slide when the wind turns."
   (str in-the-box
        "uniform vec3 u_gone; uniform vec3 u_layers; uniform vec2 u_large; uniform float u_slope; uniform float u_sway;
         varying float v_pale;
@@ -55,7 +57,7 @@
           float gone = a_lot.z < 0.6 ? u_gone.x : a_lot.z < 0.87 ? u_gone.y : u_gone.z;
           float y = inBox(vec2(0.0, a_lot.y * u_box.y + gone)).y;
           float sway = u_sway * u_unit * sin(6.28318 * a_lot.w + (1.3 + a_lot.w) * y / u_unit);
-          float x = inBox(vec2(a_lot.x * u_box.x + u_slope * y + sway, 0.0)).x;
+          float x = inBox(vec2(a_lot.x * u_box.x + u_slope * mod(y, u_box.y) + sway, 0.0)).x;
           vec2 along = normalize(vec2(u_slope, 1.0));
           float pixel = abs(u_cellScale.x);
           vec2 large = u_large * u_unit * layer;
@@ -256,4 +258,8 @@
   (reset! tools nil))
 
 ;; Over all else that is in the air.
-(plug/add! :layer {:id :sky :order 2000 :at :air :draw draw :dispose! dispose!})
+(plug/add! :layer {:id :sky :order 2000 :at :air :draw draw :dispose! dispose!
+                   :rehearse (fn [{:keys [clock] :as world}]
+                               (for [kind (keys (defs/all :weather))]
+                                 (assoc world :lightning [{:at [0 0] :tick (or clock 0)}]
+                                        :weather {:kind kind :last kind :since 0 :lasts 1})))})

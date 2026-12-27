@@ -99,20 +99,23 @@
    faster it is: by so much."
   [1.0 1.5 2.0])
 
+(defn- by-steps
+  "The next number not below `n` of 1, 1.4, 2, 2.8, 4 and so on. What depends on how close the camera is goes by
+   these, so that no drop is moved by coming a little closer."
+  ^double [n]
+  (Math/pow 2.0 (/ (Math/ceil (* 2.0 (/ (Math/log (double n)) (Math/log 2.0)))) 2.0)))
+
 (defn unit
   "How many cells what is one cell large is drawn as, where a cell has `pixels` on the screen. From afar it is
    larger than it is, or there would be nothing but a flicker."
   ^double [^double pixels]
-  (max 1.0 (Math/pow (/ 64.0 pixels) 0.75)))
+  (max 1.0 (by-steps (* 0.8 (Math/pow (/ 64.0 pixels) 0.75)))))
 
 (defn box
   "[w h] of the part of the air, in cells, that is filled with drops to cover a view of `size` with `margin`
-   round it: the same one over and over, all over the map. It grows by steps, so that the drops stay where they are when
-   the camera comes a little closer."
+   round it: the same one over and over, all over the map."
   [size margin]
-  (mapv (fn [side]
-          (Math/pow 2.0 (/ (Math/ceil (* 2.0 (/ (Math/log (+ (double side) (* 2.0 (double margin)))) (Math/log 2.0)))) 2.0)))
-        size))
+  (mapv #(by-steps (+ (double %) (* 2.0 (double margin)))) size))
 
 (defn coming-down
   "What is to be drawn of each thing that comes down at `now-ms`, seen in a `view` {:pixels :size}: its :look

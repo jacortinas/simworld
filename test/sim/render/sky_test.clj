@@ -52,14 +52,19 @@
       (is (= 1.0 (:unit (seen 128.0))))
       (is (< (:unit (seen 32.0)) (:unit (seen 3.2))))
       (is (< (:drops (seen 3.2)) (* 30 (:drops (seen 128.0)))) "of 1600 times the ground")))
+  (testing "nor does one jump when the camera comes a little closer"
+    (let [seen #(first (sky/coming-down (under :rain noon) {:pixels % :size [32.0 20.0]} 3600000))]
+      (is (= (seen 32.0) (seen 31.9)))))
   (testing "and the box they fall in is larger than the screen, by steps"
     (let [[w h] (sky/box [40.0 11.0] 2.0)]
       (is (and (<= 44.0 w) (<= 15.0 h)))
       (is (= [w h] (sky/box [39.0 10.9] 2.0)))))
   (testing "something nobody has said the look of is seen as well"
-    (defs/add-content! "defs/ash.edn")
-    (let [[ash] (sky/coming-down (under :pretend/ashfall noon) view 1000)]
-      (is (every? some? ((juxt :rgb :strength :size :drops :gone) ash))))))
+    (try
+      (defs/add-content! "defs/ash.edn")
+      (let [[ash] (sky/coming-down (under :pretend/ashfall noon) view 1000)]
+        (is (every? some? ((juxt :rgb :strength :size :drops :gone) ash))))
+      (finally (defs/remove-content! "defs/ash.edn")))))
 
 (deftest a-bolt-ends-where-it-struck
   (let [lines (sky/bolt [7 9] 100)

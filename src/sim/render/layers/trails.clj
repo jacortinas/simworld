@@ -37,11 +37,6 @@
                   (keys (:trails world)))
       cells)))
 
-(def ^:private vertex
-  "attribute vec4 a_position; attribute vec4 a_color; attribute vec2 a_texCoord0;
-   uniform mat4 u_projTrans; varying vec2 v_uv;
-   void main() { v_uv = a_texCoord0; gl_Position = u_projTrans * a_position; }")
-
 (def ^:private fragment
   "u_texture has the wear of every cell. `at` counts cells, y down."
   "#ifdef GL_ES
@@ -76,11 +71,6 @@
 (defonce ^:private shader (atom nil))
 (defonce ^:private mask (atom nil))      ; {:grid :look :texture :patches}, no :texture without trails
 
-(defn- make-shader ^ShaderProgram []
-  (let [s (ShaderProgram. ^String vertex ^String fragment)]
-    (when-not (.isCompiled s) (throw (ex-info (str "The shader of the trails does not compile: " (.getLog s)) {})))
-    s))
-
 (defn- mask-of ^Texture [{:keys [grid clock] :as world}]
   (let [look (quot (long (or clock 0)) (long every))]
     (when-not (and (identical? grid (:grid @mask)) (= look (:look @mask)))
@@ -93,7 +83,7 @@
 (defn- draw [{:keys [world ^SpriteBatch batch tile-size bounds]}]
   (when-let [cells (mask-of world)]
     (when-let [^Texture ground (some-> ^TextureRegion (:region (terrain-cache/snapshot)) .getTexture)]
-      (let [^ShaderProgram s (or @shader (reset! shader (make-shader)))
+      (let [^ShaderProgram s (or @shader (reset! shader (patches/shader "trails" fragment)))
             {:keys [width height]} (:grid world)
             ts (double tile-size)]
         (.setShader batch s)

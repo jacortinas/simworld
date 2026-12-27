@@ -23,11 +23,6 @@
 
 (set! *warn-on-reflection* true)
 
-(def ^:private vertex
-  "attribute vec4 a_position; attribute vec4 a_color; attribute vec2 a_texCoord0;
-   uniform mat4 u_projTrans; varying vec2 v_uv;
-   void main() { v_uv = a_texCoord0; gl_Position = u_projTrans * a_position; }")
-
 (def ^:private fragment
   "u_texture has the waves of every cell. `at` counts cells, y down; u_pixel is how much of a
    cell one pixel of the screen covers, and nothing is drawn any finer than that."
@@ -102,11 +97,6 @@
 (defonce ^:private shader (atom nil))
 (defonce ^:private mask (atom nil))      ; {:grid :waves :texture :patches}, no :texture without water
 
-(defn- make-shader ^ShaderProgram []
-  (let [s (ShaderProgram. ^String vertex ^String fragment)]
-    (when-not (.isCompiled s) (throw (ex-info (str "The water shader does not compile: " (.getLog s)) {})))
-    s))
-
 (defn- mask-of ^Texture [grid]
   (when-not (identical? grid (:grid @mask))
     (let [waves (water/waves grid)]
@@ -129,7 +119,7 @@
   (let [{:keys [width height] :as grid} (:grid world)]
     (when-let [waves (mask-of grid)]
       (when-let [^Texture ground (some-> ^TextureRegion (:region (terrain-cache/snapshot)) .getTexture)]
-        (let [^ShaderProgram s (or @shader (reset! shader (make-shader)))
+        (let [^ShaderProgram s (or @shader (reset! shader (patches/shader "water" fragment)))
               ts    (double tile-size)
               pixel (/ (* (double zoom) (/ (double (.getWidth Gdx/graphics)) (double (.getBackBufferWidth Gdx/graphics)))) ts)
               {:keys [laps gusts swell]} (water/movement now-ms)
