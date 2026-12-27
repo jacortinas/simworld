@@ -34,17 +34,26 @@
                                                :lines (concat lines (when change [(if (zero? (long change)) "As much as a day ago."
                                                                                       (str (text/signed change) " in a day."))]))}))]))
 
+(defn- rows-h
+  "How high the list is for `n` rows, which may be less than they need."
+  ^long [room n]
+  (kit/grid (min (- (long (layout/stock-h room)) 8) (* (long kit/row-h) (long n)))))
+
+(defn foot
+  "PURE: y where the pane ends."
+  ^long [room world]
+  (+ (long layout/stock-top) (rows-h room (count (stock/rows world))) 8))
+
 (defn- pane [{:keys [room world]}]
   (let [rows (stock/rows world)
-        most (- (layout/stock-h room) 8)
-        h    (min most (* (long kit/row-h) (count rows)))
+        h    (rows-h room (count rows))
         x    (long layout/edge) y (long layout/stock-top) w (long layout/stock-w)
         make (fn [w]
                {:h     (* (long kit/row-h) (count rows))
                 :parts (into [] (comp (map-indexed (fn [i r] (line world [(+ x 8) (+ y 4 (* (long i) (long kit/row-h))) w] r)))
                                       cat (remove nil?))
                              rows)})]
-    (kit/pane :stock [x y w (+ (kit/grid h) 8)]
-              (kit/fitted :stock [(+ x 8) (+ y 4) (- w 16) (kit/grid h)] make))))
+    (kit/pane :stock [x y w (+ h 8)]
+              (kit/fitted :stock [(+ x 8) (+ y 4) (- w 16) h] make))))
 
 (plug/add! :pane {:id :stock :order 20 :pane pane})

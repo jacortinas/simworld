@@ -75,12 +75,14 @@
     [x (- (right room) gap x)]))
 
 (defn note-corner
-  "[x bottom] of what is told of the cell under the mouse: over what is open at the bottom left,
-   and beside the stock where that may reach down to it."
-  [[_ rh :as room] id short?]
-  (if (or (nil? id) (and short? (= :colonist id)))
-    [edge (- (long rh) (long bar-h) edge (if id (+ (long short-h) gap) 0))]
-    [(+ edge (long stock-w) gap) (- (long (second (bottom-left room id short?))) gap)]))
+  "[x y] of what is told of the cell under the mouse, `h` units high: over what is open at the
+   bottom left, and beside the stock, which ends at `stock-foot`, where that is in the way."
+  [[_ rh :as room] id short? stock-foot h]
+  (let [foot (if (or (nil? id) (and short? (= :colonist id)))
+               (- (long rh) (long bar-h) edge (if id (+ (long short-h) gap) 0))
+               (- (long (second (bottom-left room id short?))) gap))
+        y    (- (long foot) (long h))]
+    [(if (< y (+ (long stock-foot) gap)) (+ edge (long stock-w) gap) edge) y]))
 
 (defn middle
   "A place of w x h in the middle of the room."

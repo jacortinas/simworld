@@ -64,6 +64,15 @@
       (is (= [false 5.0] [(clock/paused?*) (clock/speed*)]))
       (finally (if (first before) (clock/pause!) (clock/resume!)) (clock/set-speed! (second before))))))
 
+(deftest what-lies-under-the-mouse-is-told-in-the-corner
+  (let [w    (colony/busy)
+        note (fn [room view] (playing w (fn [] (ui/set-hover! [3 3]) (colony/pane (colony/frame room w view) :note))))
+        x    (fn [room view] (first (:rect (note room view))))]
+    (is (str/includes? (colony/words (note [1280 800] {})) "Grass"))
+    (is (= [8 8] [(x [1280 800] {}) (x [1280 800] {:open :work})]))
+    (is (:through? (note [1280 800] {})) "and takes no click")
+    (is (< 8 (x [960 400] {:open :work})) "beside the stock where that is in the way")))
+
 ;; --- the people at the top ----------------------------------------------------------
 
 (deftest chips-stand-in-the-middle-and-go-on-below

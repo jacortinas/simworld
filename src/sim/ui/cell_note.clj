@@ -2,12 +2,13 @@
   "What lies under the mouse (sim.inspect), written on the map itself at the bottom left, over
    whatever is open there. It has no surface and the mouse does not see it."
   (:require
-   [clojure.string :as str]
-   [sim.inspect   :as inspect]
-   [sim.plug      :as plug]
-   [sim.ui-state  :as ui]
-   [sim.ui.kit    :as kit]
-   [sim.ui.layout :as layout]))
+   [clojure.string    :as str]
+   [sim.inspect       :as inspect]
+   [sim.plug          :as plug]
+   [sim.ui-state      :as ui]
+   [sim.ui.kit        :as kit]
+   [sim.ui.layout     :as layout]
+   [sim.ui.stock-pane :as stock-pane]))
 
 (set! *warn-on-reflection* true)
 
@@ -18,9 +19,8 @@
   (when-let [cell (ui/hover)]
     (when-let [lines (inspect/describe-tile world cell (ui/hover-point) (ui/click-slack tile-size))]
       (let [lines    (vec (take most-lines lines))
-            [x foot] (layout/note-corner room (layout/showing frame) (:short? ui))
             h        (* (long line-h) (count lines))
-            y        (- (long foot) h)
+            [x y]    (layout/note-corner room (layout/showing frame) (:short? ui) (stock-pane/foot room world) h)
             widths   (map #(kit/width-of (str/trim %)) lines)
             w        (kit/grid (+ 12 (long (reduce max 1 widths))))]
         (kit/pane :note [x y w h] {:frame kit/bare :through? true}
