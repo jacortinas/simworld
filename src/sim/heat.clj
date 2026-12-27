@@ -171,11 +171,18 @@
 
 ;; ---------------------------------------------------------------------------
 
+(defn- note
+  "How warm it is on a cell. Of rock there is nothing to say."
+  [world [x y :as cell]]
+  (when-not (tile/holds-roof? (tile/tile-at (:grid world) x y))
+    (str (Math/round (degrees world cell)) "°C")))
+
 (defs/add-category! :heat map?)
 (defs/add-content! "defs/heat.edn")
 
 (plug/add! :state {:id :heat :fresh (constantly nil)})
 (plug/add! :heat {:id :buildings :order 10 :gives of-buildings})
 (plug/add! :heat {:id :people :order 20 :gives of-people})
+(plug/add! :tile-note {:id :heat :order 5 :note note})
 ;; Once the doors and roofs are what they are in this tick, and before anybody decides anything.
 (plug/add! :tick/normal {:id :heat :order 156 :run heat-system})

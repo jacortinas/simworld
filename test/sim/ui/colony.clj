@@ -47,7 +47,9 @@
          w     (-> w
                    (on 0 #(assoc % :needs {:food 0.0 :rest 0.05} :malnutrition 0.5 :mood 0.03))
                    (on 1 #(assoc % :mood 0.1 :mental-state {:id :sad-wander :age 10}))
-                   (on 2 #(assoc % :blood 0.3 :health [{:def :missing :part :left-leg}])))
+                   (on 2 #(assoc % :blood 0.3 :health [{:def :missing :part :left-leg}]))
+                   (on 4 #(assoc % :conditions {:hypothermia 0.4 :heatstroke 0.1}))
+                   (entity/add-entity (assoc (entity/make-built :campfire [38 38]) :burns-until (* 3 day))))
          w     (if-let [id (get ids 3)] (health/apply-damage w id :cut 15.0 11) w)
          w     (reduce (fn [w [i [def-id cnt]]] (entity/add-entity w (entity/make-item def-id [(+ 1 i) 20] cnt)))
                        w (map-indexed vector [[:wood 75] [:stone 75] [:food 10] [:berries 60]]))

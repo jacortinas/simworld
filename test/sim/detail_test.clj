@@ -4,7 +4,8 @@
    [clojure.string :as str]
    [clojure.test :refer [deftest is testing use-fixtures]]
    [sim.defs   :as defs]
-   [sim.detail :as detail]))
+   [sim.detail :as detail]
+   [sim.systems]))
 
 ;; Rows read trait/backstory/skill defs; reload bundled defs each test so a
 ;; sibling ns can't leave the registry partial (mirrors sim.inspect-test).
@@ -50,6 +51,11 @@
 (deftest health-says-how-far-hunger-has-gone
   (is (= {:type :bar :label "Hunger, moderate" :frac 0.43 :tone :warn}
          (line (detail/health-rows nil {:malnutrition 0.43}) "Hunger, moderate"))))
+
+(deftest health-says-how-cold-they-are-and-what-to-do-about-it
+  (let [row (line (detail/health-rows nil {:conditions {:hypothermia 0.4}}) "Hypothermia, serious")]
+    (is (= [0.4 :warn] ((juxt :frac :tone) row)))
+    (is (re-find #"warm" (first (:lines (:explain row)))))))
 
 (deftest rows-goes-by-the-tab
   (let [pawn {:kind :pawn :name "X" :needs {:food 0.9}}]

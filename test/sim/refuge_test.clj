@@ -116,7 +116,7 @@
     (at -12
         (fn []
           (let [w (add (house (meadow)) (cold (pawn "Ana" [20 20]) 0.4) (cold (pawn "Bo" [22 20]) 0.1))]
-            (is (= "Ana is freezing to death" (:freezing (alerts w))))
+            (is (= "Ana is freezing" (:freezing (alerts w))))
             (is (nil? (:freezing (alerts (at 14 (fn [] (heated w)))))) "warm again, there is nothing to do about it"))))))
 
 ;; --- the whole of it -----------------------------------------------------------------

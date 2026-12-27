@@ -312,11 +312,11 @@
                                         (if (pos? (health/condition pawn (:condition (:heat (exposure/rules)))))
                                           "Cooling off" "Warming up"))})
 (plug/add-all! :alert
-  [{:id :freezing :severity :critical :sign :patient :tab :health
-    :detect (suffering-alert :cold " is freezing to death" " are freezing to death")
+  [{:id :freezing :severity :critical :sign :warmth :tab :health
+    :detect (suffering-alert :cold " is freezing" " are freezing")
     :says "It is so cold where they are that it kills within a day or so. They go somewhere [warm](warmth) by themselves, if there is such a place."}
-   {:id :overheating :severity :critical :sign :patient :tab :health
+   {:id :overheating :severity :critical :sign :warmth :tab :health
     :detect (suffering-alert :heat " has heatstroke" " have heatstroke")
     :says "It is so hot where they are that it kills within a day or two. They go somewhere cooler by themselves, if there is such a place."}
-   {:id :no-warm-place :severity :warn :sign :alert :go :build/campfire :detect no-warm-place-alert
+   {:id :no-warm-place :severity :warn :sign :warmth :go :build/campfire :detect no-warm-place-alert
     :says "The cold will last for days, and there is no closed room with a fire in it. [Warmth](warmth) is what keeps people alive through the nights."}])

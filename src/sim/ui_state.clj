@@ -39,6 +39,7 @@
    :debug-roof?     false
    :debug-hitboxes? false
    :traffic-view    nil         ; the traffic overlay: nil (off), :people or :ways
+   :heat-view?      false       ; the overlay of how warm it is
    :mode            :select     ; :select, or the :id of the tool in hand (sim.tools)
    :drag            nil         ; in-progress placement rect {:start [tx ty] :current [tx ty]}
    :open            nil         ; the pane opened from the bottom bar, or nil
@@ -181,6 +182,16 @@
   "On from off to :people, to :ways, and off again. Returns the new view."
   []
   (:traffic-view (swap! ui-state update :traffic-view {nil :people, :people :ways})))
+
+(defn heat-view?
+  "Is the overlay of how warm it is shown (sim.render.layers.heat)?"
+  []
+  (:heat-view? @ui-state))
+
+(defn toggle-heat-view!
+  "Flip it on/off. Returns the NEW boolean."
+  []
+  (:heat-view? (swap! ui-state update :heat-view? not)))
 
 ;; ---------------------------------------------------------------------------
 ;; Interaction mode + in-progress placement drag. Both VIEW state — the mode is

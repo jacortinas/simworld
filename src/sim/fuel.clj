@@ -200,5 +200,5 @@
 (plug/add! :think/reflex {:id :refuel :order 22 :when to-save-lives? :give give-refuel})
 (plug/add! :doing {:id :refuel :says "Feeding the fire"})
 (plug/add! :tile-note {:id :fuel :order 10 :note note})
-(plug/add! :alert {:id :fire-low :severity :warn :sign :alert :detect fire-alert
+(plug/add! :alert {:id :fire-low :severity :warn :sign :warmth :detect fire-alert
                    :says "A campfire burns 10 wood a day and holds 20. Whoever hauls brings more by themselves, if there is wood to bring. With none it gives no [warmth](warmth) and no light."})

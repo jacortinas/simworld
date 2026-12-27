@@ -64,3 +64,8 @@
        ((:back (colony/at list "Dora died")))
        (is (= (dec n) (count (letters/letters @world/world))))
        (is (= ::none (:back (colony/at list "Ottilie asks to stay") ::none)) "but not a question")))))
+
+(deftest an-alert-about-a-thing-leads-to-it
+  (let [w    (entity/add-entity (colony/quiet) (assoc (entity/make-built :campfire [9 9]) :burns-until 5000))
+        line (first (filter #(= [:alert :fire-low] (:key %)) (side-list/needs w)))]
+    (is (= [[:entity (:id (first (entity/buildings w)))]] (map :to (:steps line))))))

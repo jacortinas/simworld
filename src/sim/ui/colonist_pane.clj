@@ -50,7 +50,8 @@
       :note   (update (kit/flow [x y w] [(:s r)] {:color :dim}) :h + 4)
       :header {:h 24 :parts [(kit/text [x y w 24] (:s r) {:bold? true :color (or tone :ink)})]}
       :bar    {:h 24 :parts (kit/meter [x (+ y 2) w] label frac (or tone :calm)
-                                       {:label-w 160 :value-w 40 :value (str (Math/round (* 100.0 (double frac))))})}
+                                       (cond-> {:label-w 160 :value-w 40 :value (str (Math/round (* 100.0 (double frac))))}
+                                         explain (assoc :say #(says/told world explain))))}
       :line   {:h 24 :parts (kit/row [x y w 24] label value
                                      (cond-> {:value-color (or tone :ink)}
                                        explain (assoc :say #(says/told world explain))))}
