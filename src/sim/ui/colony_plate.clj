@@ -12,7 +12,7 @@
   (:require
    [sim.ui.colonist-bar :as colonist-bar]
    [sim.ui.layout       :as layout]
-   [sim.ui.panel        :as panel]
+   [sim.ui.old-panel        :as panel]
    [sim.ui.size  :as size]
    [sim.world           :as world])
   (:import

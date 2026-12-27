@@ -27,7 +27,7 @@
    [sim.render.interp :as interp]
    [sim.ui-state      :as ui]
    [sim.ui.size  :as size]
-   [sim.ui.panel      :as panel])
+   [sim.ui.old-panel      :as panel])
   (:import
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
 

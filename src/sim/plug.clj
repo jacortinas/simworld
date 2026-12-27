@@ -68,6 +68,7 @@
    :main-tab     [#{:label :icon :open? :on-click} "A tab on the bottom bar"]
    :architect    [#{:label} "A category of the Architect menu"]
    :tool         [#{:in :label :icon :drag?} "A tool in category :in of the Architect menu, see sim.tools. A building needs none: its def says :architect"]
+   :pane         [#{:pane} "A pane of the interface: (pane frame) -> a pane, several or nil, on the screens in the set :on, #{:play} if not given; see sim.ui.scene"]
    :image        [#{:draw} "The picture graphics/<id>.png, see sim.art.forge"]
    :minimap      [#{:color :px :tiles} "Dots on the minimap, at the cells (tiles world)"]
    :layer        [#{:at :draw} "Something to draw, (draw frame), see sim.screens.play for :at and the frame. (click! x y), if given, is true if it took the click; (dispose!), if given, frees what it holds on the graphics card when the window closes"]})

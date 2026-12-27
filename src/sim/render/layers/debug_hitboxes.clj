@@ -17,7 +17,7 @@
    [sim.render.zsort            :as zsort]
    [sim.ui-state                :as ui]
    [sim.ui.size :as size]
-   [sim.ui.panel                :as panel]
+   [sim.ui.old-panel                :as panel]
    [sim.ui.pawn-labels          :as pawn-labels])
   (:import
    (com.badlogic.gdx.graphics Color Texture)

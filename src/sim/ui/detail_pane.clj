@@ -17,7 +17,7 @@
    [sim.detail    :as detail]
    [sim.screens   :as screens]
    [sim.ui.build-menu :as build-menu]
-   [sim.ui.panel  :as panel])
+   [sim.ui.old-panel  :as panel])
   (:import
    (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))

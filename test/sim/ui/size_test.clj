@@ -11,10 +11,10 @@
   (fn [run]
     (let [now @size/now
           file (java.io.File/createTempFile "settings" ".edn")]
-      (binding [settings/*file* (str file)]
+      (binding [settings/*path* (str file)]
         (try (run)
              (finally (reset! size/now now) (reset! size/trial nil) (.delete file)
-                      (binding [settings/*file* "there/is/no/such.edn"] (settings/load!))))))))
+                      (binding [settings/*path* "there/is/no/such.edn"] (settings/load!))))))))
 
 (def ^:private windows [[800 600] [1280 720] [1280 800] [1440 900] [1920 1080] [2560 1440] [3840 2160] [1366 768] [1001 701]])
 
@@ -74,7 +74,7 @@
 (deftest a-size-that-is-kept-is-there-in-the-next-run
   (size/window! 1280 800 1.0)
   (size/try! 125 1000)
-  (is (not (re-find #"125" (slurp settings/*file*))) "nothing is written while it is on trial")
+  (is (not (re-find #"125" (slurp settings/*path*))) "nothing is written while it is on trial")
   (size/keep!)
   (size/tick! 99999)
   (is (= 125 (:percent @size/now)))
@@ -86,7 +86,7 @@
     (size/try! 75 1000)
     (size/reset-size!)
     (is (= [100 nil] [(:percent @size/now) @size/trial]))
-    (is (= :auto (:size (read-string (slurp settings/*file*)))))))
+    (is (= :auto (:size (read-string (slurp settings/*path*)))))))
 
 (deftest what-changes-nothing-is-not-on-trial
   (size/window! 1280 800 1.0)
@@ -98,6 +98,6 @@
 
 (deftest a-broken-file-counts-for-nothing
   (doseq [text ["" "{:size" "[1 2]" "{:size \"large\"}" "{:size -3}" "{:size :huge}"]]
-    (spit (io/file settings/*file*) text)
+    (spit (io/file settings/*path*) text)
     (settings/load!)
     (is (= :auto (settings/chosen-of :size)) text)))

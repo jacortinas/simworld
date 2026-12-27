@@ -8,7 +8,7 @@
    [sim.research        :as research]
    [sim.text            :as text]
    [sim.ui.layout       :as layout]
-   [sim.ui.panel        :as panel]
+   [sim.ui.old-panel        :as panel]
    [sim.ui.research-tab :as tab]
    [sim.world           :as world]))
 

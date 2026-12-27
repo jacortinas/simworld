@@ -253,6 +253,12 @@
   []
   (:research-tab-open? (swap! ui-state #(-> % (update :research-tab-open? not) (assoc :work-tab-open? false)))))
 
+(defn standing
+  "The view without what changes with every move of the mouse or the camera: what the panes are
+   made from."
+  []
+  (dissoc @ui-state :camera :hover :hover-point :drag))
+
 (defn open-letter
   "Id of the letter currently open in the letter dialog, or nil. View state:
    which letter you are READING is not world history."

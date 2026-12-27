@@ -5,7 +5,7 @@
 
    `text` and `rect` are pure and headless-tested; draw and click! are the GL edge."
   (:require
-   [sim.ui.panel :as panel]
+   [sim.ui.old-panel :as panel]
    [sim.ui.size  :as size])
   (:import
    (com.badlogic.gdx.graphics Texture)

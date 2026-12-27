@@ -31,7 +31,7 @@
    [sim.ui-state   :as ui]
    [sim.ui.alert-stack :as alert-stack]
    [sim.ui.layout  :as layout]
-   [sim.ui.panel   :as panel]
+   [sim.ui.old-panel   :as panel]
    [sim.world      :as world])
   (:import
    (com.badlogic.gdx.graphics Color Texture)

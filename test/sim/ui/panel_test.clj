@@ -5,7 +5,7 @@
    Color needs no GL context, which is why this ns loads headlessly at all)."
   (:require
    [clojure.test :refer [deftest is testing]]
-   [sim.ui.panel :as panel]))
+   [sim.ui.old-panel :as panel]))
 
 (deftest content-rect-insets-by-border-and-padding
   (let [[x y w h] (panel/content-rect [100 200 260 120] false)

@@ -11,15 +11,21 @@
      3. the one font libGDX brings along, which has one size and no bold. It is stretched, and
         only there so that the game can be played without any font.
 
+   The signs of the interface (sim.art.signs) and a patch of plain white lie on the same sheet as
+   the letters, so that a whole pane is drawn without changing the texture.
+
    All of it belongs to the GL thread."
   (:require
+   [sim.art.signs     :as signs]
+   [sim.render.people :as people]
    [sim.text    :as text]
    [sim.ui.size :as size])
   (:import
    (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.files FileHandle)
-   (com.badlogic.gdx.graphics Texture Texture$TextureFilter)
-   (com.badlogic.gdx.graphics.g2d BitmapFont BitmapFont$Glyph TextureRegion)
+   (com.badlogic.gdx.graphics Color Pixmap Pixmap$Format Texture Texture$TextureFilter)
+   (com.badlogic.gdx.graphics.g2d BitmapFont BitmapFont$Glyph PixmapPacker PixmapPacker$Page
+                                  TextureAtlas TextureRegion)
    (com.badlogic.gdx.graphics.g2d.freetype
     FreeTypeFontGenerator
     FreeTypeFontGenerator$FreeTypeFontParameter
@@ -46,15 +52,17 @@
                  [in-the-game on-a-mac])))
 
 (defonce ^:private made
-  ;; {:for [scale density] :fonts {[size bold?] BitmapFont}}
+  ;; {:for screen-pixels-to-a-unit :fonts {[size bold?] BitmapFont} :packer PixmapPacker
+  ;;  :signs {[id size] TextureRegion} :white TextureRegion}
   (atom nil))
 
 (defn- make
   "One style at `px` pixels, measured in units of `fine` pixels."
-  ^BitmapFont [^FreeTypeFontGenerator face px fine]
+  ^BitmapFont [^FreeTypeFontGenerator face ^PixmapPacker packer px fine]
   (let [param (FreeTypeFontGenerator$FreeTypeFontParameter.)]
     (set! (.size param) (int px))
     (set! (.characters param) text/letters)
+    (set! (.packer param) packer)
     (set! (.hinting param) FreeTypeFontGenerator$Hinting/Slight)
     (set! (.minFilter param) Texture$TextureFilter/Nearest)
     (set! (.magFilter param) Texture$TextureFilter/Nearest)
@@ -64,11 +72,11 @@
       (.setScale (.getData f) (float (/ 1.0 (double fine))))
       f)))
 
-(defn- make-all [faces fine]
+(defn- make-all [faces packer fine]
   (let [open (update-vals faces (fn [[path face]] (FreeTypeFontGenerator. (file path) (int face))))]
     (try
       (into {} (for [[size bold? :as style] text/styles]
-                 [style (make (open bold?) (Math/round (* (double size) (double fine))) fine)]))
+                 [style (make (open bold?) packer (Math/round (* (double size) (double fine))) fine)]))
       (finally (run! #(.dispose ^FreeTypeFontGenerator %) (vals open))))))
 
 (defn- stand-ins
@@ -82,6 +90,24 @@
                       (.setScale (.getData f) (float (/ (double size) 17.0)))
                       f)])))
 
+(defn- pack-signs!
+  "Put the signs and the white patch on the sheet: {:signs :white}."
+  [^PixmapPacker packer fine]
+  (let [white (doto (Pixmap. 8 8 Pixmap$Format/RGBA8888) (.setColor Color/WHITE) (.fill))]
+    (.pack packer "white" white)
+    (.dispose white))
+  (doseq [id signs/all, size signs/sizes]
+    (let [pm (people/->pixmap (signs/image id (Math/round (* (double size) (double fine)))))]
+      (.pack packer (str (name id) "-" size) pm)
+      (.dispose pm)))
+  (let [atlas (TextureAtlas.)
+        _     (.updateTextureAtlas packer atlas Texture$TextureFilter/Nearest Texture$TextureFilter/Nearest false false)
+        white (.findRegion atlas "white")]
+    {:signs (into {} (for [id signs/all, size signs/sizes]
+                       [[id size] (.findRegion atlas (str (name id) "-" size))]))
+     ;; its middle, so that nothing beside it can show
+     :white (TextureRegion. white 2 2 4 4)}))
+
 (defn- wide
   "How many units each letter of `f` takes."
   [^BitmapFont f]
@@ -92,6 +118,10 @@
 
 (defn dispose! "Free all letters." []
   (run! #(.dispose ^BitmapFont %) (vals (:fonts @made)))
+  (when-let [^PixmapPacker packer (:packer @made)]
+    (doseq [^PixmapPacker$Page page (.getPages packer)]
+      (some-> (.getTexture page) .dispose))
+    (.dispose packer))
   (reset! made nil)
   (text/go-by!))
 
@@ -102,14 +132,26 @@
   (let [{:keys [fine]} @size/now]
     (when-not (= fine (:for @made))
       (let [faces (source)
-            fonts (if faces (make-all faces fine) (stand-ins))]
+            packer (PixmapPacker. 1024 1024 Pixmap$Format/RGBA8888 1 false)
+            fonts (if faces (make-all faces packer fine) (stand-ins))
+            signs (pack-signs! packer fine)]
         (when (and (nil? faces) (nil? @made))
           (println "fonts: no PT Sans, using the one of libGDX (see fonts/README.md)"))
         (dispose!)
-        (reset! made {:for fine :fonts fonts})
+        (reset! made (merge {:for fine :fonts fonts :packer packer} signs))
         (text/go-by! (update-vals fonts wide))))))
 
 (defn font
   "The letters of `size` units, 14, 16 or 20, bold or not."
   (^BitmapFont [size bold?] (get (:fonts @made) [size (boolean bold?)]))
   (^BitmapFont [old-name] (case old-name :small (font 14 false) :title (font 20 true) (font 16 false))))
+
+(defn sign
+  "The sign `id` at 12, 16 or 24 units, white."
+  ^TextureRegion [id size]
+  (get (:signs @made) [id size]))
+
+(defn white
+  "A patch of plain white, to be stretched and tinted."
+  ^TextureRegion []
+  (:white @made))

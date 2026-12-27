@@ -33,6 +33,8 @@
    [sim.ui-state        :as ui]
    [sim.ui.build-menu   :as build-menu]
    [sim.ui.colonist-bar :as colonist-bar]
+   [sim.ui.kit          :as kit]
+   [sim.ui.scene        :as scene]
    [sim.ui.systems]
    [sim.ui.work-tab     :as work-tab]
    [sim.world           :as world]
@@ -86,6 +88,7 @@
    [:architect    {:id :magic :label "Magic"}]
    [:tool         {:id :pretend/hex :in :magic :order 20 :label "Hex" :icon :icon/open
                    :drag? false :on-click (constantly nil)}]
+   [:pane         {:id :pretend/taunts :order 1 :on #{:pretend} :pane (fn [{[w] :room}] (kit/pane :pretend/taunts [0 0 w 40] nil))}]
    [:light        {:id :pretend/torches
                    :lights (fn [w] (for [{:keys [id pos]} (remove entity/ours? (entity/pawns w))]
                                      {:id id :pos pos :carrier id :radius 6 :color [1 1 1] :intensity 0.6}))}]
@@ -211,6 +214,9 @@
       (is (= [{:type :note :s "Nothing yet"}] (detail/rows (colony) grub :pretend/loot)))
       (is (= :pretend/loot (last (map :id (detail/tabs (colony) grub)))) "after the core's own")
       (is (not-any? #{:pretend/loot} (map :id (detail/tabs (colony) (named (colony) "Ana")))) "only raiders loot"))))
+
+(deftest it-has-a-pane-on-its-screen
+  (is (= [[0 0 960 40]] (map :rect (scene/look {:screen :pretend :room [960 600]})))))
 
 (deftest it-shines-hurries-and-has-a-part-in-the-map
   (let [night (assoc (colony) :clock 22500)                 ; midnight

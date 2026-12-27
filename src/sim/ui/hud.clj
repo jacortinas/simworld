@@ -20,7 +20,7 @@
    [sim.ui.build-menu :as build-menu]
    [sim.ui.main-tabs  :as main-tabs]
    [sim.ui.layout     :as layout]
-   [sim.ui.panel      :as panel])
+   [sim.ui.old-panel      :as panel])
   (:import
    (com.badlogic.gdx.graphics Color Pixmap Pixmap$Format Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))

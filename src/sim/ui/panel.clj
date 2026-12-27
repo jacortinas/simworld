@@ -1,388 +1,280 @@
 (ns sim.ui.panel
-  "THE one way to draw a UI panel, and the single palette every widget shares.
+  "Draws the parts of sim.ui.kit, and the ONE place where the interface has colors.
 
-   Before this ns, five widgets each defined a near-identical private palette:
-   three different 'the same' dark fills, three different border colors, and the
-   same label white copied five times. A restyle meant editing five files and
-   getting four of them subtly wrong. Now a restyle is one file, and the
-   grep-able rule that keeps it that way is: NO (Color. ...) definitions in
-   src/sim/ui/ outside this file.
+   Every color has a name for what it is FOR, and all widgets use the names: there is no other
+   (Color. ...) in src/sim/ui or src/sim/screens, which a test holds.
 
-   Split, as everywhere else:
-     theme + pure geometry   headless-tested (constructing a libGDX Color needs
-                             no GL context, so the palette can live beside the
-                             geometry without hurting headless tests; the pure
-                             fns still must never CALL a Gdx method)
-     draw! / button! / ...   the untested GL edge
+   A part says where it is in units with y down from the top of the room. Here that is turned
+   over and put on whole pixels, edge by edge, so that two parts that touch in units touch in
+   pixels, and no line is ever thinner than one.
 
-   Chrome grammar:
-     - a PANEL is a translucent body with a 1px hairline border (four thin
-       quads through the shared 1px pixel texture), optionally a title strip.
-     - a BUTTON keeps sim.screens/draw-button!'s 2px-inset look, because the
-       main menu / pause menu / worldgen screens use that fn too and are out of
-       Phase C scope. panel/button! only picks the colors.
-     - a ROW is sim.detail's vocabulary (:text/:header/:note/:bar), so the
-       detail pane, the hover inspect panel and the environment cluster all feed
-       ONE dumb interpreter instead of each hand-rolling text placement."
+   GL thread only."
   (:require
-   [sim.defs           :as defs]
-   [sim.screens        :as screens]
-   [sim.render.sprites :as sprites])
+   [sim.defs              :as defs]
+   [sim.render.fonts      :as fonts]
+   [sim.render.people     :as people]
+   [sim.render.sprites    :as sprites]
+   [sim.text              :as text]
+   [sim.ui.kit            :as kit]
+   [sim.ui.size           :as size])
   (:import
-   (com.badlogic.gdx.graphics Color Texture)
-   (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont GlyphLayout TextureRegion)))
+   (com.badlogic.gdx Gdx)
+   (com.badlogic.gdx.graphics Color GL20)
+   (com.badlogic.gdx.graphics.g2d BitmapFont SpriteBatch TextureRegion)))
 
 (set! *warn-on-reflection* true)
 
-;; --- theme: the single palette --------------------------------------------
+;; --- colors -----------------------------------------------------------------
 
-(def fill        (Color. 0.10 0.10 0.13 0.93))  ; panel body
-(def fill-raised (Color. 0.16 0.16 0.20 1.00))  ; button / cell, neutral
-(def fill-active (Color. 0.20 0.42 0.30 1.00))  ; "this is live"
-(def fill-open   (Color. 0.32 0.29 0.18 1.00))  ; "this is expanded"
-(def fill-sunken (Color. 0.18 0.16 0.16 0.95))  ; disabled / off
-(def fill-strong (Color. 0.20 0.34 0.46 1.00))  ; selected tab, open panel
-(def border      (Color. 0.45 0.55 0.65 1.00))
-(def title-fill  (Color. 0.14 0.16 0.21 1.00))
+(defn- rgb ^Color [n]
+  (let [n (long n)]
+    (Color. (/ (bit-and 255 (bit-shift-right n 16)) 255.0)
+            (/ (bit-and 255 (bit-shift-right n 8)) 255.0)
+            (/ (bit-and 255 n) 255.0)
+            1.0)))
 
-(def label  (Color. 0.95 0.97 1.00 1.00))       ; button + title text
-(def text   (Color. 0.90 0.93 0.98 1.00))       ; body text
-(def header (Color. 0.70 0.82 0.95 1.00))       ; section heading
-(def note   (Color. 0.62 0.66 0.74 1.00))       ; dim secondary line
-(def stranger (Color. 0.52 0.80 0.88 1.00))     ; somebody who is not of the colony
+(defn- see-through ^Color [n alpha]
+  (let [c (rgb n)] (set! (.a c) (float alpha)) c))
 
-(def bar-track (Color. 0.20 0.20 0.24 1.00))
-(def bar-ok    (Color. 0.30 0.62 0.38 1.00))
-(def bar-warn  (Color. 0.72 0.62 0.26 1.00))
-(def bar-bad   (Color. 0.70 0.30 0.28 1.00))
+(def colors
+  "Neutral, belonging to no age: the pictures and the words say what a thing is. The last three
+   are the only ones that mean something, and never stand without a sign or a word."
+  {:panel    (rgb 0x282b2d)      ; the surface of a pane
+   :sunk     (rgb 0x1b1d1f)      ; what lies lower: strips, bars, explanations
+   :raise    (rgb 0x363a3d)      ; what can be pressed
+   :hover    (rgb 0x454a4e)      ; the same under the mouse
+   :line     (rgb 0x474c4f)
+   :edge     (rgb 0x7b8286)      ; around a pane
+   :out      (rgb 0x0d0e0f)      ; around that, against the map
+   :ink      (rgb 0xf2f3f1)      ; text
+   :dim      (rgb 0xb9bec0)      ; text that matters less
+   :off      (rgb 0x8b9194)      ; what cannot be done
+   :pick     (rgb 0xeceeea)      ; what is chosen
+   :onpick   (rgb 0x1b1d1f)      ; text on that
+   :calm     (rgb 0x8b9194)      ; how full, when that is fine
+   :good     (rgb 0x83c276)
+   :warn     (rgb 0xe9b44c)
+   :bad      (rgb 0xf08672)
+   ;; on the map
+   :stranger (rgb 0x85ccdf)      ; somebody who is not of the colony
+   :shadow   (see-through 0x000000 0.85)
+   :veil     (see-through 0x000000 0.55)   ; over the map while the game is stopped
+   :night    (rgb 0x141617)})    ; behind the menus
 
-(def sev-critical (Color. 0.78 0.26 0.24 1.00))
-(def sev-warn     (Color. 0.80 0.66 0.26 1.00))
-(def sev-note     (Color. 0.42 0.56 0.72 1.00))
+(defn color
+  "The color called `id`; that of text if there is none."
+  ^Color [id]
+  (or (colors id) (colors :ink)))
 
-;; The same three hues at panel-body alpha. Pre-built rather than blended per
-;; frame: a Color allocation per alert per frame would be pure garbage, and
-;; keeping them here preserves the one-palette rule.
-(def sev-critical-wash (Color. 0.30 0.12 0.13 0.93))
-(def sev-warn-wash     (Color. 0.28 0.23 0.12 0.93))
-(def sev-note-wash     (Color. 0.14 0.18 0.24 0.93))
+;; --- whole pixels -------------------------------------------------------------
 
-(defn severity-color
-  "Accent Color for an alert severity keyword; an unknown severity degrades to
-   the calmest one rather than throwing."
-  ^Color [severity]
-  (case severity
-    :critical sev-critical
-    :warn     sev-warn
-    sev-note))
+(defn- snap
+  "`u` units, moved to where a pixel begins."
+  ^double [u]
+  (let [fine (double (:fine @size/now))]
+    (/ (double (Math/round (* (double u) fine))) fine)))
 
-;; Letter envelope accents (sim.letters): good news gets gold; threat and
-;; neutral reuse the severity hues so the right edge reads as ONE language.
-(def env-good      (Color. 0.83 0.66 0.24 1.00))
-(def env-good-wash (Color. 0.28 0.23 0.10 0.93))
+(defn- upside
+  "A place with y down as [x y w h] with y up, its edges on whole pixels."
+  [[x y w h]]
+  (let [top (double (size/height))
+        x0  (snap x)          x1 (snap (+ (double x) (double w)))
+        y0  (snap (- top (+ (double y) (double h)))) y1 (snap (- top (double y)))]
+    [x0 y0 (- x1 x0) (- y1 y0)]))
 
-(defn envelope-color
-  "Accent Color for a letter envelope kind (:good/:neutral/:threat); an
-   unknown kind degrades to the calm neutral blue."
-  ^Color [env]
-  (case env
-    :threat sev-critical
-    :good   env-good
-    sev-note))
+(defn- fill!
+  [^SpriteBatch batch x y w h]
+  (.draw batch (fonts/white) (float x) (float y) (float w) (float h)))
 
-(defn envelope-wash
-  "Panel-body Color for a letter envelope kind, the severity-wash analogue."
-  ^Color [env]
-  (case env
-    :threat sev-critical-wash
-    :good   env-good-wash
-    sev-note-wash))
+;; --- the simple parts ----------------------------------------------------------
 
-;; Mood-band chip fills for the colonist bar (sim.mental/mood-band). Muted, not
-;; saturated: a row of chips is glanced at, not stared into.
-(def mood-happy-fill (Color. 0.16 0.26 0.18 1.00))
+(def ^:private all-sides #{:top :right :bottom :left})
 
-(defn mood-fill
-  "Chip Color for a sim.mental/mood-band bucket. An unknown band reads neutral."
-  ^Color [band]
-  (case band
-    :breaking sev-critical-wash
-    :low      sev-warn-wash
-    :happy    mood-happy-fill
-    fill-raised))
+(defn- dashes!
+  "A line of dashes, `along` units long, `t` thick."
+  [batch x y along t down?]
+  (let [along (double along)]
+    (loop [a 0.0]
+      (when (< a along)
+        (let [l (min 4.0 (- along a))]
+          (if down?
+            (fill! batch x (+ (double y) a) t (snap l))
+            (fill! batch (+ (double x) a) y (snap l) t)))
+        (recur (+ a 8.0))))))
 
-(defn severity-wash
-  "Panel-body Color for an alert severity: the accent hue at body alpha, so a
-   stack of alerts reads as tinted panels rather than shouting blocks."
-  ^Color [severity]
-  (case severity
-    :critical sev-critical-wash
-    :warn     sev-warn-wash
-    sev-note-wash))
+(defn- outline!
+  [batch [x y w h] t sides dashed?]
+  (let [x (double x) y (double y) w (double w) h (double h) t (double t)
+        across (if dashed? #(dashes! batch %1 %2 w t false) #(fill! batch %1 %2 w t))
+        upward (if dashed? #(dashes! batch %1 %2 h t true) #(fill! batch %1 %2 t h))]
+    (when (sides :bottom) (across x y))
+    (when (sides :top)    (across x (- (+ y h) t)))
+    (when (sides :left)   (upward x y))
+    (when (sides :right)  (upward (- (+ x w) t) y))))
 
-(def icon-dim (Color. 0.80 0.80 0.86 0.70))      ; the icon on a disabled button
+(defn- draw-box!
+  [^SpriteBatch batch {:keys [rect fill line sides dashed? thick? out? over?]} lit?]
+  (let [[x y w h :as r] (upside rect)
+        hair  (double (:hairline @size/now))
+        lit?  (and lit? over?)
+        fill  (if lit? :hover fill)]
+    (when out?
+      (.setColor batch (color :out))
+      (fill! batch (- (double x) hair) (- (double y) hair) (+ (double w) hair hair) (+ (double h) hair hair)))
+    (when fill
+      (.setColor batch (color fill))
+      (fill! batch x y w h))
+    (when line
+      (.setColor batch (color (if (and lit? (= :line line) (not sides)) :edge line)))
+      (outline! batch r (if thick? (snap 2.0) hair) (or sides all-sides) dashed?))))
 
-(def text-shadow (Color. 0.0 0.0 0.0 0.85))
+(def ^:const ^:private cap "How high a capital of PT Sans is, for its size." 0.7)
 
-;; --- pure geometry ---------------------------------------------------------
+(defn text!
+  "Write `s` with its left end at `x` and the middle of its capitals at `y`, y UP: what the
+   interface and the labels on the map share."
+  [^SpriteBatch batch ^String s x y size bold? ^Color c]
+  (let [^BitmapFont f (fonts/font size bold?)]
+    (.setColor f c)
+    (.draw f batch s (float (snap x))
+           (float (snap (+ (double y) (* 0.5 (double cap) (double size))))))))
 
-(def ^:const ipad 6)        ; inner padding, panel px
-(def ^:const border-px 1)
-(def ^:const title-h 20)
+(defn text-over-map!
+  "The same with a shadow, to be read on any ground."
+  [batch s x y size bold? c]
+  (let [d (max (double (:hairline @size/now)) 1.0)]
+    (text! batch s (+ (double x) d) (- (double y) d) size bold? (color :shadow))
+    (text! batch s x y size bold? c)))
 
-(defn content-rect
-  "Pure: the inner [x y w h] of panel `rect`, inset by the border + padding and,
-   when `title?`, by the title strip along the top."
-  [[x y w h] title?]
-  (let [in (+ (long border-px) (long ipad))
-        th (if title? (long title-h) 0)]
-    [(+ (long x) in)
-     (+ (long y) in)
-     (- (long w) (* 2 in))
-     (- (long h) (* 2 in) th)]))
+(defn- draw-text!
+  [^SpriteBatch batch {:keys [rect ^String s size bold? align under?] c :color}]
+  (let [[x y w h] rect
+        x    (double x)
+        tw   (if (and (= :left align) (not under?)) 0.0 (text/width s size bold?))
+        tx   (case align
+               :right  (- (+ x (double w)) tw)
+               :center (+ x (/ (- (double w) tw) 2.0))
+               x)
+        mid  (- (size/height) (+ (double y) (/ (double h) 2.0)))]
+    (text! batch s tx mid size bold? (color c))
+    (when under?
+      (.setColor batch (color :edge))
+      (fill! batch (snap tx) (snap (- mid (* 0.5 (double size)) 1.0)) (snap tw) (:hairline @size/now)))))
 
-(defn outer-rect
-  "Pure: the outer [w h] a panel needs to hold a `cw` x `ch` content block, with
-   a title strip when `title?`. The inverse of content-rect's insets, so a
-   widget sizes itself from its measured text instead of guessing."
-  [[cw ch] title?]
-  (let [in (+ (long border-px) (long ipad))]
-    [(+ (long cw) (* 2 in))
-     (+ (long ch) (* 2 in) (if title? (long title-h) 0))]))
+(defn- middle
+  "Where something of w x h units goes in the middle of `rect`, y up and on a whole pixel."
+  [rect w h]
+  (let [[x y rw rh] rect
+        x (+ (double x) (/ (- (double rw) (double w)) 2.0))
+        y (+ (double y) (/ (- (double rh) (double h)) 2.0))]
+    [(snap x) (snap (- (size/height) (+ y (double h))))]))
 
-(defn row-rects
-  "Pure: `n` stacked rects of height `row-h` inside content rect `rect`, listed
-   TOP-DOWN (index 0 is the topmost). Every consumer lists downward, so this
-   kills three separate hand-rolled (- top (* (inc i) row-h)) expressions."
-  [[x y w h] row-h n]
-  (let [top (+ (long y) (long h))]
-    (mapv (fn [i] [(long x) (- top (* (inc (long i)) (long row-h))) (long w) (long row-h)])
-          (range n))))
+(defn- draw-sign!
+  [^SpriteBatch batch {:keys [rect sign size] c :color}]
+  (when-let [^TextureRegion r (fonts/sign sign size)]
+    (let [fine (double (:fine @size/now))
+          [x y] (middle rect size size)]
+      (.setColor batch (color c))
+      (.draw batch r (float x) (float y) (float (/ (.getRegionWidth r) fine)) (float (/ (.getRegionHeight r) fine))))))
 
-(defn fits?
-  "Pure: does rect [x y w h] lie entirely inside a `vw` x `vh` viewport? The
-   clamp check a widget uses before drawing something cursor-positioned."
-  [[x y w h] vw vh]
-  (and (>= (long x) 0) (>= (long y) 0)
-       (<= (+ (long x) (long w)) (long vw))
-       (<= (+ (long y) (long h)) (long vh))))
+(defn- draw-picture!
+  [^SpriteBatch batch {:keys [rect graphic dim? count]} now-ms]
+  (when-let [r (some-> (defs/graphic graphic) (sprites/graphic-region {:now-ms now-ms :count (or count 99)}))]
+    (let [^TextureRegion r r
+          [_ _ w h] rect
+          k   (min (/ (double w) (.getRegionWidth r)) (/ (double h) (.getRegionHeight r)))
+          pw  (* k (.getRegionWidth r)) ph (* k (.getRegionHeight r))
+          [x y] (middle rect pw ph)]
+      (.setColor batch (float 1) (float 1) (float 1) (float (if dim? 0.45 1.0)))
+      (.draw batch r (float x) (float y) (float pw) (float ph)))))
 
-(defn hit-index
-  "Pure hit-test shared by the stacked-pill widgets (alerts, letters, the
-   resource readout): the :index of the first {:index :rect} in `rects` whose
-   rect contains screen click (sx,sy), or nil. Screen coords are libGDX touch
-   coords (Y-DOWN), so each Y-up rect is flipped against `vh` first."
-  [rects vh sx sy]
-  (let [vh (double vh) sx (double sx) sy (double sy)]
-    (some (fn [{:keys [index rect]}]
-            (let [[x y w h] rect
-                  x   (double x) y (double y) w (double w) h (double h)
-                  top (- vh (+ y h))]
-              (when (and (<= x sx (+ x w)) (<= top sy (+ top h)))
-                index)))
-          rects)))
+(defn- draw-face!
+  [^SpriteBatch batch {:keys [rect pawn]}]
+  (let [[x y w h] (upside rect)]
+    (.setColor batch (color :sunk))
+    (fill! batch x y w h)
+    ;; for a frame or two after somebody came there is no picture of them yet
+    (when-let [r (people/face pawn)]
+      (.setColor batch Color/WHITE)
+      (.draw batch ^TextureRegion r (float x) (float y) (float w) (float h)))))
 
-(defn tooltip-at
-  "Pure: the first spec in `rects` (each {:rect [x y w h] ...}) whose rect
-   contains UI-cam cursor (mx,my) AND carries a :tooltip, else nil. Hover
-   position comes from Gdx.input in the caller's draw fn, exactly like
-   screens/hover-cursor!, so tooltips need no input plumbing and no ui-state."
-  [rects mx my]
-  (some (fn [{:keys [rect tooltip] :as spec}]
-          (when (and tooltip (screens/inside? rect mx my)) spec))
-        rects))
+;; --- panes ----------------------------------------------------------------------
 
-(defn tooltip-rect
-  "Pure: placement for a `tw` x `th` tooltip at cursor (mx,my), offset up-right
-   of the cursor and CLAMPED so it stays fully on a `vw` x `vh` viewport (a
-   tooltip on the right edge flips to the cursor's left instead of running off)."
-  [tw th mx my vw vh]
-  (let [tw (long tw) th (long th)
-        x  (+ (long mx) 14)
-        y  (+ (long my) 10)
-        x  (if (> (+ x tw) (long vw)) (- (long mx) tw 6) x)
-        y  (if (> (+ y th) (long vh)) (- (long my) th 6) y)]
-    [(max 0 x) (max 0 y) tw th]))
+(defn- fade!
+  "The last 28 units of `rect` going over into the pane: there is more below."
+  [^SpriteBatch batch [x y w h] ground]
+  (let [^Color c (color ground)
+        top (- (+ (double y) (double h)) 28.0)]
+    (dotimes [i 14]
+      (.setColor batch (.r c) (.g c) (.b c) (float (/ (inc i) 14.0)))
+      (let [[x y w h] (upside [x (+ top (* 2.0 i)) w 2])] (fill! batch x y w h)))))
 
-;; --- GL chrome (untested edge) --------------------------------------------
+(defn- clip!
+  "Let nothing show outside of `rect` while `f` draws."
+  [^SpriteBatch batch rect f]
+  (let [[x y w h] (upside rect)
+        fine (double (:fine @size/now))
+        px   (fn [u] (int (Math/round (* (double u) fine))))
+        gl   Gdx/gl]
+    (.flush batch)
+    (.glEnable gl GL20/GL_SCISSOR_TEST)
+    (.glScissor gl (px x) (px y) (px w) (px h))
+    (f)
+    (.flush batch)
+    (.glDisable gl GL20/GL_SCISSOR_TEST)))
 
-(defn text-width
-  "Pixel width of `s` in `font`. A measurement, not geometry: it needs a real
-   font object, so it lives on the GL side of the split even though it draws
-   nothing."
-  ^double [^BitmapFont font ^String s]
-  (.width (GlyphLayout. font s)))
+(declare draw-parts!)
 
-(defn- fill-rect!
-  [^SpriteBatch batch ^Texture pixel ^Color color [x y w h]]
-  (.setColor batch color)
-  (.draw batch pixel (float x) (float y) (float w) (float h)))
+(defn- draw-scroll!
+  [batch {:keys [id rect h parts ground]} {:keys [mouse scrolled] :as how}]
+  (let [[x y w rh] rect
+        rh   (double rh)
+        most (- (double h) rh)
+        off  (max 0.0 (min most (double (scrolled id 0))))
+        in?  (and mouse (kit/inside? rect mouse))
+        seen (fn [{[_ py _ ph] :rect}]
+               (and (< (- (double py) off) (+ (double y) rh)) (< (double y) (- (+ (double py) (double ph)) off))))]
+    (clip! batch rect
+           #(do (draw-parts! batch
+                             (into [] (comp (filter seen)
+                                            (map (fn [p] (kit/moved p 0 (- off)))))
+                                   parts)
+                             (assoc how :mouse (when in? mouse)))
+                (when (< off (- most 0.5)) (fade! batch rect (or ground :panel)))))
+    ;; the thumb
+    (let [track (- rh 8.0)
+          tall  (max 16.0 (* track (/ rh (double h))))
+          bx    (- (+ (double x) (double w)) 8.0)]
+      (.setColor ^SpriteBatch batch (color :sunk))
+      (let [[x y w h] (upside [bx (+ (double y) 4.0) 8 track])] (fill! batch x y w h))
+      (.setColor ^SpriteBatch batch (color :edge))
+      (let [[x y w h] (upside [bx (+ (double y) 4.0 (* (- track tall) (/ off most))) 8 tall])] (fill! batch x y w h)))))
 
-(defn- stroke-rect!
-  "1px hairline border as four thin quads. A real stroke, not the 2px-inset
-   trick screens/draw-button! uses: panels get a crisp outline."
-  [^SpriteBatch batch ^Texture pixel ^Color color [x y w h]]
-  (let [x (double x) y (double y) w (double w) h (double h)
-        t (double border-px)]
-    (.setColor batch color)
-    (.draw batch pixel (float x) (float y) (float w) (float t))                ; bottom
-    (.draw batch pixel (float x) (float (+ y h (- t))) (float w) (float t))     ; top
-    (.draw batch pixel (float x) (float y) (float t) (float h))                ; left
-    (.draw batch pixel (float (+ x w (- t))) (float y) (float t) (float h))))   ; right
+(defn- draw-parts!
+  [^SpriteBatch batch parts {:keys [mouse now-ms] :as how}]
+  (doseq [{:keys [part rect] :as p} parts]
+    (case part
+      :box     (draw-box! batch p (and mouse (kit/inside? rect mouse)))
+      :mark    (let [[x y w h] (upside rect)] (.setColor batch (color (:color p))) (fill! batch x y w h))
+      :text    (draw-text! batch p)
+      :sign    (draw-sign! batch p)
+      :picture (draw-picture! batch p now-ms)
+      :face    (draw-face! batch p)
+      :scroll  (draw-scroll! batch p how)
+      :paint   ((:draw p) batch (upside rect) (assoc how :color color :fill! (partial fill! batch)))
+      nil)))
 
-(defn draw!
-  "Draw panel chrome for `rect`. opts:
-     :fill     body Color            (default the theme fill)
-     :border?  hairline border       (default true; pass false for a screen-edge
-                                      bar like the HUD, which is not a floating
-                                      panel)
-     :title    string                (draws a title strip along the top)
-     :font     ^BitmapFont for the title
-   Leaves the batch tint reset to WHITE so the next sprite draw is untinted."
-  ([batch pixel rect] (draw! batch pixel rect nil))
-  ([^SpriteBatch batch ^Texture pixel [x y w h] opts]
-   (let [rect    [x y w h]
-         fc      (or (:fill opts) fill)
-         title   (:title opts)
-         ^BitmapFont font (:font opts)]
-     (fill-rect! batch pixel fc rect)
-     (when (get opts :border? true)
-       (stroke-rect! batch pixel border rect))
-     (when (and title font)
-       (let [ty (- (+ (double y) (double h)) (double title-h))]
-         (fill-rect! batch pixel title-fill [x ty w title-h])
-         (.setColor batch Color/WHITE)
-         (.setColor font label)
-         (let [cap (.getCapHeight font)]
-           (.draw font batch ^String title
-                  (float (+ (double x) ipad))
-                  (float (+ ty (/ (+ (double title-h) cap) 2.0)))))))
-     (.setColor batch Color/WHITE))))
+(defn draw-pane!
+  "Draw `pane`. how: :mouse where the mouse is if this is the pane under it, :scrolled {id units}
+   for its scrolls, :now-ms the time that moves pictures. Leaves the batch white."
+  [^SpriteBatch batch pane how]
+  (draw-parts! batch (:parts pane) how)
+  (.setColor batch Color/WHITE))
 
-(defn state-fill
-  "Theme fill for a button `state`: :active (live), :open (expanded),
-   :strong (selected), :disabled (off), anything else neutral."
-  ^Color [state]
-  (case state
-    :active   fill-active
-    :open     fill-open
-    :strong   fill-strong
-    :disabled fill-sunken
-    fill-raised))
-
-(defn button!
-  "Draw a themed button: the shared inset-button grammar with this ns's colors.
-   `state` is the state-fill keyword. Delegates to sim.screens/draw-button! so
-   the out-of-scope menu screens keep working off the same primitive."
-  [^SpriteBatch batch ^BitmapFont font ^Texture pixel rect ^String text state]
-  (screens/draw-button! batch font pixel border (state-fill state) label rect text))
-
-(defn icon-region
-  "The TextureRegion for UI icon `graphic-id`, or nil when the graphic (or its
-   art) does not resolve. nil is the caller's cue to fall back to a text label,
-   which is what lets icon art arrive one piece at a time without the UI ever
-   breaking. An item shows as a full pile, which reads best small."
-  ^TextureRegion [graphic-id now-ms]
-  (when graphic-id
-    (some-> (defs/graphic graphic-id) (sprites/graphic-region {:now-ms now-ms :count 99}))))
-
-(defn icon!
-  "Blit `region` centered in `rect`, inset so it does not touch the border, tinted
-   `color`. Leaves the batch white."
-  [^SpriteBatch batch ^TextureRegion region [x y w h] ^Color color]
-  (let [s  (- (min (double w) (double h)) 6.0)
-        ix (+ (double x) (/ (- (double w) s) 2.0))
-        iy (+ (double y) (/ (- (double h) s) 2.0))]
-    (.setColor batch color)
-    (.draw batch region (float ix) (float iy) (float s) (float s))
+(defn cover!
+  "Lay the color `id` over everything."
+  [^SpriteBatch batch id]
+  (let [[w h] (:full @size/now)]
+    (.setColor batch (color id))
+    (fill! batch 0 0 (+ (double w) 1) (+ (double h) 1))
     (.setColor batch Color/WHITE)))
-
-(defn icon-button!
-  "Themed button showing `graphic-id`'s art when it resolves and `text`
-   otherwise. The text fallback is the SHIPPING behavior, not a stopgap: the
-   architect bar works with no icon art at all and improves as icons land."
-  [^SpriteBatch batch ^BitmapFont font ^Texture pixel rect ^String text graphic-id state now-ms]
-  (if-let [region (icon-region graphic-id now-ms)]
-    (do (screens/draw-button! batch font pixel border (state-fill state) label rect "")
-        (icon! batch region rect (if (= :disabled state) icon-dim Color/WHITE)))
-    (button! batch font pixel rect text state)))
-
-(defn tooltip!
-  "Draw `text` as a small tooltip near UI-cam cursor (mx,my), clamped onto the
-   `vw` x `vh` viewport. Generic chrome (every widget eventually wants one), and
-   the reason tooltips waited for the font work: at the old default BitmapFont
-   size a tooltip was unreadable."
-  [^SpriteBatch batch ^BitmapFont font ^Texture pixel ^String text mx my vw vh]
-  (let [tw   (long (+ (text-width font text) (* 2 ipad)))
-        th   (long (+ (.getCapHeight font) (* 2 ipad)))
-        rect (tooltip-rect tw th mx my vw vh)
-        [x y _ h] rect]
-    (draw! batch pixel rect)
-    (.setColor font label)
-    (.draw font batch text
-           (float (+ (double x) ipad))
-           (float (- (+ (double y) (double h)) ipad)))))
-
-(defn shadow-text!
-  "Draw `s` twice: a dark 1px drop shadow, then the text in `color`. The
-   FRAMELESS-text primitive for widgets that float directly over the world
-   (resource readout, tile inspect, world-space labels): legible on any
-   terrain without paying for panel chrome. (x,y) is the text baseline, like
-   BitmapFont.draw."
-  [^SpriteBatch batch ^BitmapFont font ^Color color ^String s x y]
-  (.setColor font text-shadow)
-  (.draw font batch s (float (+ (double x) 1.0)) (float (- (double y) 1.0)))
-  (.setColor font color)
-  (.draw font batch s (float x) (float y)))
-
-(defn bar-color
-  "Meter color by fill fraction: red under a quarter, amber under a half, else
-   green. One rule, so every meter in the UI reads the same."
-  ^Color [frac]
-  (cond (< (double frac) 0.25) bar-bad
-        (< (double frac) 0.50) bar-warn
-        :else                  bar-ok))
-
-(defn- draw-text-row!
-  [^SpriteBatch batch ^BitmapFont font ^Color color [x y _w h] ^String s]
-  (let [cap (.getCapHeight font)
-        ty  (float (+ (double y) (/ (+ (double h) cap) 2.0)))]
-    (.setColor font color)
-    (.draw font batch s (float (+ (double x) 2.0)) ty)))
-
-(defn- draw-bar-row!
-  [^SpriteBatch batch ^BitmapFont font ^Texture pixel [x y w h] ^String text frac ^Color color]
-  (let [x (double x) y (double y) w (double w) h (double h)
-        th (- h 4.0)]
-    (.setColor batch bar-track)
-    (.draw batch pixel (float x) (float (+ y 2.0)) (float w) (float th))
-    (.setColor batch color)
-    (.draw batch pixel (float x) (float (+ y 2.0)) (float (* w (double frac))) (float th))
-    (.setColor batch Color/WHITE)
-    (.setColor font label)
-    (let [cap (.getCapHeight font)]
-      (.draw font batch text (float (+ x 4.0)) (float (+ y (/ (+ h cap) 2.0)))))))
-
-(defn draw-row!
-  "Interpret ONE sim.detail row ({:type :text|:header|:note|:bar}) into `rect`. A
-   :progress row is a :bar for work done, where low is not bad: always one color. In a
-   :bad-bar (pain) it is a full one that is bad.
-   An unknown row type is skipped rather than throwing, so a new row type added
-   to sim.detail degrades to a blank line instead of a crashed frame."
-  [^SpriteBatch batch ^BitmapFont font ^Texture pixel {:keys [type s label frac]} rect]
-  (case type
-    :header (draw-text-row! batch font header rect s)
-    :text   (draw-text-row! batch font text   rect s)
-    :note   (draw-text-row! batch font note   rect s)
-    :bar      (draw-bar-row! batch font pixel rect label frac (bar-color frac))
-    :bad-bar  (draw-bar-row! batch font pixel rect label frac (bar-color (- 1.0 (double frac))))
-    :progress (draw-bar-row! batch font pixel rect label frac bar-ok)
-    nil))
-
-(defn draw-rows!
-  "Interpret a row seq into the `rects` produced by row-rects (pairwise, so a
-   short rect list simply truncates)."
-  [^SpriteBatch batch ^BitmapFont font ^Texture pixel rows rects]
-  (doseq [[row rect] (map vector rows rects)]
-    (draw-row! batch font pixel row rect)))
-

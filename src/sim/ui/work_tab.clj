@@ -17,7 +17,7 @@
    [sim.screens   :as screens]
    [sim.ui.colonist-bar :as colonist-bar]
    [sim.ui.layout :as layout]
-   [sim.ui.panel  :as panel])
+   [sim.ui.old-panel  :as panel])
   (:import
    (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))

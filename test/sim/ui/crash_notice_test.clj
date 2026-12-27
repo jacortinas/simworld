@@ -3,7 +3,7 @@
    [clojure.string      :as str]
    [clojure.test        :refer [deftest is]]
    [sim.ui.crash-notice :as notice]
-   [sim.ui.panel        :as panel]))
+   [sim.ui.old-panel        :as panel]))
 
 (deftest it-says-what-happened-and-where-the-colony-is
   (let [s (notice/text {:tick 42 :error "boom" :file "saves/crash-42.npy"})]

@@ -12,7 +12,7 @@
 
 (set! *warn-on-reflection* true)
 
-(def ^:dynamic *file* "Where they are kept." "settings.edn")
+(def ^:dynamic *path* "Where they are kept." "settings.edn")
 
 (def ^:private at-first {:size :auto})
 
@@ -33,7 +33,7 @@
 (defn load!
   "Read the settings of the last run."
   []
-  (reset! chosen (try (sound (edn/read-string (slurp (io/file *file*))))
+  (reset! chosen (try (sound (edn/read-string (slurp (io/file *path*))))
                       (catch Exception _ at-first))))
 
 (defn choose!
@@ -41,7 +41,7 @@
    setting in the next run, and nothing in this one."
   [k v]
   (let [now (swap! chosen assoc k v)]
-    (try (spit ^File (io/file *file*) (str (pr-str now) "\n"))
+    (try (spit ^File (io/file *path*) (str (pr-str now) "\n"))
          (catch java.io.IOException e
            (binding [*out* *err*]
              (println "[sim.settings] could not be kept:" (.getMessage e)))))

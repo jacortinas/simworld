@@ -17,7 +17,7 @@
    [sim.tile          :as tile]
    [sim.ui-state      :as ui]
    [sim.ui.build-menu :as build-menu]
-   [sim.ui.panel      :as panel]
+   [sim.ui.old-panel      :as panel]
    [sim.world         :as world]
    [sim.zone          :as zone])
   (:import

@@ -86,7 +86,7 @@
       (is (empty? (offenders files by-chance?))))))
 
 (deftest only-the-panel-mixes-colors
-  (let [files (remove #(str/ends-with? (str %) "panel.clj") (sources "src/sim/ui"))]
+  (let [files (remove #(re-find #"/(old_)?panel\.clj$" (str %)) (sources "src/sim/ui"))]
     (is (< 15 (count files)))
     (is (empty? (offenders files #(and (seq? %) (contains? '#{Color. com.badlogic.gdx.graphics.Color.} (first %))))))))
 

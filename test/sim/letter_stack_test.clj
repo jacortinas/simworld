@@ -8,7 +8,7 @@
    [sim.ui.alert-stack   :as alert-stack]
    [sim.ui.letter-dialog :as dialog]
    [sim.ui.letter-stack  :as stack]
-   [sim.ui.panel         :as panel]))
+   [sim.ui.old-panel         :as panel]))
 
 ;; --- stack geometry --------------------------------------------------------
 
