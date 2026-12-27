@@ -67,11 +67,16 @@
       (max slowest-stroll (* 2.0 ticks))
       ticks)))
 
+(defn- dares?
+  "Does `pawn` go where nobody goes of their own accord? On an order, or with a job that says so."
+  [{:keys [job]}]
+  (or (= :forced (:priority job)) (:dares? job)))
+
 (defn plan
   "The route for `pawn` from where it stands to `target`, or nil: a vector of cells, both
    ends included. Planned at the pawn's own pace."
   [world pawn target]
-  (pathfinding/find-path world (:pos pawn) target (pace world pawn)))
+  (pathfinding/find-path world (:pos pawn) target (pace world pawn) (dares? pawn)))
 
 (defn glide
   "One tick of the step `pawn` is in the middle of, as [pawn' ops]. When the step ends,
@@ -107,15 +112,20 @@
 
 (defn- way-open?
   "Is the route still open from the pawn's cell through path cell `next-i` and the ones
-   after it, as far as a walker looks? A wall built since it was planned turns this false."
+   after it, as far as a walker looks? A wall built since it was planned turns this false, and
+   so does a fire."
   [world pawn next-i]
   (let [pg   (pathgrid/for-world world)
+        ok?  (if (or (dares? pawn) (nil? (pathgrid/shunned world)))
+               (constantly true)
+               #(not (pathgrid/shuns? world %)))
         path (get-in pawn [:job :path])
         end  (min (count path) (+ (long next-i) look-ahead))]
     (loop [i (long next-i) [x y] (:pos pawn)]
       (or (>= i end)
           (let [[nx ny :as cell] (nth path i)]
             (and (pathgrid/step-open? pg x y nx ny)
+                 (ok? cell)
                  (recur (inc i) cell)))))))
 
 (defn- step-or-replan

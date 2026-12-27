@@ -476,17 +476,27 @@
          :name (str "Corpse of " (:name pawn "colonist"))
          :look (look/of pawn)))
 
+(defn- cause-of-death
+  "The id of the hediff that did it, if that is one with something to tell: what is fatal as
+   such, or else the kind of wound that did them the most harm."
+  [pawn]
+  (or (fatal pawn)
+      (when-let [wounds (seq (:health pawn))]
+        (let [harm (reduce (fn [m {:keys [def severity]}] (update m def (fnil + 0.0) severity)) (sorted-map) wounds)
+              most (key (apply max-key val harm))]
+          (when (:death-letter (defs/hediff most)) most)))))
+
 (defn kill
   "Death: replace the pawn with a :corpse ITEM at its cell, drop anything carried, log,
    and ENQUEUE :pawn-died, for whoever cares (see sim.events). Both say when it was hunger
-   that did it, or cold: :cause :malnutrition. The event has the :person too, as they were, for they
+   that did it, or cold, or fire: :cause :malnutrition. The event has the :person too, as they were, for they
    are nowhere to be looked up any more."
   [world pawn]
   (let [pid    (:id pawn)
         pos    (:pos pawn)
         death  (cond-> {:name (:name pawn) :at pos}
                  (:faction pawn)          (assoc :faction (:faction pawn))
-                 (fatal pawn)             (assoc :cause (fatal pawn)))
+                 (cause-of-death pawn)    (assoc :cause (cause-of-death pawn)))
         lay-there (vec (entity/items-at world pos))
         body   (corpse pawn pos)]
     ;; One stack to a cell: the body lies where they died, what lay there or in their hands

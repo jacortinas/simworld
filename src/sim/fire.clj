@@ -212,10 +212,15 @@
   ^double [^double size]
   (if (< 1.0 size) (/ (double every) (max 37.5 (- (double every) (* 20.0 (- size 1.0))))) 0.0))
 
+(defn harm
+  "What a fire of `size` does at one look to what it burns, in points of damage."
+  ^double [size]
+  (* 150.0 (min 0.05 (+ 0.0125 (* 0.0036 (double size))))))
+
 (defn- consume
   "The fire on `cell` harms one of the things that feed it."
   [world cell fuel size]
-  (let [harm                    (* 150.0 (min 0.05 (+ 0.0125 (* 0.0036 (double size)))))
+  (let [harm                    (harm size)
         [thing {:keys [holds-out]}] (nth fuel (long (* (count fuel) (roll world cell :which))))]
     (cond
       thing                                             (damage/harm world (:id thing) harm)
@@ -257,12 +262,13 @@
 (defn- hottest
   "The highest of cell `i` and the four beside it."
   ^long [^ints cells ^long width ^long i]
-  (let [x (rem i width)]
-    (cond-> (aget cells i)
-      (pos? x)                           (max (aget cells (dec i)))
-      (< (inc x) width)                  (max (aget cells (inc i)))
-      (<= width i)                       (max (aget cells (- i width)))
-      (< (+ i width) (alength cells))    (max (aget cells (+ i width))))))
+  (let [x    (rem i width)
+        at   (aget cells i)
+        west (if (pos? x) (aget cells (dec i)) at)
+        east (if (< (inc x) width) (aget cells (inc i)) at)
+        up   (if (<= width i) (aget cells (- i width)) at)
+        down (if (< (+ i width) (alength cells)) (aget cells (+ i width)) at)]
+    (max at west east up down)))
 
 (defn- smoulder
   "What is on `cell`, where it is so hot, may light."
@@ -309,6 +315,39 @@
         world  (reduce look world (sort (filter turn? (keys fires))))]
     (cond-> (reduce (fn [w [cell degrees]] (smoulder w cell degrees)) world hot)
       (and (seq burnt) (schedule/due? clock calendar/ticks-per-hour 0)) green-again)))
+
+;; ---------------------------------------------------------------------------
+;; Who keeps away
+;; ---------------------------------------------------------------------------
+
+(def ^:const beside-it "Ticks of a detour that people take rather than pass beside a fire. RimWorld's." 75.0)
+
+(defonce ^:private shunned (atom nil))
+
+(defn- hot-cells
+  "The indexes of the cells where the air burns people."
+  [heat]
+  (let [cells (field/cells heat)
+        burns (* 1000 (long (defs/rule :air-burns-from)))]
+    (areduce cells i found [] (if (< burns (aget cells i)) (conj found i) found))))
+
+(defn- shun
+  "Nobody goes into a fire, or into air that burns them, of their own accord, and they keep a cell
+   away where they can."
+  [{:keys [fires heat grid]}]
+  (derived/kept shunned [fires heat (defs/content)]
+                (fn [_]
+                  (let [{:keys [width height]} grid
+                        hot (when (field/fits? heat grid) (hot-cells heat))]
+                    (when (or (seq fires) (seq hot))
+                      (let [out (double-array (* (long width) (long height)))]
+                        (doseq [[x y] (keys fires), [dx dy] near
+                                :let  [cx (+ (long x) (long dx)) cy (+ (long y) (long dy))]
+                                :when (tile/in-bounds? width height cx cy)]
+                          (aset out (tile/idx width cx cy) (double beside-it)))
+                        (doseq [i (concat hot (map (fn [[x y]] (tile/idx width x y)) (keys fires)))]
+                          (aset out (int i) Double/POSITIVE_INFINITY))
+                        out))))))
 
 (defn danger
   "How much is on fire, all told: what makes rain likelier (sim.weather)."
@@ -366,6 +405,7 @@
 
 (plug/add! :state {:id :fires :fresh (constantly {})})
 (plug/add! :state {:id :burnt :fresh (constantly {})})
+(plug/add! :shun {:id :fires :ticks shun})
 (plug/add! :heat {:id :fires :order 30 :gives warmth})
 (plug/add! :element {:id :flame :order 30
                      :pour (fn [world cells size] (reduce #(strike %1 %2 size) world cells))})

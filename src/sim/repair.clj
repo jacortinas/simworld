@@ -10,6 +10,7 @@
    [sim.damage      :as damage]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
+   [sim.fire        :as fire]
    [sim.job         :as job]
    [sim.movement    :as movement]
    [sim.plug        :as plug]
@@ -70,9 +71,10 @@
                                                              (skill/work-speed world pawn :build))))])))))
 
 (defn- give-repair
-  "The nearest damaged building."
+  "The nearest damaged building that is not on fire."
   [world pawn ctx]
   (->> @(:to-mend ctx)
+       (remove (fn [b] (some #(pos? (fire/size world %)) (entity/footprint b))))
        (filter #(reservation/reservable? (:claims ctx) (:id %) (:id pawn)))
        (sort-by (juxt #(think/manhattan (:pos pawn) (:pos %)) :id))
        (some (fn [b]

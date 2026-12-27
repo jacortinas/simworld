@@ -61,6 +61,7 @@
    :wet          [#{:gives} "What wets: (gives world) -> [{:at cell :units} ...], so many units every 75 ticks, 1000 being soaked; :at :sky is all that has no roof, see sim.wet. A building needs only :wet in its def"]
    :element      [#{:pour} "What can come down on some cells at once, see sim.elements: (pour world cells amount) -> world"]
    :reaction     [#{:react} "What it does in that very moment: (react world cells amounts) -> world, once all of {element amount} is there"]
+   :shun         [#{:ticks} "Where nobody goes of their own accord, or only to avoid a long way round: (ticks world) -> a double for every cell of the map, what stepping there counts for on top when a route is planned, infinite for never; or nil if there is nothing now. Who is sent there goes (pathgrid/shunned)"]
    :stat         [#{:stats :factor} "What makes somebody faster or slower where they are: (factor world pawn) -> a number that the stats in the set :stats are multiplied by"]
 
    :command      [#{:obey} "What a right-click on a cell means for the selected colonist: (obey world pawn cell) -> the world with the order given, or nil if it is not for that cell"]

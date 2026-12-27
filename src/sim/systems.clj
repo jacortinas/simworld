@@ -24,6 +24,7 @@
    [sim.larder]                          ; food keeps longer in the cold
    [sim.fuel]                            ; fires that burn wood, and keeping them fed
    [sim.wet]                             ; how wet it is, cell by cell
+   [sim.burning]                         ; what that does to people
    [sim.fire]                            ; what burns, and what that does
    [sim.repair]                          ; builders mend what is damaged
    ))

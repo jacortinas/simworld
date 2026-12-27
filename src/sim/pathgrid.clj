@@ -25,11 +25,15 @@
    What comes and goes all day, loose items and the frame of a half-built wall, is not in
    any array: walk-cost looks it up as somebody steps there, and routes ignore it.
 
-   Depends on sim.tile, sim.defs and sim.derived only, so pathfinding and regions can
+   What people keep away from (point :shun: a fire) is laid over :plan only as a route is
+   planned, for-planning. It stops nobody: sim.regions knows nothing of it.
+
+   Depends on sim.tile, sim.defs, sim.derived and sim.plug only, so pathfinding and regions can
    require it without an entity cycle."
   (:require
    [sim.defs    :as defs]
    [sim.derived :as derived]
+   [sim.plug    :as plug]
    [sim.tile    :as tile]))
 
 (set! *warn-on-reflection* true)
@@ -217,6 +221,43 @@
     (derived/kept walking-cache [(:tiles grid) (:width grid) buildings trees (defs/content)]
                   (fn [_] (with-trees (for-world world) trees nil nil))
                   (fn [old cells _] (with-trees (for-world world) trees old cells)))))
+
+(defn- both ^doubles [^doubles a ^doubles b]
+  (amap a i _ (+ (aget a i) (aget b i))))
+
+(defonce ^:private shunned-cache (atom nil))
+
+(defn shunned
+  "What people keep away from: for every cell the ticks it counts for besides what it costs,
+   infinite where nobody goes of their own accord; nil if there is nothing of the kind."
+  ^doubles [world]
+  (let [found (into [] (keep #((:ticks %) world)) (plug/entries :shun))]
+    (if (next found)
+      (derived/kept shunned-cache found (fn [_] (reduce both found)))
+      (first found))))
+
+(defn shuns?
+  "Would nobody go to `cell` of their own accord?"
+  [world [x y]]
+  (if-let [ticks (shunned world)]
+    (== Double/POSITIVE_INFINITY (aget ticks (tile/idx (:width (:grid world)) x y)))
+    false))
+
+(def ^:const ^:private dreaded
+  "What a cell nobody goes to counts for if somebody has to. RimWorld's for a fire."
+  500.0)
+
+(defonce ^:private planning-cache (atom nil))
+
+(defn for-planning
+  "What a route counts for each cell, infinite where it may not go: :plan of for-walking and what
+   people shun. Whoever `dares` goes there too, if it saves them a long way."
+  ^doubles [world dares?]
+  (let [plan (:plan (for-walking world))]
+    (if-let [ticks (shunned world)]
+      (derived/kept planning-cache [plan ticks (boolean dares?)]
+                    (fn [_] (both plan (if dares? (amap ticks i _ (min (double dreaded) (aget ticks i))) ticks))))
+      plan)))
 
 (defn standable?
   "May somebody stop on [x y]? Open, with nothing in it to climb over."
