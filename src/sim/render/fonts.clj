@@ -21,6 +21,7 @@
    [sim.text    :as text]
    [sim.ui.size :as size])
   (:import
+   (java.nio ByteBuffer)
    (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.files FileHandle)
    (com.badlogic.gdx.graphics Color Pixmap Pixmap$Format Texture Texture$TextureFilter)
@@ -51,6 +52,33 @@
   (first (filter (fn [faces] (every? (fn [[path]] (.exists (file path))) (vals faces)))
                  [in-the-game on-a-mac])))
 
+(defn without-bitmaps
+  "PURE: the bytes of a font file without its ready-made pictures of small letters, which have no
+   soft edges and which FreeType would take instead of the outlines. The table that lists them is
+   given a name nobody asks for, in every face of the file; `font` itself is left alone."
+  ^bytes [^bytes font]
+  (let [out   (aclone font)
+        data  (ByteBuffer/wrap out)
+        faces (if (= 0x74746366 (.getInt data 0))                     ; "ttcf", several faces
+                (mapv #(.getInt data (int (+ 12 (* 4 (long %))))) (range (.getInt data 8)))
+                [0])]
+    (doseq [face faces
+            i    (range (.getShort data (int (+ (long face) 4))))
+            :let [at (int (+ (long face) 12 (* 16 (long i))))]
+            :when (= 0x45424c43 (.getInt data at))]                   ; "EBLC"
+      (.putInt data at (int 0x2d2d2d2d)))
+    out))
+
+(defn- outlines
+  "The font file at `path`, as FreeType should see it."
+  ^FileHandle [path]
+  (let [f    (file path)
+        font (without-bitmaps (.readBytes f))
+        data (doto (ByteBuffer/allocateDirect (alength font)) (.put font) (.flip))]
+    (proxy [FileHandle] [(.path f)]
+      (length [] (long (alength font)))
+      (map ([] data) ([_mode] data)))))
+
 (defonce ^:private made
   ;; {:for screen-pixels-to-a-unit :fonts {[size bold?] BitmapFont} :packer PixmapPacker
   ;;  :signs {[id size] TextureRegion} :white TextureRegion}
@@ -64,6 +92,7 @@
     (set! (.characters param) text/letters)
     (set! (.packer param) packer)
     (set! (.hinting param) FreeTypeFontGenerator$Hinting/Slight)
+    (set! (.gamma param) (float 1.0))                                 ; more makes light letters thin
     (set! (.minFilter param) Texture$TextureFilter/Nearest)
     (set! (.magFilter param) Texture$TextureFilter/Nearest)
     (let [f (.generateFont face param)]
@@ -73,7 +102,7 @@
       f)))
 
 (defn- make-all [faces packer fine]
-  (let [open (update-vals faces (fn [[path face]] (FreeTypeFontGenerator. (file path) (int face))))]
+  (let [open (update-vals faces (fn [[path face]] (FreeTypeFontGenerator. (outlines path) (int face))))]
     (try
       (into {} (for [[size bold? :as style] text/styles]
                  [style (make (open bold?) packer (Math/round (* (double size) (double fine))) fine)]))
