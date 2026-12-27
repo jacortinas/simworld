@@ -36,6 +36,7 @@
    [sim.render.fonts     :as fonts]
    [sim.render.layers.lighting :as lighting-layer]
    [sim.render.layers.water :as water-layer]
+   [sim.render.pace      :as pace]
    [sim.render.people    :as people]
    [sim.render.far       :as far]
    [sim.render.sharp     :as sharp]
@@ -154,6 +155,7 @@
         (.setInputProcessor Gdx/input (get @sim.app/processors :main-menu)))
 
       (render []
+        (pace/wait!)
         (poll-camera-keys!)
         (size/tick! (System/currentTimeMillis))
         (fit-units! @ui-cam)
@@ -183,6 +185,7 @@
         ;; parked main thread (sim.core/-main) fall through so the process
         ;; exits; in the REPL it just halts ticking and leaves the session up.
         (clock/stop!)
+        (pace/stop!)
         (sprites/dispose!)
         (people/dispose!)
         (lighting-layer/dispose!)
@@ -201,11 +204,12 @@
    the main thread; `dispose` (window close) stops the sim clock."
   ([] (run! world/world))
   ([world-atom]
-   (let [cfg (doto (Lwjgl3ApplicationConfiguration.)
+   (let [paced? (pace/start!)            ; then nothing else may hold a frame back
+         cfg (doto (Lwjgl3ApplicationConfiguration.)
                (.setTitle "sim")
                (.setWindowedMode 800 600)
-               (.useVsync true)
-               (.setForegroundFPS 60))]
+               (.useVsync (not paced?))
+               (.setForegroundFPS (if paced? 0 60)))]
      (Lwjgl3Application. (make-listener world-atom) cfg))))
 
 (defn stop!
