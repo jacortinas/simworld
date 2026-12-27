@@ -38,6 +38,7 @@
    [sim.ui.kit          :as kit]
    [sim.ui.scene        :as scene]
    [sim.ui.systems]
+   [sim.weather         :as weather]
    [sim.world           :as world]
    [sim.worldgen        :as worldgen]))
 
@@ -95,6 +96,7 @@
                                      {:id id :pos pos :carrier id :radius 6 :color [1 1 1] :intensity 0.6}))}]
    [:heat         {:id :pretend/fever
                    :gives (fn [w] (for [{:keys [pos]} (remove entity/ours? (entity/pawns w))] {:at pos :degrees 3.0 :until 40}))}]
+   [:weather-odds {:id :pretend/omen :factor (fn [w kind] (if (and (= :fog kind) (some (complement entity/ours?) (entity/pawns w))) 9.0 1.0))}]
    [:stat         {:id :pretend/haste :stats #{:move-speed} :factor (fn [_ pawn] (if (entity/ours? pawn) 1.0 2.0))}]
    [:worldgen     {:id :pretend/camp :pass #(assoc-in % [:world :pretend/camp] true)}]])
 
@@ -227,6 +229,7 @@
         w     (entity/add-entity night (raider "Grub" [2 2]))]
     (is (light/dark? night [3 3]))
     (is (not (light/dark? w [3 3])) "their torch counts as light, with no word of it in sim.light")
+    (is (= [1.0 9.0] (map #(:fog (weather/odds %)) [night w])) "and fog is likelier where they are")
     (is (= (* 2.0 (stats/stat (named w "Grub") :move-speed)) (stats/stat-now w (named w "Grub") :move-speed)))
     (let [w (ticks (assoc w :clock 0) 11)
           grub (:pos (named w "Grub"))]

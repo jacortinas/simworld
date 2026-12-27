@@ -1,0 +1,63 @@
+;; Kinds of weather (sim.weather), one at a time, each blending into the next. RimWorld's, with
+;; the weights of its temperate forest. A new kind is an entry here and nothing else.
+;;
+;; HOW IT COMES
+;;   :weight    how likely it is to be next. Without one it never comes by itself: an incident or
+;;              the event :weather puts it on
+;;   :usual?    what there is at first and when nothing else can be; it alone may follow itself
+;;   :degrees   [least most] outside, or it does not come, and does not stay for long
+;;   :from      not before this tick
+;;   :lasts     [shortest longest], in ticks, 30000 a day
+;;   :sets-in   ticks until it is wholly there (omit: :sets-in in rules below)
+;;   :then      the only kinds that may come right after it
+;; WHAT IT DOES, all of it by degrees while it sets in
+;;   :falls     {what how-hard}, 1 being a good rain; what it can be is in :falling below
+;;   :pace      how fast people walk under the open sky, 1 if omitted
+;;   :wind      what the wind is multiplied by, 1 if omitted, and :gale what it is at least
+;;   :strikes   how often lightning strikes in a day (sim.lightning); :within [least most] cells
+;;              of one spot, if not all over the map
+;;   :says      what the player is told about it, with links as in topics.edn
+;; Pure content: edit + (reload-defs!).
+{:weather
+ {:clear
+  {:label "Clear" :usual? true :weight 18 :lasts [8000 80000]
+   :says "Nothing falls, and the wind is as it likes."}
+  :fog
+  {:label "Fog" :weight 1 :lasts [8000 80000] :wind 0.5
+   :says "It hides the far side of the valley and harms nobody."}
+  :rain
+  {:label "Rain" :weight 2 :lasts [8000 80000] :degrees [0 100]
+   :falls {:water 1.0} :pace 0.9 :wind 1.5
+   :says "People walk a tenth slower in it, and mind getting soaked. A [roof](shelter) keeps it off."}
+  :foggy-rain
+  {:label "Foggy rain" :weight 1 :lasts [8000 80000] :degrees [0 100]
+   :falls {:water 1.0} :pace 0.9 :wind 1.5
+   :says "People walk a tenth slower in it, and mind getting soaked. A [roof](shelter) keeps it off."}
+  :dry-storm
+  {:label "Dry thunderstorm" :weight 1 :lasts [7500 20000] :degrees [0 100] :from 240000
+   :wind 1.5 :gale 1.25 :strikes 50
+   :says "Lightning strikes open ground, and there is no rain to go with it."}
+  :rainy-storm
+  {:label "Thunderstorm" :weight 1 :lasts [7500 20000] :degrees [0 100] :from 240000
+   :falls {:water 1.0} :pace 0.8 :wind 1.5 :gale 1.25 :strikes 50
+   :says "Lightning strikes open ground. People walk a fifth slower in the rain, and mind getting soaked. A [roof](shelter) keeps it off."}
+  :light-snow
+  {:label "Light snow" :weight 4 :lasts [8000 80000] :degrees [-270 -0.5]
+   :falls {:snow 0.8} :wind 1.5
+   :says "It stays on the ground until it is warmer, and deep snow is slow to walk in."}
+  :heavy-snow
+  {:label "Heavy snow" :weight 4 :lasts [8000 80000] :degrees [-270 -0.5]
+   :falls {:snow 1.2} :pace 0.8 :wind 1.5
+   :says "People walk a fifth slower in it. It stays on the ground until it is warmer, and deep snow is slow to walk in."}
+  :flashstorm
+  {:label "Flashstorm" :lasts [2250 3000] :sets-in 300 :then #{:clear :fog}
+   :gale 1.25 :strikes 107 :within [45 60]
+   :says "Lightning strikes one part of the map again and again. It is over in two hours or so."}}
+
+ :falling
+ {:water {}
+  :snow  {}}
+
+ :rule
+ {:weather-sets-in {:value 2000}     ; ticks in which one kind turns into the next
+  :breeze          {:value 2.0}}}    ; cells a second, of an ordinary wind

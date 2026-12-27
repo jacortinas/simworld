@@ -18,6 +18,7 @@
    [sim.dirt]                            ; what boots bring into the house
    [sim.traffic]                         ; where people walk, for whoever asks
    [sim.stock]                           ; what we have, and what we had a day ago
+   [sim.weather]                         ; how warm it is outside, what falls, the wind
    [sim.heat]                            ; how warm it is, cell by cell
    [sim.exposure]                        ; what cold and heat do to people
    [sim.refuge]                          ; where they go to get out of it

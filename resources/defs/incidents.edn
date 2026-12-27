@@ -10,6 +10,8 @@
 ;;                   :budget is used up, :max-stacks at most
 ;;   :lasts          [shortest longest] of a LINGERING incident, tracked in the world's
 ;;                   :active-incidents; :end-letter tells that it is over
+;;   :warmer         by how many degrees it is warmer outside while a lingering one lasts, and
+;;   :brings         {what times}: how much likelier weather is in which that falls (sim.weather)
 ;; Times are in ticks, 30000 a day.
 ;; What happens is code, plugged in at the point :incident under the same id (sim.plug); an
 ;; incident with nothing behind it never comes.
@@ -20,4 +22,7 @@
                   :contents {:wood 1.2 :food 24 :berries 1.2}
                   :budget [150 600] :stack [20 39] :max-stacks 7}
  :cold-snap      {:label "Cold snap" :weight 1.0 :min-refire 900000
-                  :lasts [45000 105000] :end-letter :cold-snap-over}}
+                  :lasts [45000 105000] :end-letter :cold-snap-over
+                  ;; -5 in the afternoon and -19 before dawn. RimWorld's takes 20 off, from a season
+                  ;; that is colder to begin with. It has a winter to snow in, and we only this.
+                  :warmer -26.4 :brings {:snow 5}}}
