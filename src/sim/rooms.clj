@@ -9,14 +9,12 @@
    walk-through door is its own room, not fused with the space outside it.
 
    Enclosure: a room is ENCLOSED unless one of its cells lies on the map edge, or on the
-   shore of water too deep to cross, which is no wall. This is the hook future per-room
-   systems read; per docs/rimworld-engine-internals.md rooms are a PREREQUISITE for
-   per-room temperature, not an optimization of it (temperature is per-room, never
-   per-tile), so the room object reserves room for that state later.
+   shore of water too deep to cross, which is no wall. Dirt, the note of a cell and
+   the auto-roof go by it. Temperature does not, though it does in RimWorld: ours is worked
+   out cell by cell (sim.heat), and a room is warm because its walls and its roof hold it.
 
-   INDOORS, the shelter signal, is RimWorld's rule: in an enclosed room with less than a
-   quarter of it open to the sky. A hole in the roof lets no cold in, a roof on posts and
-   the mouth of a cave keep none out.
+   INDOORS is RimWorld's rule: in an enclosed room with less than a quarter of it open to
+   the sky.
 
    PURE projection of a region index (itself a pure projection of the PathGrid), kept by it
    (sim.derived), so rooms CANNOT go stale. A region says how many cells it has and whether it

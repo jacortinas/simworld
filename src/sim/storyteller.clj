@@ -23,7 +23,7 @@
      :resource-drop   cargo pods: stacks of one material come down around a spot under
                       the open sky, where people will find them (point :place).
      :cold-snap       a lingering weather beat in :active-incidents; while it
-                      lasts, OUTDOOR pawns are cold (sim.mood).
+                      lasts, it is far colder outside (sim.weather).
 
    Determinism: every roll derives from (:rng-seed world) + clock + a salt via
    rng/derive-seed, so a same-seed run replays the same incident timeline.
