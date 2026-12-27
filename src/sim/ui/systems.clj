@@ -8,4 +8,5 @@
    [sim.render.layers.torch]
    [sim.render.layers.trails]
    [sim.render.layers.dirt]
+   [sim.render.layers.traffic]
    ))

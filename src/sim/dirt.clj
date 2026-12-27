@@ -26,7 +26,6 @@
    [sim.defs     :as defs]
    [sim.door     :as door]
    [sim.entity   :as entity]
-   [sim.movement :as movement]
    [sim.plug     :as plug]
    [sim.rooms    :as rooms]
    [sim.tile     :as tile]))
@@ -137,13 +136,11 @@
   [world]
   (update world :dirt #(into {} (filter (fn [[cell _]] (< (double forgotten) (units world cell)))) %)))
 
-(defn dirt-system
-  "Normal-band system: whoever begins a step takes dirt up or leaves some. Once a day what has
-   faded is forgotten."
-  [world _due]
-  (let [world (reduce (fn [w pawn] (if (movement/stepped? pawn) (walk w pawn) w))
-                      world
-                      (entity/pawns world))]
+(defn tread-in
+  "Everybody of `walkers` takes dirt up or leaves some. Once a day what has faded is
+   forgotten."
+  [world walkers]
+  (let [world (reduce walk world walkers)]
     (if (zero? (rem (long (:clock world 0)) (long calendar/ticks-per-day)))
       (faded world)
       world)))
@@ -153,6 +150,5 @@
 (defs/add-content! "defs/dirt.edn")
 
 (plug/add! :state {:id :dirt :fresh (constantly {})})
-;; Once everybody has gone where they go in this tick.
-(plug/add! :tick/normal {:id :dirt :order 126 :run dirt-system})
+(plug/add! :step {:id :dirt :run tread-in})
 (plug/add! :tile-note {:id :dirt :note note})

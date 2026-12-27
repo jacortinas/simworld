@@ -180,27 +180,30 @@
 
 (def ^:const ^:private noisy-step 12)
 
-(defn footsteps-system
-  "Normal: every 12th cell somebody walks makes a noise, and spoils the sleep of those near
-   enough to hear it. It does not wake them."
+(defn- footsteps
+  "Every 12th cell somebody walks makes a noise, and spoils the sleep of those near enough to
+   hear it. It does not wake them."
+  [world walkers]
+  (let [sleepers (delay (mapv :id (filter rest/asleep? (entity/pawns world))))
+        noisy?   (fn [{:keys [steps]}] (and steps (zero? (rem (long steps) (long noisy-step)))))]
+    (reduce (fn [w walker]
+              (reduce (fn [w sleeper]
+                        (entity/update-entity w (:id sleeper) assoc
+                                              :disturbed-at (:clock w)
+                                              :thoughts (mood/add-thought (:thoughts sleeper)
+                                                                          :disturbed-sleep)))
+                      w
+                      (rest/disturbed-by w walker @sleepers)))
+            world
+            (filter noisy? walkers))))
+
+(plug/add! :step {:id :footsteps :order 10 :run footsteps})
+
+(defn steps-system
+  "Normal: what the steps begun in this tick lead to (point :step)."
   [world _due]
-  (let [sleepers (delay (mapv :id (filter rest/asleep? (entity/pawns world))))]
-    (store/reduce-column
-     world :pawn :steps
-     (fn [w id steps]
-       (if-let [walker (when (zero? (rem (long steps) (long noisy-step)))
-                         (entity/entity w id))]
-         (if (movement/stepped? walker)
-           (reduce (fn [w sleeper]
-                     (entity/update-entity w (:id sleeper) assoc
-                                           :disturbed-at (:clock w)
-                                           :thoughts (mood/add-thought (:thoughts sleeper)
-                                                                       :disturbed-sleep)))
-                   w
-                   (rest/disturbed-by w walker @sleepers))
-           w)
-         w))
-     world)))
+  (let [walkers (movement/walkers world)]
+    (reduce (fn [w {:keys [run]}] (run w walkers)) world (plug/entries :step))))
 
 (defn redeliberate-idle-system
   "Normal band: every pawn with no job, unless it is standing about for a while
@@ -294,9 +297,9 @@
          [90  :health          health/health-system]
          [100 :give-up-waiting think/give-up-waiting-system]
          [110 :jobs            advance-jobs-system]
-         ;; What the work of this tick leads to: a noise, a finished node, a door that opens
-         ;; for whoever stopped at it, a roof whose last hold was dug away.
-         [120 :footsteps       footsteps-system]
+         ;; What this tick's work and walking lead to: a noise, a trail, a finished node, a door
+         ;; that opens for whoever stopped at it, a roof whose last hold was dug away.
+         [120 :steps           steps-system]
          [130 :research        research/research-system]
          [140 :doors           door/tick-doors-system]
          [150 :roof-collapse   roof-collapse/roof-collapse-system]

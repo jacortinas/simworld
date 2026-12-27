@@ -6,6 +6,7 @@
    [sim.defs         :as defs]
    [sim.entity       :as entity]
    [sim.job          :as job]
+   [sim.movement     :as movement]
    [sim.pathgrid     :as pathgrid]
    [sim.simulation   :as simulation]
    [sim.systems]
@@ -22,7 +23,7 @@
   [w cell n]
   (let [w    (entity/add-entity w (assoc (entity/make-pawn "Ana" cell)
                                          :move {:from [0 0] :to cell :elapsed 0.3 :cost 10}))]
-    (nth (iterate #(trails/trails-system % nil) w) n)))
+    (nth (iterate #(trails/wear-down % (movement/walkers %)) w) n)))
 
 (defn- later [w days] (update w :clock + (long (* (double days) day))))
 
@@ -46,7 +47,7 @@
     (is (apply > looks))
     (is (zero? (double (last looks))) "gone in 17 days, however busy it was")
     (let [none (update w :entities empty)
-          at   (fn [days] (:trails (trails/trails-system (assoc none :clock (* day (long days)) :kinds {}) nil)))]
+          at   (fn [days] (:trails (trails/wear-down (assoc none :clock (* day (long days)) :kinds {}) [])))]
       (is (seq (at 10)))
       (is (empty? (at 40)) "and then nothing is kept of it"))))
 
@@ -59,7 +60,7 @@
 (deftest only-feet-wear-it
   (let [with (fn [& kvs] (entity/add-entity (meadow) (merge (entity/make-pawn "Bo" [5 5]) (apply hash-map kvs))))
         step {:from [4 5] :to [5 5] :elapsed 0.0 :cost 10}
-        worn (fn [w] (count (:trails (trails/trails-system w nil))))]
+        worn (fn [w] (count (:trails (trails/wear-down w (movement/walkers w)))))]
     (is (= 1 (worn (with :move step))))
     (is (= 0 (worn (with)))                                   "not whoever stands")
     (is (= 0 (worn (with :move (assoc step :elapsed 1.2))))   "nor the rest of a step")

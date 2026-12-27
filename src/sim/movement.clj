@@ -37,6 +37,12 @@
   [{:keys [move carried-by]}]
   (boolean (and move (nil? carried-by) (< (double (:elapsed move)) 1.0))))
 
+(defn walkers
+  "Everybody who has begun a step in this very tick, by id. For the point :step, which asks
+   once for all; a system does not ask again."
+  [world]
+  (into [] (filter stepped?) (entity/pawns world)))
+
 (def ^:const ^:private carrying-somebody 0.6)
 
 (defn- pace

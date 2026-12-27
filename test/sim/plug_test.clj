@@ -21,6 +21,7 @@
    [sim.look            :as look]
    [sim.letters         :as letters]
    [sim.light           :as light]
+   [sim.log             :as log]
    [sim.mood            :as mood]
    [sim.plug            :as plug]
    [sim.save            :as save]
@@ -58,8 +59,10 @@
 (def ^:private raiders
   [[:state        {:id :pretend/raids :fresh (constantly {:ticks 0 :deaths []})}]
    [:tick/normal  {:id :pretend/count :run (fn [w _] (update-in w [:pretend/raids :ticks] inc))}]
+   [:step         {:id :pretend/spoor :run (fn [w walkers] (update-in w [:pretend/raids :steps] (fnil into []) (map :name walkers)))}]
    [:event        {:id :pretend/gloat :on :pawn-died :hear gloat}]
    [:incident     {:id :pretend/raid :happen raid}]
+   [:place        {:id :pretend/bait :for :present :order 1 :cells (constantly [[10 2]])}]
    [:think/reflex {:id :pretend/prowl :minds #{:pretend/raider}
                    :when (constantly true) :give (fn [_ _ _] (job/go-to [6 6]))}]
    [:think/view   {:id :pretend/raiders :view #(vec (remove entity/ours? (entity/pawns %)))}]
@@ -121,6 +124,17 @@
         (is (= {:ticks 0 :deaths []} (:pretend/raids (save/load! "old"))))
         (save/save! w "new")
         (is (= 3 (get-in (save/load! "new") [:pretend/raids :ticks])) "but not in place of its own")))))
+
+(deftest it-knows-a-good-place-for-a-present
+  (doseq [seed (range 10)]
+    (let [w (events/handle (assoc (colony) :rng-seed seed) (events/event :incident {:incident :resource-drop}))]
+      (is (= [10 2] (:at (last (log/of-type w :incident/resource-drop)))) "cargo comes down round the cell it names"))))
+
+(deftest it-hears-of-every-step
+  (let [w     (ticks (entity/add-entity (colony) (raider "Grub" [1 6])) 400)
+        steps (frequencies (get-in w [:pretend/raids :steps]))]
+    (is (= 5 (steps "Grub")) "from [1 6] to [6 6], each of them once")
+    (is (= (:steps (named w "Grub")) (steps "Grub")))))
 
 (deftest its-people-have-a-mind-of-their-own-and-are-not-ours
   (let [w    (ticks (events/enqueue (colony) (events/event :incident {:incident :pretend/raid})) 2)

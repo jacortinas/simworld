@@ -16,9 +16,7 @@
   (:require
    [sim.calendar :as calendar]
    [sim.defs     :as defs]
-   [sim.entity   :as entity]
    [sim.job      :as job]
-   [sim.movement :as movement]
    [sim.plug     :as plug]
    [sim.tile     :as tile]))
 
@@ -64,15 +62,15 @@
                                (and (pos? (wears grid cell)) (<= (double forgotten) (left trail clock)))))
                   trails))))
 
-(defn trails-system
-  "Normal-band system: whoever begins a step wears the cell they step on. Once a day what has
-   healed is forgotten."
-  [world _due]
+(defn wear-down
+  "Whoever of `walkers` is not out for a stroll wears the cell they step on. Once a day what
+   has healed is forgotten."
+  [world walkers]
   (let [grid  (:grid world)
-        world (reduce (fn [w {:keys [pos job] :as pawn}]
-                        (if (and (movement/stepped? pawn) (not (job/stroll? job)) (pos? (wears grid pos))) (tread w pos) w))
+        world (reduce (fn [w {:keys [pos job]}]
+                        (if (and (not (job/stroll? job)) (pos? (wears grid pos))) (tread w pos) w))
                       world
-                      (entity/pawns world))]
+                      walkers)]
     (if (zero? (rem (long (:clock world 0)) (long calendar/ticks-per-day)))
       (healed world)
       world)))
@@ -82,5 +80,4 @@
 (defs/add-content! "defs/trails.edn")
 
 (plug/add! :state {:id :trails :fresh (constantly {})})
-;; Once everybody has gone where they go in this tick.
-(plug/add! :tick/normal {:id :trails :order 125 :run trails-system})
+(plug/add! :step {:id :trails :run wear-down})

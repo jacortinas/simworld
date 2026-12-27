@@ -94,7 +94,7 @@
    main-tab bar in Wave 4), the overlay toggles on the right. This is the
    reserved-corners half of the layout convention; the columns above handle
    widgets that share a corner, this handles a widget that shares an EDGE."
-  {:left 140 :right 320})
+  {:left 140 :right 378})
 
 (defn center-x
   "Pure: left x for a `w`-wide row centered on the top edge of a `vw` viewport,

@@ -16,6 +16,7 @@
    [sim.caves]                           ; caves, and the mushrooms that shine in them
    [sim.trails]                          ; grass worn down where people walk
    [sim.dirt]                            ; what boots bring into the house
+   [sim.traffic]                         ; where people walk, for whoever asks
    ))
 
 (set! *warn-on-reflection* true)

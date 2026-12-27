@@ -75,12 +75,12 @@
   (testing "a narrow row on a wide viewport is exactly centered"
     (is (= 700 (layout/center-x 1600 200))))
   (testing "at 800 the corners bite: the row is nudged left of true center"
-    (is (= 232 (layout/center-x 800 248)) "clamped to the band's right edge")
+    (is (= 174 (layout/center-x 800 248)) "clamped to the band's right edge")
     (is (>= (layout/center-x 800 248) 80) "and never onto the left cluster"))
   (testing "a row wider than the band still starts at the band, never off-screen"
     (is (= 140 (layout/center-x 800 600)))))
 
 (deftest top-band-width-is-the-viewport-minus-both-corners
-  (is (= 340 (layout/top-band-width 800)))
-  (is (= 1140 (layout/top-band-width 1600)))
+  (is (= 282 (layout/top-band-width 800)))
+  (is (= 1082 (layout/top-band-width 1600)))
   (is (pos? (layout/top-band-width 100)) "never zero or negative on a tiny window"))

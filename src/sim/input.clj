@@ -130,6 +130,7 @@
               Input$Keys/F3     (do (ui/toggle-debug-rooms?) true)       ; toggle rooms overlay
               Input$Keys/F4     (do (ui/toggle-debug-roof?) true)        ; toggle roof (indoor/outdoor) overlay
               Input$Keys/F5     (do (ui/toggle-debug-hitboxes?) true)    ; toggle hitbox overlay
+              Input$Keys/F6     (do (ui/next-traffic-view!) true)        ; traffic: people, ways, off
               ;; Escape is context-sensitive (RimWorld backs out a level at a time):
               ;; close the Research tab (it covers the map), disarm the active tool,
               ;; collapse an open build-menu category, close the Work tab, and only

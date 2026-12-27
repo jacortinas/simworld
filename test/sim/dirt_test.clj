@@ -7,6 +7,7 @@
    [sim.dirt       :as dirt]
    [sim.entity     :as entity]
    [sim.inspect    :as inspect]
+   [sim.movement   :as movement]
    [sim.roof       :as roof]
    [sim.systems]
    [sim.tile       :as tile]
@@ -29,8 +30,8 @@
   (let [w  (entity/add-entity w (assoc (entity/make-pawn "Ana" (first cells)) :dirt boots))
         id (:id (last (entity/pawns w)))
         w  (reduce (fn [w [from to]]
-                     (dirt/dirt-system (entity/update-entity w id assoc :pos to
-                                                             :move {:from from :to to :elapsed 0.2 :cost 10}) nil))
+                     (let [w (entity/update-entity w id assoc :pos to :move {:from from :to to :elapsed 0.2 :cost 10})]
+                       (dirt/tread-in w (movement/walkers w))))
                    w (partition 2 1 cells))
         at (:dirt (entity/entity w id))]
     [(entity/remove-entity w id) at]))
@@ -67,7 +68,7 @@
 (deftest it-fades-and-is-forgotten
   (let [w    (assoc house :dirt {[8 7] {:at 0 :by {[1 0] 4.0}}} :clock 0)
         at   (fn [days] (dirt/units (assoc w :clock (* day (long days))) [8 7]))
-        next (fn [days] (:dirt (dirt/dirt-system (assoc w :clock (* day (long days))) nil)))]
+        next (fn [days] (:dirt (dirt/tread-in (assoc w :clock (* day (long days))) [])))]
     (is (= [4.0 2.0 1.0] (map at [0 10 20])))
     (is (seq (next 47)))
     (is (empty? (next 110)))))
