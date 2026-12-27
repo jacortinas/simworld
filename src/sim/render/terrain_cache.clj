@@ -76,12 +76,28 @@
 
 (def ^:const ^:private reach "How many cells out a cell's picture looks." 2)
 
+(defn- area ^long [[x0 y0 x1 y1]] (* (inc (- (long x1) (long x0))) (inc (- (long y1) (long y0)))))
+
+(defn- merged
+  "`rects` with `rect` in them, as part of another where the two together are no more to paint than
+   singly. When somebody breaks into a cave, hundreds lie all but on top of each other."
+  [rects [x0 y0 x1 y1 :as rect]]
+  (loop [k 0]
+    (if (= k (count rects))
+      (conj rects rect)
+      (let [[a0 b0 a1 b1 :as other] (nth rects k)
+            both [(min (long x0) (long a0)) (min (long y0) (long b0)) (max (long x1) (long a1)) (max (long y1) (long b1))]]
+        (if (<= (area both) (+ (area rect) (area other)))
+          (merged (into (subvec rects 0 k) (subvec rects (inc k))) both)      ; it may reach others now
+          (recur (inc k)))))))
+
 (defn dirty-rects
   "Pure: the inclusive [x0 y0 x1 y1] cell rects to repaint so a texture baked from
-   grid `old` matches grid `new`, one per cell that changed or came into view, or nil when
-   only a full bake will do (no comparable old grid, or more than max-patches changes).
+   grid `old` matches grid `new`: round every cell that changed or came into view, those of
+   neighbours joined. nil when only a full bake will do (no comparable old grid, or more than
+   max-patches changes).
 
-   Each rect is the changed cell and everything within `reach`, clamped to the map.
+   Each covers the changed cell and everything within `reach`, clamped to the map.
    That is exact, not a guess: rock looks one cell out for its shape and two for
    its dark edge (is my neighbor fogged, which asks what ITS neighbors see), and so do fringes
    (what ground does the rock beside me stand on). Nothing painted
@@ -96,8 +112,8 @@
             (derived/each-cell cells 0
                                (fn [i]
                                  (let [x (rem (long i) w) y (quot (long i) w)]
-                                   (vswap! rects conj [(max 0 (- x reach)) (max 0 (- y reach))
-                                                       (min (dec w) (+ x reach)) (min (dec h) (+ y reach))]))))
+                                   (vswap! rects merged [(max 0 (- x reach)) (max 0 (- y reach))
+                                                         (min (dec w) (+ x reach)) (min (dec h) (+ y reach))]))))
             @rects))))))
 
 (defn keep-opaque!
@@ -128,6 +144,23 @@
   [[x0 y0 x1 y1]]
   [(quot (long x0) 2) (quot (long y0) 2) (quot (inc (long x1)) 2) (quot (inc (long y1)) 2)])
 
+(defn mendable?
+  "Can the mipmaps be mended for `rects` alone? Not if they are many, or one is so large that half of
+   its pixels have no room in the scratch buffer."
+  [rects tile-size]
+  (let [most (quot (* 2 (long scratch-px)) (long tile-size))]
+    (boolean (and rects
+                  (<= (count rects) (long most-mended))
+                  (every? (fn [[x0 y0 x1 y1]] (and (< (- (long x1) (long x0)) most) (< (- (long y1) (long y0)) most))) rects)))))
+
+(defonce ^:private scratch (atom nil))
+
+(defn- scratch!
+  "The buffer to draw mipmaps in; asked for with the full bake, so that it is there for the first
+   cell that is dug."
+  ^FrameBuffer []
+  (or @scratch (reset! scratch (FrameBuffer. Pixmap$Format/RGBA8888 (int scratch-px) (int scratch-px) false))))
+
 (defn- mend-mipmaps!
   "Bring the mipmaps up to date in the cells of `rects` alone; for the whole of a large map that
    takes longer than everything else in the frame. Each is drawn from the one before into a
@@ -138,8 +171,7 @@
         gl    Gdx/gl20
         ts    (long tile-size)
         side  (int scratch-px)
-        ^FrameBuffer scratch (or (:scratch @cache)
-                                 (let [b (FrameBuffer. Pixmap$Format/RGBA8888 side side false)] (swap! cache assoc :scratch b) b))
+        ^FrameBuffer scratch (scratch!)
         only! (fn [from to]
                 (.bind tex)
                 (.glTexParameteri gl GL20/GL_TEXTURE_2D detail/GL_TEXTURE_BASE_LEVEL (int from))
@@ -192,9 +224,10 @@
       (paint! world batch tile-size pixel bounds #(rock/draw world batch tile-size bounds)))
     (.end batch)
     (.end fbo)
-    (if (and rects (<= (count rects) (long most-mended)))
+    (if (mendable? rects tile-size)
       (mend-mipmaps! c rects tile-size)
       (let [tex (.getColorBufferTexture fbo)]
+        (scratch!)
         (.bind tex)
         (.glGenerateMipmap Gdx/gl20 GL20/GL_TEXTURE_2D)
         (.setFilter tex Texture$TextureFilter/MipMapLinearLinear

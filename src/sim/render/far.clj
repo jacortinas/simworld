@@ -33,7 +33,7 @@
 (def ^:const ^:private px "Pixels a tile: a little more than is ever shown." 16)
 (def ^:const ^:private page-blocks "On one side of a page." 4)
 (def ^:const ^:private page-cells (* page-blocks blocks/side))
-(def ^:const ^:private budget-ns "Of a frame, for painting. One picture is always done." 2500000)
+(def ^:const ^:private budget-ns "Of a frame, for painting. One picture is always done." 1500000)
 
 (defonce ^:private state (atom nil))     ; {:plan :pages {[px py] FrameBuffer} :shown?}
 (defonce ^:private painter (atom nil))   ; a SpriteBatch of our own

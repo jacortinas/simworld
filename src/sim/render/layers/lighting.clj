@@ -330,7 +330,9 @@
   "Have the rows of `lights` on the graphics card, in that order."
   [{:keys [^Pixmap pixmap ^Texture rows-texture]} world cells bodies lights]
   (let [old   (:by-id @rows)
-        by-id (into {} (map (fn [l] [(:id l) (row-of (get old (:id l)) world cells bodies l)])) lights)
+        each  (fn [l] [(:id l) (row-of (get old (:id l)) world cells bodies l)])
+        ;; when several come into sight at once, all to be made anew, each has its own thread
+        by-id (into {} (if (< 1 (count (remove #(contains? old (:id %)) lights))) (pmap each lights) (map each lights)))
         now   (mapv #(:row (by-id (:id %))) lights)
         sent  (:sent @rows)]
     (when-not (and (<= (count now) (count sent)) (every? true? (map identical? now sent)))

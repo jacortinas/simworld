@@ -25,3 +25,9 @@
   (doseq [x0 (range 0 9) x1 (range (inc x0) 12)]
     (let [[a _ b _] (terrain-cache/halved [x0 0 x1 1])]
       (is (= (set (map #(quot % 2) (range x0 x1))) (set (range a b)))))))
+
+(deftest only-small-patches-are-mended
+  (is (terrain-cache/mendable? [[0 0 4 4] [9 9 40 40]] 32) "32 cells are 512 pixels at half their size")
+  (is (not (terrain-cache/mendable? [[0 0 32 4]] 32)))
+  (is (not (terrain-cache/mendable? (repeat 13 [0 0 4 4]) 32)))
+  (is (not (terrain-cache/mendable? nil 32)) "all of the map"))

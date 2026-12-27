@@ -54,26 +54,35 @@
                          + 0.0 held)]
     (long (/ (+ (double fills) 1e-6) (double (job/nutrition {:def :food}))))))
 
+(defn- whereabouts
+  "{thing-def {:stored n :about n :carried n}} of all items, looked at once: there may be thousands,
+   and somebody looks ten times a second."
+  [world]
+  (let [stored? (zone/stockpile-cells world)
+        by      (java.util.HashMap.)]
+    (run! (fn [{:keys [def pos count]}]
+            (when def
+              (let [^longs n (or (.get by def) (let [n (long-array 3)] (.put by def n) n))
+                    k        (cond (nil? pos) 2 (stored? pos) 0 :else 1)]
+                (aset n k (+ (aget n k) (long (or count 1)))))))
+          (entity/items world))
+    (into {} (map (fn [[k ^longs n]] [k {:stored (aget n 0) :about (aget n 1) :carried (aget n 2)}])) by)))
+
 (defn- places
-  "\"30 in stockpiles, 5 being carried\" for `items`, counted by (size item)."
-  [items stored? size]
-  (let [where  (fn [{:keys [pos]}] (cond (nil? pos) :carried (stored? pos) :stored :else :about))
-        by     (update-vals (group-by where items) #(reduce + 0 (map size %)))]
-    (for [[k words] [[:stored "in stockpiles"] [:about "lying about"] [:carried "being carried"]]
-          :let [n (long (by k 0))] :when (pos? n)]
-      (str n " " words))))
+  "\"30 in stockpiles, 5 being carried\" for one of the `whereabouts`."
+  [where]
+  (for [[k words] [[:stored "in stockpiles"] [:about "lying about"] [:carried "being carried"]]
+        :let [n (long (get where k 0))] :when (pos? n)]
+    (str n " " words)))
 
 (def ^:private order {:resources 0 :misc 2})
 
-(defn rows
-  "What to show, food first: [{:id :label :graphic :count :change :low? :lines} ...]. :change is
-   that of a day, nil when it is not known; :lines say where all of it is."
+(defn- made-rows
+  "See `rows`."
   [world]
-  (let [now     (held world)
+  (let [where   (whereabouts world)
+        now     (update-vals where #(reduce + 0 (vals %)))
         then    (a-day-ago world)
-        items   (group-by :def (entity/items world))
-        stored? (zone/stockpile-cells world)
-        size    #(long (:count % 1))
         eaten   (sort (filter food? (keys now)))
         change  (fn [n was] (when then (- (long n) (long was))))]
     (into [{:id     :food
@@ -82,7 +91,7 @@
             :change (change (meals now) (meals then))
             :low?   (some? (alerts/low-food-alert world (entity/colonists world)))
             :lines  (into [(str "Counted in meals, " (text/many (meals now) "meal" "meals") " in all.")]
-                          (map #(str (defs/thing-label %) ": " (text/in-words (places (items %) stored? size))))
+                          (map #(str (defs/thing-label %) ": " (text/in-words (places (where %)))))
                           eaten)}]
           (for [k (sort-by (fn [k] [(order (:category (defs/thing k)) 1) k])
                            (remove food? (distinct (concat (keys now) (keys then)))))
@@ -92,4 +101,16 @@
              :graphic (:graphic (defs/thing k))
              :count   n
              :change  (change n (get then k 0))
-             :lines   [(if (pos? (long n)) (str (text/in-words (places (items k) stored? size)) ".") "None left.")]}))))
+             :lines   [(if (pos? (long n)) (str (text/in-words (places (where k))) ".") "None left.")]}))))
+
+(defonce ^:private latest (atom nil))    ; [world rows]
+
+(defn rows
+  "What to show, food first: [{:id :label :graphic :count :change :low? :lines} ...]. :change is
+   that of a day, nil when it is not known; :lines say where all of it is. Worked out once for each
+   world and content, however often it is asked."
+  [world]
+  (let [[of content made] @latest]
+    (if (and (identical? of world) (identical? content (defs/content)))
+      made
+      (nth (reset! latest [world (defs/content) (made-rows world)]) 2))))
