@@ -11,6 +11,8 @@
      B    how long the ray stays inside of the wall, in 1/16 of a cell, and in the lowest bit
           which way the wall faces: 1 if the ray came in through its left or right side
      A    the distance to the first body, 255 being the end of the light, or none
+   A second row, `nearest`, lets the card skip most of the work: how far it is at least to
+   whatever stands in the way in a direction or beside it.
    Directions go from 0 to a full turn; the map's y grows downwards, so they turn clockwise.
 
    What is built fills its cells. A MOUNTAIN does not: it is drawn round and ragged
@@ -215,6 +217,55 @@
                     (aset row k (unchecked-byte dist))))
                 (recur (inc i))))))))
     row))
+
+(def ^:const beside
+  "How far to either side of its own direction, in radians, the shader looks for what throws a
+   shadow (sim.render.layers.lighting)."
+  0.15)
+
+(defn- least
+  "For each of `xs`, which go round in a circle, the least of those up to `reach` places away."
+  ^ints [^ints xs ^long reach]
+  (let [n    (alength xs)
+        at   (fn ^long [^long i] (aget xs (Math/floorMod i n)))
+        out  (int-array n)
+        line (int-array (+ n (* 2 reach)))]       ; places whose numbers go up: the first is the least
+    (loop [i (- reach), from 0, to 0]
+      (when (< i (+ n reach))
+        (let [x    (long (at i))
+              from (if (and (< from to) (< (aget line from) (- i (* 2 reach)))) (inc from) from)
+              to   (long (loop [to to] (if (and (< from to) (<= x (long (at (aget line (dec to)))))) (recur (dec to)) to)))]
+          (aset line to (int i))
+          (when (<= reach i) (aset out (- i reach) (int (at (aget line from)))))
+          (recur (inc i) from (inc to)))))
+    out))
+
+(defn nearest
+  "The row that goes with `row`, of a light that reaches `radius` cells: for each direction R G how
+   far it is to the nearest wall or body within `beside` of it, B A the same for walls alone, in
+   1/256 of a cell, high byte first, rounded down. Closer to the light than that a pixel is in
+   nobody's shadow, nor in the soft edge of one."
+  ^bytes [^bytes row radius]
+  (let [n     (long rays)
+        reach (+ 2 (long (Math/ceil (* n (/ (double beside) (* 2.0 Math/PI))))))
+        walls (int-array n)
+        all   (int-array n)
+        step  (/ (* 256.0 (double radius)) 254.0)]
+    (dotimes [i n]
+      (let [k    (* 4 i)
+            wall (bit-or (bit-shift-left (bit-and 255 (aget row k)) 8) (bit-and 255 (aget row (+ k 1))))
+            body (bit-and 255 (aget row (+ k 3)))]
+        (aset walls i (int wall))
+        (aset all i (int (if (= 255 body) wall (min wall (long (* step body))))))))
+    (let [^ints all (least all reach) ^ints walls (least walls reach)
+          out (byte-array (* 4 n))]
+      (dotimes [i n]
+        (let [k (* 4 i) a (aget all i) w (aget walls i)]
+          (aset out k       (unchecked-byte (bit-shift-right a 8)))
+          (aset out (+ k 1) (unchecked-byte (bit-and a 255)))
+          (aset out (+ k 2) (unchecked-byte (bit-shift-right w 8)))
+          (aset out (+ k 3) (unchecked-byte (bit-and w 255)))))
+      out)))
 
 (defn toward
   "What `row` says of direction (dx, dy): {:wall :thick :side? :body}, distances in cells, as the

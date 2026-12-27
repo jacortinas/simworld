@@ -9,7 +9,8 @@
    it is drawn. What comes after `plain!` is for the player and looks the same by night.
 
    There are TWO buffers, as a body does not lie in its own shadow: the ground gets the light
-   that the bodies stop, and the bodies the light without that.
+   that the bodies stop, and the bodies the light without that. One run fills both, and where
+   nothing is in the way it is over after a single look (sight/nearest).
 
    HOW A PIXEL IS MADE: `a` is how dim it is there and `t` the color of that dimness, the light
    is `s`. Then what was painted is multiplied by 1 - a(1 - s), and t(1 - s) is added, so where
@@ -37,12 +38,13 @@
    [sim.render.sight      :as sight])
   (:import
    (com.badlogic.gdx Gdx)
-   (com.badlogic.gdx.graphics Color GL20 Mesh OrthographicCamera Pixmap Pixmap$Format Texture Texture$TextureFilter
+   (com.badlogic.gdx.graphics Color GL20 GL30 Mesh OrthographicCamera Pixmap Pixmap$Format Texture Texture$TextureFilter
                               VertexAttribute VertexAttributes$Usage)
    (com.badlogic.gdx.graphics.g2d SpriteBatch)
    (com.badlogic.gdx.graphics.glutils FrameBuffer ShaderProgram)
    (com.badlogic.gdx.math Matrix4)
-   (java.nio ByteBuffer)))
+   (java.nio ByteBuffer)
+   (org.lwjgl.opengl GL20C)))
 
 (set! *warn-on-reflection* true)
 
@@ -63,30 +65,36 @@
 
 (def ^:private light-fragment
   "v_row is where in u_rows the light has its row, how far it reaches, and 0 if nothing is ever
-   in its way. The bytes of a row are explained in sim.render.sight."
+   in its way. The bytes of a row, and of the one half a texture further on that says how far off
+   the nearest thing in the way is, are explained in sim.render.sight.
+   It writes both buffers at once: what comes to the ground, and to the bodies."
   (str precision
        "varying vec2 v_from; varying vec3 v_rgb; varying vec3 v_row;
-        uniform sampler2D u_rows; uniform float u_bodies;
+        uniform sampler2D u_rows;
         const float TURN = 6.28318531; const float FIRE = 0.17;
 
         // wall, thickness, side, body
         vec4 ask(float angle) {
           vec4 b = floor(texture2D(u_rows, vec2(fract(angle / TURN), v_row.x)) * 255.0 + 0.5);
           float half_ = floor(b.b * 0.5);
-          float body = (b.a < 254.5 && u_bodies > 0.5) ? b.a / 254.0 * v_row.y : 1000.0;
+          float body = b.a < 254.5 ? b.a / 254.0 * v_row.y : 1000.0;
           return vec4(b.r + b.g / 256.0, half_ / 16.0, b.b - 2.0 * half_, body);
         }
-        // how much of one ray gets as far as d; into a wall it gets a little way
-        float reaches(vec4 r, float d, vec2 dir) {
-          float lit = 1.0;
-          float in_ = d - r.x;
-          if (in_ > 0.0) {
-            float deep = in_ * abs(r.z > 0.5 ? dir.x : dir.y);
-            lit = in_ > r.y ? 0.0 : (deep < 1.0 ? 1.0 - 0.45 * deep : max(0.0, 0.55 - 1.8 * (deep - 1.0)));
-          }
+        // how much of one ray gets as far as d: past a body, and into a wall, it gets a little way
+        float pastBody(vec4 r, float d) {
           float behind = d - r.w;
-          if (behind > 0.0) lit *= mix(0.10, 0.88, smoothstep(0.0, 3.6, behind));
-          return lit;
+          return behind > 0.0 ? mix(0.10, 0.88, smoothstep(0.0, 3.6, behind)) : 1.0;
+        }
+        float intoWall(vec4 r, float d, vec2 dir) {
+          float in_ = d - r.x;
+          if (in_ <= 0.0) return 1.0;
+          float deep = in_ * abs(r.z > 0.5 ? dir.x : dir.y);
+          return in_ > r.y ? 0.0 : (deep < 1.0 ? 1.0 - 0.45 * deep : max(0.0, 0.55 - 1.8 * (deep - 1.0)));
+        }
+        float halfShadow(float o, float d, float off) {
+          if (o >= d) return 0.0;
+          float wide = min(0.30, FIRE * (d - o) / (max(o, 0.3) * d));
+          return abs(off) <= wide + 0.025 ? wide : 0.0;
         }
         void main() {
           float d = length(v_from);
@@ -94,27 +102,41 @@
           if (t <= 0.0) discard;
           float s = t * t * (3.0 - 2.0 * t);
           float strength = pow(s, 1.35);
+          vec2 lit = vec2(v_row.z, 1.0);                            // on the ground, on bodies
           if (v_row.z > 0.5 && d > 0.05) {
             float angle = atan(v_from.y, v_from.x);
-            vec2 dir = v_from / d;
-            float spread = 0.0;
-            for (int i = -3; i <= 3; i++) {
-              float off = float(i) * 0.05;
-              vec4 r = ask(angle + off);
-              float o = min(r.x, r.w);
-              if (o < d) {
-                float wide = min(0.30, FIRE * (d - o) / (max(o, 0.3) * d));
-                if (abs(off) <= wide + 0.025) spread = max(spread, wide);
+            vec4 b = floor(texture2D(u_rows, vec2(fract(angle / TURN), v_row.x + 0.5)) * 255.0 + 0.5);
+            vec2 nearest = vec2(b.r + b.g / 256.0, b.b + b.a / 256.0);
+            if (nearest.x < d) {
+              vec2 dir = v_from / d;
+              vec2 spread = vec2(0.0);
+              for (int i = -3; i <= 3; i++) {
+                float off = float(i) * 0.05;
+                vec4 r = ask(angle + off);
+                spread = max(spread, vec2(halfShadow(min(r.x, r.w), d, off), halfShadow(r.x, d, off)));
+              }
+              vec4 r = ask(angle);
+              float wall = intoWall(r, d, dir);
+              lit = vec2(wall * pastBody(r, d), wall);
+              if (spread.x >= 0.002) {
+                vec2 sum = vec2(0.0);
+                for (int i = -4; i <= 4; i++) {
+                  r = ask(angle + spread.x * float(i) * 0.25);
+                  float in_ = intoWall(r, d, dir);
+                  sum += vec2(in_ * pastBody(r, d), in_);
+                }
+                lit = vec2(sum.x / 9.0, spread.y == spread.x ? sum.y / 9.0 : wall);
+              }
+              if (nearest.y >= d) lit.y = 1.0;
+              else if (spread.y >= 0.002 && spread.y != spread.x) {
+                float sum = 0.0;
+                for (int i = -4; i <= 4; i++) sum += intoWall(ask(angle + spread.y * float(i) * 0.25), d, dir);
+                lit.y = sum / 9.0;
               }
             }
-            if (spread < 0.002) strength *= reaches(ask(angle), d, dir);
-            else {
-              float sum = 0.0;
-              for (int i = -4; i <= 4; i++) sum += reaches(ask(angle + spread * float(i) * 0.25), d, dir);
-              strength *= sum / 9.0;
-            }
           }
-          gl_FragColor = vec4(v_rgb * strength, 1.0);
+          gl_FragData[0] = vec4(v_rgb * strength * lit.x, 1.0);
+          gl_FragData[1] = vec4(v_rgb * strength * lit.y, 1.0);
         }"))
 
 (def ^:private dim-and-light
@@ -211,7 +233,7 @@
          (into-array VertexAttribute (map (fn [[n name]] (VertexAttribute. VertexAttributes$Usage/Generic (int n) ^String name)) attributes))))
 
 (defn- make-tools []
-  (let [pixmap (Pixmap. (int sight/rays) (int most-lights) Pixmap$Format/RGBA8888)]
+  (let [pixmap (Pixmap. (int sight/rays) (int (* 2 (long most-lights))) Pixmap$Format/RGBA8888)]
     {:light   (shader light-vertex light-fragment)
      :ground  (shader ground-vertex ground-fragment)
      :body    (shader body-vertex body-fragment)
@@ -307,7 +329,14 @@
                       (-> .getColorBufferTexture (.setFilter Texture$TextureFilter/Linear Texture$TextureFilter/Linear))))]
     (when-not (and (= w (:w @buffers)) (= h (:h @buffers)))
       (doseq [k [:ground :bodies]] (some-> ^FrameBuffer (k @buffers) .dispose))
-      (reset! buffers {:w w :h h :ground (make) :bodies (make)}))
+      (let [^FrameBuffer ground (make) ^FrameBuffer bodies (make)]
+        ;; one run of the shader fills both: the picture of the second hangs on the first as well
+        (.begin ground)
+        (.glFramebufferTexture2D Gdx/gl20 GL20/GL_FRAMEBUFFER GL30/GL_COLOR_ATTACHMENT1 GL20/GL_TEXTURE_2D
+                                 (.getTextureObjectHandle (.getColorBufferTexture bodies)) 0)
+        (GL20C/glDrawBuffers (int-array [GL20/GL_COLOR_ATTACHMENT0 GL30/GL_COLOR_ATTACHMENT1]))
+        (.end ground)
+        (reset! buffers {:w w :h h :ground ground :bodies bodies})))
     @buffers))
 
 ;; ---------------------------------------------------------------------------
@@ -326,11 +355,19 @@
       {:for for-what :cells cells :walls walls :standing standing
        :row (if (seq standing) (sight/with-bodies walls at radius standing) walls)})))
 
+(defn- with-nearest
+  "`row-of`, and in :nearest what sight/nearest says of its row."
+  [old {:keys [row] :as now} {:keys [radius]}]
+  (cond (:nearest now) now
+        (identical? row (:row old)) (assoc now :nearest (:nearest old))
+        :else (assoc now :nearest (sight/nearest row radius))))
+
 (defn- send-rows!
   "Have the rows of `lights` on the graphics card, in that order."
   [{:keys [^Pixmap pixmap ^Texture rows-texture]} world cells bodies lights]
   (let [old   (:by-id @rows)
-        each  (fn [l] [(:id l) (row-of (get old (:id l)) world cells bodies l)])
+        each  (fn [l] (let [was (get old (:id l))]
+                      [(:id l) (with-nearest was (row-of was world cells bodies l) l)]))
         ;; when several come into sight at once, all to be made anew, each has its own thread
         by-id (into {} (if (< 1 (count (remove #(contains? old (:id %)) lights))) (pmap each lights) (map each lights)))
         now   (mapv #(:row (by-id (:id %))) lights)
@@ -339,7 +376,9 @@
       (let [^ByteBuffer buf (.getPixels pixmap)]
         (dotimes [i (count now)]
           (.position buf (int (* 4 (long sight/rays) i)))
-          (.put buf ^bytes (nth now i)))
+          (.put buf ^bytes (nth now i))
+          (.position buf (int (* 4 (long sight/rays) (+ i (long most-lights)))))
+          (.put buf ^bytes (:nearest (by-id (:id (nth lights i))))))
         (.position buf 0)
         (.draw rows-texture pixmap 0 0)))
     (reset! rows {:by-id by-id :sent now})))
@@ -353,7 +392,7 @@
     (loop [k 0, [[i {[x y] :at [dx dy] :shake :keys [radius rgb]}] & more] all]
       (when radius
         (let [radius (double radius) x (double x) y (double y) dx (double dx) dy (double dy)
-              v      (if i (/ (+ 0.5 (double i)) (double most-lights)) 0.0)]
+              v      (if i (/ (+ 0.5 (double i)) (* 2.0 (double most-lights))) 0.0)]
           (dorun
            (map-indexed
             (fn [c [sx sy]]
@@ -366,8 +405,8 @@
     out))
 
 (defn- add-up!
-  "Fill `buffer` with the light of the squares of :squares."
-  [{:keys [^ShaderProgram light ^Mesh squares ^Texture rows-texture]} ^FrameBuffer buffer ^Matrix4 view corners bodies?]
+  "Fill `buffer`, both of its pictures, with the light of the squares of :squares."
+  [{:keys [^ShaderProgram light ^Mesh squares ^Texture rows-texture]} ^FrameBuffer buffer ^Matrix4 view corners]
   (.begin buffer)
   (.glClearColor Gdx/gl 0.0 0.0 0.0 0.0)
   (.glClear Gdx/gl GL20/GL_COLOR_BUFFER_BIT)
@@ -378,7 +417,6 @@
     (.setUniformMatrix light "u_projTrans" view)
     (.bind rows-texture (int 0))
     (.setUniformi light "u_rows" (int 0))
-    (.setUniformf light "u_bodies" (float (if bodies? 1.0 0.0)))
     (.render squares light GL20/GL_TRIANGLES (int 0) (int corners)))
   (.end buffer))
 
@@ -389,7 +427,7 @@
   (when-not @tools (reset! tools (make-tools)))
   (ensure-dim! world)
   (let [t      @tools
-        {:keys [ground bodies]} (ensure-buffers!)
+        {:keys [ground]} (ensure-buffers!)
         {:keys [width height]} (:grid world)
         ts     (double tile-size)
         cells  (ensure-stops! world)
@@ -398,12 +436,10 @@
         view   (doto (Matrix4. (.combined cam))          ; from cells, y down, to the screen
                  (.translate (float 0.0) (float (* ts (double height))) (float 0.0))
                  (.scale (float ts) (float (- ts)) (float 1.0)))
-        points (corners lights eyes)
-        ground-corners (* 6 (count lights))]
+        points (corners lights eyes)]
     (send-rows! t world cells (lighting/bodies standing) lights)
     (when (pos? (alength points)) (.setVertices ^Mesh (:squares t) points))
-    (add-up! t ground view ground-corners true)
-    (add-up! t bodies view (+ ground-corners (* 6 (count eyes))) false)
+    (add-up! t ground view (* 6 (+ (count lights) (count eyes))))
     ;; from a pixel of the window to a point of the dim texture
     (let [pw    (double (.getBackBufferWidth Gdx/graphics))
           ph    (double (.getBackBufferHeight Gdx/graphics))
