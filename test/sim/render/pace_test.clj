@@ -2,7 +2,9 @@
   "When the next frame begins."
   (:require
    [clojure.test :refer [deftest is testing]]
-   [sim.render.pace :as pace]))
+   [sim.render.pace :as pace])
+  (:import
+   (com.badlogic.gdx Gdx Graphics)))
 
 (deftest a-frame-lasts-as-many-refreshes-as-still-make-sixty-a-second
   (is (= [1 1 1 2 2 4] (mapv #(pace/refreshes-each (/ 1e9 %)) [59.976 60 75 120 144 240])))
@@ -35,3 +37,12 @@
     (testing "in the middle of a refresh, to be ready for the next"
       (is (= [36e6 2] c)))
     (is (= [48e6 3] d) "and then in step again")))
+
+(deftest a-screen-that-goes-to-sleep-does-not-end-the-game
+  (let [before Gdx/graphics, asked (atom 0)]
+    (try
+      (doseq [trouble [#(NullPointerException. "videoMode is null") #(ArrayIndexOutOfBoundsException. "no monitors")]]
+        (set! Gdx/graphics (proxy [Graphics] [] (getMonitor [] (swap! asked inc) (throw (trouble)))))
+        (is (nil? (#'pace/window-display))))
+      (is (= 2 @asked))
+      (finally (set! Gdx/graphics before)))))

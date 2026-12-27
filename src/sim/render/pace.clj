@@ -111,14 +111,24 @@
           (when (and (< 2e6 period 1e8) (< (Math/abs ago) 1e9))
             {:ago ago :period period}))))))
 
+(defn- window-display
+  "The id of the display that the window is on, or nil if nobody can say just now: while a screen
+   goes to sleep, wakes or is unplugged, macOS has no answer and libGDX throws."
+  []
+  (try
+    (let [monitor (.getMonitor Gdx/graphics)]
+      (when (instance? Lwjgl3Graphics$Lwjgl3Monitor monitor)
+        (let [id (GLFWNativeCocoa/glfwGetCocoaMonitor (.getMonitorHandle ^Lwjgl3Graphics$Lwjgl3Monitor monitor))]
+          (when-not (zero? (int id)) id))))
+    (catch Exception _ nil)))
+
 (defn- follow-window!
-  "Go by the display that the window is on. Looked for once a second. GL thread."
+  "Go by the display that the window is on. Looked for once a second; with no answer all stays as
+   it is until the next look. GL thread."
   [now]
   (when (< 1e9 (- (long now) (long (:looked @shown-on 0))))
-    (let [monitor (.getMonitor Gdx/graphics)
-          display (when (instance? Lwjgl3Graphics$Lwjgl3Monitor monitor)
-                    (GLFWNativeCocoa/glfwGetCocoaMonitor (.getMonitorHandle ^Lwjgl3Graphics$Lwjgl3Monitor monitor)))]
-      (when (and display (not (zero? (int display))) (not= display (:display @shown-on)))
+    (let [display (window-display)]
+      (when (and display (not= display (:display @shown-on)))
         (JNI/invokePI (long (:id @link)) (int display) (long ((:call @link) "CVDisplayLinkSetCurrentCGDisplay"))))
       (reset! shown-on {:looked now :display display}))))
 
