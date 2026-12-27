@@ -2,10 +2,10 @@
 ;; sim.text measures with this when no window is open, as in tests; with a window it goes by the
 ;; letters that were really made.
 {:regular {194 "‘’"
-           195 ","
            214 "."
            218 "'"
            219 ":"
+           225 ","
            238 "|¦"
            256 ";"
            267 " j ·"
@@ -97,8 +97,8 @@
            1064 "@"}
  :bold    {223 "‘’"
            227 "|¦"
-           228 ","
            246 "."
+           252 ","
            253 "  ·"
            254 "'"
            268 "j"
