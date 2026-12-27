@@ -18,6 +18,7 @@
    [sim.defs     :as defs]
    [sim.entity   :as entity]
    [sim.job      :as job]
+   [sim.movement :as movement]
    [sim.plug     :as plug]
    [sim.tile     :as tile]))
 
@@ -46,12 +47,6 @@
          (max 0.0 (min 1.0 (/ (- (left trail clock) from) (- full from))))))
     0.0))
 
-(defn- stepping?
-  "Has `pawn`, on the way to somewhere, begun a step in this very tick? A step begins with the part of a tick that the
-   last one left over, and every tick after that adds a whole one (sim.movement)."
-  [{:keys [move carried-by job]}]
-  (and move (nil? carried-by) (not (job/stroll? job)) (< (double (:elapsed move)) 1.0)))
-
 (defn- tread
   "One more step on `cell`. Past the point where it is bare it gets no worse, or a busy spot
    would take for ever to heal."
@@ -74,8 +69,8 @@
    healed is forgotten."
   [world _due]
   (let [grid  (:grid world)
-        world (reduce (fn [w {:keys [pos] :as pawn}]
-                        (if (and (stepping? pawn) (pos? (wears grid pos))) (tread w pos) w))
+        world (reduce (fn [w {:keys [pos job] :as pawn}]
+                        (if (and (movement/stepped? pawn) (not (job/stroll? job)) (pos? (wears grid pos))) (tread w pos) w))
                       world
                       (entity/pawns world))]
     (if (zero? (rem (long (:clock world 0)) (long calendar/ticks-per-day)))
