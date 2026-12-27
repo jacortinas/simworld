@@ -138,20 +138,19 @@
                                                   #(regions/reachable? world pos %))]
                    (fight-fire cell stand)))))))
 
-(defn- alarm?
-  "Does anything burn at all? Which of it matters, `to-fight` says."
-  [world]
-  (or (seq (:fires world)) (some :burning (entity/colonists world))))
-
-(defn- called?
-  "Is there a fire, and does `pawn` fight fires at all?"
-  [world pawn]
-  (and (pos? (long (:fire (think/pawn-priorities pawn) 0)))
-       (alarm? world)))
+(defn- fights?
+  "Does `pawn` fight fires at all?"
+  [_world pawn]
+  (pos? (long (:fire (think/pawn-priorities pawn) 0))))
 
 ;; ---------------------------------------------------------------------------
 ;; Getting them there
 ;; ---------------------------------------------------------------------------
+
+(defn- alarm?
+  "Does anything burn at all? Which of it matters, `to-fight` says."
+  [world]
+  (or (seq (:fires world)) (some :burning (entity/colonists world))))
 
 (def ^:private goes-on "What nobody leaves for a fire: a life hangs on it, or theirs does."
   #{:fight-fire :tend :rescue :get-out :shelter})
@@ -173,7 +172,7 @@
                 (filter #(schedule/due? clock (:rare schedule/bands) (:id %)) (entity/colonists world)))]
     (first
      (reduce (fn [[w ctx :as acc] {:keys [id] :as pawn}]
-               (if (or (stays? w pawn) (not (called? w pawn)))
+               (if (or (stays? w pawn) (not (fights? w pawn)))
                  acc
                  (let [ctx (or ctx (think/context w))]
                    (if-let [job (give-fight w pawn ctx)]
@@ -192,6 +191,6 @@
 (plug/add! :work/giver {:id :fight-fire :work {:fire 10} :give give-fight})
 (plug/add! :think/view {:id :to-fight :view to-fight})
 ;; After those who bleed to death and their doctors, before all else that people do for themselves.
-(plug/add! :think/reflex {:id :fight-fire :order 21 :when called? :give give-fight})
+(plug/add! :think/reflex {:id :fight-fire :order 21 :when fights? :give give-fight})
 (plug/add! :tick/normal {:id :fire-alarm :order 96 :run alarm-system})
 (plug/add! :doing {:id :fight-fire :says "Fighting a fire"})

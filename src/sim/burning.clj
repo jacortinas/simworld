@@ -159,15 +159,17 @@
       (entity/update-entity id merge {:job nil :idle-until nil})))
 
 (defn burning-system
-  "Normal band."
+  "Normal band. Where nobody is on fire and there is no place to shun, nothing can happen to anybody."
   [world _due]
-  (reduce (fn [w id]
-            (let [pawn (entity/entity w id)]
-              (if (:pos pawn)
-                (suffer (cond-> w (startled? w pawn) (leave-it pawn)) pawn)
-                w)))
-          world
-          (get-in world [:kinds :pawn])))
+  (if (or (pathgrid/shunned world) (some :burning (entity/pawns world)))
+    (reduce (fn [w id]
+              (let [pawn (entity/entity w id)]
+                (if (:pos pawn)
+                  (suffer (cond-> w (startled? w pawn) (leave-it pawn)) pawn)
+                  w)))
+            world
+            (get-in world [:kinds :pawn]))
+    world))
 
 (defn- flames-on
   "A flame that comes down on people sets them alight. Wet or frost may put them out, and so may
