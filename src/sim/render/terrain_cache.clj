@@ -285,7 +285,11 @@
    like any layer. `ensure!` must have run this frame."
   [_world ^SpriteBatch batch _tile-size]
   (when-let [{:keys [^TextureRegion region w-px h-px]} @cache]
-    (.draw batch region (float 0) (float 0) (float w-px) (float h-px))))
+    ;; it covers all that is under it, so nothing need be mixed: under the sharp pieces the card
+    ;; then never paints it at all
+    (.disableBlending batch)
+    (.draw batch region (float 0) (float 0) (float w-px) (float h-px))
+    (.enableBlending batch)))
 
 (defn snapshot
   "The cached terrain+fog as {:region ^TextureRegion :w-px :h-px} (the region

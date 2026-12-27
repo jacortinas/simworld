@@ -138,7 +138,7 @@
     (terrain-cache/draw world batch tile-size)
     (sharp/draw world batch tile-size)   ; the same ground, finer, where the camera is close
     ;; The baked water stands still: what moves on it is drawn here.
-    (water-layer/draw world batch tile-size (:zoom cam) now-ms)
+    (water-layer/draw world batch tile-size bounds (:zoom cam) now-ms)
     (draw-plugged! :land frame)
     ;; Stockpile-zone floor overlay + live drag preview: above terrain, below
     ;; flora/items/pawns so stored items show on top of the zone.

@@ -246,14 +246,15 @@
             (corners! corners (* 6 (long k)) (:name p) (pieces/both (pieces/cells (:name p)) [0 0 (dec (long width)) (dec (long height))])
                       tile-size height (* all (double (:alpha p)))))
           (.setVertices mesh corners 0 (* 30 (count shown)))
-          (.glEnable Gdx/gl GL20/GL_BLEND)
           (.glBlendFunc Gdx/gl GL20/GL_SRC_ALPHA GL20/GL_ONE_MINUS_SRC_ALPHA)
           (.bind shader)
           (.setUniformMatrix shader "u_projTrans" (.getProjectionMatrix batch))
           (.setUniformi shader "u_texture" (int 0))
           (.glActiveTexture Gdx/gl GL20/GL_TEXTURE0)
           (.bind mesh shader)
-          (doseq [[k [place _]] (map-indexed vector shown)]
+          (doseq [[k [place p]] (map-indexed vector shown)]
+            ;; what is there for good covers the coarser ground, which then costs nothing
+            (if (= 1.0 (* all (double (:alpha p)))) (.glDisable Gdx/gl GL20/GL_BLEND) (.glEnable Gdx/gl GL20/GL_BLEND))
             (.bind ^Texture (.getColorBufferTexture ^FrameBuffer (nth @buffers place)))
             (.render mesh shader GL20/GL_TRIANGLES (int (* 6 (long k))) (int 6) false))
           (.unbind mesh shader)

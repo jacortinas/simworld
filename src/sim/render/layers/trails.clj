@@ -11,6 +11,7 @@
    the earth, stone or water that creeps over the edge of a cell keeps its own look."
   (:require
    [sim.plug                 :as plug]
+   [sim.render.patches       :as patches]
    [sim.render.terrain-cache :as terrain-cache]
    [sim.trails               :as trails])
   (:import
@@ -73,7 +74,7 @@
    }")
 
 (defonce ^:private shader (atom nil))
-(defonce ^:private mask (atom nil))      ; {:grid :look :texture}, no :texture without trails
+(defonce ^:private mask (atom nil))      ; {:grid :look :texture :patches}, no :texture without trails
 
 (defn- make-shader ^ShaderProgram []
   (let [s (ShaderProgram. ^String vertex ^String fragment)]
@@ -94,10 +95,12 @@
   (let [look (quot (long (or clock 0)) (long every))]
     (when-not (and (identical? grid (:grid @mask)) (= look (:look @mask)))
       (some-> ^Texture (:texture @mask) .dispose)
-      (reset! mask {:grid grid :look look :texture (some->> (wear world) (texture grid))}))
+      (let [cells (wear world)]
+        (reset! mask {:grid grid :look look :texture (some->> cells (texture grid))
+                     :patches (some-> cells (patches/covering (:width grid)))})))
     (:texture @mask)))
 
-(defn- draw [{:keys [world ^SpriteBatch batch tile-size]}]
+(defn- draw [{:keys [world ^SpriteBatch batch tile-size bounds]}]
   (when-let [cells (mask-of world)]
     (when-let [^Texture ground (some-> ^TextureRegion (:region (terrain-cache/snapshot)) .getTexture)]
       (let [^ShaderProgram s (or @shader (reset! shader (make-shader)))
@@ -109,7 +112,7 @@
         (.bind ground (int 1))
         (.glActiveTexture Gdx/gl GL20/GL_TEXTURE0)
         (.setColor batch Color/WHITE)
-        (.draw batch cells (float 0.0) (float 0.0) (float (* ts (double width))) (float (* ts (double height))))
+        (patches/draw! batch cells (:patches @mask) bounds width height ts)
         (.setShader batch nil)))))
 
 (defn- dispose! []
