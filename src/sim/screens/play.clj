@@ -57,6 +57,7 @@
    [sim.render.layers.water             :as water-layer]
    [sim.render.zsort                    :as zsort]
    [sim.render.layers.selection         :as selection-layer]
+   [sim.render.frames                   :as frames]
    [sim.render.layers.debug             :as debug-layer]
    [sim.render.layers.debug-regions     :as debug-regions-layer]
    [sim.render.layers.debug-pathgrid    :as debug-pathgrid-layer]
@@ -212,6 +213,7 @@
     ;; cam, so they are sharp at any zoom, and every pane lies over them.
     (pawn-labels/draw batch world tile-size)
     (debug-hitboxes-layer/draw-labels batch world tile-size)
+    (frames/draw batch)
     (if still?
       (scene/draw-still! batch :play world tile-size now-ms (System/currentTimeMillis))
       (scene/draw! batch :play world tile-size now-ms (System/currentTimeMillis)))

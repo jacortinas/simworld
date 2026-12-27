@@ -36,6 +36,7 @@
    [sim.render.fonts     :as fonts]
    [sim.render.layers.lighting :as lighting-layer]
    [sim.render.layers.water :as water-layer]
+   [sim.render.frames    :as frames]
    [sim.render.pace      :as pace]
    [sim.render.people    :as people]
    [sim.render.far       :as far]
@@ -156,6 +157,7 @@
 
       (render []
         (pace/wait!)
+        (frames/begin!)
         (poll-camera-keys!)
         (size/tick! (System/currentTimeMillis))
         (fit-units! @ui-cam)
@@ -174,7 +176,8 @@
                    :app       @sim.app/app}]
           (.glClearColor Gdx/gl 0.12 0.13 0.16 1.0)
           (.glClear      Gdx/gl GL20/GL_COLOR_BUFFER_BIT)
-          (sim.screens/draw-screen (sim.app/current-screen) ctx)))
+          (sim.screens/draw-screen (sim.app/current-screen) ctx))
+        (frames/end!))
 
       (resize [w h]
         (.setToOrtho ^OrthographicCamera @world-cam false (double w) (double h))
