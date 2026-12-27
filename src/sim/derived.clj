@@ -19,7 +19,7 @@
 
    Depends on nothing in sim, so that any map can use it."
   (:import
-   (clojure.lang PersistentVector PersistentVector$Node)
+   (clojure.lang Indexed PersistentVector PersistentVector$Node)
    (java.util ArrayList Arrays BitSet)))
 
 (set! *warn-on-reflection* true)
@@ -208,19 +208,26 @@
 ;; Keeping
 ;; ---------------------------------------------------------------------------
 
+(defn- made-from?
+  "Were these the inputs? Some maps are asked about for every cell of a picture, so this is
+   the one place here where a few nanoseconds count."
+  [^Indexed was ^Indexed from]
+  (let [n (count from)]
+    (and (== n (count was))
+         (loop [i 0]
+           (or (== i n)
+               (let [a (.nth was (unchecked-int i)) b (.nth from (unchecked-int i))]
+                 (and (or (identical? a b) (same? a b))
+                      (recur (inc i)))))))))
+
 (defn- entry-for
   "The one of `entries` that was made from `from`, or nil."
-  [entries from]
-  (let [n (count from)]
+  [^Indexed entries from]
+  (let [n (count entries)]
     (loop [k 0]
-      (when (< k (count entries))
-        (let [entry (nth entries k)
-              was   (nth entry 0)]
-          (if (and (== n (count was))
-                   (loop [i 0]
-                     (cond (== i n)                             true
-                           (same? (nth was i) (nth from i)) (recur (inc i))
-                           :else                                false)))
+      (when (< k n)
+        (let [entry (.nth entries (unchecked-int k))]
+          (if (made-from? (.nth ^Indexed entry 0) from)
             entry
             (recur (inc k))))))))
 
