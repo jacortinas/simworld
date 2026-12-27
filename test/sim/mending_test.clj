@@ -2,21 +2,21 @@
   "Every map that is mended (sim.derived) has to be what it would be if it were made anew, after
    any change to the world, and any other world asked about in between."
   (:require
-   [clojure.test :refer [deftest is]]
-   [sim.derived  :as derived]
-   [sim.entity   :as entity]
-   [sim.fog      :as fog]
-   [sim.gloom    :as gloom]
-   [sim.light    :as light]
-   [sim.pathgrid :as pathgrid]
-   [sim.regions  :as regions]
-   [sim.roof     :as roof]
-   [sim.roof-plan :as roof-plan]
+   [clojure.test     :refer [deftest is]]
+   [sim.derived      :as derived]
+   [sim.entity       :as entity]
+   [sim.fog          :as fog]
+   [sim.gloom        :as gloom]
+   [sim.light        :as light]
+   [sim.pathgrid     :as pathgrid]
+   [sim.regions      :as regions]
+   [sim.roof         :as roof]
+   [sim.roof-plan    :as roof-plan]
    [sim.roof-support :as roof-support]
-   [sim.rooms    :as rooms]
-   [sim.tile     :as tile]
-   [sim.world    :as world]
-   [sim.worldgen :as worldgen])
+   [sim.rooms        :as rooms]
+   [sim.tile         :as tile]
+   [sim.world        :as world]
+   [sim.worldgen     :as worldgen])
   (:import
    (java.util Random)))
 
@@ -100,9 +100,14 @@
       81 (if-let [b (or there (any (entity/buildings world)))] (entity/remove-entity world (:id b)) world)
       86 (if-let [t (any (entity/trees world))] (entity/remove-entity world (:id t)) world)
       89 (put (entity/make-flora (any [:tree :berry-bush]) cell 0.5))
-      94 (roof/set-roof-in world x y (any [nil :thin :thick]))
-      97 (reduce (fn [w [i j]] (roof/set-roof-in w (+ x i) (+ y j) (when (< 40 (rnd 100)) :thin)))
+      91 (roof/set-roof-in world x y (any [nil :thin :thick]))
+      93 (reduce (fn [w [i j]] (roof/set-roof-in w (+ x i) (+ y j) (when (< 40 (rnd 100)) :thin)))
                  world (for [i (range 4) j (range 4)] [i j]))
+      ;; a wall and a strip of roof that hangs on it alone, and then a hole in some strip
+      95 (reduce (fn [w i] (roof/set-roof-in w (+ x i) y :thin)) (put (entity/make-building cell)) (range 7))
+      98 (if-let [i (any (keep-indexed (fn [i r] (when (= :thin r) i)) (:cells (:roof-grid world))))]
+           (roof/set-roof-in world (rem i width) (quot i width) nil)
+           world)
       ;; loaded from a file: all equal, and nothing the same object
       (-> world
           (update-in [:grid :tiles] #(into [] %))
