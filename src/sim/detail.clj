@@ -124,8 +124,8 @@
         (when (health/downed? pawn) [{:type :header :s "Unable to get up" :tone :bad}])
         (map wound-row (:health pawn))
         (when (pos? pain) [(bad "Pain" pain)])
-        (when-let [{:keys [label]} (health/malnutrition-effects pawn)]
-          [(bad (str "Hunger, " (str/lower-case label)) (health/malnutrition pawn))])
+        (for [{:keys [id label severity]} (health/ailments pawn)]
+          (bad (str (if (= :malnutrition id) "Hunger" (:label (defs/hediff id))) ", " (str/lower-case label)) severity))
         (for [[label x] (cons ["Blood" (health/blood pawn)]
                               (map (fn [[tag label]] [label (health/capacity pawn tag)]) capacity-order))]
           {:type :bar :label label :frac x}))))))

@@ -46,10 +46,12 @@
     (health/bleeding-out? pawn)      {:s "Bleeding to death" :tone :bad :rank 0}
     (health/downed? pawn)            {:s "Down" :tone :bad :rank 1}
     (health/malnutrition-effects pawn) {:s "Malnourished" :tone :bad :rank 2}
+    (seq (health/ailments pawn))     {:s (:label (defs/hediff (:id (first (health/ailments pawn))))) :tone :warn :rank 2.5}
     (health/needs-tending? pawn)     {:s "Hurt" :tone :warn :rank 3}
     (health/wounded? pawn)           {:s "Healing" :rank 4}
     (or (< (health/blood pawn) 1.0)
-        (pos? (health/malnutrition pawn))) {:s "Recovering" :rank 5}
+        (pos? (health/malnutrition pawn))
+        (:conditions pawn))          {:s "Recovering" :rank 5}
     (health/impaired? pawn)          {:s "Lasting injury" :rank 6}
     :else                            {:s "Well" :rank 7}))
 

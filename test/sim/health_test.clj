@@ -404,6 +404,29 @@
   (is (about? 8 (healed-in-a-day {:malnutrition 0.7 :health [(wound :bruise :torso 30)]}))
       "somebody who eats again heals, however thin they are"))
 
+(deftest whatever-else-is-wrong-with-the-whole-body-is-content
+  (let [fever {:label "Fever" :death-letter :died-of-fever
+               :stages [{:from 0.1 :label "light" :consciousness -0.05}
+                        {:from 0.5 :label "heavy" :consciousness -0.1 :moving -0.3 :manipulation -0.2 :pain 0.15}
+                        {:from 0.8 :label "deadly" :at-most 0.1}]}
+        known defs/hediff
+        sick  #(health/with-condition {:needs {:food 1.0}} :fever %)]
+    (with-redefs [defs/hediff #(if (= :fever %) fever (known %))]
+      (is (= {:needs {:food 1.0}} (sick 0.0) (health/with-condition (sick 0.4) :fever 0.0)))
+      (is (= [nil "light" "heavy" "deadly"] (map #(:label (first (health/ailments (sick %)))) [0.05 0.1 0.5 0.8])))
+      (is (= [1.0 0.95] (map #(health/capacity (sick %) :consciousness) [0.05 0.1])))
+      (is (near? 0.15 (health/pain (sick 0.5))))
+      (let [awake (health/capacity (sick 0.5) :consciousness)]
+        (is (near? (- awake 0.3) (health/capacity (sick 0.5) :moving)))
+        (is (near? (- awake 0.2) (health/capacity (sick 0.5) :manipulation))))
+      (is (= [false true] (map #(health/downed? (sick %)) [0.79 0.8])))
+      (is (= [false true] (map #(health/dead? (sick %)) [0.99 1.0])))
+      (is (not (health/needs-tending? (sick 0.5))) "no bandage helps")
+      (is (= [:fever :malnutrition] (map :id (health/ailments (assoc (sick 0.5) :malnutrition 0.5))))
+          "and one may have more than one")
+      (testing "it says what they died of"
+        (is (= [:fever] (keep :cause (:events (health/kill (hurt (sick 1.0)) (patient (hurt (sick 1.0))))))))))))
+
 (deftest a-wasted-body-asks-for-more-food
   (let [eaten (fn [m] (- 1.0 (get-in (patient (nth (iterate simulation/tick
                                                             (hurt {:malnutrition m :needs {:food 1.0 :rest 1.0}}))
