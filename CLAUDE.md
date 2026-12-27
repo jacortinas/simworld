@@ -866,7 +866,7 @@ old compiled loop body until `start!` respawns it.
   restart libGDX in one REPL session?" question no longer applies,
   window-life = process-life, and a fresh run is a fresh JVM.
 - **Not yet drawn:** furniture, animals, weapons
-  in hand. PT Sans is not in the repo yet: macOS has it, elsewhere libGDX's own font stands in.
+  in hand.
 - **Terrain render perf: the FBO cache SHIPPED (LOD retired from the terrain
   path).** `sim.render.terrain-cache` renders terrain+fog into an offscreen
   FrameBuffer once (full bounds, full detail), regenerates mipmaps (clean

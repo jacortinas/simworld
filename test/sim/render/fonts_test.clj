@@ -1,9 +1,13 @@
 (ns sim.render.fonts-test
-  "What is done to a font file before letters are made of it."
+  "The font of the interface, and what is done to it before letters are made of it."
   (:require
+   [clojure.edn      :as edn]
+   [clojure.java.io  :as io]
    [clojure.test     :refer [deftest is testing]]
    [sim.render.fonts :as fonts])
   (:import
+   (java.awt Font RenderingHints)
+   (java.awt.font FontRenderContext)
    (java.nio ByteBuffer)))
 
 (defn- put! [^ByteBuffer b at s]
@@ -36,3 +40,16 @@
     (let [font (file-of [["EBLC"]]) before (vec font)]
       (fonts/without-bitmaps font)
       (is (= before (vec font))))))
+
+(deftest the-table-of-widths-is-that-of-our-font
+  (let [table (edn/read-string (slurp (io/resource "text-widths.edn")))
+        frc   (FontRenderContext. nil RenderingHints/VALUE_TEXT_ANTIALIAS_ON
+                                  RenderingHints/VALUE_FRACTIONALMETRICS_ON)]
+    (doseq [[style path] {:regular "fonts/PT_Sans-Web-Regular.ttf"
+                          :bold    "fonts/PT_Sans-Web-Bold.ttf"}]
+      (let [font (.deriveFont (Font/createFont Font/TRUETYPE_FONT (io/file path)) (float 1000))
+            wide (fn [c] (.getX (.getGlyphPosition (.createGlyphVector font frc (str c)) 1)))]
+        (is (empty? (for [[width letters] (style table), c letters
+                          :let  [real (wide c)]
+                          :when (not (and (.canDisplay font (char c)) (<= (abs (- real width)) 1.0)))]
+                      [style c width real])))))))

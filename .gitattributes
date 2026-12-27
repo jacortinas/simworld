@@ -4,6 +4,7 @@
 
 # Binary assets — never touch their bytes (line-ending conversion would corrupt them).
 *.png   binary
+*.ttf   binary
 *.hprof binary
 *.npy   binary
 
