@@ -6,7 +6,8 @@
    screens that have it, #{:play} if not given. The later ones lie on top. The frame is
      :screen :room [w h] in units :tile-size
      :world  as the interface sees it: ten times a second is enough to read by, but at once
-             when the game is paused or something was clicked on
+             when the game is paused or something was clicked on. All panes see the same one, yet
+             not all in one frame: see `caught-up`
      :ui     the view state (sim.ui-state) without what changes with every move of the mouse
      :wall-ms the time of the player
    A pane is made again only when one of these changed (but for the time), or what the entry
@@ -128,38 +129,60 @@
 ;; --- the edge -------------------------------------------------------------------
 
 (defonce ^:private state
-  ;; :kept {entry-id [key panes]}, :seen {:world :ms}, :panes with :tips on top, :scrolled {id units},
+  ;; :kept {entry-id [from panes]}, :seen {:world :ms}, :behind? not all have seen it, :panes with :tips on top, :scrolled {id units},
   ;; :paint {:value :pane} while the button is down
   (atom {:kept {} :seen nil :panes [] :tips nil :shown [] :scrolled {} :paint nil}))
 
 (def ^:const ^:private look-every 100)
 
 (defn- world-to-see
-  "The world to show: the one there is, or for a moment longer the last one."
-  [{:keys [seen]} world wall-ms]
-  (if (or (nil? seen) (clock/paused?*)
-          (<= (long look-every) (Math/abs (- (long wall-ms) (long (:ms seen))))))
+  "The world to show: the one there is, or for a moment longer the last one. That one stays until
+   all panes have seen it."
+  [{:keys [seen behind?]} world wall-ms at-once?]
+  (if (or at-once? (and (not behind?) (<= (long look-every) (Math/abs (- (long wall-ms) (long (:ms seen)))))))
     (if (identical? world (:world seen)) seen {:world world :ms wall-ms})
     seen))
 
-(defn- same? [[a-world & a] [b-world & b]]
-  (and (identical? a-world b-world) (= a b)))
+(defn- goes-by
+  "What a pane is made from: the world, and all the rest."
+  [{:keys [pane also]} {:keys [world ui room screen] :as frame}]
+  [world [ui room screen (System/identityHashCode (text/made-of)) (System/identityHashCode (defs/content))
+          (System/identityHashCode pane) (when also (also frame))]])
 
-(defn- panes-of [kept {:keys [id pane also]} {:keys [world ui room screen] :as frame}]
-  (let [k     [world ui room screen (System/identityHashCode (text/made-of)) (System/identityHashCode (defs/content))
-               (System/identityHashCode pane) (when also (also frame))]
-        [was made] (kept id)]
-    (if (and was (same? was k)) [was made] [k (vec (as-panes (pane frame)))])))
+(defn caught-up
+  "The panes of `entries` as they are to be shown in `frame`, {:kept {id [from panes]} :behind?},
+   out of those that were `kept`. One that goes by something else than it did is made at once. One
+   for which only the world is newer can wait: such are made one after the other for as long as
+   (time?) holds, one at least, and the rest stay as they were for a frame more, :behind?. So the
+   work of a new look at the world is spread, and no single frame has all of it."
+  [kept entries frame time?]
+  (reduce (fn [{:keys [made] :as out} {:keys [id pane] :as entry}]
+            (let [[world rest :as from] (goes-by entry frame)
+                  [[was-world was-rest] _] (kept id)
+                  waits? (and was-rest (= was-rest rest))]
+              (cond
+                (and waits? (identical? was-world world)) out
+                (and waits? (pos? (long made)) (not (time?))) (assoc out :behind? true)
+                :else (-> out
+                          (assoc-in [:kept id] [from (vec (as-panes (pane frame)))])
+                          (cond-> waits? (update :made inc))))))
+          {:kept kept :behind? false :made 0} entries))
+
+(def ^:const ^:private a-while "Nanoseconds a frame gives to panes that could wait." 500000)
 
 (defn- look!
   "`look`, making again only what changed."
   [screen world tile-size wall-ms]
-  (let [{:keys [kept] :as s} @state
-        seen   (world-to-see s world wall-ms)
-        frame  {:screen screen :world (:world seen) :ui (ui/standing) :room (size/room)
-                :tile-size tile-size :wall-ms wall-ms}
-        now    (into [] (map (fn [e] [(:id e) (panes-of kept e frame)])) (on-screen screen))]
-    (swap! state assoc :seen seen :kept (into kept now) :panes (into [] (mapcat (comp second second)) now))))
+  (let [{:keys [kept seen] :as s} @state
+        at-once? (or (nil? seen) (clock/paused?*))
+        seen     (world-to-see s world wall-ms at-once?)
+        frame    {:screen screen :world (:world seen) :ui (ui/standing) :room (size/room)
+                  :tile-size tile-size :wall-ms wall-ms}
+        entries  (on-screen screen)
+        from     (System/nanoTime)
+        {:keys [kept behind?]} (caught-up kept entries frame #(or at-once? (< (- (System/nanoTime) from) (long a-while))))]
+    (swap! state assoc :seen seen :kept kept :behind? behind?
+           :panes (into [] (mapcat #(second (kept (:id %)))) entries))))
 
 (defonce ^:private cursor (atom nil))
 

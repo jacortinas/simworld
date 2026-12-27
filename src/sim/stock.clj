@@ -13,10 +13,10 @@
    [sim.calendar :as calendar]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
+   [sim.holdings :as holdings]
    [sim.job      :as job]
    [sim.plug     :as plug]
-   [sim.text     :as text]
-   [sim.zone     :as zone]))
+   [sim.text     :as text]))
 
 (set! *warn-on-reflection* true)
 
@@ -54,22 +54,8 @@
                          + 0.0 held)]
     (long (/ (+ (double fills) 1e-6) (double (job/nutrition {:def :food}))))))
 
-(defn- whereabouts
-  "{thing-def {:stored n :about n :carried n}} of all items, looked at once: there may be thousands,
-   and somebody looks ten times a second."
-  [world]
-  (let [stored? (zone/stockpile-cells world)
-        by      (java.util.HashMap.)]
-    (run! (fn [{:keys [def pos count]}]
-            (when def
-              (let [^longs n (or (.get by def) (let [n (long-array 3)] (.put by def n) n))
-                    k        (cond (nil? pos) 2 (stored? pos) 0 :else 1)]
-                (aset n k (+ (aget n k) (long (or count 1)))))))
-          (entity/items world))
-    (into {} (map (fn [[k ^longs n]] [k {:stored (aget n 0) :about (aget n 1) :carried (aget n 2)}])) by)))
-
 (defn- places
-  "\"30 in stockpiles, 5 being carried\" for one of the `whereabouts`."
+  "\"30 in stockpiles, 5 being carried\" for one of holdings/held."
   [where]
   (for [[k words] [[:stored "in stockpiles"] [:about "lying about"] [:carried "being carried"]]
         :let [n (long (get where k 0))] :when (pos? n)]
@@ -80,8 +66,8 @@
 (defn- made-rows
   "See `rows`."
   [world]
-  (let [where   (whereabouts world)
-        now     (update-vals where #(reduce + 0 (vals %)))
+  (let [where   (holdings/held world)
+        now     (update-vals where (fn [{:keys [stored about carried]}] (+ (long stored) (long about) (long carried))))
         then    (a-day-ago world)
         eaten   (sort (filter food? (keys now)))
         change  (fn [n was] (when then (- (long n) (long was))))]
