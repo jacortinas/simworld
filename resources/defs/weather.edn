@@ -30,7 +30,7 @@
    :says "It hides the far side of the valley and harms nobody."}
   :rain
   {:label "Rain" :weight 2 :lasts [8000 80000] :degrees [0 100]
-   :falls {:water 1.0} :pace 0.9 :wind 1.5 :dims 0.30 :haze 0.15
+   :falls {:water 1.0} :pace 0.9 :wind 1.5 :dims 0.30
    :says "People walk a tenth slower in it, and mind getting soaked. A [roof](shelter) keeps it off."}
   :foggy-rain
   {:label "Foggy rain" :weight 1 :lasts [8000 80000] :degrees [0 100]
@@ -42,11 +42,11 @@
    :says "Lightning strikes open ground, and there is no rain to go with it."}
   :rainy-storm
   {:label "Thunderstorm" :weight 1 :lasts [7500 20000] :degrees [0 100] :from 240000
-   :falls {:water 1.0} :pace 0.8 :wind 1.5 :gale 1.25 :strikes 50 :dims 0.40 :haze 0.2
+   :falls {:water 1.0} :pace 0.8 :wind 1.5 :gale 1.25 :strikes 50 :dims 0.40
    :says "Lightning strikes open ground. People walk a fifth slower in the rain, and mind getting soaked. A [roof](shelter) keeps it off."}
   :light-snow
   {:label "Light snow" :weight 4 :lasts [8000 80000] :degrees [-270 -0.5]
-   :falls {:snow 0.8} :wind 1.5 :dims 0.16 :haze 0.1
+   :falls {:snow 0.8} :wind 1.5 :dims 0.16
    :says "It stays on the ground until it is warmer, and deep snow is slow to walk in."}
   :heavy-snow
   {:label "Heavy snow" :weight 4 :lasts [8000 80000] :degrees [-270 -0.5]
@@ -60,15 +60,13 @@
  ;; What can come down.
  ;;   :thought   what whoever is out in it remembers
  ;;   :look      what a drop, a flake or a cinder of it looks like, in cells (what is left out is
- ;;              made up for in sim.render.sky): :size [wide long], :apart [across along] from
- ;;              the next, :speed in cells a second, :lean what the wind does to that, :sway,
- ;;              :rgb, :strength 0 to 1 and :splash, how much one sees of it on the ground
+ ;;              made up for in sim.render.sky): :size [wide long], how :many over a cell, :speed
+ ;;              in cells a second, :lean what the wind does to that, :sway, :rgb, :strength 0 to 1
+ ;;              and :splash, how much one sees of it on the ground
  :falling
  {:water {:thought :soaked
-          :look {:rgb [0.74 0.82 0.92] :strength 0.42 :size [0.013 0.38] :apart [0.20 1.5]
-                 :speed 16 :lean 1.6 :sway 0 :splash 0.5}}
-  :snow  {:look {:rgb [0.97 0.98 1.00] :strength 0.85 :size [0.036 0.036] :apart [0.42 0.55]
-                 :speed 1.5 :lean 0.5 :sway 0.10}}}
+          :look {:rgb [0.74 0.82 0.92] :strength 0.42 :size [0.013 0.38] :many 4.5 :speed 16 :lean 1.6 :splash 0.5}}
+  :snow  {:look {:rgb [0.97 0.98 1.00] :strength 0.85 :size [0.036 0.036] :many 6.0 :speed 1.5 :lean 0.5 :sway 0.10}}}
 
  :thought
  {:soaked {:label "Soaking wet" :mood-offset -0.03 :duration 3000

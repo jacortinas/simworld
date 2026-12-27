@@ -55,6 +55,15 @@
                                (nth points i) (range 3))))]
     (into (vec (lines points)) (mapcat (comp lines branch)) [3 5 8])))
 
+(defn lit-up
+  "The box of cells [x0 y0 x1 y1] outside of which nothing is seen of a bolt with those `lines`."
+  [lines]
+  (let [far 4.6                         ; cells that its glow reaches
+        xs  (mapcat (fn [[a _ b _]] [a b]) lines)
+        ys  (mapcat (fn [[_ a _ b]] [a b]) lines)]
+    [(- (double (reduce min xs)) far) (- (double (reduce min ys)) far)
+     (+ (double (reduce max xs)) far) (+ (double (reduce max ys)) far)]))
+
 ;; ---------------------------------------------------------------------------
 ;; Light
 ;; ---------------------------------------------------------------------------
@@ -83,37 +92,59 @@
 
 (def ^:private any-look
   "What something that falls looks like, where its def does not say."
-  {:rgb [0.62 0.60 0.58] :strength 0.6 :size [0.03 0.03] :apart [0.4 0.6] :speed 1.2 :lean 0.6 :sway 0.1 :splash 0.0})
+  {:rgb [0.62 0.60 0.58] :strength 0.6 :size [0.03 0.03] :many 5.0 :speed 1.2 :lean 0.6 :sway 0.0 :splash 0.0})
 
-(def ^:const period "Everything that moves for ever begins anew after so many of its own steps." 256)
+(def layers
+  "What falls does so in three layers, one above the other. The nearer it is to the eye, the larger and the
+   faster it is: by so much."
+  [1.0 1.5 2.0])
 
-(defn- wrapped
-  "`x` within the period, worked out in double precision, or a long game would jerk."
-  ^double [x]
-  (mod (double x) (double period)))
+(defn unit
+  "How many cells what is one cell large is drawn as, where a cell has `pixels` on the screen. From afar it is
+   larger than it is, or there would be nothing but a flicker."
+  ^double [^double pixels]
+  (max 1.0 (Math/pow (/ 64.0 pixels) 0.75)))
+
+(defn box
+  "[w h] of the part of the air, in cells, that is filled with drops to cover a view of `size` with `margin`
+   round it: the same one over and over, all over the map. It grows by steps, so that the drops stay where they are when
+   the camera comes a little closer."
+  [size margin]
+  (mapv (fn [side]
+          (Math/pow 2.0 (/ (Math/ceil (* 2.0 (/ (Math/log (+ (double side) (* 2.0 (double margin)))) (Math/log 2.0)))) 2.0)))
+        size))
 
 (defn coming-down
-  "What is to be drawn of each thing that comes down at `now-ms`: its :look (weather.edn) with
-     :amount  how much of it, 0 to 1
-     :along   the way it goes, [x y] of length 1, y down
-     :gone    how often it has gone by its :apart since the world began, wrapped"
-  [world now-ms]
+  "What is to be drawn of each thing that comes down at `now-ms`, seen in a `view` {:pixels :size}: its :look
+   (weather.edn) with
+     :unit   as above
+     :box    as above
+     :drops  how many there are in that
+     :slope  how far it goes to the right for each cell that it comes down
+     :gone   how far each of the `layers` has come down since the world began, less all whole boxes"
+  [world {:keys [pixels size]} now-ms]
   (let [seconds (/ (double now-ms) 1000.0)
-        [wx wy] (weather/wind world)]
+        [wx wy] (weather/wind world)
+        unit    (unit pixels)
+        [bw bh :as box] (box size (* 2.0 unit))]
     (vec (for [[what hard] (weather/coming-down world)
-               :let [{:keys [speed lean] [_ apart] :apart :as look} (merge any-look (:look (defs/entry :falling what)))
-                     dx  (* (double lean) (double wx))
+               :let [{:keys [speed lean many] :as look} (merge any-look (:look (defs/entry :falling what)))
+                     speed (double speed) lean (double lean)
                      ;; it always comes down, however hard the wind blows
-                     dy  (max (* 0.4 (double speed)) (+ (double speed) (* 0.5 (double lean) (double wy))))
-                     far (Math/hypot dx dy)]]
+                     down  (max (* 0.4 speed) (+ speed (* 0.5 lean (double wy))))]]
            (assoc look
-                  :amount (min 1.0 (* 0.8 (double hard)))
-                  :along  [(/ dx far) (/ dy far)]
-                  :gone   (wrapped (/ (* seconds (double speed)) (double apart))))))))
+                  :unit  unit
+                  :box   box
+                  :drops (long (* (double many) (double hard) (/ (* (double bw) (double bh)) (* unit unit))))
+                  :slope (/ (* lean (double wx)) down)
+                  ;; not `down`: the wind changes, and all that has fallen since the beginning would with it
+                  :gone  (mapv #(mod (* seconds speed (Math/sqrt unit) (double %)) (double bh)) layers))))))
+
+(def ^:const period "The banks of fog begin anew after so many cells of their pattern." 64)
 
 (defn haze
   "How thick the air is, 0 to 1, and how far its two layers have drifted: [thick [x y x y]]."
   [world now-ms]
   (let [seconds (/ (double now-ms) 1000.0)]
     [(weather/blend world #(:haze % 0.0))
-     (mapv #(wrapped (* seconds (double %))) [0.060 0.012 -0.045 0.030])]))
+     (mapv #(mod (* seconds (double %)) (double period)) [0.060 0.012 -0.045 0.030])]))

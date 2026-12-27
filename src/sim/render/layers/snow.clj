@@ -7,9 +7,11 @@
   (:require
    [sim.field          :as field]
    [sim.plug           :as plug]
+   [sim.render.endless :as endless]
    [sim.render.patches :as patches])
   (:import
-   (com.badlogic.gdx.graphics Color Texture)
+   (com.badlogic.gdx Gdx)
+   (com.badlogic.gdx.graphics Color GL20 Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch)
    (com.badlogic.gdx.graphics.glutils ShaderProgram)))
 
@@ -27,45 +29,44 @@
         (aset out i (unchecked-byte (quot (* 255 (aget cells i)) 1000))))
       out)))
 
+(def ^:const ^:private lumps-side "Cells from one side of the picture of lumps to the other." 64)
+
+(defn- make-lumps ^Texture []
+  (let [large (endless/noise 1 44) small (endless/noise 2 120) grain (endless/noise 3 340)]
+    (endless/picture 512 [(fn [x y] (+ (* 0.58 (double (large x y))) (* 0.34 (double (small x y))) (* 0.08 (double (grain x y)))))
+                          (endless/noise 4 83)
+                          (endless/noise 5 83)])))
+
 (def ^:private vertex
   "attribute vec4 a_position; attribute vec4 a_color; attribute vec2 a_texCoord0;
    uniform mat4 u_projTrans; varying vec2 v_uv;
    void main() { v_uv = a_texCoord0; gl_Position = u_projTrans * a_position; }")
 
 (def ^:private fragment
-  "u_texture has the depth of every cell. `at` counts cells, y down."
-  "#ifdef GL_ES
-   precision highp float;
-   #endif
+  "u_texture has the depth of every cell, u_lumps how high the ground is, whose hollows fill first, and how
+   far to look to the side. `at` counts cells, y down."
+  (str "#ifdef GL_ES\nprecision highp float;\n#endif\nconst float SIDE = " lumps-side ".0;
    varying vec2 v_uv;
-   uniform sampler2D u_texture; uniform vec2 u_cells;
-
-   float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33);
-                        return fract((q.x + q.y) * q.z); }
-   float noise(vec2 p) {
-     vec2 i = floor(p); vec2 f = p - i; f = f * f * (3.0 - 2.0 * f); vec2 e = vec2(1.0, 0.0);
-     return mix(mix(hash(i), hash(i + e.xy), f.x), mix(hash(i + e.yx), hash(i + e.xx), f.x), f.y);
-   }
-   // rolling ground, whose hollows fill first
-   float lumps(vec2 at) { return 0.58 * noise(at * 0.7) + 0.34 * noise(at * 1.9 + 7.1) + 0.08 * noise(at * 5.3 + 3.3); }
+   uniform sampler2D u_texture; uniform sampler2D u_lumps; uniform vec2 u_cells;
 
    void main() {
      vec2 at = v_uv * u_cells;
-     // a little to the side, so that no edge of a cell is straight
-     vec2 by = (at + 0.5 * (vec2(noise(at * 1.3), noise(at * 1.3 + 31.7)) - 0.5)) / u_cells;
+     vec3 here = texture2D(u_lumps, at / SIDE).rgb;
+     vec2 by = (at + 0.5 * (here.gb - 0.5)) / u_cells;       // so that no edge of a cell is straight
      float deep = texture2D(u_texture, by).r;
      if (deep < 0.004) discard;
-     float lump = lumps(at);
+     float lump = here.r;
      float over = 1.35 * deep - 0.9 * lump * (1.0 - 0.5 * deep) + 0.06;       // the ground
      float a = smoothstep(0.0, 0.07, over);
      if (a < 0.01) discard;
      vec2 e = vec2(0.22, 0.22);
-     float side = lumps(at + e) - lump + 0.8 * (texture2D(u_texture, by + e / u_cells).r - deep);
+     float side = texture2D(u_lumps, (at + e) / SIDE).r - lump + 0.8 * (texture2D(u_texture, by + e / u_cells).r - deep);
      vec3 c = mix(vec3(0.90, 0.93, 0.97), vec3(0.72, 0.79, 0.90), clamp(0.25 + 1.6 * side + 0.6 * (1.0 - smoothstep(0.03, 0.16, over)), 0.0, 1.0));
      gl_FragColor = vec4(c, a * mix(0.72, 0.97, smoothstep(0.0, 0.7, deep)));
-   }")
+   }"))
 
 (defonce ^:private shader (atom nil))
+(defonce ^:private lumps (atom nil))
 (defonce ^:private mask (atom nil))      ; {:grid :look :texture}, no :texture without snow
 
 (defn- make-shader ^ShaderProgram []
@@ -86,6 +87,9 @@
           {:keys [width height]} (:grid world)]
       (.setShader batch s)
       (.setUniformf s "u_cells" (float width) (float height))
+      (.setUniformi s "u_lumps" (int 1))
+      (let [^Texture t (or @lumps (reset! lumps (make-lumps)))] (.bind t (int 1)))
+      (.glActiveTexture Gdx/gl GL20/GL_TEXTURE0)
       (.setColor batch Color/WHITE)
       ;; it lies nearly everywhere, so all of the map is one patch
       (patches/draw! batch cells [[0 0 (dec (long width)) (dec (long height))]] bounds width height tile-size)
@@ -94,7 +98,9 @@
 (defn- dispose! []
   (some-> ^ShaderProgram @shader .dispose)
   (some-> ^Texture (:texture @mask) .dispose)
+  (some-> ^Texture @lumps .dispose)
   (reset! shader nil)
+  (reset! lumps nil)
   (reset! mask nil))
 
 ;; Over the trails and the dirt, which it covers.

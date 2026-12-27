@@ -621,34 +621,59 @@
     (.render screen ground GL20/GL_TRIANGLES (int 0) (int 6)))
   (.begin batch))
 
-(defn shader-in-the-air
-  "A shader for something that fills the air over the whole screen. `fragment` is handed to it after
-   dimAndLight, and has cellAt() to tell what cell, y down, a pixel lies on."
-  ^ShaderProgram [fragment]
-  (shader screen-vertex (str dim-and-light
-                             "uniform vec2 u_cellScale; uniform vec2 u_cellFrom;
-                              vec2 cellAt() { return gl_FragCoord.xy * u_cellScale + u_cellFrom; }\n"
-                             fragment)))
+(def ^:private cell-to-screen
+  "For a shader in the air that has corners of its own: where on the screen a point of the map is."
+  (str precision
+       "uniform vec2 u_size; uniform vec2 u_cellScale; uniform vec2 u_cellFrom;
+        vec4 onScreen(vec2 cell) { return vec4((cell - u_cellFrom) / u_cellScale / u_size * 2.0 - 1.0, 0.0, 1.0); }\n"))
 
-(defn pixels-a-cell
-  "How many pixels of the screen a cell covers in this frame, from side to side."
-  ^double []
-  (/ 1.0 (double (first (:cell-scale @frame)))))
+(defn shader-in-the-air
+  "A shader for something in the air. `fragment` is handed to it after dimAndLight, and has cellAt() to
+   tell what cell, y down, a pixel lies on. Without a `vertex` it goes over the whole screen, and one
+   has onScreen(cell)."
+  ^ShaderProgram [vertex fragment]
+  (shader (if vertex (str cell-to-screen vertex) screen-vertex)
+          (str dim-and-light
+               "uniform vec2 u_cellScale; uniform vec2 u_cellFrom;
+                vec2 cellAt() { return gl_FragCoord.xy * u_cellScale + u_cellFrom; }\n"
+               fragment)))
+
+(defn view
+  "What the screen shows in this frame, in cells: {:pixels, so many to a cell, :from [x y] the upper left
+   corner, :size [w h]}."
+  []
+  (let [{[pw ph] :size [sx sy] :cell-scale [fx fy] :cell-from} @frame
+        high (* (double ph) (- (double sy)))]
+    {:pixels (/ 1.0 (double sx)) :from [fx (- (double fy) high)] :size [(* (double pw) (double sx)) high]}))
+
+(defn whole-screen! "Draw every pixel of the screen with `s`." [s]
+  (.render ^Mesh (:screen @tools) ^ShaderProgram s GL20/GL_TRIANGLES (int 0) (int 6)))
+
+(defn part-of-the-screen!
+  "Draw with `s` only what lies in the box of cells [x0 y0 x1 y1], y down."
+  [s [x0 y0 x1 y1]]
+  (let [{[sx sy] :cell-scale [fx fy] :cell-from} @frame
+        pixel (fn [cell from scale] (int (Math/round (/ (- (double cell) (double from)) (double scale)))))
+        left  (pixel x0 fx sx) low (pixel y1 fy sy)]
+    (.glEnable Gdx/gl GL20/GL_SCISSOR_TEST)
+    (.glScissor Gdx/gl left low (- (int (pixel x1 fx sx)) (int left)) (- (int (pixel y0 fy sy)) (int low)))
+    (whole-screen! s)
+    (.glDisable Gdx/gl GL20/GL_SCISSOR_TEST)))
 
 (declare on-bodies!)
 
-(defn fill-the-air!
-  "Lay `s`, one of those shaders, over all that `batch` has drawn. (tell! s) gives it its numbers."
-  [^SpriteBatch batch ^ShaderProgram s tell!]
+(defn in-the-air!
+  "Let (draw! s) lay something over all that `batch` has drawn, with `s`, one of those shaders, which has
+   been told all about the light."
+  [^SpriteBatch batch ^ShaderProgram s draw!]
   (.end batch)
   (let [{[sx sy] :cell-scale [fx fy] :cell-from} @frame]
     (set-up! s (:ground @buffers))
     (.setUniformf s "u_cellScale" (float sx) (float sy))
     (.setUniformf s "u_cellFrom" (float fx) (float fy))
-    (tell! s)
     (.glEnable Gdx/gl GL20/GL_BLEND)
     (.glBlendFunc Gdx/gl GL20/GL_SRC_ALPHA GL20/GL_ONE_MINUS_SRC_ALPHA)
-    (.render ^Mesh (:screen @tools) s GL20/GL_TRIANGLES (int 0) (int 6)))
+    (draw! s))
   (.begin batch)
   (on-bodies! batch))
 
