@@ -63,10 +63,19 @@ where we differ and why.
 - **Rendering, libGDX, our own smooth art.** `sim.render.gdx` owns the window (own
   thread + GL context) and reads `@sim.world/world` every frame. Pure layer
   fns compose under one SpriteBatch. `tile-size` is 32 world units; art is drawn at
-  64 px per tile and sampled Linear + mipmaps. All layers anchor at the tile's
+  128 px per tile and sampled Linear + mipmaps. All layers anchor at the tile's
   bottom-left with a `(height-1-y)` flip, matching `sim.input/screen->tile` so
   clicks hit the right tile. Dual `OrthographicCamera`, world cam pans/zooms,
   a camera in units for the interface.
+- **How finely things are drawn follows from the REAL pixels a tile covers**
+  (`sim.render.detail`: every level and its limit, one place, pure, with a dead band so that
+  nothing flickers). At 128 (the closest zoom on a normal screen) to 42: SHARP GROUND, pieces
+  painted near the camera (`sim.render.sharp`), over the picture of the whole map, which has 32.
+  Under 18 soft edges fade; under 13 it is FAR: goods, plants and buildings come from pictures of
+  whole blocks (`sim.render.far`), and only what moves or burns is drawn one by one. Colonists
+  have pictures in three sizes. All levels are made by the SAME painters, so new art needs
+  nothing for them. Two rules keep that true: what is drawn of a thing that lies still must follow
+  from `scenery/look`, and a cell of ground may read at most two cells out (`dirty-rects`).
 - **Art is code and data, never a hand-edited PNG** (`art` skill: style, kit, loop).
   Shapes are vectors shaded by ONE rule (`sim.art.ink/part!`). Three paths:
   (a) OBJECTS: `sim.art.things` draws, `sim.art.forge` builds `graphics/*.png`
@@ -371,12 +380,11 @@ where we differ and why.
   jitter (sampled at cell CORNERS and blended across, so no cell shows),
   `:blend-priority` ragged edges (higher terrain creeps over lower through the
   `:ground/edge`/`:ground/corner` masks; stone/wall stay hard), and seeded per-terrain
-  `:clutter` decal scatter into the FBO terrain cache, so the per-frame cost is
-  still one quad; `terrain-cache/invalidate!` + `(recache!)` make
+  `:clutter` decal scatter into the FBO terrain cache (and, close up, into the sharp pieces); `terrain-cache/invalidate!` + `(recache!)` make
   `(reload-defs!)` re-bake live. Phase B: standing entities (anything whose
   thing def opts in with `:standing?`: pawns, trees, built buildings, the new
   1x2-tile `:sunflower` flora) draw in ONE depth-sorted pass (`sim.render.zsort`,
-  screen-y desc, id-asc tie-break) so pawns pass behind/in front of tall sprites;
+  screen-y desc, id-asc tie-break, packed into one long) so pawns pass behind/in front of tall sprites;
   blob shadows + additive glows share a runtime radial texture; pure
   `sim.calendar` (30000 ticks/day) drives the `sim.render.daynight` tint
   (night, warm dawn/dusk); the buildable
@@ -687,8 +695,9 @@ where we differ and why.
   `sim.mending-test`, which makes random changes and compares with a map made anew. A map costs
   about 100 ns to ask for: for a loop over all cells fetch the array ONCE
   (`roof-support/holders`), never ask cell by cell. One mined cell on 250x250 costs about 1 ms over
-  all of them. The drawing side still makes its own anew (`roof-shade/levels`,
-  `lighting/dim-map`, `rock/outline`, `contact/cover`: 24 ms of that frame).
+  all of them, and the drawing side keeps its own the same way (`fog/fogged-cells`,
+  `rock/outline`, `contact/cover`, `water/waves`, `lighting/dim-map`): the whole frame is about 10.
+  Of a picture of the whole map only the rows that differ go to the graphics card.
 - **Memory thoughts: plain pawn state + one writer + refresh-not-stack.** A memory
   thought is `{:def :age}` on the pawn's `:thoughts`; the def (`thoughts.edn`) holds
   the `:mood-offset` + `:duration`. ALL writes go through `sim.mood/add-thought`
@@ -867,22 +876,19 @@ old compiled loop body until `start!` respawns it.
   window-life = process-life, and a fresh run is a fresh JVM.
 - **Not yet drawn:** furniture, animals, weapons
   in hand. PT Sans is not in the repo yet: macOS has it, elsewhere libGDX's own font stands in.
-- **Terrain render perf: the FBO cache SHIPPED (LOD retired from the terrain
-  path).** `sim.render.terrain-cache` renders terrain+fog into an offscreen
-  FrameBuffer once (full bounds, full detail), regenerates mipmaps (clean
-  far-zoom), and blits ONE quad per frame: O(1) AND full fidelity at every zoom.
+- **Terrain render perf: the FBO cache.** `sim.render.terrain-cache` renders terrain+fog into an
+  offscreen FrameBuffer once (32 px a tile), with mipmaps for far away, and blits ONE quad per
+  frame. 128 px a tile would be 32,000 pixels for a map of 250, more than a texture can have, so
+  close up `sim.render.sharp` lays finer pieces over it. The minimap, the water's shore and the
+  trails read this one.
   Invalidation is grid IDENTITY (the pathgrid trick: `tile/set-tile` returns a
   new grid); a miss diffs the two grids and repaints only a 5x5 patch per changed
-  cell (`dirty-rects`), so mining shows within a frame. A cell's picture must
+  cell (`dirty-rects`), so mining shows within a frame; their mipmaps are mended too, by drawing. A cell's picture must
   therefore read at most TWO cells out and never spill past its border. A new map,
   a content reload or 256+ changes bake in full; a map-size change reallocs.
   Two-call API for the GL begin/end nesting rule: `ensure!` BEFORE the world
-  batch begins, `draw` inside it. `sim.render.cull` + the terrain layer's
-  detail?/block params are KEPT (entity culling later; the cache passes
-  true/1/full-bounds). Water bakes as plain color,
-  and what moves on it is drawn over the blit every frame (`sim.render.layers.water`). NEEDS one visual
-  playtest (the Y-flip is handled via a v-flipped TextureRegion, the classic
-  FBO gotcha; verify terrain is right-side-up and mining reveals live).
+  batch begins, `draw` inside it. Water bakes as plain color,
+  and what moves on it is drawn over the blit every frame (`sim.render.layers.water`).
 
 ## Files to know
 
@@ -928,7 +934,9 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/derived.clj`: the tool all derived maps share: `kept` (the last few results, each with
   what it was made from), `changed` (which cells differ between two inputs), `standing` (what
   stands where, the same object while no map can tell the difference), `or-same`, `each-cell`,
-  `beside`. Reads fields of Clojure's vectors to skip what two share; `sim.derived-test` holds it.
+  `beside`, `round`. Reads fields of Clojure's vectors to skip what two share; `sim.derived-test` holds it.
+- `src/sim/differs.clj`: PURE: `each`: which entries of one map are another object in the next one, by
+  walking only what the two do not share: some twenty of ten thousand entities in microseconds.
 - `src/sim/regions.clj`: PURE CHUNKED region graph (RimWorld's reachability
   cache): `of-pathgrid` floods 12×12 chunks into per-chunk-canonical region NODES
   (neighbors by the SAME 8-dir + corner rule A* uses, size, door?, outer?), and `label`
@@ -1075,16 +1083,27 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/sprites.clj`: every graphic image, cut into cells and packed into an
   atlas with repeated edges (no seams between joined walls); `draw-graphic!` is the
   one blit, taking a map of what the caller knows (`:seed :links :count :now-ms ...`)
+- `src/sim/render/detail.clj`: PURE: `levels`, by the pixels a tile covers; `now`, those of this frame.
+- `src/sim/render/blocks.clj`: PURE: what lies and stands where, by blocks of 16 cells, brought up to each
+  new world by `differs`: `each-on` (a shelf, in some cells), `everywhere`. A block that is the same
+  object holds the same things. Whoever draws asks this and never walks over all entities.
+- `src/sim/render/pieces.clj`: PURE: which pieces of sharp ground are wanted, in what order, in which
+  place, and what of them is due when cells change. `sharp.clj` paints them, a few ms a frame.
+- `src/sim/render/scenery.clj`: PURE: what is in the far picture of a block, and which pictures no longer
+  hold (`caught-up`), by the LOOK of a thing: a tree that grew by less than a pixel is the same.
+  `far.clj` paints them. `sim.scenery-test` holds them against pictures made anew.
+- `src/sim/render/workers.clj`: the threads that work out pixels beside the game.
+- `src/sim/render/layers/goods.clj`: stacks and the soft edges under them, their corners kept by block.
 - `src/sim/render/graphic.clj`: PURE: `cell-index`, `cell-seed`, `links`, `draw-rect`,
   `facing-for`
-- `src/sim/render/{people,walls}.clj`: composed colonists (atlas pages; `tidy!` frees
-  textures BEFORE any batch begins); what a wall cell joins to
+- `src/sim/render/{people,walls}.clj`: composed colonists (each in the size that is
+  needed, on pages of its own size; `tidy!` BEFORE any batch begins); what a wall cell joins to
 - `src/sim/render/rock.clj` + `layers/rock.clj`: PURE mountain pixels (outline, front
   face, slabs, fog edge) as a function of map position; the layer uploads them, bake only
 - `src/sim/look.clj` + `resources/defs/looks.edn`: what a colonist looks like
 - `src/sim/art/{ink,person,things,forge}.clj`: the drawing side, Java2D, no GL
 - `src/sim/render/terrain_cache.clj`: the FBO terrain cache: `ensure!` (alloc/
-  re-render on grid-identity miss, BEFORE batch begin) + `draw` (blit one
+  re-render on grid-identity miss, BEFORE batch begin; says which cells it painted) + `draw` (blit one
   v-flipped quad). Owns a FrameBuffer + its own SpriteBatch in a defonce atom
   (GL thread only). Bakes terrain AND rock fog under one invalidation key.
 - `src/sim/render/interp.clj`: PURE render-time `draw-pos`: lerps a gliding
@@ -1114,8 +1133,8 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/layers/{debug_regions,debug_pathgrid}.clj`: gated transparent
   overlays: per-region tint (`F1`) and blocked-cell wash (`F2`); pure
   `region->color` + untested GL fill
-- `src/sim/fog.clj`: PURE fog of war (`seen`, `fogged?`), one flood from the map centre,
-  and from then on only from a cell that opened; one that closes means a new flood.
+- `src/sim/fog.clj`: PURE fog of war (`seen`, `fogged?`), `fogged-cells` (for whoever asks about
+  many), one flood from the map centre, and from then on only from a cell that opened; one that closes means a new flood.
 - `src/sim/flora.clj`: plants: `plant-at`, `climbed-cells`, `blocking-roofs` (what hangs only on
   where they stand is kept until one comes or goes), `soil`, `wild-plant` (what comes up on a cell),
   `days-to-grow`, `held-up` (dark, cold), `mature?`, `ripe?`, `ripeness`, `stage`, `crop?`,
@@ -1140,8 +1159,8 @@ old compiled loop body until `start!` respawns it.
   whom it hits, and the one letter that names them and what is buried. Whoever bleeds to
   death from the blow thinks again ONCE, there (`think-again`), never per tick: a job
   cleared on every tick freezes anybody the bleeding reflex has no place for.
-- `src/sim/render/roof_shade.clj`: PURE: `shaded?`, `levels` (the shade, sampled every half
-  cell, rebuilt when `made-from` is another object), `overlay`. Drawn by `layers/lighting.clj`.
+- `src/sim/render/roof_shade.clj`: PURE: `shaded?`, `levels` (the shade), `sampled` (a picture of the
+  whole map with a sample every half cell, mended), `overlay`. Drawn by `layers/lighting.clj`.
 - `src/sim/render/layers/roof.clj`: the roof overlay (`shown?`);
   `src/sim/render/layers/roof_designation.clj`: roof-area (tan) / no-roof (red) tints.
 - `src/sim/ui/overlay_row.clj`: the row of signs for the overlays a player needs; backtick and F1 to F6 are
@@ -1161,7 +1180,7 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/calendar.clj`: PURE sim-time calendar (30000 ticks/day, tick 0 is 06:00 of day
   1; `tick-of`, `day-fraction`, `hour`, `day`, `night?`); read by sleep, the tint, the bottom bar.
 - `src/sim/render/zsort.clj`: PURE y-sort core (`standing?`/`sort-key`/
-  `standing-entities`), `size` (how large a plant is drawn) and `shadow-rect` (the blob under it,
+  `standing-entities`, by the blocks in view), `size` (how large a plant is drawn) and `shadow-rect` (the blob under it,
   its MIDDLE at the drawn foot; `:foot` in a graphic moves it); `layers/standing.clj` is its GL edge.
 - `src/sim/render/sight.clj`: PURE: how far a light gets in 1024 directions, as the bytes of one
   row of a texture (wall, its thickness, body); a mountain ends where it is DRAWN to
@@ -1170,7 +1189,8 @@ old compiled loop body until `start!` respawns it.
   light asks its row for every pixel (soft shadows, sharp at the feet); the ground is dimmed and
   lit by two full-screen quads, bodies while the batch draws them, so nobody lies in their own
   shadow. `ensure!` before the batch, then `over-ground!`, `on-bodies!`, `plain!`. About 3 ms a
-  frame with 3 torches, 9 with 60; at most 128 lights. A light's row is made again only when it,
+  frame with 3 torches, 9 with 60; at most 128 lights. The far pictures go through the shader of
+  the bodies (`on-pictures!`). A light's row is made again only when it,
   a wall or a body near it moved.
 - `src/sim/render/{daynight,light}.clj`: the color of the hour; which lights are in sight.
   `layers/{shadows,torch}.clj`: the blob under a plant and the soft edge round furniture, goods and people, the torch
