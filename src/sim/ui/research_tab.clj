@@ -11,13 +11,13 @@
    [sim.entity     :as entity]
    [sim.research   :as research]
    [sim.screens    :as screens]
+   [sim.ui.size  :as size]
    [sim.text       :as text]
    [sim.ui-state   :as ui]
    [sim.ui.layout  :as layout]
    [sim.ui.panel   :as panel]
    [sim.world      :as world])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)
    (java.util Locale)))
@@ -159,7 +159,7 @@
   [^SpriteBatch batch ^BitmapFont font ^BitmapFont small ^Texture pixel world]
   (when (ui/research-tab-open?)
     (let [ts    (tiers world)
-          {:keys [pane titles cards foot]} (place (.getWidth Gdx/graphics) (.getHeight Gdx/graphics) ts)
+          {:keys [pane titles cards foot]} (place (size/width) (size/height) ts)
           by-id (into {} (map (juxt :node identity)) (mapcat :cards ts))]
       (panel/draw! batch pixel pane {:title "Research" :font font})
       (doseq [[t rect] (map vector ts titles)]
@@ -184,8 +184,8 @@
    on the pane is consumed. Returns true if it was."
   [sx sy]
   (when (ui/research-tab-open?)
-    (let [vh (.getHeight Gdx/graphics)
-          {:keys [pane cards]} (place (.getWidth Gdx/graphics) vh (tiers @world/world))]
+    (let [vh (size/height)
+          {:keys [pane cards]} (place (size/width) vh (tiers @world/world))]
       (when (inside-pane? pane vh sx sy)
         (some-> (panel/hit-index cards vh sx sy) command/toggle-research!)
         true))))

@@ -6,10 +6,9 @@
    [clojure.test        :refer [deftest is testing]]
    [sim.entity          :as entity]
    [sim.ui-state        :as ui]
+   [sim.ui.size         :as size]
    [sim.ui.colonist-bar :as bar]
-   [sim.world           :as world])
-  (:import
-   (com.badlogic.gdx Gdx Graphics)))
+   [sim.world           :as world]))
 
 (deftest initials-handle-every-name-shape
   (is (= "JD" (bar/initials "Jane Doe")))
@@ -97,12 +96,12 @@
 (deftest a-double-click-goes-to-the-colonist-at-the-standard-zoom
   (let [[w {:keys [id]}] (entity/spawn (world/initial-world {:width 20 :height 20})
                                        (entity/make-pawn "Mira" [5 4]))
-        [x y cw ch]      (:rect (first (bar/chip-rects 800 600 [id])))
-        click            #(bar/click! (+ x (/ cw 2)) (- 600 (+ y (/ ch 2))) 32)
-        before           [Gdx/graphics @world/world @ui/ui-state]
+        [x y cw ch]      (:rect (first (bar/chip-rects 1280 800 [id])))
+        click            #(bar/click! (+ x (/ cw 2)) (- 800 (+ y (/ ch 2))) 32)
+        before           [@size/now @world/world @ui/ui-state]
         far-out          {:x 0.0 :y 0.0 :zoom 6.0}]
     (try
-      (set! Gdx/graphics (reify Graphics (getWidth [_] 800) (getHeight [_] 600)))
+      (reset! size/now (size/measure 1280 800 1.0 100))
       (reset! world/world w)
       (reset! ui/ui-state {:camera far-out :selected nil})
       (reset! @#'bar/last-click nil)
@@ -111,7 +110,7 @@
       (is (true? (click)))
       (is (= {:x (* 32 5.5) :y (* 32 15.5) :zoom ui/standard-zoom} (ui/camera)))
       (finally
-        (set! Gdx/graphics (before 0))
+        (reset! size/now (before 0))
         (reset! world/world (before 1))
         (reset! ui/ui-state (before 2))
         (reset! @#'bar/last-click nil)))))

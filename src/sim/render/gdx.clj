@@ -15,7 +15,7 @@
 
    Camera model: TWO OrthographicCameras.
      - world-cam pans/zooms; world layers draw under it
-     - ui-cam is fixed at screen pixels; HUD draws under it
+     - ui-cam stands still and is measured in units (sim.ui.size); HUD draws under it
    Swapping batch.setProjectionMatrix between them is the entire trick to
    'this scrolls, that stays put'. World-cam state is synced each frame
    from sim.ui-state (plain data) — the Java camera is a derived view."
@@ -29,8 +29,10 @@
    [sim.screens.pause-menu]             ; side-effect: register :pause-menu defmethod
    [sim.screens.worldgen]               ; side-effect: register :worldgen defmethod
    [sim.plug          :as plug]
+   [sim.settings      :as settings]
    [sim.ui-state      :as ui]
    [sim.ui.hud        :as hud]
+   [sim.ui.size       :as size]
    [sim.world         :as world]
    [sim.render.fonts     :as fonts]
    [sim.render.layers.lighting :as lighting-layer]
@@ -38,7 +40,7 @@
    [sim.render.people    :as people]
    [sim.render.sprites   :as sprites])
   (:import
-   (com.badlogic.gdx ApplicationAdapter Gdx Input$Keys)
+   (com.badlogic.gdx ApplicationAdapter Gdx Input$Keys InputAdapter InputMultiplexer InputProcessor)
    (com.badlogic.gdx.backends.lwjgl3
     Lwjgl3Application Lwjgl3ApplicationConfiguration)
    (com.badlogic.gdx.graphics GL20 OrthographicCamera Texture)
@@ -68,6 +70,38 @@
     (when (or (down? Input$Keys/UP)    (down? Input$Keys/W)) (ui/pan! 0.0 speed))
     (when (or (down? Input$Keys/DOWN)  (down? Input$Keys/S)) (ui/pan! 0.0 (- speed)))))
 
+(defn- measure-window!
+  "Tell the interface how large the window is."
+  []
+  (let [g Gdx/graphics
+        w (.getWidth g)
+        h (.getHeight g)]
+    (size/window! w h (if (pos? w) (/ (double (.getBackBufferWidth g)) w) 1.0))))
+
+(defn- fit-units!
+  "Let the interface's camera show as many units as the window holds."
+  [^OrthographicCamera cam]
+  (let [[w h] (:full @size/now)]
+    (when-not (and (== (float w) (.viewportWidth cam)) (== (float h) (.viewportHeight cam)))
+      (.setToOrtho cam false (double w) (double h)))))
+
+(def ^:private keys-everywhere
+  "Keys that mean the same on every screen: Ctrl 0 (Cmd 0) sets the interface back to the size it
+   picks by itself."
+  (proxy [InputAdapter] []
+    (keyDown [keycode]
+      (let [down? (fn [k] (.isKeyPressed Gdx/input (int k)))]
+        (if (and (= (int keycode) Input$Keys/NUM_0)
+                 (some down? [Input$Keys/CONTROL_LEFT Input$Keys/CONTROL_RIGHT Input$Keys/SYM]))
+          (do (size/reset-size!) true)
+          false)))))
+
+(defn- register!
+  "`processor` is what listens to the player on `screen`."
+  [screen ^InputProcessor processor]
+  (swap! sim.app/processors assoc screen
+         (InputMultiplexer. (into-array InputProcessor [keys-everywhere processor]))))
+
 (defn- make-listener
   "Build the ApplicationAdapter that libGDX will call into on the GL thread.
    `world-atom` is captured in closure so the proxy never touches a global —
@@ -84,6 +118,9 @@
         ;; has bound the OpenGL context to this thread.
         (reset! batch (SpriteBatch.))
         (reset! pixel (hud/make-pixel-texture))
+        (settings/load!)
+        (measure-window!)
+        (size/start!)
         (sprites/load!)                 ; pack every image (GL thread)
         ;; Fonts: three FreeType-rasterized sizes owned by sim.render.fonts.
         ;; The atom here caches only the :body handle, so every existing widget
@@ -94,7 +131,6 @@
         (let [wc (OrthographicCamera.)
               uc (OrthographicCamera.)]
           (.setToOrtho wc false (double screen-w) (double screen-h))
-          (.setToOrtho uc false (double screen-w) (double screen-h))
           (reset! world-cam wc)
           (reset! ui-cam uc))
         ;; Build all input processors and register them in sim.app/processors.
@@ -103,13 +139,13 @@
                          {:camera-fn (fn [] @world-cam)
                           :tile-size tile-size
                           :world-fn  (fn [] @world-atom)})]
-          (swap! sim.app/processors assoc :play play-proc))
+          (register! :play play-proc))
         ;; Main-menu processor — built once GL exists, registered in app/processors.
-        (swap! sim.app/processors assoc :main-menu (sim.screens.main-menu/make-processor))
+        (register! :main-menu (sim.screens.main-menu/make-processor))
         ;; Worldgen processor — active only while :worldgen screen is showing.
-        (swap! sim.app/processors assoc :worldgen (sim.screens.worldgen/make-processor))
+        (register! :worldgen (sim.screens.worldgen/make-processor))
         ;; Pause-menu processor — modal overlay over the frozen play view.
-        (swap! sim.app/processors assoc :pause-menu (sim.screens.pause-menu/make-processor))
+        (register! :pause-menu (sim.screens.pause-menu/make-processor))
         ;; Initial active processor: :main-menu (the app boots there per sim.app/initial-app).
         ;; All four processors are registered in sim.app/processors above; the screen
         ;; transition fns swap them via setInputProcessor when :screen changes.
@@ -117,6 +153,8 @@
 
       (render []
         (poll-camera-keys!)
+        (size/tick! (System/currentTimeMillis))
+        (fit-units! @ui-cam)
         (let [^SpriteBatch        b   @batch
               ^BitmapFont         f   @font
               ^Texture            px  @pixel
@@ -141,7 +179,7 @@
 
       (resize [w h]
         (.setToOrtho ^OrthographicCamera @world-cam false (double w) (double h))
-        (.setToOrtho ^OrthographicCamera @ui-cam    false (double w) (double h)))
+        (measure-window!))
 
       (dispose []
         ;; Window closed → stop the sim loop. In `clj -M:run` this lets the

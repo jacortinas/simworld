@@ -8,9 +8,10 @@
    clock is stopped during worldgen, so coupling to it would freeze the dots."
   (:require
    [sim.app     :as app]
-   [sim.screens :as screens])
+   [sim.screens :as screens]
+   [sim.ui.size  :as size])
   (:import
-   (com.badlogic.gdx Gdx Input$Buttons Input$Keys InputAdapter)
+   (com.badlogic.gdx Input$Buttons Input$Keys InputAdapter)
    (com.badlogic.gdx.graphics Color Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont GlyphLayout)))
 
@@ -59,8 +60,8 @@
   [{:keys [^SpriteBatch batch ^BitmapFont font ^Texture pixel
            ^com.badlogic.gdx.graphics.OrthographicCamera ui-cam
            app tile-size]}]
-  (let [vw      (.getWidth  Gdx/graphics)
-        vh      (.getHeight Gdx/graphics)
+  (let [vw      (size/width)
+        vh      (size/height)
         wg      (:worldgen app)
         status  (:status wg)]
     (.setProjectionMatrix batch (.combined ui-cam))
@@ -114,10 +115,11 @@
     (touchDown [screen-x screen-y _pointer button]
       (if (and (= :failed (get-in @app/app [:worldgen :status]))
                (= (int button) Input$Buttons/LEFT))
-        (let [vw   (.getWidth  Gdx/graphics)
-              vh   (.getHeight Gdx/graphics)
+        (let [vw   (size/width)
+              vh   (size/height)
               back (back-button-rect vw vh)
-              y    (- vh screen-y)]
+              [screen-x y] (size/at-px screen-x screen-y)
+              y    (- vh (double y))]
           (if (screens/inside? back screen-x y)
             (do (app/quit-to-menu!) true)
             false))

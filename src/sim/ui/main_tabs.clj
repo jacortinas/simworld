@@ -18,11 +18,11 @@
    [sim.app       :as app]
    [sim.plug      :as plug]
    [sim.screens   :as screens]
+   [sim.ui.size  :as size]
    [sim.ui-state  :as ui]
    [sim.ui.layout :as layout]
    [sim.ui.panel  :as panel])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
 
@@ -75,7 +75,7 @@
   "Offer screen click (sx,sy) to the tab row. A hit fires the tab's verb and
    consumes the click. Returns true if consumed."
   [sx sy]
-  (let [vh    (.getHeight Gdx/graphics)
+  (let [vh    (size/height)
         rects (mapv (fn [{:keys [id rect]}] {:index id :rect rect}) (tab-rects))]
     (when-let [id (panel/hit-index rects vh sx sy)]
       ((:on-click (plug/entry :main-tab id)))

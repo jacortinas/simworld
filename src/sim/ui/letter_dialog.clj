@@ -16,11 +16,11 @@
    [sim.letters        :as letters]
    [sim.command        :as command]
    [sim.ui-state       :as ui]
+   [sim.ui.size  :as size]
    [sim.ui.alert-stack :as alert-stack]
    [sim.ui.panel       :as panel]
    [sim.world          :as world])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)
    (com.badlogic.gdx.utils Align)))
@@ -83,8 +83,8 @@
    it was open (its time ran out) closes, so it cannot swallow the next click unseen."
   [^SpriteBatch batch ^BitmapFont font ^BitmapFont font-small ^Texture pixel world tile-size]
   (if-let [l (some->> (ui/open-letter) (letters/by-id world))]
-    (let [vw   (.getWidth Gdx/graphics)
-          vh   (.getHeight Gdx/graphics)
+    (let [vw   (size/width)
+          vh   (size/height)
           rect (dialog-rect vw vh)
           [cx cy cw ch] (panel/content-rect rect true)
           btns (button-rects rect (verbs l (some? (jump-target-of world l tile-size))))]
@@ -107,8 +107,8 @@
   (when-let [id (ui/open-letter)]
     (let [w  @world/world
           l  (letters/by-id w id)
-          vw (.getWidth Gdx/graphics)
-          vh (.getHeight Gdx/graphics)
+          vw (size/width)
+          vh (size/height)
           ux (double sx)
           uy (- (double vh) (double sy))]          ; touch is Y-down; flip once
       (if (nil? l)

@@ -13,9 +13,9 @@
    [sim.ui.colonist-bar :as colonist-bar]
    [sim.ui.layout       :as layout]
    [sim.ui.panel        :as panel]
+   [sim.ui.size  :as size]
    [sim.world           :as world])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
 
@@ -47,8 +47,8 @@
    top band cannot fit it (plate-rect -> nil)."
   [^SpriteBatch batch ^BitmapFont font ^Texture pixel world]
   (let [nm    (str (:colony-name world "Colony"))
-        vw    (.getWidth Gdx/graphics)
-        vh    (.getHeight Gdx/graphics)
+        vw    (size/width)
+        vh    (size/height)
         n     (count (colonist-bar/colonists world))
         tw    (panel/text-width font nm)]
     (when-let [[x y w h] (plate-rect vw vh tw n)]

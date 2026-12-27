@@ -26,9 +26,9 @@
    [sim.letters       :as letters]
    [sim.render.interp :as interp]
    [sim.ui-state      :as ui]
+   [sim.ui.size  :as size]
    [sim.ui.panel      :as panel])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
 
 (set! *warn-on-reflection* true)
@@ -67,8 +67,7 @@
   [^SpriteBatch batch ^BitmapFont font world tile-size]
   (let [cam (ui/camera)]
     (when (visible-at-zoom? (:zoom cam))
-      (let [vw (.getWidth Gdx/graphics)
-            vh (.getHeight Gdx/graphics)
+      (let [[vw vh] (size/window)
             gh (:height (:grid world))]
         (doseq [p (concat (entity/pawns world) (letters/waiting world))
                 :when (and (:pos p) (not (:carried-by p)) (not (health/dead? p))
@@ -78,7 +77,8 @@
             ;; cull with a margin so a label straddling the edge still draws
             (when (and (< -60.0 (double sx) (+ (double vw) 60.0))
                        (< -20.0 (double sy) (+ (double vh) 20.0)))
-              (let [nm (str (:name p "colonist"))
+              (let [[sx sy] (size/over-map [sx sy])
+                    nm (str (:name p "colonist"))
                     tw (panel/text-width font nm)]
                 (panel/shadow-text! batch font (if (entity/ours? p) panel/label panel/stranger) nm
                                     (- (double sx) (/ (double tw) 2.0))

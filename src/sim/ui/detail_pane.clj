@@ -13,12 +13,12 @@
    [sim.world     :as world]
    [sim.entity    :as entity]
    [sim.ui-state  :as ui]
+   [sim.ui.size  :as size]
    [sim.detail    :as detail]
    [sim.screens   :as screens]
    [sim.ui.build-menu :as build-menu]
    [sim.ui.panel  :as panel])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
 
@@ -118,7 +118,7 @@
    (falls through) when no pawn is selected."
   [sx sy]
   (when-let [pawn (selected-pawn @world/world)]
-    (let [vh    (.getHeight Gdx/graphics)
+    (let [vh    (size/height)
           tabs  (detail/tabs @world/world pawn)
           menu? (ui/architect-open?)]
       (if-let [id (hit-tab tabs vh sx sy menu?)]

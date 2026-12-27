@@ -16,12 +16,12 @@
   (:require
    [sim.readout   :as readout]
    [sim.screens   :as screens]
+   [sim.ui.size  :as size]
    [sim.ui-state  :as ui]
    [sim.ui.layout :as layout]
    [sim.ui.panel  :as panel]
    [sim.world     :as world])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Color Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
 
@@ -76,8 +76,8 @@
   [^SpriteBatch batch ^BitmapFont font world now-ms]
   (let [rows (model world)]
     (when (seq rows)
-      (let [vw    (.getWidth Gdx/graphics)
-            vh    (.getHeight Gdx/graphics)
+      (let [vw    (size/width)
+            vh    (size/height)
             rects (row-rects vw vh (count rows))]
         (doseq [{:keys [index rect]} rects]
           (draw-row! batch font (nth rows index) rect now-ms))
@@ -95,8 +95,8 @@
   [sx sy]
   (let [rows (model @world/world)]
     (when (seq rows)
-      (let [vw    (.getWidth Gdx/graphics)
-            vh    (.getHeight Gdx/graphics)
+      (let [vw    (size/width)
+            vh    (size/height)
             rects (row-rects vw vh (count rows))]
         (when-let [i (hit-index rects vh sx sy)]
           (let [{:keys [type category]} (nth rows i)]

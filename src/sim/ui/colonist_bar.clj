@@ -27,13 +27,13 @@
    [sim.mood       :as mood]
    [sim.render.people :as people]
    [sim.screens    :as screens]
+   [sim.ui.size  :as size]
    [sim.ui-state   :as ui]
    [sim.ui.alert-stack :as alert-stack]
    [sim.ui.layout  :as layout]
    [sim.ui.panel   :as panel]
    [sim.world      :as world])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Color Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont GlyphLayout TextureRegion)))
 
@@ -197,8 +197,8 @@
   [^SpriteBatch batch ^BitmapFont font ^Texture pixel world]
   (let [pawns (vec (colonists world))]
     (when (seq pawns)
-      (let [vw    (.getWidth Gdx/graphics)
-            vh    (.getHeight Gdx/graphics)
+      (let [vw    (size/width)
+            vh    (size/height)
             ids   (visible-ids (map :id pawns) (capacity vw vh))
             rects (chip-rects vw vh ids)]
         (doseq [[i {:keys [pawn-id rect]}] (map-indexed vector rects)]
@@ -230,8 +230,8 @@
   (let [world @world/world
         ids   (mapv :id (colonists world))]
     (when (seq ids)
-      (let [vw    (.getWidth Gdx/graphics)
-            vh    (.getHeight Gdx/graphics)
+      (let [vw    (size/width)
+            vh    (size/height)
             rects (chip-rects vw vh (visible-ids ids (capacity vw vh)))]
         (when-let [id (hit-id rects vh sx sy)]
           ;; the "+N" chip selects nobody but still eats the click

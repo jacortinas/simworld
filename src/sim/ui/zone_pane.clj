@@ -12,6 +12,7 @@
    [sim.farming       :as farming]
    [sim.flora         :as flora]
    [sim.screens       :as screens]
+   [sim.ui.size  :as size]
    [sim.think         :as think]
    [sim.tile          :as tile]
    [sim.ui-state      :as ui]
@@ -20,7 +21,6 @@
    [sim.world         :as world]
    [sim.zone          :as zone])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
 
@@ -136,7 +136,7 @@
    not, so that nothing behind the pane is clicked."
   [sx sy]
   (when-let [lay (current-layout @world/world)]
-    (when-let [target (hit lay (.getHeight Gdx/graphics) sx sy)]
+    (when-let [target (hit lay (size/height) sx sy)]
       (when (vector? target)
         (let [[verb what] target
               id          (ui/selected-zone)]

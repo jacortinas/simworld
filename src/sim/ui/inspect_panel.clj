@@ -16,11 +16,11 @@
   (:require
    [clojure.string :as str]
    [sim.ui-state  :as ui]
+   [sim.ui.size  :as size]
    [sim.inspect   :as inspect]
    [sim.ui.layout :as layout]
    [sim.ui.panel  :as panel])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont GlyphLayout)))
 
@@ -33,8 +33,8 @@
   [^SpriteBatch batch ^BitmapFont font ^Texture _pixel world tile-size]
   (when-let [hov (ui/hover)]
     (when-let [lines (inspect/describe-tile world hov (ui/hover-point) (ui/click-slack tile-size))]
-      (let [vw       (.getWidth Gdx/graphics)
-            vh       (.getHeight Gdx/graphics)
+      (let [vw       (size/width)
+            vh       (size/height)
             cap      (.getCapHeight font)
             line-h   (+ cap panel/ipad)
             glyphs   (GlyphLayout.)

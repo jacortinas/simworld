@@ -16,10 +16,10 @@
    [sim.render.layers.selection :as selection]
    [sim.render.zsort            :as zsort]
    [sim.ui-state                :as ui]
+   [sim.ui.size :as size]
    [sim.ui.panel                :as panel]
    [sim.ui.pawn-labels          :as pawn-labels])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Color Texture)
    (com.badlogic.gdx.graphics.g2d BitmapFont SpriteBatch)))
 
@@ -99,8 +99,7 @@
    :debug-hitboxes? is on. In the UI pass, so that it can be read at any zoom."
   [^SpriteBatch batch ^BitmapFont font world ts]
   (when (ui/debug-hitboxes?)
-    (let [vw (.getWidth Gdx/graphics)
-          vh (.getHeight Gdx/graphics)]
+    (let [[vw vh] (size/window)]
       (doseq [{:keys [label] [x y _ h] :rect} (areas world ts (:height (:grid world)))
-              :let [[sx sy] (pawn-labels/world->screen (ui/camera) vw vh x (+ (double y) (double h)))]]
+              :let [[sx sy] (size/over-map (pawn-labels/world->screen (ui/camera) vw vh x (+ (double y) (double h))))]]
         (panel/shadow-text! batch font panel/label label (+ (double sx) 3.0) (- (double sy) 3.0))))))

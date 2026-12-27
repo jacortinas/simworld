@@ -16,12 +16,12 @@
    [sim.entity        :as entity]
    [sim.tools         :as tools]
    [sim.ui-state      :as ui]
+   [sim.ui.size  :as size]
    [sim.ui.build-menu :as build-menu]
    [sim.ui.main-tabs  :as main-tabs]
    [sim.ui.layout     :as layout]
    [sim.ui.panel      :as panel])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Color Pixmap Pixmap$Format Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
 
@@ -47,7 +47,7 @@
    as a world command), false otherwise. The bar has no interactive widgets, it
    just absorbs taps that hit it."
   [_sx sy]
-  (let [h  (.getHeight Gdx/graphics)
+  (let [h  (size/height)
         sy (long sy)]
     (>= sy (- h bar-h))))
 
@@ -72,7 +72,7 @@
   [^SpriteBatch batch ^BitmapFont font ^Texture pixel world]
   ;; All draw coords precomputed as floats: Clojure widens (+ float float) to
   ;; double, which would force reflective Batch/Font.draw calls every frame.
-  (let [vw       (float (.getWidth Gdx/graphics))
+  (let [vw       (float (size/width))
         cap      (.getCapHeight font)
         bar-ty   (float (/ (+ bar-h cap) 2.0))           ; center line in [0,bar-h]
         ;; Start the status text PAST the main-tab row, which owns the left end

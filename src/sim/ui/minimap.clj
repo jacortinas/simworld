@@ -25,11 +25,11 @@
    [sim.render.layers.lighting :as lighting-layer]
    [sim.render.terrain-cache :as terrain-cache]
    [sim.ui-state             :as ui]
+   [sim.ui.size  :as size]
    [sim.ui.layout            :as layout]
    [sim.ui.panel             :as panel]
    [sim.world                :as world])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Color Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)))
 
@@ -121,8 +121,8 @@
    (terrain-cache/snapshot -> nil only before the first :play frame)."
   [^SpriteBatch batch ^Texture pixel world tile-size]
   (when-let [{:keys [^TextureRegion region w-px h-px]} (terrain-cache/snapshot)]
-    (let [vw    (.getWidth Gdx/graphics)
-          vh    (.getHeight Gdx/graphics)
+    (let [vw    (size/width)
+          vh    (size/height)
           prect (panel-rect vw vh)
           crect (panel/content-rect prect false)
           mrect (map-rect crect w-px h-px)
@@ -144,8 +144,9 @@
       ;; the camera's visible world rect, mapped into the panel and clamped
       (let [{:keys [x y zoom]} (ui/camera)
             z  (double zoom)
-            vwx (* (double vw) z)
-            vwy (* (double vh) z)
+            [ww wh] (size/window)              ; the map is shown in window pixels
+            vwx (* (double ww) z)
+            vwy (* (double wh) z)
             [rx ry]  (world->mini mrect w-px h-px (- (double x) (/ vwx 2.0)) (- (double y) (/ vwy 2.0)))
             rw (* (/ vwx (double w-px)) (double mw))
             rh (* (/ vwy (double h-px)) (double mh))]
@@ -158,8 +159,8 @@
    consumed."
   [sx sy]
   (when-let [{:keys [w-px h-px]} (terrain-cache/snapshot)]
-    (let [vw    (.getWidth Gdx/graphics)
-          vh    (.getHeight Gdx/graphics)
+    (let [vw    (size/width)
+          vh    (size/height)
           prect (panel-rect vw vh)
           [px py pw ph] prect
           ux    (double sx)

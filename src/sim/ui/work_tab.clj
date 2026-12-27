@@ -13,12 +13,12 @@
    [sim.entity    :as entity]
    [sim.think     :as think]
    [sim.ui-state  :as ui]
+   [sim.ui.size  :as size]
    [sim.screens   :as screens]
    [sim.ui.colonist-bar :as colonist-bar]
    [sim.ui.layout :as layout]
    [sim.ui.panel  :as panel])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
 
@@ -100,7 +100,7 @@
   "Draw the Work grid panel when open (the toggle lives in the main-tab bar)."
   [^SpriteBatch batch ^BitmapFont font ^Texture pixel world]
   (when (ui/work-tab-open?)
-    (let [vh    (.getHeight Gdx/graphics)
+    (let [vh    (size/height)
           pawns (pawn-list world)
           {:keys [headers names cells]} (panel-layout vh pawns)]
       (when-let [pr (panel-rect vh pawns)]
@@ -120,7 +120,7 @@
    Reads the live world for the pawn rows (like sim.command)."
   [sx sy]
   (when (ui/work-tab-open?)
-    (let [vh (.getHeight Gdx/graphics)]
+    (let [vh (size/height)]
       (when-let [{:keys [pawn-id wt-id]} (hit-cell vh (pawn-list @world/world) sx sy)]
         (command/cycle-work-priority! pawn-id wt-id)
         true))))

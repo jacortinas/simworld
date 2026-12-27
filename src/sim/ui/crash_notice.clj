@@ -5,9 +5,9 @@
 
    `text` and `rect` are pure and headless-tested; draw and click! are the GL edge."
   (:require
-   [sim.ui.panel :as panel])
+   [sim.ui.panel :as panel]
+   [sim.ui.size  :as size])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)
    (com.badlogic.gdx.utils Align)))
@@ -41,7 +41,7 @@
   "Draw the notice for `crash`; nothing when it is nil."
   [^SpriteBatch batch ^BitmapFont font ^BitmapFont font-small ^Texture pixel crash]
   (when crash
-    (let [r           (rect (.getWidth Gdx/graphics) (.getHeight Gdx/graphics))
+    (let [r           (rect (size/width) (size/height))
           [x y w h]   (panel/content-rect r true)]
       (panel/draw! batch pixel r {:title "The game has stopped" :font font})
       (.setColor font-small panel/text)
@@ -52,5 +52,5 @@
   "True if screen click (sx,sy) is on the notice, which keeps it from the world below."
   [sx sy crash]
   (when crash
-    (let [vh (.getHeight Gdx/graphics)]
-      (some? (panel/hit-index [{:index 0 :rect (rect (.getWidth Gdx/graphics) vh)}] vh sx sy)))))
+    (let [vh (size/height)]
+      (some? (panel/hit-index [{:index 0 :rect (rect (size/width) vh)}] vh sx sy)))))

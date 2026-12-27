@@ -15,12 +15,12 @@
    [sim.research  :as research]
    [sim.tools     :as tools]
    [sim.ui-state  :as ui]
+   [sim.ui.size  :as size]
    [sim.world     :as world]
    [sim.screens   :as screens]
    [sim.ui.layout :as layout]
    [sim.ui.panel  :as panel])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
 
@@ -160,10 +160,10 @@
       ;; Tooltip for the hovered button. Hover position comes straight from
       ;; Gdx.input (like screens/hover-cursor!), so there is no input plumbing and
       ;; no ui-state key for something this transient.
-      (let [vw (.getWidth Gdx/graphics)
-            vh (.getHeight Gdx/graphics)
-            mx (.getX Gdx/input)
-            my (- vh (.getY Gdx/input))]
+      (let [vw (size/width)
+            vh (size/height)
+            mx (size/mouse-x)
+            my (- vh (size/mouse-y))]
         (when-let [{:keys [tooltip]} (panel/tooltip-at rects mx my)]
           (panel/tooltip! batch (or small-font font) pixel tooltip mx my vw vh)))
       (screens/hover-cursor! (mapv :rect (remove :locked rects))))))
@@ -175,7 +175,7 @@
    locked item does nothing."
   [sx sy]
   (when (ui/architect-open?)
-    (let [vh (.getHeight Gdx/graphics)]
+    (let [vh (size/height)]
       (if-let [spec (hit (ui/build-menu-open) vh sx sy)]
         (do (case (:kind spec)
               :category (ui/toggle-build-menu-category! (:id spec))

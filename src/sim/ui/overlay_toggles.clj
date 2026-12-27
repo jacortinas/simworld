@@ -16,11 +16,11 @@
    :tooltip what the player is to make of it."
   (:require
    [sim.screens   :as screens]
+   [sim.ui.size  :as size]
    [sim.ui-state  :as ui]
    [sim.ui.layout :as layout]
    [sim.ui.panel  :as panel])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
 
@@ -81,8 +81,8 @@
   "Draw the top-right overlay-toggle row. A button whose overlay is currently on
    gets the highlighted fill."
   [^SpriteBatch batch ^BitmapFont font ^Texture pixel]
-  (let [vw    (.getWidth Gdx/graphics)
-        vh    (.getHeight Gdx/graphics)
+  (let [vw    (size/width)
+        vh    (size/height)
         rects (button-rects vw vh)]
     (doseq [{:keys [id label rect]} rects]
       (let [{:keys [on? shows]} (spec-by-id id)]
@@ -93,11 +93,11 @@
   "What the button under the mouse is for, if it has more to say than its label. It hangs below
    the row, so that the row can still be read, and is drawn after what else is up there."
   [^SpriteBatch batch ^BitmapFont font ^Texture pixel]
-  (let [vw (.getWidth Gdx/graphics)
-        vh (.getHeight Gdx/graphics)
-        mx (.getX Gdx/input)
+  (let [vw (size/width)
+        vh (size/height)
+        mx (size/mouse-x)
         rects (button-rects vw vh)]
-    (when-let [tooltip (some-> (hit-id rects vh mx (.getY Gdx/input)) spec-by-id :tooltip)]
+    (when-let [tooltip (some-> (hit-id rects vh mx (size/mouse-y)) spec-by-id :tooltip)]
       (let [[_ row _ _] (:rect (first rects))]
         ;; tooltip! puts it a little above the point it is given
         (panel/tooltip! batch font pixel (tooltip) mx (- (double row) 38.0) vw vh)))))
@@ -106,8 +106,8 @@
   "Offer screen click (sx,sy) to the cluster. Returns true if it landed on a
    button (consuming it), flipping that overlay."
   [sx sy]
-  (let [vw    (.getWidth Gdx/graphics)
-        vh    (.getHeight Gdx/graphics)
+  (let [vw    (size/width)
+        vh    (size/height)
         rects (button-rects vw vh)]
     (if-let [id (hit-id rects vh sx sy)]
       (do ((:toggle (spec-by-id id))) true)

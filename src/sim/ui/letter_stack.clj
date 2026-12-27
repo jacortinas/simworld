@@ -17,12 +17,12 @@
    [sim.alerts    :as alerts]
    [sim.letters   :as letters]
    [sim.screens   :as screens]
+   [sim.ui.size  :as size]
    [sim.ui-state  :as ui]
    [sim.ui.layout :as layout]
    [sim.ui.panel  :as panel]
    [sim.world     :as world])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Color Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
 
@@ -74,7 +74,7 @@
 (defn- rects-for
   "`stack-rects` for the letters `ls` of `world` in the live window."
   [world ls]
-  (stack-rects (.getWidth Gdx/graphics) (.getHeight Gdx/graphics)
+  (stack-rects (size/width) (size/height)
                (count ls) (count (alerts/alerts world))))
 
 (defn- draw-entry!
@@ -112,6 +112,6 @@
         ls (letters/letters w)]
     (when (seq ls)
       (let [pills (rects-for w ls)]
-        (when-let [i (panel/hit-index pills (.getHeight Gdx/graphics) sx sy)]
+        (when-let [i (panel/hit-index pills (size/height) sx sy)]
           (ui/set-open-letter! (:id (opens ls (first (filter #(= i (:index %)) pills)))))
           true)))))

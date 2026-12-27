@@ -23,6 +23,8 @@
    This namespace also hosts two small shared widget helpers that more
    than one screen uses: inside? (rect hit-test) and draw-button! (the
    1px-texture button-rendering grammar)."
+  (:require
+   [sim.ui.size :as size])
   (:import
    (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Color Cursor$SystemCursor Texture)
@@ -57,10 +59,8 @@
    this every frame is fine. Screens call this near the end of their draw fn
    with their currently clickable rects."
   [rects]
-  (let [input  Gdx/input
-        vh     (.getHeight Gdx/graphics)
-        x      (.getX input)
-        y      (- vh (.getY input))
+  (let [[x y]  (size/mouse)
+        y      (- (size/height) (double y))
         cursor (if (hovered? rects x y)
                  Cursor$SystemCursor/Hand
                  Cursor$SystemCursor/Arrow)]

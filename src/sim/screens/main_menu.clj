@@ -9,9 +9,10 @@
    dimensions, so click! and draw stay in lockstep across window resizes."
   (:require
    [sim.app     :as app]
-   [sim.screens :as screens])
+   [sim.screens :as screens]
+   [sim.ui.size  :as size])
   (:import
-   (com.badlogic.gdx Gdx Input$Buttons InputAdapter)
+   (com.badlogic.gdx Input$Buttons InputAdapter)
    (com.badlogic.gdx.graphics Color Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont GlyphLayout)))
 
@@ -42,8 +43,8 @@
   "Render :main-menu. ctx provides batch, font, pixel, ui-cam, viewport dims."
   [{:keys [^SpriteBatch batch ^BitmapFont font ^Texture pixel
            ^com.badlogic.gdx.graphics.OrthographicCamera ui-cam]}]
-  (let [vw (.getWidth  Gdx/graphics)
-        vh (.getHeight Gdx/graphics)]
+  (let [vw (size/width)
+        vh (size/height)]
     (.setProjectionMatrix batch (.combined ui-cam))
     (.begin batch)
     ;; full-viewport background
@@ -73,12 +74,12 @@
   (proxy [InputAdapter] []
     (touchDown [screen-x screen-y _pointer button]
       (if (= (int button) Input$Buttons/LEFT)
-        (let [vw    (.getWidth  Gdx/graphics)
-              vh    (.getHeight Gdx/graphics)
+        (let [vw    (size/width)
+              vh    (size/height)
               ;; libGDX touchDown gives Y-down screen coords; UI cam is Y-up
               ;; with origin bottom-left, so flip: y_ui = vh - sy.
-              x     screen-x
-              y     (- vh screen-y)
+              [x y] (size/at-px screen-x screen-y)
+              y     (- vh (double y))
               rects (button-rects vw vh)]
           (cond
             (screens/inside? (:new-colony rects) x y) (do (app/enter-worldgen!) true)

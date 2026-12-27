@@ -44,6 +44,7 @@
    [sim.screens                         :as screens]
    [sim.ui-state                        :as ui]
    [sim.ui.hud                          :as hud]
+   [sim.ui.size                         :as size]
    [sim.ui.crash-notice                 :as crash-notice]
    [sim.ui.time-controls                :as time-controls]
    [sim.ui.overlay-toggles              :as overlay-toggles]
@@ -293,7 +294,9 @@
     :world-fn           world-fn
     ;; UI eats the click first, in roughly topmost-widget order, and the HUD bar
     ;; is the bottom catch-all: the input-side mirror of the draw z-order.
-    :on-ui-click        (fn [x y] (or ;; the letter dialog is MODAL: while a
+    :on-ui-click        (fn [px py]
+                          (let [[x y] (size/at-px px py)]
+                               (or ;; the letter dialog is MODAL: while a
                                       ;; letter is open it consumes everything
                                       (letter-dialog/click! x y tile-size)
                                       (crash-notice/click! x y (clock/crash))
@@ -331,7 +334,7 @@
                                       ;; the tab row sits ON the bar, so it must
                                       ;; run before the bar's catch-all
                                       (main-tabs/click! x y)
-                                      (hud/click! x y)))
+                                      (hud/click! x y))))
     :on-toggle-pause    (fn [] (clock/toggle-pause!))
     ;; Selecting a speed un-pauses (RimWorld feel); set-speed! itself is
     ;; pause-orthogonal, the resume! is the UI policy.

@@ -18,10 +18,10 @@
   (:require
    [sim.clock     :as clock]
    [sim.screens   :as screens]
+   [sim.ui.size  :as size]
    [sim.ui.layout :as layout]
    [sim.ui.panel  :as panel])
   (:import
-   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
 
@@ -88,8 +88,8 @@
   "Draw the top-right time cluster. The active button gets the highlighted fill;
    the pause button shows > (play) while paused, || (pause) while running."
   [^SpriteBatch batch ^BitmapFont font ^Texture pixel]
-  (let [vw     (.getWidth Gdx/graphics)
-        vh     (.getHeight Gdx/graphics)
+  (let [vw     (size/width)
+        vh     (size/height)
         rects  (button-rects vw vh)
         active (active-id)]
     (doseq [{:keys [id label rect]} rects]
@@ -107,8 +107,8 @@
    button (consuming it). Pause toggles; a speed button sets that speed AND
    resumes -- selecting a speed un-pauses, RimWorld-style."
   [sx sy]
-  (let [vw    (.getWidth Gdx/graphics)
-        vh    (.getHeight Gdx/graphics)
+  (let [vw    (size/width)
+        vh    (size/height)
         rects (button-rects vw vh)]
     (if-let [id (hit-id rects vh sx sy)]
       (do (if (= id :pause)

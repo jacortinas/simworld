@@ -23,7 +23,8 @@
    [sim.calendar   :as calendar]
    [sim.defs       :as defs]
    [sim.ui.layout  :as layout]
-   [sim.ui.panel   :as panel])
+   [sim.ui.panel   :as panel]
+   [sim.ui.size  :as size])
   (:import
    (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Texture)
@@ -108,8 +109,8 @@
   "Draw the environment cluster. `font` is the body font; `title-font` (may be
    nil, in which case the body font is used) renders the date strip."
   [^SpriteBatch batch ^BitmapFont font ^BitmapFont title-font ^Texture pixel world]
-  (let [vw    (.getWidth Gdx/graphics)
-        vh    (.getHeight Gdx/graphics)
+  (let [vw    (size/width)
+        vh    (size/height)
         fps   (.getFramesPerSecond Gdx/graphics)
         tps   (:tps (swap! tps-state sample-tps (System/currentTimeMillis) (:clock world 0)))
         rect  (panel-rect vw vh)
