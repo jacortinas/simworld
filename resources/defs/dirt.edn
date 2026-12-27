@@ -5,6 +5,7 @@
  {:dirt-taken     {:value 0.10}    ; of what boots can still take up, on every step over earth
   :dirt-left      {:value 0.05}    ; of what is on them, on every step indoors
   :dirt-most      {:value 5}       ; units on one cell
+  :dirt-shown     {:value 0.45}    ; how strongly it is drawn, 0 to 1: it lies under everything and should not catch the eye
   :dirt-half-life {:value 10}}     ; days; RimWorld's is gone all at once after 45 to 50, by when 4% of ours is left
 
  ;; Large pictures shown small: people look at a floor from close by.

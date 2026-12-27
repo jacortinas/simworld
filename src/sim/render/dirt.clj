@@ -47,7 +47,7 @@
 
 (def ^:private lanes
   "[units from which a lane comes up, how far beside the middle it runs, in tiles]"
-  [[0.02 0.0] [0.25 -0.17] [0.6 0.18] [1.2 -0.31] [2.2 0.32]])
+  [[0.05 0.0] [0.9 -0.18] [2.4 0.2]])
 
 (defn- prints
   "The prints of those who came into cell [x y] with the step [dx dy] and brought `units`."
@@ -104,12 +104,12 @@
         all   (+ units (* 0.5 (double blown)))
         [[dx dy]] (when (seq ways) (apply max-key val (sort-by key ways)))]
     (vec (concat
-          (several seed cell :dirt/wash all [0.10 0.35 0.9 1.8] 0.8 {:alpha 0.62 :reach 0.42 :size 1.05})
+          (several seed cell :dirt/wash all [0.25 1.5] 1.2 {:alpha 0.62 :reach 0.42 :size 1.05})
           (when dx
-            (several seed cell :dirt/scuff units [0.35 1.0 2.0] 0.8 {:alpha 0.7 :turn (+ (heading dx dy) (* 14.0 (either-side seed [x y 9])))}))
+            (several seed cell :dirt/scuff units [1.0] 1.0 {:alpha 0.7 :turn (+ (heading dx dy) (* 14.0 (either-side seed [x y 9])))}))
           (mapcat #(prints seed cell %) (sort-by key ways))
-          (several seed cell :dirt/grit all [0.08 0.5 1.4] 0.4 {:alpha 0.9})
-          (several seed cell :dirt/clods units [0.55 1.6 3.2] 0.4 {:alpha 0.95})))))
+          (several seed cell :dirt/grit all [0.3 2.0] 0.6 {:alpha 0.9})
+          (several seed cell :dirt/clods units [2.5] 0.8 {:alpha 0.95})))))
 
 ;; ---------------------------------------------------------------------------
 ;; The whole floor

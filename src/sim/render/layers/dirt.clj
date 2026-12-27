@@ -2,9 +2,10 @@
   "The dirt on the floors, over the ground and under all that stands on it. What lies where is
    worked out in sim.render.dirt, and only for the cells that somebody has stepped on since.
 
-   A STAND-IN, like its pictures: every mark is a sprite of its own, some forty on a very dirty
+   A STAND-IN, like its pictures: every mark is a sprite of its own, some twenty on a very dirty
    cell. That costs nothing for a few hundred cells in sight, and too much for thousands."
   (:require
+   [sim.defs           :as defs]
    [sim.plug           :as plug]
    [sim.render.cull    :as cull]
    [sim.render.dirt    :as dirt]
@@ -31,6 +32,6 @@
                                           m marks]
                                       m))]
       (doseq [graphic dirt/passes, m (marks graphic)]
-        (sprites/draw-turned! batch graphic m (dirt/size m) tile-size height)))))
+        (sprites/draw-turned! batch graphic (update m :alpha * (defs/rule :dirt-shown)) (dirt/size m) tile-size height)))))
 
 (plug/add! :layer {:id :dirt :at :land :order 1010 :draw draw})
