@@ -1,65 +1,44 @@
 (ns sim.detail-test
-  "What the tabs of a person say, as rows."
+  "Which level of detail holds at which size of a tile (sim.render.detail), and that the pages of
+   people have room enough round each picture."
   (:require
-   [clojure.string :as str]
-   [clojure.test :refer [deftest is testing use-fixtures]]
-   [sim.defs   :as defs]
-   [sim.detail :as detail]))
+   [clojure.test       :refer [deftest is testing]]
+   [sim.render.detail  :as detail]
+   [sim.render.people  :as people]))
 
-;; Rows read trait/backstory/skill defs; reload bundled defs each test so a
-;; sibling ns can't leave the registry partial (mirrors sim.inspect-test).
-(use-fixtures :each (fn [t] (defs/load!) (t)))
+(defn- walk
+  "What `k` was at each of the sizes `pxs`, one after the other."
+  [k pxs]
+  (map k (rest (reductions (fn [was px] (detail/levels px was)) nil pxs))))
 
-(defn- said [{:keys [items]}] (str/join (map #(or (:s %) %) items)))
-(defn- line [rows label] (first (filter #(= label (:label %)) rows)))
+(deftest a-tile-is-measured-in-real-pixels
+  (is (== 128.0 (detail/px-a-tile 0.25 1.0)))
+  (is (== 256.0 (detail/px-a-tile 0.25 2.0)) "a high-density screen shows twice as many")
+  (is (== 40.0 (detail/px-a-tile 0.8 1.0))))
 
-(deftest the-first-tab-says-who-it-is-and-what-they-can-do
-  (let [pawn {:kind :pawn :name "Mira Kade" :gender :female :age 43
-              :backstory {:childhood :colony-kid :adulthood :cook}
-              :traits #{:steadfast}
-              :skills {:medicine {:level 0 :xp 0.0} :shooting {:level 6 :passion :minor :xp 0.0}
-                       :mining {:level 9 :passion :major :xp 0.0}}}
-        [who & skills] (detail/skill-rows nil pawn)]
-    (is (= "Woman, 43. Colony Kid, then line Cook. Steadfast." (said who)))
-    (is (= [["Mining" 9 2] ["Shooting" 6 1] ["Medicine" 0 0]] (map (juxt :label :value :passion) skills)) "the best first"))
-  (testing "somebody of whom nothing is known has a name"
-    (is (= [{:type :text :items ["Dave"]}] (detail/skill-rows nil {:kind :pawn :name "Dave"})))))
+(deftest a-level-holds-a-little-longer-on-the-way-out
+  (is (= [0 0 1 1 0] (map #(detail/step [10] %1 %2) [9.9 5 10 9 8.5] [nil 0 0 1 1])))
+  (is (= 2 (detail/step [10 20] 50 0)) "a jump goes all the way")
+  (is (= 0 (detail/step [10 20] 1 2))))
 
-(deftest mood-says-where-it-is-heading-and-why
-  (let [rows (fn [m] (detail/mood-rows nil (merge {:kind :pawn :needs {:food 0.2 :rest 0.8 :recreation 0.5}} m)))
-        head #(said (first (rows {:mood %})))]
-    (is (= ["Mood 40, rising to 56" "Mood 70, falling to 56" "Mood 56, steady"] (map head [0.4 0.7 0.56])))
-    (is (= ["−6" :bad] ((juxt :value :tone) (line (rows {}) "Hungry"))))
-    (is (= ["+30" :good] ((juxt :value :tone) (line (rows {}) "Extremely low expectations"))))
-    (is (= ["−6" "+32" "+30"] (keep :value (rows {}))) "what weighs on them first, then what cheers them")
-    (testing "a memory says for how long"
-      (is (some #(re-find #"Costs 4 mood, for 1 day more" %)
-                (:lines (:explain (line (rows {:thoughts [{:def :slept-outside :age 0}]}) "Slept outside"))))))
-    (is (re-find #"below 35" (:s (last (rows {})))))
-    (testing "a break is the headline"
-      (is (= {:type :header :s "Sad wandering" :tone :warn} (first (rows {:mental-state {:id :sad-wander :age 0}})))))))
+(deftest a-notch-of-the-wheel-to-and-fro-never-flickers
+  (doseq [k     (remove #{:px} (keys (detail/levels 40.0 nil)))
+          start (range 3.0 260.0 0.37)
+          :let  [pxs  (take 12 (cycle [start (* start 1.1) (* start 1.1 0.9)]))
+                 seen (drop 3 (walk k pxs))]]
+    (is (apply = seen) (str k " at " start))))
 
-(deftest health-says-what-is-missing-and-what-wants-a-bandage
-  (is (= "No injuries." (said (first (detail/health-rows nil {})))))
-  (let [gone {:def :missing :part :left-leg :severity 30.0 :age 0 :tended? false}
-        leg  (fn [& health] (line (detail/health-rows nil {:health (vec health)}) "Missing left leg"))]
-    (is (= ["no bandage" :warn] ((juxt :value :tone) (leg gone))))
-    (is (= ["bandaged" nil] ((juxt :value :tone) (leg (assoc gone :tended? true)))))
-    (is (some? (line (detail/health-rows nil {:health [gone]}) "Pain")) "and what it does to them")))
+(deftest people-are-drawn-with-enough-pixels
+  (doseq [px (range 3.0 129.0)
+          :let [{:keys [scale]} (nth detail/people (:people (detail/levels px nil)))]]
+    (is (<= (* 1.2 px) (* 1.03 128 (double scale))) (str px " px a tile"))))
 
-(deftest health-says-how-far-hunger-has-gone
-  (is (= {:type :bar :label "Hunger, moderate" :frac 0.43 :tone :warn}
-         (line (detail/health-rows nil {:malnutrition 0.43}) "Hunger, moderate"))))
-
-(deftest rows-goes-by-the-tab
-  (let [pawn {:kind :pawn :name "X" :needs {:food 0.9}}]
-    (is (= (detail/skill-rows nil pawn) (detail/rows nil pawn :skills)))
-    (is (= (detail/mood-rows nil pawn) (detail/rows nil pawn :mood)))
-    (is (= (detail/skill-rows nil pawn) (detail/rows nil pawn :bogus)) "the first one if there is no such tab")))
-
-(deftest a-stranger-shows-who-they-are-but-not-how-they-feel
-  (let [them {:kind :pawn :name "Odo" :gender :male :age 51 :faction :elsewhere :needs {:food 0.1}}]
-    (is (not-any? #{:mood} (map :id (detail/tabs nil them))))
-    (is (some #{:mood} (map :id (detail/tabs nil (dissoc them :faction)))))
-    (is (= "Man, 51. Stranger." (said (first (detail/rows nil them :skills)))) "whose side they are on")
-    (is (= :skills (:id (detail/tab nil them :mood))) "with Mood left open from a colonist")))
+(deftest pictures-of-people-never-touch-when-they-are-halved
+  (let [whole (bit-shift-left 1 (long @#'people/halvings))]
+    (doseq [{:keys [w h slot-w slot-h]} (#'people/empty-shelves)
+            [size slot] [[w slot-w] [h slot-h]]
+            :let [border (long @#'people/border)]]
+      (is (zero? (rem (long slot) whole)))
+      (is (zero? (rem border whole)) "a picture begins with a whole pixel of every halving")
+      ;; half a pixel of the last halving beyond the picture is what smoothing reads
+      (is (<= (* whole (long (Math/ceil (/ (+ border (long size) (/ whole 2.0)) whole)))) (long slot))))))

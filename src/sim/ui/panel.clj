@@ -199,7 +199,7 @@
     (.setColor batch (color :sunk))
     (fill! batch x y w h)
     ;; for a frame or two after somebody came there is no picture of them yet
-    (when-let [r (people/face pawn)]
+    (when-let [r (people/face pawn (* (double w) (double (:fine @size/now))))]
       (.setColor batch Color/WHITE)
       (.draw batch ^TextureRegion r (float x) (float y) (float w) (float h)))))
 

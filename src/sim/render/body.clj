@@ -66,7 +66,7 @@
 (defn lying-rect
   "[x y w h] of the body of whoever lies across the cell whose corner is [px py]."
   [[px py] ts]
-  (let [[iw ih]       person/image-size
+  (let [[iw ih]       [person/width person/height]
         [bx by bw bh] person/body-box
         [w h]         (map #(* (double ts) (double %)) person/draw-size)
         unit          (/ (double w) (double iw))
@@ -84,7 +84,7 @@
 (defn rect
   "[x y w h] of `pawn`'s body as drawn right now, on a map `height` cells high."
   [world pawn ts height]
-  (let [[iw ih]       person/image-size
+  (let [[iw ih]       [person/width person/height]
         [bx by bw bh] person/body-box
         [w _]         (map #(* (double ts) (double %)) person/draw-size)
         unit          (/ (double w) (double iw))

@@ -38,6 +38,7 @@
    [sim.ui.side-list                    :as side-list]
    [sim.ui.systems]
    [sim.render.cull                     :as cull]
+   [sim.render.detail                   :as detail]
    [sim.render.people                   :as people]
    [sim.render.terrain-cache            :as terrain-cache]
    [sim.render.layers.zones             :as zones-layer]
@@ -61,6 +62,7 @@
    [sim.render.layers.roof              :as roof-layer]
    [sim.render.layers.build-cursor      :as build-cursor-layer])
   (:import
+   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Color OrthographicCamera Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch)))
 
@@ -75,6 +77,12 @@
   [place frame]
   (doseq [{:keys [at draw]} (plug/entries :layer)]
     (when (= place at) (draw frame))))
+
+(defn- density
+  "Real pixels for each pixel of the window."
+  ^double []
+  (let [g Gdx/graphics w (.getWidth g)]
+    (if (pos? w) (/ (double (.getBackBufferWidth g)) w) 1.0)))
 
 (defn draw
   "Render :play. ctx provides GL resources + world/app snapshots + tile-size. With :still? true
@@ -100,6 +108,8 @@
         ;; The frame's depth-sorted bodies, computed ONCE and consumed by the lighting, the
         ;; shadow sub-pass and the body pass. Nobody sees what is in the dark.
         standing (lighting-layer/in-sight world (zsort/standing-entities world bounds tile-size height))
+        ;; How finely all of it is drawn (sim.render.detail).
+        _      (detail/look! (:zoom cam) (density))
         frame    {:batch batch :pixel pixel :world world :now-ms now-ms
                   :tile-size tile-size :bounds bounds}]
     ;; Terrain + rock fog come from the FBO cache (sim.render.terrain-cache):
@@ -108,7 +118,7 @@
     ;; cull/LOD computation that used to live here. ensure! must run BEFORE the
     ;; world batch begins (the FBO render pass owns the GL target).
     (terrain-cache/ensure! world tile-size pixel)
-    (people/tidy!)                    ; frees textures, so also before any batch
+    (people/tidy!)                    ; changes textures, so also before any batch
     ;; --- Sync world cam from ui-state data, then draw world layers ---
     (.set (.position world-cam) (float (:x cam)) (float (:y cam)) (float 0.0))
     (set! (.zoom world-cam) (float (:zoom cam)))

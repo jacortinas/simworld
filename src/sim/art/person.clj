@@ -15,23 +15,20 @@
 
 (def ^:const width  128)
 (def ^:const height 160)
-(def ^:const ^:private px-per-unit 0.625)   ; 80 x 100 px
 (def ^:const ^:private lift 30)   ; looks.edn's y 0 sits this far down the canvas
 
 (def draw-size
   "Tiles covered by one composed image. A little larger than life: people are what the
    player looks for."
   [1.2 1.5])
-(def image-size
-  "[w h] in PIXELS of one composed image."
-  [(int (* width px-per-unit)) (int (* height px-per-unit))])
 (def body-box
-  "[x y w h] in PIXELS of the body in any upright image: the middle course between a bald
-   head and a big hat, a thin coat and a wide one. What a click has to hit."
-  [17 20 46 74])
+  "[x y w h] in UNITS of the canvas, so it holds at any number of pixels: the body in any
+   upright image, the middle course between a bald head and a big hat, a thin coat and a wide
+   one. What a click has to hit."
+  [27.2 32.0 73.6 118.4])
 (def face-box
-  "[x y w h] in PIXELS of the head and shoulders in a :south image: the portrait."
-  [14 11 52 52])
+  "[x y w h] in UNITS of the head and shoulders in a :south image: the portrait."
+  [22.4 17.6 83.2 83.2])
 
 (defn- part [look layer] (defs/look (get look layer)))
 (defn- rgb  [look layer] (:rgb (part look layer) [220 40 200]))   ; magenta: a content gap
@@ -149,8 +146,8 @@
 
 (defn image
   "The composed `look` facing :south, :east, :north or :west (:east mirrored), or
-   :asleep: from the front, eyes closed and hat off."
-  ^BufferedImage [look facing]
+   :asleep: from the front, eyes closed and hat off. At `px` pixels a unit."
+  ^BufferedImage [look facing px]
   (ink/render width height
               (fn [^Graphics2D g]
                 (when (= :west facing)
@@ -161,4 +158,4 @@
                   :asleep (draw-facing! g (dissoc look :hat) :south asleep)
                   :west   (draw-facing! g look :east nil)
                   (draw-facing! g look facing nil)))
-              px-per-unit))
+              px))

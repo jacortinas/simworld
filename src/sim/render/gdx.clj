@@ -49,8 +49,7 @@
 
 ;; Single source of truth for pixels-per-tile. Public so REPL helpers
 ;; (user/look-at!) and the sprite layers reference it instead of re-hardcoding.
-;; Art is drawn at 64 px per tile (sim.art.ink), so it stays sharp zoomed in to 0.5
-;; and on a 2x display.
+;; Art is drawn at 128 px per tile (sim.art.ink), which is what the closest zoom shows.
 (def ^:const tile-size  32)
 (def ^:const ^:private screen-w   800)
 (def ^:const ^:private screen-h   600)
