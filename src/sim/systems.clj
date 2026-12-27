@@ -23,6 +23,7 @@
    [sim.refuge]                          ; where they go to get out of it
    [sim.larder]                          ; food keeps longer in the cold
    [sim.fuel]                            ; fires that burn wood, and keeping them fed
+   [sim.wet]                             ; how wet it is, cell by cell
    [sim.repair]                          ; builders mend what is damaged
    ))
 

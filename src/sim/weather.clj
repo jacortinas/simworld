@@ -58,3 +58,22 @@
   "What the cold leaves of the speed at which plants grow, 0..1."
   ^double [world]
   (-> (/ (degrees world) (double warm-enough)) (max 0.0) (min 1.0)))
+
+;; ---------------------------------------------------------------------------
+;; What does not come yet
+;; ---------------------------------------------------------------------------
+
+(defn falling
+  "How much comes down, rain or snow: 0.0 to about 1.2."
+  ^double [_world]
+  0.0)
+
+(defn snowing
+  "How much of it is snow."
+  ^double [_world]
+  0.0)
+
+(defn wind
+  "[dx dy], in cells a second; y as on the map."
+  [_world]
+  [0.0 0.0])

@@ -1,6 +1,6 @@
 (ns sim.heat
   "How warm it is, cell by cell. Warmth comes from what gives it (the point :heat: fires, and
-   people themselves), spreads through the air, a little through walls, and is lost through the
+   people themselves), or is taken by what gives less than nothing. It spreads through the air, a little through walls, and is lost through the
    roof, or much faster where there is none. What it does to people is sim.exposure.
 
    RimWorld has one temperature for a whole room. OURS is for each cell, worked out with its
@@ -19,6 +19,7 @@
    [sim.defs     :as defs]
    [sim.derived  :as derived]
    [sim.door     :as door]
+   [sim.elements :as elements]
    [sim.entity   :as entity]
    [sim.field    :as field]
    [sim.plug     :as plug]
@@ -122,37 +123,60 @@
   [world]
   (into [] (mapcat #((:gives %) world)) (plug/entries :heat)))
 
-(defn- of-buildings
-  "Whatever says :heat in its def, unless it has gone out."
-  [world]
-  (keep (fn [{:keys [pos def out?] :as b}]
-          (when-let [heat (and pos (not out?) (:heat (defs/thing def)))]
-            (when (entity/built? b)
-              (assoc heat :at pos))))
-        (entity/buildings world)))
-
 (defn- of-people [world]
   (let [body (defs/entry :heat :body)]
     (keep #(when-let [pos (:pos %)] (assoc body :at pos)) (entity/pawns world))))
 
+(defn- round-it
+  "How warm it is on average beside cell `i` of `field`, in thousandths, counting only the cells
+   that `counts?` says yes to; on it, if there are none."
+  [field i counts?]
+  (let [^ints in (field/cells field)
+        sum      (volatile! 0)
+        many     (volatile! 0)]
+    (derived/beside i (:width field) (alength in)
+                    (fn [j]
+                      (when (counts? j)
+                        (vswap! sum + (aget in (int j)))
+                        (vswap! many inc))))
+    (if (zero? (long @many)) (aget in (int i)) (quot (long @sum) (long @many)))))
+
+(defn beside
+  "How warm the air round `cell` is, in degrees: what a fire there has to live on. Walls are as
+   warm as they like."
+  ^double [world [x y]]
+  (let [now  (of-world world)
+        side ^ints (:side (shares world))
+        air  (long (:air (defs/entry :heat :shares)))]
+    (/ (long (round-it now (tile/idx (:width now) x y) #(<= air (aget side (int %))))) 1000.0)))
+
+(defn- held
+  "`thousandths`, or as cold and as hot as it can get. RimWorld's."
+  ^long [^long thousandths]
+  (max -273000 (min 1000000 thousandths)))
+
 (defn- warm!
   "Adds to `out` what `sources` give. One gives only while the cells round it are colder than its
-   :until, by what they were `before`, or a small room would become an oven."
+   :until, by what they were `before`, or a small room would become an oven; one that cools, only
+   while they are warmer."
   [^ints out before sources]
-  (let [^ints in (field/cells before)
-        width    (long (:width before))
-        height   (long (:height before))
-        n        (alength in)]
+  (let [width  (long (:width before))
+        height (long (:height before))]
     (doseq [{[x y] :at :keys [degrees until]} sources
             :when (tile/in-bounds? width height x y)]
       (let [i    (tile/idx width x y)
-            sum  (volatile! 0)
-            many (volatile! 0)]
-        (derived/beside i width n (fn [j]
-                                    (vswap! sum + (aget in (int j)))
-                                    (vswap! many inc)))
-        (when (< (long @sum) (* (long @many) (thousandths until)))
-          (aset out i (unchecked-int (+ (aget out i) (thousandths degrees)))))))))
+            left (- (thousandths until) (long (round-it before i any?)))]
+        (when (pos? (* left (double degrees)))
+          (aset out i (int (held (+ (aget out i) (thousandths degrees))))))))))
+
+(defn- pour
+  "`world` with every one of `cells` so many `degrees` warmer at once."
+  [world cells degrees]
+  (let [{:keys [width height] :as now} (of-world world)
+        out (aclone (field/cells now))]
+    (doseq [[x y] cells :let [i (tile/idx width x y)]]
+      (aset out i (int (held (+ (aget out i) (thousandths degrees))))))
+    (assoc world :heat (field/field width height out))))
 
 (defn step
   "The field of `world` one step later."
@@ -181,8 +205,9 @@
 (defs/add-content! "defs/heat.edn")
 
 (plug/add! :state {:id :heat :fresh (constantly nil)})
-(plug/add! :heat {:id :buildings :order 10 :gives of-buildings})
+(plug/add! :heat {:id :buildings :order 10 :gives #(elements/given-by-buildings % :heat)})
 (plug/add! :heat {:id :people :order 20 :gives of-people})
+(plug/add! :element {:id :warmth :order 10 :pour pour})
 (plug/add! :tile-note {:id :heat :order 5 :note note})
 ;; Once the doors and roofs are what they are in this tick, and before anybody decides anything.
 (plug/add! :tick/normal {:id :heat :order 156 :run heat-system})

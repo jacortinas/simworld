@@ -19,6 +19,8 @@
 ;; :wears is how much of the wear shows, 0 to 1, where people walk all the time
 ;; (sim.trails). It is only drawn on what is green.
 ;; :dirties? true is ground that sticks to boots, which carry it indoors (sim.dirt).
+;; :reacts is how it burns (sim.fire): high grass on so much of it as it :covers, and what is there
+;; :holds-out so much damage. :soaked? true is water: nothing burns on it.
 ;; Retune any of it and (reload-defs!), which also re-bakes the terrain texture.
 ;; :clutter scatters tiny decals over the ground: :density is the EXPECTED number
 ;; per cell (a per-cell roll yields 0, 1 or 2), :graphics is the pool drawn from
@@ -26,6 +28,7 @@
 ;; by editing :density alone.
 {:grass  {:char \. :path-cost 1 :passable? true  :fertility 1.0 :color [0.40 0.52 0.30] :graphic :grass
           :mottle? true :blend-priority 30 :wears 1.0 :dirties? true
+          :reacts {:catches 1.3 :covers 0.65 :holds-out 85}
           :clutter {:density 0.30
                     :graphics [:clutter/tuft :clutter/tuft :clutter/tuft :clutter/tuft
                                :clutter/bloom-white :clutter/bloom-yellow :clutter/bloom-pink]}}
@@ -56,9 +59,9 @@
                    :color [0.42 0.40 0.40] :mine-work 650 :mine-floor :rough-stone}
  ;; The rim of a lake can be waded, the deep middle cannot. :waves is how strongly the light
  ;; plays on it (sim.render.layers.water).
- :water  {:char \~ :path-cost 15 :avoid-cost 90 :passable? true  :color [0.25 0.43 0.56] :waves 1.0
+ :water  {:char \~ :soaked? true :path-cost 15 :avoid-cost 90 :passable? true  :color [0.25 0.43 0.56] :waves 1.0
           :blend-priority 0}
- :deep-water {:char \~ :passable? false :color [0.14 0.27 0.42] :waves 0.8 :blend-priority -10}
+ :deep-water {:char \~ :soaked? true :passable? false :color [0.14 0.27 0.42] :waves 0.8 :blend-priority -10}
  :wall   {:char \# :passable? false :holds-roof? true :color [0.30 0.30 0.32] :graphic :wall}
  ;; What people built here before the colony came (sim.places): smooth paving, and the wall
  ;; of a vault. :hides? is what :opaque? is to rock: nothing behind it is seen until

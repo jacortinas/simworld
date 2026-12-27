@@ -46,6 +46,7 @@
      :tally-world add to a world-level number         -> update-in (fnil + 0). Like
                   :tally it is COMMUTATIVE, so pawns need no reservation to add to
                   the same one (research points, counted deeds)
+     :pour        elements come down on some cells    -> elements/pour
      :event       queue an event for the next tick    -> events/enqueue, for what a job
                   sets off that is not its own to write
 
@@ -58,6 +59,7 @@
   (:require
    [clojure.core.reducers :as r]
    [sim.damage :as damage]
+   [sim.elements :as elements]
    [sim.entity :as entity]
    [sim.events :as events]
    [sim.log    :as log]
@@ -97,6 +99,7 @@
 ;; :thick). A new roof grid (roof/set-roof), so the roof-plan memo rebuilds and the
 ;; cell drops out of the pending-roof set; does NOT touch the pathgrid (roofs do
 ;; not block movement).
+(defn pour-op        [cells amounts] {:op :pour :cells cells :amounts amounts})
 (defn event-op       [event]        {:op :event :event event})
 (defn set-roof-op    [cell v]       {:op :set-roof    :cell cell :roof v})
 (defn unroof-op      [cell]         {:op :unroof      :cell cell})
@@ -124,7 +127,7 @@
    write the grid / a world collection directly. A terrain write makes a NEW grid
    (tile/set-tile), so the identity-keyed pathgrid/region memos rebuild and a mined-
    out cell becomes pathable for free."
-  [world {:keys [op id fields path value by entity item cell terrain roof thoughts forget event]}]
+  [world {:keys [op id fields path value by entity item cell terrain roof thoughts forget event cells amounts]}]
   (case op
     :update      (entity/update-entity world id merge fields)
     :assoc-in    (entity/update-entity world id assoc-in path value)
@@ -145,6 +148,7 @@
     :disj-world  (update-in world path (fnil disj #{}) value)
     :dissoc-world (update-in world path dissoc value)
     :tally-world (update-in world path (fnil + 0) by)
+    :pour        (elements/pour world cells amounts)
     :event       (events/enqueue world event)))
 
 (defn apply-delta

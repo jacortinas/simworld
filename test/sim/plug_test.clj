@@ -13,6 +13,7 @@
    [sim.command         :as command]
    [sim.defs            :as defs]
    [sim.detail          :as detail]
+   [sim.elements        :as elements]
    [sim.entity          :as entity]
    [sim.events          :as events]
    [sim.health          :as health]
@@ -38,6 +39,7 @@
    [sim.ui.kit          :as kit]
    [sim.ui.scene        :as scene]
    [sim.ui.systems]
+   [sim.wet             :as wet]
    [sim.world           :as world]
    [sim.worldgen        :as worldgen]))
 
@@ -95,6 +97,11 @@
                                      {:id id :pos pos :carrier id :radius 6 :color [1 1 1] :intensity 0.6}))}]
    [:heat         {:id :pretend/fever
                    :gives (fn [w] (for [{:keys [pos]} (remove entity/ours? (entity/pawns w))] {:at pos :degrees 3.0 :until 40}))}]
+   [:wet          {:id :pretend/spit
+                   :gives (fn [w] (for [{:keys [pos]} (remove entity/ours? (entity/pawns w))] {:at pos :units 100}))}]
+   [:element      {:id :pretend/curse :pour (fn [w cells amount] (reduce #(assoc-in %1 [:pretend/raids :cursed %2] amount) w cells))}]
+   [:reaction     {:id :pretend/wail
+                   :react (fn [w cells _] (assoc-in w [:pretend/raids :wails] (count (filter (get-in w [:pretend/raids :cursed]) cells))))}]
    [:stat         {:id :pretend/haste :stats #{:move-speed} :factor (fn [_ pawn] (if (entity/ours? pawn) 1.0 2.0))}]
    [:worldgen     {:id :pretend/camp :pass #(assoc-in % [:world :pretend/camp] true)}]])
 
@@ -231,6 +238,10 @@
     (let [w (ticks (assoc w :clock 0) 11)
           grub (:pos (named w "Grub"))]
       (is (< 2.0 (- (heat/degrees w grub) (heat/degrees w [0 11]))) "and it is warm by them"))
+    (let [w (ticks (assoc w :clock 74) 1)]
+      (is (= 0.1 (wet/share w (:pos (named w "Grub")))) "and wet"))
+    (is (= {:cursed {[1 1] 7} :wails 1} (select-keys (:pretend/raids (elements/pour w [[1 1]] {:pretend/curse 7})) [:cursed :wails]))
+        "and what they throw lands before anything reacts to it")
     (is (:pretend/camp (worldgen/generate (world/initial-world {:width 40 :height 40}) {:seed 1})))))
 
 ;; --- the rules -------------------------------------------------------------

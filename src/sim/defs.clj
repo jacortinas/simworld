@@ -60,8 +60,9 @@
 (s/def ::terrain-entry  (s/keys :req-un [::passable?]
                                 :opt-un [::path-cost ::avoid-cost ::char ::color ::graphic ::mine-work ::yield ::drop-chance ::mine-floor ::opaque?
                                          ::known? ::hides? ::underground? ::holds-roof? ::fertility
-                                         ::mottle? ::blend-priority ::clutter ::waves ::wears ::dirties?]))
-(s/def ::material-entry (s/keys :opt-un [::weight ::char]))
+                                         ::mottle? ::blend-priority ::clutter ::waves ::wears ::dirties?
+                                         ::reacts ::soaked?]))
+(s/def ::material-entry (s/keys :opt-un [::weight ::char ::reacts]))
 (s/def ::seek-below-night ::seek-below)          ; rest: the threshold after dark
 (s/def ::feed-below     ::seek-below)            ; food: others bring it to the bedridden from here
 (s/def ::raw-below      ::seek-below)            ; food: hungry enough to eat it :raw?
@@ -148,6 +149,14 @@
 (s/def ::until     number?)
 (s/def ::heat      (s/keys :req-un [::degrees ::until]))
 (s/def ::holds     (s/and number? pos?))
+;; --- how it takes the elements (sim.elements), on a thing, a material, or the ground
+(s/def ::catches   (s/and number? #(<= 0.0 (double %))))
+(s/def ::lights-at number?)
+(s/def ::covers    ::share)                    ; ground: on how much of it there is something to burn
+(s/def ::reacts    (s/keys :opt-un [::catches ::lights-at ::covers ::holds-out]))
+(s/def ::soaked?   boolean?)                   ; ground: water
+(s/def ::units     number?)
+(s/def ::wet       (s/keys :req-un [::units]))
 ;; --- fuel (sim.fuel): what it burns, how much of it it :holds, and goes through :per-day; the :graphic is
 ;; what it looks like once it has gone out.
 (s/def ::fuel      (s/keys :req-un [::material ::holds ::per-day] :opt-un [::graphic]))
@@ -155,7 +164,7 @@
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
                              :opt-un [::label ::about ::architect ::from-start? ::found-only? ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
-                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::heat ::fuel ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
+                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::heat ::wet ::reacts ::fuel ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
                                       ::holds-out ::holds-roof? ::blocks-roof? ::blocks-sowing?
                                       ::sow-work ::sow-min-skill ::frost-kills
                                       ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::cave ::yield ::harvest-from ::regrows-from ::delicate? ::work-to-chop ::standable?]))

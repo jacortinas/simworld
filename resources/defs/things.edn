@@ -7,10 +7,12 @@
 ;; keyword referencing the orthogonal materials.edn stuff table (weight, etc.).
 ;; :holds-out is how much damage it takes (sim.damage), RimWorld's hit points with those of the
 ;; material counted in; what has none cannot be damaged.
+;; :reacts is how it takes fire and the like (sim.elements), if not as its material does: a
+;; campfire is a fire that stays where it is.
 ;; :path-cost is the extra ticks it takes to step into a cell with the thing in it (the
 ;; dearest thing there counts, not the sum). What has one and grows or was built, a tree or
 ;; a campfire, can be climbed over but is no place to stop (sim.pathgrid).
-{:colonist {:kind :pawn :ticker-type :never
+{:colonist {:kind :pawn :ticker-type :never :reacts {:catches 0.7}
             :move-ticks 6.5217   ; for a straight step: 4.6 cells a second before the ground slows them
             :needs {:food 1.0 :rest 1.0 :recreation 1.0}
             :traits #{} :skills {}}   ; drawn from its look (sim.render.people), no :graphic
@@ -29,7 +31,7 @@
  ;;   :harvest-from     up to this :growth it gives nothing at all
  ;;   :work-to-chop     ticks of chop labor to fell a full-grown one; the younger, the
  ;;                     quicker (sim.job :chop)
- :tree     {:kind :tree :holds-out 200 :ticker-type :rare :graphic :tree :path-cost 21
+ :tree     {:kind :tree :holds-out 200 :reacts {:catches 0.8} :ticker-type :rare :graphic :tree :path-cost 21
             :grow-days 30 :fertility-min 0.7 :fertility-sensitivity 0.5 :blocks-roof? true :blocks-sowing? true
             :wild {:share 0.098 :cluster-radius 8 :cluster-weight 35}
             :yield {:wood 46} :harvest-from 0.4 :work-to-chop 700}
@@ -40,7 +42,7 @@
  ;; is what makes a pawn walk behind its head and in front of its stem.
  ;; :kind :tree deliberately: it inherits the :kinds index, the plant systems and sort
  ;; membership for free. A wild flower: up in days, a rare sight, and of no use.
- :sunflower {:kind :tree :holds-out 85 :ticker-type :rare :graphic :sunflower
+ :sunflower {:kind :tree :holds-out 85 :reacts {:catches 1.0} :ticker-type :rare :graphic :sunflower
              :grow-days 2.5 :fertility-min 0.05 :fertility-sensitivity 0
              :wild {:share 0.005 :cluster-radius 4 :cluster-weight 8}
              :work-to-chop 20}
@@ -56,23 +58,23 @@
  ;;                   somewhere between the two, in degrees Celsius
  ;; A crop gives its :yield once and is gone. Like a building it is either :from-start? or
  ;; unlocked by a research node. :blocks-sowing? is for what lets nothing be sown beside it.
- :rice-plant   {:kind :tree :holds-out 85 :ticker-type :rare :graphic :rice-plant :path-cost 7 :standable? true
+ :rice-plant   {:kind :tree :holds-out 85 :reacts {:catches 1.0} :ticker-type :rare :graphic :rice-plant :path-cost 7 :standable? true
                 :grow-days 3 :fertility-min 0.7 :fertility-sensitivity 1.0
                 :sow-work 85 :frost-kills [-18 -10]
                 :yield {:rice 6} :harvest-from 0.65 :delicate? true :work-to-chop 100}
- :potato-plant {:kind :tree :holds-out 85 :ticker-type :rare :graphic :potato-plant :path-cost 7 :standable? true
+ :potato-plant {:kind :tree :holds-out 85 :reacts {:catches 1.0} :ticker-type :rare :graphic :potato-plant :path-cost 7 :standable? true
                 :grow-days 5.8 :fertility-min 0.7 :fertility-sensitivity 0.4
                 :sow-work 85 :frost-kills [-18 -10]
                 :yield {:potatoes 11} :harvest-from 0.65 :delicate? true :work-to-chop 100}
- :corn-plant   {:kind :tree :holds-out 150 :ticker-type :rare :graphic :corn-plant :path-cost 7 :standable? true
+ :corn-plant   {:kind :tree :holds-out 150 :reacts {:catches 1.0} :ticker-type :rare :graphic :corn-plant :path-cost 7 :standable? true
                 :grow-days 11.3 :fertility-min 0.7 :fertility-sensitivity 1.0
                 :sow-work 85 :frost-kills [-18 -10]
                 :yield {:corn 22} :harvest-from 0.65 :delicate? true :work-to-chop 100}
- :strawberry-plant {:kind :tree :holds-out 85 :ticker-type :rare :graphic :strawberry-plant :path-cost 7 :standable? true
+ :strawberry-plant {:kind :tree :holds-out 85 :reacts {:catches 1.0} :ticker-type :rare :graphic :strawberry-plant :path-cost 7 :standable? true
                 :grow-days 4.6 :fertility-min 0.7 :fertility-sensitivity 1.0
                 :sow-work 85 :sow-min-skill 5 :frost-kills [-18 -10]
                 :yield {:berries 8} :harvest-from 0.65 :delicate? true :work-to-chop 100}
- :berry-bush {:kind :tree :holds-out 120 :ticker-type :rare :graphic :berry-bush :path-cost 15 :standable? true
+ :berry-bush {:kind :tree :holds-out 120 :reacts {:catches 1.0} :ticker-type :rare :graphic :berry-bush :path-cost 15 :standable? true
               :grow-days 6 :fertility-min 0.5 :fertility-sensitivity 0.5
               :wild {:share 0.0049 :cluster-radius 5 :cluster-weight 250}
               :yield {:berries 10} :harvest-from 0.65 :regrows-from 0.3 :delicate? true
@@ -148,7 +150,7 @@
  ;; People go round it rather than through it, but it seals nobody in. :gather-spot? is
  ;; where those with nothing to do drift to. It is built the ordinary way: a blueprint a
  ;; colonist hauls wood to and constructs.
- :campfire {:kind :building :holds-out 80 :ticker-type :rare :material :wood :from-start? true
+ :campfire {:kind :building :holds-out 80 :reacts {} :ticker-type :rare :material :wood :from-start? true
             :about "Warmth and light, and where people gather when there is nothing to do. It warms a closed room under a roof best."
             :architect {:in :structure :order 40}
             :graphic :campfire :path-cost 21 :gather-spot? true

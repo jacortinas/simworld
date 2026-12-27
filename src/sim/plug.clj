@@ -57,7 +57,10 @@
    :unfit-bed    [#{:unfit?} "(unfit? world cell): is a bed there one to lie down in only if there is no other to be had?"]
    :worldgen     [#{:pass} "A pass over a new map, (pass state) -> state, see sim.worldgen for the state and the order of the core's own"]
    :light        [#{:lights} "Who has lights on the map: (lights world) -> [light ...], see sim.light. Asked many times a tick, so it must not go through all the entities (light/shining does not). They are drawn, throw shadows, and count as light"]
-   :heat         [#{:gives} "What gives warmth: (gives world) -> [{:at cell :degrees :until} ...], so many degrees every 10 ticks, as long as the cells round it are colder than :until, see sim.heat. A building needs only :heat in its def"]
+   :heat         [#{:gives} "What gives warmth: (gives world) -> [{:at cell :degrees :until} ...], so many degrees every 10 ticks, as long as the cells round it are colder than :until, see sim.heat; or takes it, with :degrees under 0, as long as they are warmer. A building needs only :heat in its def"]
+   :wet          [#{:gives} "What wets: (gives world) -> [{:at cell :units} ...], so many units every 75 ticks, 1000 being soaked; :at :sky is all that has no roof, see sim.wet. A building needs only :wet in its def"]
+   :element      [#{:pour} "What can come down on some cells at once, see sim.elements: (pour world cells amount) -> world"]
+   :reaction     [#{:react} "What it does in that very moment: (react world cells amounts) -> world, once all of {element amount} is there"]
    :stat         [#{:stats :factor} "What makes somebody faster or slower where they are: (factor world pawn) -> a number that the stats in the set :stats are multiplied by"]
 
    :command      [#{:obey} "What a right-click on a cell means for the selected colonist: (obey world pawn cell) -> the world with the order given, or nil if it is not for that cell"]

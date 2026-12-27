@@ -13,12 +13,12 @@
  ;; It shines while it is ripe. RimWorld's numbers for its glowstool and its agarilux, but for the
  ;; light, which is weaker (OURS): a cave stays dark, with a pool of light here and there.
  :thing
- {:glowcap   {:kind :tree :holds-out 85 :label "Glowcap" :ticker-type :rare :graphic :glowcap :path-cost 7 :standable? true
+ {:glowcap   {:kind :tree :holds-out 85 :reacts {:catches 1.0} :label "Glowcap" :ticker-type :rare :graphic :glowcap :path-cost 7 :standable? true
               :grow-days 40 :fertility-sensitivity 0
               :cave {:share 1.0 :group [3 6] :radius 3}
               :yield {:mushrooms 20} :harvest-from 0.65 :regrows-from 0.3 :delicate? true :work-to-chop 100
               :light {:radius 4.2 :color [0.16 0.78 1.0] :intensity 0.17}}
-  :dusk-bell {:kind :tree :holds-out 85 :label "Dusk bell" :ticker-type :rare :graphic :dusk-bell :path-cost 7 :standable? true
+  :dusk-bell {:kind :tree :holds-out 85 :reacts {:catches 1.0} :label "Dusk bell" :ticker-type :rare :graphic :dusk-bell :path-cost 7 :standable? true
               :grow-days 60 :fertility-sensitivity 0
               :cave {:share 0.2 :group [1 2] :radius 2}
               :yield {:mushrooms 35} :harvest-from 0.65 :regrows-from 0.3 :delicate? true :work-to-chop 100
@@ -27,7 +27,7 @@
               :nutrition 0.05 :raw? true :appeal -82 :after-eating :ate-raw-food
               :keeps-days 30 :stack-limit 75 :path-cost 7}}
 
- :material {:mushrooms {:char \m :weight 0.03}}
+ :material {:mushrooms {:char \m :weight 0.03 :reacts {:catches 1.0}}}
 
  :graphic
  {:glowcap   {:image "graphics/glowcap.png"   :grid [4 3] :pick :stage :foot 0.15 :sprout-size 0.8}
