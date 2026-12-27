@@ -117,13 +117,14 @@
 (s/def ::work-to-deconstruct (s/and int? pos?))   ; building: to take it down; absent = :work-to-build
 (s/def ::refund       (s/and number? #(<= 0.0 (double %) 1.0)))   ; building: share of its :cost given back then
 (s/def ::stack-limit  (s/and int? pos?))      ; item: most units on one cell
-(s/def ::category     keyword?)   ; item: resource-readout grouping (sim.readout); open, like ::kind
+(s/def ::category     keyword?)   ; item: where it stands in the list of stock (sim.stock); open, like ::kind
 (s/def ::label        string?)
 ;; --- buildings that DO something. Any building with the key plays the part, so a new
 ;; bed or bench is a data edit.
-(s/def ::in        keyword?)                                           ; the category of the Architect menu
+(s/def ::in        keyword?)                                           ; the category of the build menu
 (s/def ::order     number?)                                            ; its place there
 (s/def ::by        #{:line :span})                                     ; dragging builds one on every cell, or one along all of them
+(s/def ::about string?)              ; what it is good for, for the build menu
 (s/def ::architect (s/keys :req-un [::in ::order] :opt-un [::by]))     ; the player can build it; the icon is :icon/<its id>
 (s/def ::from-start?   boolean?)                                       ; buildable with no research (sim.research)
 (s/def ::found-only?   boolean?)                                       ; nobody can build it: it was here before (sim.places)
@@ -143,7 +144,7 @@
 (s/def ::cave      (s/keys :req-un [::share ::group ::radius]))   ; a plant of caves (sim.caves)
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
-                             :opt-un [::label ::architect ::from-start? ::found-only? ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
+                             :opt-un [::label ::about ::architect ::from-start? ::found-only? ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
                                       ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
                                       ::holds-roof? ::blocks-roof? ::blocks-sowing?
                                       ::sow-work ::sow-min-skill ::frost-kills
@@ -241,8 +242,9 @@
 ;; --- letters: stored event notifications (sim.letters) ---
 (s/def ::body     string?)
 (s/def ::envelope #{:good :neutral :threat})
+(s/def ::short    string?)                                              ; in a list: "{subject} died"
 (s/def ::pauses?  boolean?)                                             ; the game stops when it comes
-(s/def ::letter-entry (s/keys :req-un [::label] :opt-un [::body ::envelope ::pauses?]))
+(s/def ::letter-entry (s/keys :req-un [::label] :opt-un [::body ::envelope ::short ::pauses?]))
 
 ;; --- storyteller pacing + incident pool (sim.storyteller) ---
 (s/def ::curve        (s/coll-of (s/tuple number? number?) :kind vector? :min-count 2))   ; [x y] points, x rising

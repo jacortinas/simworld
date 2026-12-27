@@ -66,7 +66,7 @@ where we differ and why.
   64 px per tile and sampled Linear + mipmaps. All layers anchor at the tile's
   bottom-left with a `(height-1-y)` flip, matching `sim.input/screen->tile` so
   clicks hit the right tile. Dual `OrthographicCamera`, world cam pans/zooms,
-  fixed UI cam for the HUD.
+  a camera in units for the interface.
 - **Art is code and data, never a hand-edited PNG** (`art` skill: style, kit, loop).
   Shapes are vectors shaded by ONE rule (`sim.art.ink/part!`). Three paths:
   (a) OBJECTS: `sim.art.things` draws, `sim.art.forge` builds `graphics/*.png`
@@ -93,8 +93,8 @@ where we differ and why.
   `remaining-path`) is pure + unit-tested headless (`sim.debug-layer-test`); the
   `draw` GL calls stay untested like the other layers.
 - **Tile inspect + entity selection.** A pure, headless-tested `sim.inspect`
-  core (`describe-tile`, `selectable-at`) backs two dumb GL views: a bottom-
-  right hover panel (`sim.ui.inspect-panel`, UI cam) showing the hovered tile
+  core (`describe-tile`, `selectable-at`) backs two dumb views: the note
+  at the bottom left (`sim.ui.cell-note`), written on the map without a pane, showing the hovered tile
   as concept lines (terrain `Grass 87%`, the walking speed there, / `Stone (impassable)`, then one line
   per selectable entity), and a world-space selection box
   (`sim.render.layers.selection`, drawn between pawns and the debug overlay).
@@ -111,17 +111,17 @@ where we differ and why.
   left-click cycles selection through what is under the mouse (people by their drawn
   body, then the rest of the tile by id; an empty spot clears), right-click disarms an
   active tool, else issues a forced `:go-to` to a selected PAWN, else steps back
-  one level toward the default view (`ui/back-out`: selection, open build
-  category, Architect strip). Double-clicking a colonist chip centers the camera
+  one level toward the default view (`ui/back-out`: tool, open pane, selection). Double-clicking a colonist chip centers the camera
   on them at `ui/standard-zoom` (where the game starts), mouse-move records the
-  hovered tile and the point in it (`ui/set-hover!`) for the inspect panel, middle-drag pans, wheel zooms, WASD/arrows pan (polled per frame),
+  hovered tile and the point in it (`ui/set-hover!`) for the note, none over a pane, middle-drag pans, WASD/arrows pan (polled per frame), the wheel
+  zooms over the map and scrolls over a pane, `N` steps through what needs the player,
   backtick (`) toggles the debug overlay. `sim.command` is the one namespace
   that touches BOTH the world and ui-state atoms. (Space→pause is injected to
   avoid an `input→clock` dep; backtick→debug and mouse-move→hover call `ui/…`
   directly since `input` already depends on `ui-state`, inject only to cut NEW
   edges.)
-- **Pause + lifecycle.** The loop boots PAUSED. An in-window button
-  (`sim.ui.hud`) and the space key toggle pause, both just flip an atom.
+- **Pause + lifecycle.** The loop boots PAUSED. A button on the
+  bottom bar and the space key toggle pause, both just flip an atom.
   The window runs on the MAIN thread (all platforms), so closing it stops the
   loop and exits the process, window-life = process-life, under `:run` and
   `:repl` alike. The terminal renderer (`sim.render`) still exists for REPL
@@ -163,7 +163,7 @@ where we differ and why.
   `drop-op`): it joins stacks and spills to the nearest cells with room. A pawn carries 75
   units times the use of their hands. `:haul` claims the item AND the destination cell.
 - **Zones + placement mode.** `:zones` is saved world state: `:kind :stockpile` (goods are
-  brought there) or `:growing`. Painted by left-DRAG with a tool of the Architect's Zone tab
+  brought there) or `:growing`. Painted by left-DRAG with a tool of the build menu's Zones tab
   (`Z` for stockpiles), erased with SHIFT, `Esc`/right-click puts the tool away. A stroke
   extends the selected zone if it touches that, and starts a new one if not. Every zone hangs
   together: one cut in two becomes two. A thing that `:blocks-path?` takes its cells out of
@@ -240,13 +240,13 @@ where we differ and why.
   `{cell {:at tick :by {[dx dy] units}}}`: by the step it came with, which is what prints are
   drawn from. RimWorld's amounts and its score for a room (-5 a unit over the cells); OURS: averages
   for its dice, and any indoor ground takes it, as nobody can lay a floor yet. `sim.render.dirt/marks` says which
-  mark lies where; the pictures and the layer are stand-ins. The hover panel says
-  how dirty a room is (point `:tile-note`). NOT built: cleaning, minding it, trash, blood.
+  mark lies where; the pictures and the layer are stand-ins. The note at the
+  bottom left says how dirty a room is (point `:tile-note`). NOT built: cleaning, minding it, trash, blood.
 - **Where people walk (`sim.traffic`, content in `traffic.edn`).** Every step of ours is counted
   on its cell, work and strolls apart (half of all steps are strolls), and half of it is
   forgotten in five days. Plain whole numbers in `(:traffic world)`, saved, today's folded into the
   past one row a tick. OURS, RimWorld has none. The player sees it with the Traffic button or `F6`:
-  "People" is every step, "Ways" only those that lead somewhere; the hover panel says how many a
+  "People" is every step, "Ways" only those that lead somewhere; the note says how many a
   day. EVENTS ask it where to put things, by the point `:place`: cargo comes down where people
   pass a hundred times a day, so that somebody is there within the day in 82 to 87 cases of 100
   (17 before), and anywhere open where nobody has walked yet. For dangers there is
@@ -274,16 +274,16 @@ where we differ and why.
   fall asleep; no orders, no work, food only below 5% and bed only below 15% rest; and it
   ends in `:catharsis`. Fed, with beds: about none. Without: about one per
   colonist in two weeks.
-  All of it shows in the tabbed **details pane** (`sim.ui.detail-pane` + the pure
-  `sim.detail`): Bio / Needs / Health / Gear, and what systems add; Gear is a stub. An entry
+  All of it shows in the pane of a colonist (`sim.ui.colonist-pane` + the pure
+  `sim.detail`): Skills / Mood / Health / Gear, and what systems add; Gear is a stub. An entry
   with `:shown? (fn [world pawn])` is there only for some: strangers show no needs.
 - **Roofs + indoors (the shelter layer).** A stored, saved `:roof-grid` (`nil`/`:thin`/
   `:thick`, mirroring the tile grid; see the decision below). Worldgen roofs rock by its
   height: open at the rim, then thin, then overhead mountain (`:thick`). AUTO-ROOF
   (`sim.roof-plan`): a closed room of at most 320 cells with at least one wall or door of
   ours is covered whole, walls and doors included. Roofs go up in 3x3 patches (`:build-roof`,
-  a Build giver; no xp). Player controls: Roof Area + No Roof designators (Architect Zone
-  tab); No Roof suppresses auto-roof and has thin roof taken down (`:remove-roof`); thin roof
+  a Build giver; no xp). Player controls: Roof Area + No Roof tools (Zones tab of the
+  build menu); No Roof suppresses auto-roof and has thin roof taken down (`:remove-roof`); thin roof
   that this leaves loose comes away with it and hurts nobody (`roof-support/take-down`).
   SHELTER is a question about a room: `sim.rooms/indoors?` is true in a closed one with less
   than a quarter of it open to the sky, so a roof on posts keeps no cold out.
@@ -383,22 +383,7 @@ where we differ and why.
   `:campfire` carries `:light {:radius :color :intensity}`, read at USE time from
   the def (never stamped on the instance) and enumerated by `sim.light`. The tint, the roof
   shade and the glow are ONE pass since: `sim.render.layers.lighting`.
-- **Visual fidelity arc, Phases C-D (the UI + ambient life).** Phase C:
-  `sim.render.fonts` generates FreeType faces (12/15/20, HiDPI supersampled)
-  and degrades to the default BitmapFont until a TTF lands in `fonts/ui.ttf`
-  (deps.edn carries gdx-freetype; a deps change needs a full JVM restart).
-  `sim.ui.panel` is THE panel vocabulary (theme + pure geometry + chrome +
-  buttons + tooltips): ALL widgets draw through it, and the invariant is
-  grep-able: zero bespoke `(Color. ...)` in `src/sim/ui/` outside `panel.clj`.
-  `sim.ui.layout` owns columns + reserved corner bands (colonist bar centers
-  when it fits, clamps into the top band otherwise). New widgets: `sim.alerts`
-  (pure detectors at the point `:alert`: downed/needs-tending/starving/no-doctor/mental-break/
-  low-food; starving reuses mood's `:starving` id, no-doctor consults
-  pawn-priorities) behind a top-right alert stack; a mood-tinted colonist bar
-  (portrait `draw-face!` seam reserved); a bottom-right environment cluster
-  (calendar date/time, FPS/TPS) with the time controls beneath it; the architect
-  bar is icon-READY (`:icon` ids + `icon-button!` with text fallback + hover
-  tooltips; icon art not yet forged). Phase D: `sim.render.particles` (pure) +
+- **Ambient life.** `sim.render.particles` (pure) +
   its GL layer: render-only butterflies (max 12, moved by `clock/world-ms`, so
   they stop on pause; NEVER sim entities) hover/flit between `:nectar?`-flagged
   clutter decal positions derived live from `ground/clutter-at` (density scales
@@ -408,75 +393,56 @@ where we differ and why.
   discipline applied to particles. Particles draw after the standing pass, are
   lit like bodies, and lie below designations. Playtests (A4/B6/C/D live checks) still
   pending in one in-app session; known polish list lives in the arc memory.
-- **UI campaign Wave 1 (the reference-screenshot decomposition).** The modded-
-  RimWorld reference shot is decomposed into 12 named components (spec:
-  `.context/specs/2026-07-29-ui-decomposition-campaign.md`; waves 2-4 = letter
-  stack, minimap, main-tab-bar registry + portraits). Wave 1 shipped five pure
-  projections over existing data, one commit each: (1) top-left resource
-  readout: `sim.readout` (pure, tested) tallies items by `:def` under a new
-  `:category` key on item thing defs (use-time read, unknown -> :misc);
-  `sim.ui.resource-readout` draws FRAMELESS shadowed rows (the new
-  `panel/shadow-text!` primitive) with collapsible category headers
-  (view-state set in ui-state). (2) colony plate: worldgen's `name-pass`
-  seeds `:colony-name` from a `:colony` pool in names.edn (rng salt 2000);
-  `sim.ui.colony-plate` chips it left of the colonist bar, skips when the top
-  band is tight; `draw-emblem!` is the reserved seam. (3) pawn name labels:
-  `sim.ui.pawn-labels` projects each living colonist's interp'd sprite
-  bottom-center through a pure `world->screen` and draws UI-cam text, so
-  labels stay crisp at any zoom and glide with the pawn; hard cutoff past
-  zoom 3; drawn FIRST in the UI block so panels cover labels. (4) tile
-  inspect: `describe-tile` adds Indoors/Outdoors (first UI consumer of the
-  roof shelter signal) + Stockpile-zone sub-lines; the hover panel is now
-  frameless shadowed text, sub-line hierarchy carried by the note color
-  (right alignment erases indentation). (5) alerts: click now also CENTERS
-  the camera (`jump-target`, the tile->world-pixel Y-flip in one tested fn;
-  `click!` takes tile-size from the processor ctx) and critical accent bars
-  breathe on a 900ms real-time sine (float `setColor`, zero allocation,
-  animates under pause).
-- **UI campaign Wave 2: the letter stack (alerts' stored counterpoint).** An
-  ALERT is a derived condition that clears itself; a LETTER records that
-  something HAPPENED and persists until acknowledged, so letters are world
-  state (`:letters` + `:next-letter-id`, plain saved data). `sim.letters` has
-  ONE writer (`post`: id mint, tick stamp, log entry; the job/assign discipline;
-  no cap, the stack folds the oldest into one pill) plus `dismiss`/`by-id` and use-time def reads
-  (`title`/`body`/`envelope` from `letters.edn`, the new `:letter` def
-  category; dangling def -> neutral envelope, empty body). Producers ride
-  existing seams and post through the chokepoint: the storyteller's three
-  incident executors (a wanderer waits INSIDE the letter as `:joiner`, until `:expires`), the `:pawn-died` consumer (the event carries `:name` because the
-  pawn entity is gone by then), and `mental/start-break`. UI:
-  `sim.ui.letter-stack` (right-edge envelope pills, NEWEST AT BOTTOM stacking
-  up from a 35%-height baseline; gold/blue/red accents via `panel/
-  envelope-color`) opens `sim.ui.letter-dialog`, a MODAL centered panel
-  (title/wrapped body/Jump-to + Dismiss + Close, or Accept + Reject for a question; dismiss = world write through
-  `command/dismiss-letter!`; Jump-to reuses `alert-stack/jump-target`). Modal
-  means BOTH buttons: the dialog draws last + its `click!` runs first for
-  LEFT, and since RIGHT never enters `on-ui-click`, the input proxy closes the
-  dialog on right-click instead of leaking a move order. The three stacked-
-  pill widgets share one pure `panel/hit-index`.
-- **UI campaign Wave 3: the minimap.** The FBO terrain cache is already a
-  mipmapped texture of the whole map, so the minimap base image is ONE extra
-  blit of the same cache (`terrain-cache/snapshot`), not a second render
-  path. `sim.ui.minimap` owns a 164px `:minimap` slot in the top-right
-  column (toggles above, alerts below). Pure core (headless-tested):
-  `map-rect` (aspect-fit), `world->mini`/`mini->world` (the world-pixel <->
-  panel bridge, no tile math), `tile-center-px` (the render Y-flip),
-  `clamp-rect` (viewport rectangle at the map edge). DOTS are the
-  point `:minimap`: buildings slate, colonists
-  white, strangers pale blue; a new layer (threats/wildlife/blueprints) is one entry. Click warps
-  the camera (`ui/center-camera!`); drag-to-pan deferred because
-  touchDragged does not flow through `on-ui-click`.
-- **UI campaign Wave 4: the command frame (tab bar + icons).**
-  (a) `sim.ui.main-tabs`: the point `:main-tab` (`{:id :label :icon :open?
-  :on-click}`) drawn ON the bottom HUD bar: Architect toggles the build menu
-  (now a true flyout: its category row LIFTED just above the bar, drawn/
-  clicked only while the tab is open), Work toggles the grid pane (its old
-  top-left button is gone; the pane geometry is unchanged), Menu opens the
-  pause menu. The freed top-left corner belongs to the resource readout
-  (`layout/reserved-top` :left widened 80 -> 140; colonist-bar wrap tests
-  re-derived). A future Research/Schedule tab is one registry entry + pane.
-  (b) icons: `sim.art.things/icons`, one `graphics/icon-*.png` each.
-  Search + a top-right settings gear were folded into the Menu tab /
-  parked (search needs a text-input widget).
+- **The interface: one kit, drawn at the size the player chooses.** Timeless and neutral:
+  charcoal, light for what is chosen, color only for good news, a warning or danger, and a sign
+  or a word always says the same. RimWorld is where it starts, not its limit.
+  A PANE IS DATA. `(pane frame)`, plugged in at the point `:pane`, gives a list of parts with
+  their places, made with `sim.ui.kit`. `sim.ui.panel` draws them, `sim.ui.scene` finds the one
+  under the mouse, and `sim.ui.measure` (in the tests) looks for faults, so what is seen,
+  clicked and checked is one thing. Never draw or hit-test by hand. The five rules stand in the
+  docstring of `sim.ui.kit`: read it before you make a pane.
+  UNITS (`sim.ui.size`, the one place that knows the window): a pane is given the room in units,
+  y down from the top, everything on a grid of 4, which is whole pixels at every size. 75 to 200%
+  in steps of 25, or Auto (the largest that leaves 1600x900). What leaves less than 960x600 is not
+  offered. A new size is on trial and goes back by itself; `Ctrl+0` goes to Auto. Kept in
+  `settings.edn` beside the saves (`sim.settings`), never in the world. The map and its camera know
+  nothing of it.
+  TEXT is 14, 16 or 20 units, regular or bold, made at the size in pixels it is drawn at
+  (`sim.render.fonts`, `fonts/README.md`). `sim.text` measures it without a window, from
+  `text-widths.edn`. Text never shrinks: it is scrolled, folded or cut with three dots.
+  WHERE THINGS ARE (`sim.ui.layout`): the bar along the bottom, one pane at a time above it at the
+  left (all 228 high, so nothing jumps), stock at the top left, people at the top middle, and at
+  the right the little map, the overlays and the list.
+  THE LIST (`sim.ui.side-list`) has four groups: Needs you, Under way, News, Suggestions. It folds
+  from the bottom up; Needs you never folds for want of room. Bleeding comes first, then starving,
+  breaking down, and being idle last. `N` goes through what needs the player and is the only thing
+  that moves the camera without a click on a place.
+  EXPLANATIONS open under a resting mouse and can be stepped into, two deep. The words are content:
+  `:says` of an alert or a thought, and `topics.edn`, where `[words](link)` leads to a topic, a pane,
+  a tool or a node, and `{beds}` is counted as it opens (`sim.ui.says`).
+  A pane sees the world ten times a second, at once when paused or after a click, and is made
+  again only if something it goes by has changed. Say with `:also` what else that is.
+- **Letters and alerts.** An ALERT is a derived condition that clears itself (`sim.alerts`, the point
+  `:alert`; of severity `:advice` it is a suggestion); a LETTER records that something HAPPENED and stays
+  until it is put away, so letters are world state (`:letters` + `:next-letter-id`, plain saved
+  data). `sim.letters` has ONE writer (`post`: id mint, tick stamp, log entry) plus
+  `dismiss`/`by-id` and use-time def reads (`title`/`body`/`envelope` from `letters.edn`; `:short`
+  is the title for a narrow line; dangling def -> neutral envelope, empty body). Producers ride
+  existing seams: the storyteller's incidents (a wanderer waits INSIDE the letter as `:joiner`,
+  until `:expires`), the `:pawn-died` listener (the event carries `:name` because the pawn entity
+  is gone by then), and `mental/start-break`. One that asks something is under Needs you, the
+  others under News; a right click puts news away. The open letter (`sim.ui.letter-pane`) is
+  `:modal?`: nothing beside it can be hit, and a click there shuts it.
+- **The little map.** The FBO terrain cache is already a mipmapped texture of the whole map, so
+  this is ONE extra blit of it (`terrain-cache/snapshot`). Pure: `map-rect`,
+  `world->mini`/`mini->world`, `tile-center-px`, `clamp-rect`. DOTS are the point `:minimap`:
+  a new layer (threats, wildlife) is one entry. A click takes the camera there.
+- **Names under people** (`sim.ui.pawn-labels`): each living colonist's drawn feet through a pure
+  `world->screen`, written with the camera of the interface, so they stay sharp at any zoom; none
+  past zoom 3. The name of the colony is rolled by worldgen from `:colony` in names.edn.
+- **Stock and its change in a day (`sim.stock`).** Food is one line in meals, the rest one line per
+  kind. The change needs counts of a day ago: thirteen small ones, two hours apart, saved under
+  `:stock`; it is the only thing the interface keeps in the world.
 
 - **Research and sleep (the first two nodes of the tree).** THE RULE: no filler.
   Every node in `research.edn` unlocks something real, so a new system arrives as a
@@ -536,15 +502,15 @@ where we differ and why.
   lists merge by union). Read the docstring of `sim.plug` before you start one: it has the
   steps, the rules and the table of POINTS: `:state`, `:tick/normal|rare|long`, `:step`, `:event`,
   `:incident`, `:place`, `:think/state|reflex|idle|view`, `:work/type|giver|skilled`, `:command`,
-  `:mood`, `:alert`, `:detail-tab`, `:tile-note`, `:main-tab`, `:architect`, `:tool`, `:image`, `:minimap`,
-  `:layer`, `:light`, `:stat`, `:worldgen`. The core's own parts come in by the same door. Order is a NUMBER (the core's
+  `:mood`, `:alert`, `:doing`, `:under-way`, `:detail-tab`, `:tile-note`, `:pane`, `:main-tab`, `:architect`, `:tool`,
+  `:image`, `:minimap`, `:layer`, `:light`, `:stat`, `:worldgen`. The core's own parts come in by the same door. Order is a NUMBER (the core's
   are 10, 20, 30...), never the order of loading; an id belongs to the file that added it.
   Where there is exactly one answer per kind of thing it is a multimethod instead:
   `job/advance-delta`, `reservation/reserved-targets`, `trigger/act`. If a system needs
   something the core cannot do, add a point to the core, not the system. `sim.plug-test`
   plugs a pretend system into every point; keep it that way when you add one.
   Still closed (one file for all): `research/deeds`, the bases in `sim.stats`, the ops of
-  `sim.tick-delta`, what the hover panel and the colonist bar say of a plugged-in state.
+  `sim.tick-delta`, what the note of a cell and the colonist bar say of a plugged-in state.
   PROVEN by building Relationships and Travelers at the same time, by two builders who did not
   see each other's code: no line in conflict, and one collision, a core function
   (`detail/tabs`) that one of them gave another argument. So: change what a core function takes
@@ -610,7 +576,7 @@ where we differ and why.
   interrupt that clears a job also clears `:idle-until`. So a giver must never scan all
   pawns, items or trees itself: add a delay to `think/context`. `sim.written-rules-test` holds
   that for items and trees, and that no rule of the game rolls without a seed or asks the wall
-  clock, and that only `sim.ui.panel` mixes colors.
+  clock, and that only `sim.ui.panel` mixes colors, menu screens included.
 - **`advance` returns a *world*, not a pawn.** Pickup/drop need to touch
   both the pawn AND the item; returning a world makes that natural. Don't
   revert this, every job since haul depends on it.
@@ -694,17 +660,17 @@ where we differ and why.
   the libGDX thread renders independently off the same atom. Pausing resets
   nothing, it just skips `drain-ticks`. `prev` keeps advancing every
   iteration, so a resume does NOT fast-forward through banked wall-time.
-- **UI eats the click first.** A left click is offered to `sim.ui.hud` before
-  it can become a world command, the input-side mirror of "HUD draws last"
-  z-order. Every future widget reuses this ordering.
+- **UI eats the click first.** Every click, drag and turn of the wheel is offered to
+  `sim.ui.scene` before it can become a world command, the input-side mirror of "the panes are
+  drawn last". That holds for the right button too. A new pane gets it for nothing.
 - **Solid rects = a 1×1 white texture**, tinted and stretched through the
   existing SpriteBatch, no second renderer, no begin/end juggling. It backs the
-  HUD bar, the debug overlay, the selection box, and the inspect panel; it was
+  panes, the debug overlay and the selection box; it was
   the on-ramp to 32px sprites.
 - **Hot-reload rides on var late-binding.** Direct `ns/fn` calls on the GL
   thread (layers, commands) re-resolve their var each frame, so reloads land
   live. Two captured-once exceptions: values injected into the input proxy
-  (wrap them as `(fn [x y] (hud/click! x y))`), and the `run-loop!` body
+  (wrap them as `(fn [p b] (scene/click! p b))`), and the `run-loop!` body
   itself (loop edits need `(restart!)`, not just `:reload-all`).
 - **Derived numbers are pure, never stored.** `sim.stats`, `sim.health/capacity` and
   `mood/target` are `(world/pawn) -> number`, recomputed on read (the `sim.reservation`
@@ -736,12 +702,9 @@ where we differ and why.
   state `:mental-break` of the think-tree owns WHAT (strolls and nothing else).
   The trigger runs BEFORE `advance-jobs`/`redeliberate`, so there is no idle gap. No new job
   type; clearing the job releases the reservation.
-- **The details pane is a tab registry over a row vocabulary.** `sim.detail` is the
-  PURE content core: each tab is a `(world/pawn) -> [row ...]` producer over a tiny
-  vocabulary (`:text`/`:header`/`:note`/`:bar`); `sim.ui.detail-pane` is the dumb GL
-  interpreter (the `sim.inspect`/`inspect-panel` split, but selection-driven and it
-  CONSUMES clicks for tab switches). Tabs are the point
-  `:detail-tab`, the shell untouched.
+- **The tabs of a colonist are a registry over a row vocabulary.** `sim.detail` is the PURE content:
+  each tab is a `(world pawn) -> [row ...]` over the few kinds of row its docstring lists;
+  `sim.ui.colonist-pane` makes parts of them. Tabs are the point `:detail-tab`.
 - **Roofs are STORED, not derived (the one exception to the pure-projection rule).**
   fog/regions/pathgrid/rooms are pure projections of the grid; the roof grid is NOT,
   because mining a rock cell leaves its roof overhead, so roof state diverges from terrain
@@ -835,7 +798,7 @@ it (or `(quit!)`) exits. So there is no `(go!)`/`(halt!)` window spawn/kill,
 `go!` now just starts+resumes the sim clock, `halt!` stops it (window stays).
 
 After editing source: `(require 'user :reload-all)`, preserves the world
-atom via `defonce`. Layers, commands, and the HUD reload live. **But edits to
+atom via `defonce`. Layers, commands and panes reload live. **But edits to
 `run-loop!` itself need `(restart!)`**, the running clock thread holds the
 old compiled loop body until `start!` respawns it.
 
@@ -903,7 +866,7 @@ old compiled loop body until `start!` respawns it.
   restart libGDX in one REPL session?" question no longer applies,
   window-life = process-life, and a fresh run is a fresh JVM.
 - **Not yet drawn:** furniture, animals, weapons
-  in hand, and a UI font (default BitmapFont until `fonts/ui.ttf` lands).
+  in hand. PT Sans is not in the repo yet: macOS has it, elsewhere libGDX's own font stands in.
 - **Terrain render perf: the FBO cache SHIPPED (LOD retired from the terrain
   path).** `sim.render.terrain-cache` renders terrain+fog into an offscreen
   FrameBuffer once (full bounds, full detail), regenerates mipmaps (clean
@@ -990,13 +953,11 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/farming.clj`: PURE: `crops`, `known-crops`, `first-crop`, `to-harvest`, `to-sow`,
   `in-the-way`, `wants?` (what a sower asks every tick), `summary` (for the pane).
 - `src/sim/weather.clj`: PURE: `cold-snap`, `degrees`, `growth-factor`.
-- `src/sim/ui/zone_pane.clj`: the pane of the selected zone (crop, sowing, cutting, delete); pure
-  `layout`/`hit`, GL `draw`/`click!`. `build-menu/pane-corner` says where it and the
-  colonist's pane go: beside the Architect menu while that is open.
+- `src/sim/ui/zone_pane.clj`: the pane of the selected zone (crop, sowing, cutting, delete).
 - `src/sim/render/layers/zones.clj`: zone floor overlay + live drag preview (pure rect
   geometry + untested GL fill); composed just above terrain.
 - `src/sim/think.clj`: the pure walker (`deliberate`), the core's states, reflexes, work types
-  and givers, and `work-types`/`default-priorities` for the Work tab.
+  and givers, and `work-types`/`default-priorities` for the Work pane.
   Givers take `(world pawn ctx)`: `ctx` (`think/context`) holds the O(pawns) views
   (claims, patients) built ONCE per tick by `simulation/redeliberate-idle-system`
   and advanced with `note-assigned`. A giver must never scan all pawns itself if
@@ -1067,24 +1028,25 @@ old compiled loop body until `start!` respawns it.
   a cell, anew every 250 ticks), `opacity` (thin from close by); one quad.
 - `src/sim/distance.clj`: PURE: `from`, ticks on foot from the nearest of many cells to every cell
   of the map, by the costs that planning uses; 1.4 ms on 160x160.
-- `src/sim/text.clj`: PURE: `width` and `wrap`, a line measured by the default font without a window.
+- `src/sim/text.clj`: PURE: `width`, `wrap`, `cut`, `about` (15k), `signed`: text measured in units without a
+  window; `go-by!` takes the widths of the letters really made.
 - `src/sim/curve.clj`: `at`, a value on a line through `[from to]` points; for content curves.
 - `src/sim/letters.clj`: the letter feed: stored event notifications
   (`:letters`, saved), `post` (the one writer) / `dismiss` / `by-id` / `halts?` +
-  def-resolving `title`/`body`/`envelope` (letters.edn). GL edges:
-  `sim.ui.letter_stack` (pills) + `sim.ui.letter_dialog` (modal).
-- `src/sim/readout.clj`: PURE resource-readout content: `counts` (per-category
-  item tallies by :def, :category from the thing def) + `rows-model` (flatten
-  vs the collapsed set). `sim.ui.resource-readout` is its GL edge.
-- `src/sim/detail.clj`: PURE details-pane content: per-tab `(world pawn) -> [row]`
-  producers over the `:text`/`:header`/`:note`/`:bar` row vocabulary. Headless-tested.
+  def-resolving `title`/`titles`/`body`/`envelope` (letters.edn).
+- `src/sim/stock.clj`: `rows` (what there is, and the change in a day) and the counts it keeps.
+- `src/sim/people.clj`: PURE: the People table: its tabs, columns and order.
+- `src/sim/doing.clj`: PURE: what somebody is doing in a few words; the point `:doing`, by job type or state.
+- `src/sim/under_way.clj`: PURE: work that takes a while and how far it is; the point `:under-way`.
+- `src/sim/settings.clj`: what the player chose for themselves, in `settings.edn`.
+- `src/sim/detail.clj`: PURE: what the tabs of a colonist say, as rows. Headless-tested.
 - `src/sim/command.clj`: player commands; the one bridge between the world
   and ui-state atoms. left-click = cycle-select; right-click = move order
   (ours only: the point `:command`, `:open` first and `:go` last); `can-place?`, `build!`,
   `build-line!`, `build-span!`
 - `src/sim/input.clj`: InputAdapter proxy (mouse/keys → commands + pause +
   backtick→debug + `F1`..`F6`→region/pathgrid/rooms/roof/hitbox/traffic overlays (also a
-  top-right toggle-button row, `sim.ui.overlay-toggles`) + mouse-move→hover).
+  row of signs at the right, `sim.ui.overlay-row`) + mouse-move→hover).
   Placement modes are NOT hand-branched here anymore: a `tool-keys` map enters a
   mode and the left-press/drag/commit/cancel all dispatch through the `sim.tools`
   registry; the proxy is untouched by a new one.
@@ -1094,20 +1056,21 @@ old compiled loop body until `start!` respawns it.
   gesture (`:on-commit [start current erase?]`), false a click
   (`:on-click [tx ty shift?]`). `:select` is the default fall-through, not a tool.
 - `src/sim/ui_state.clj`: camera + `:selected` (any kind) + `:hover` + `:mode` +
-  `:detail-tab` + `:debug?`/`:debug-regions?`/`:debug-pathgrid?` view-state (plain
+  `:detail-tab` + `:open` (which pane, `open-pane`/`open-pane!`) + `:debug?`/`:debug-regions?`/`:debug-pathgrid?` view-state (plain
   data); `selected`/`select!`, `hover`/`set-hover!`, `detail-tab`/`set-detail-tab!`,
   `debug?`/`toggle-debug!` (+ the region/pathgrid toggles)
-- `src/sim/ui/hud.clj`: HUD widgets: bounds + draw + click (the pause button)
-- `src/sim/ui/inspect_panel.clj`: bottom-right hover inspect panel (GL view of
-  `sim.inspect`; untested `draw`)
-- `src/sim/ui/detail_pane.clj`: bottom-left SELECTION detail pane (RimWorld's
-  inspect pane): tab buttons + the active tab's rows for the selected pawn. Pure
-  geometry (`layout`/`hit-tab`) headless-tested; `draw`/`click!` are the GL edge.
-  One fixed size (`max-rows`, the longest Bio) so the tabs never move; longer content
-  ends in "+N more".
-  Reads `ui/selected` + `ui/detail-tab`; CONSUMES tab-switch clicks (unlike the
-  hover panel). Content comes from the pure `sim.detail`.
-- `src/sim/render/gdx.clj`: libGDX window, layer compositor, HUD draw, input wiring;
+- `src/sim/ui/`: `size` (units), `kit` (the parts, PURE), `panel` (draws them; all colors), `scene`
+  (which panes, the mouse, scrolling, explanations; pure but for its last part), `layout` (where
+  panes lie, PURE), `signs`, `says` and `go` (explanations and links). Then one file per pane:
+  `bottom_bar`, `stock_pane`, `colonist_bar`, `minimap`, `overlay_row`, `side_list`, `cell_note`,
+  `build_pane`, `people_pane`, `work_pane`, `research_pane`, `colonist_pane`, `zone_pane`,
+  `letter_pane`, `crash_notice`, `size_pane`, `menu_pane`.
+- `test/sim/ui/measure.clj`: `faults`: every pane in every room and size: nothing outside, nothing
+  covered, no text cut or on other text, whole pixels. `test/sim/ui/panes_test.clj` asks it for all
+  panes and proves with a planted fault that it would find one; `colony.clj` is a small colony
+  with one of every trouble. A new pane is measured by being plugged in; its own test asks for
+  its content (`colony/pane`, `words`, `click!`).
+- `src/sim/render/gdx.clj`: libGDX window, layer compositor, the panes, input wiring;
   `src/sim/screens/play.clj` draws the layers in order and says where the point `:layer` comes in
 - `src/sim/render/sprites.clj`: every graphic image, cut into cells and packed into an
   atlas with repeated edges (no seams between joined walls); `draw-graphic!` is the
@@ -1181,27 +1144,22 @@ old compiled loop body until `start!` respawns it.
   cell, rebuilt when `made-from` is another object), `overlay`. Drawn by `layers/lighting.clj`.
 - `src/sim/render/layers/roof.clj`: the roof overlay (`shown?`);
   `src/sim/render/layers/roof_designation.clj`: roof-area (tan) / no-roof (red) tints.
-- `src/sim/ui/overlay_toggles.clj`: top-right overlay toggle-button row
-  (paths/regions/grid/rooms/roof/hitboxes/traffic); the backtick/F1-F6 keys stay as shortcuts. One
-  with more than on and off says with `:shows` what it shows now, and with `:tooltip` why. Pure
-  `button-rects`/`hit-id` core (headless-tested), GL `draw`/`click!` edge.
+- `src/sim/ui/overlay_row.clj`: the row of signs for the overlays a player needs; backtick and F1 to F6 are
+  their keys, and F1 and F5 have no sign.
 - `src/sim/render.clj`: terminal renderer (REPL path-viz only now)
 - `src/sim/render/ground.clj`: PURE Phase A ground math: `jitter-color` (two-
   octave tint), `blend-edges` (grid-space compass; each renderer maps it to its
   own y-direction), `clutter-at` (seeded 0-2 decals/cell). Headless-tested.
-- `src/sim/ui/main_tabs.clj`: the tabs of the bottom bar (Architect/Work/
-  Research/Menu) on the HUD bar; `sim.ui.build-menu` is its Architect flyout,
-  `sim.ui.work-tab` its Work pane.
 - `src/sim/research.clj` + `research_checks.clj`: what the colony knows, ideas, deeds,
   `locked-by`, and the whole-tree rules. Content: `research.edn` (nodes), `tiers.edn`
   (the question each tier asks), `rules.edn` (single tuning numbers, `defs/rule`).
-  `src/sim/ui/research_tab.clj` is the tab: pure `tiers`/`layout`, GL `draw`/`click!`.
+  `src/sim/ui/research_pane.clj` shows it.
 - `src/sim/rest.clj`: who is tired, asleep or about to collapse, what a bed gives, what
   counts as sleeping outside, whom footsteps disturb, how long the wounded stay down
   (`keeps-to-bed?`). Choosing a bed is `think/bed-for`; sleeping, and lying up wounded, is
   the `:sleep` job.
 - `src/sim/calendar.clj`: PURE sim-time calendar (30000 ticks/day, tick 0 is 06:00 of day
-  1; `tick-of`, `day-fraction`, `hour`, `day`, `night?`); read by sleep, the tint, the HUD.
+  1; `tick-of`, `day-fraction`, `hour`, `day`, `night?`); read by sleep, the tint, the bottom bar.
 - `src/sim/render/zsort.clj`: PURE y-sort core (`standing?`/`sort-key`/
   `standing-entities`), `size` (how large a plant is drawn) and `shadow-rect` (the blob under it,
   its MIDDLE at the drawn foot; `:foot` in a graphic moves it); `layers/standing.clj` is its GL edge.
@@ -1222,14 +1180,9 @@ old compiled loop body until `start!` respawns it.
   of `layers/lighting.clj`. Furniture, stacks and people: where they touch the ground
   (`furniture-box`, `stack-box`, `person-box`), measured from the picture, so a new def needs
   nothing. Rock paints its own (`rock.clj`). Outside of the map counts as a wall, and is one plain dark.
-- `src/sim/ui/panel.clj` + `src/sim/ui/layout.clj`: the UI vocabulary (theme,
-  pure geometry, chrome, buttons, tooltips) and the column/corner-band layout
-  registry; every widget draws through them, no bespoke colors elsewhere.
-- `src/sim/alerts.clj` + `src/sim/ui/{alert_stack,colonist_bar,environment}.clj`:
-  pure alert detectors, run once for each world however many widgets ask, + the C-phase widgets
-  (GL edges on the panel vocabulary).
-- `src/sim/render/fonts.clj`: FreeType font lifecycle (BitmapFont fallback when
-  `fonts/ui.ttf` is absent); `fonts/README.md` documents the drop-in.
+- `src/sim/alerts.clj`: PURE: what is wrong, the worst first, run once for each world however many
+  panes ask; `trouble`, the worst one somebody has.
+- `src/sim/render/fonts.clj`: the letters, made anew for each size and density of screen.
 - `src/sim/render/particles.clj` + `layers/particles.clj`: pure ambient-particle
   core (flower-anchored butterflies, closed-form campfire smoke) + the
   GL layer (16px early-out, 48x48 anchor window memo).

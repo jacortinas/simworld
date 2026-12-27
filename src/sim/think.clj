@@ -911,16 +911,16 @@
 ;; all else is done, so a colony that wants to learn faster gives somebody a better priority
 ;; for it.
 (plug/add-all! :work/type
-  [{:id :patient  :label "Patient"  :handless? true}
-   {:id :doctor   :label "Doctor"}
-   {:id :bed-rest :label "Bed rest" :handless? true}
-   {:id :basic    :label "Basic"}
-   {:id :build    :label "Build"}
-   {:id :grow     :label "Grow"}
-   {:id :mine     :label "Mine"}
-   {:id :chop     :label "Plant cut"}
-   {:id :haul     :label "Haul"}
-   {:id :research :label "Research"}])
+  [{:id :patient  :label "Patient"  :sign :patient  :handless? true}
+   {:id :doctor   :label "Doctor"   :sign :doctor}
+   {:id :bed-rest :label "Bed rest" :sign :bed      :handless? true}
+   {:id :basic    :label "Basic"    :sign :basic}
+   {:id :build    :label "Build"    :sign :build}
+   {:id :grow     :label "Grow"     :sign :grow}
+   {:id :mine     :label "Mine"     :sign :mine}
+   {:id :chop     :label "Plants"   :sign :plants}
+   {:id :haul     :label "Haul"     :sign :haul}
+   {:id :research :label "Research" :sign :research}])
 
 ;; Haulers bring material to building sites too, once nothing is left lying about.
 (plug/add-all! :work/giver
@@ -946,7 +946,7 @@
    {:id :research    :work {:research 10}        :give give-research}])
 
 ;; ---------------------------------------------------------------------------
-;; The work-priority matrix (RimWorld's Work tab).
+;; The work-priority matrix (the Work pane).
 ;; ---------------------------------------------------------------------------
 
 (defn work-types
@@ -973,12 +973,12 @@
   (plug/view :work/type #(zipmap (map :id %) (repeat default-priority))))
 
 (def priority-cycle
-  "Click-cycle order for a Work-tab cell: 1 (highest urgency) .. 4 (lowest), then
+  "Click-cycle order for a cell of the Work pane: 1 (highest urgency) .. 4 (lowest), then
    off, then wrap."
   [1 2 3 4 0])
 
 (defn next-priority
-  "The priority a Work-tab cell takes when clicked: the next value in priority-cycle.
+  "The priority a cell of the Work pane takes when clicked: the next value in priority-cycle.
    nil/absent is treated as the default, so a first click moves off the default."
   [p]
   (let [p   (long (or p default-priority))

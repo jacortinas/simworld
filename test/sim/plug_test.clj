@@ -31,10 +31,12 @@
    [sim.tick-delta      :as td]
    [sim.tools           :as tools]
    [sim.ui-state        :as ui]
-   [sim.ui.build-menu   :as build-menu]
+   [sim.ui.build-pane   :as build-pane]
    [sim.ui.colonist-bar :as colonist-bar]
+   [sim.ui.colony       :as colony-panes]
+   [sim.ui.kit          :as kit]
+   [sim.ui.scene        :as scene]
    [sim.ui.systems]
-   [sim.ui.work-tab     :as work-tab]
    [sim.world           :as world]
    [sim.worldgen        :as worldgen]))
 
@@ -86,6 +88,7 @@
    [:architect    {:id :magic :label "Magic"}]
    [:tool         {:id :pretend/hex :in :magic :order 20 :label "Hex" :icon :icon/open
                    :drag? false :on-click (constantly nil)}]
+   [:pane         {:id :pretend/taunts :order 1 :on #{:pretend} :pane (fn [{[w] :room}] (kit/pane :pretend/taunts [0 0 w 40] nil))}]
    [:light        {:id :pretend/torches
                    :lights (fn [w] (for [{:keys [id pos]} (remove entity/ours? (entity/pawns w))]
                                      {:id id :pos pos :carrier id :radius 6 :color [1 1 1] :intensity 0.6}))}]
@@ -142,14 +145,15 @@
     (is (= [6 6] (get-in grub [:job :target])) "they prowl")
     (is (not-any? #{:pretend/raider} (map :mind (entity/colonists w))))
     (is (= ["Ana" "Bo"] (map :name (colonist-bar/colonists w))))
-    (is (= ["Ana" "Bo"] (map :label (:names (work-tab/panel-layout 600 (entity/colonists w))))))
+    (let [work (colony-panes/words (colony-panes/pane (colony-panes/frame [1280 800] w {:open :work}) :work))]
+      (is (= [true true false] (map #(str/includes? work %) ["Ana" "Bo" "Grub"]))))
     (let [lines (inspect/describe-tile (entity/add-entity (colony) (raider "Grub" [1 1])) [1 1])]
       (is (some #{"  Raider"} lines))
       (is (not-any? #(str/includes? % "Mood") lines) "and their mood is their own business"))
     (is (= :pretend/raid (:def (last (letters/letters w)))))
     (testing "our alerts are not about them"
       (let [hurt (entity/update-entity w (:id grub) assoc :health [{:def :cut :part :torso :severity 9.0 :age 0 :tended? false}])]
-        (is (= [:pretend/raid] (map :id (alerts/alerts hurt))))))
+        (is (= [:pretend/raid] (keep #(when (= :critical (:severity %)) (:id %)) (alerts/alerts hurt))))))
     (testing "ours dread them, and they do not dread themselves"
       (let [dreads? (fn [who] (some #(= :pretend/dread (:id %)) (mood/active-thoughts w (named w who))))]
         (is (dreads? "Ana"))
@@ -204,13 +208,16 @@
       (is (nil? (:job (named @world/world "Grub")))))))
 
 (deftest its-buttons-are-there
-  (let [magic (first (filter #(= :magic (:id %)) (build-menu/categories)))]
-    (is (= [:build/totem :pretend/hex] (map :id (:items magic))) "a building needs no more than its def")
+  (let [magic (first (filter #(= :magic (:id %)) (build-pane/categories)))]
+    (is (= [:build/totem :pretend/hex] (map :id (:tools magic))) "a building needs no more than its def")
     (is (= :totem (:builds (tools/tool :build/totem))))
     (let [grub (raider "Grub" [1 1])]
       (is (= [{:type :note :s "Nothing yet"}] (detail/rows (colony) grub :pretend/loot)))
-      (is (= :pretend/loot (last (map :id (detail/tabs (colony) grub)))) "after the core's own")
+      (is (= [:skills :health :pretend/loot] (remove #{:gear} (map :id (detail/tabs (colony) grub)))) "after the core's own")
       (is (not-any? #{:pretend/loot} (map :id (detail/tabs (colony) (named (colony) "Ana")))) "only raiders loot"))))
+
+(deftest it-has-a-pane-on-its-screen
+  (is (= [[0 0 960 40]] (map :rect (scene/look {:screen :pretend :room [960 600]})))))
 
 (deftest it-shines-hurries-and-has-a-part-in-the-map
   (let [night (assoc (colony) :clock 22500)                 ; midnight
@@ -273,6 +280,6 @@
     (is (= #{} (absent (ids :work/type) (mapcat (comp keys :work) (plug/entries :work/giver)))) "no work without any")
     (is (= (ids :incident) (defs/ids :incident)) "an incident is content and code, under one id")
     (is (= #{} (absent (map :in (tools/tools)) (ids :architect))))
-    (is (= #{} (absent (map :at (plug/entries :layer)) [:land :ground :air :marks :screen])))
-    (is (= #{} (absent (map :severity (plug/entries :alert)) [:critical :warn :note])))
+    (is (= #{} (absent (map :at (plug/entries :layer)) [:land :ground :air :marks])))
+    (is (= #{} (absent (map :severity (plug/entries :alert)) [:critical :warn :note :advice])))
     (is (= #{} (absent (keep :tab (plug/entries :alert)) (ids :detail-tab))))))

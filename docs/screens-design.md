@@ -71,7 +71,7 @@ not `-main`, not the user directly.
   chrome; only `:play` uses the world cam.
 - **`sim.input`** — currently one processor (world commands + pause). Becomes
   per-screen: swap `setInputProcessor` on transition, or one processor that
-  dispatches on screen. Menu buttons reuse the **`sim.ui.hud` 1px-texture
+  dispatches on screen. Menu buttons reuse the **`sim.ui.panel` 1px-texture
   button** pattern — a menu is just more HUD widgets in screen space.
 - **`sim.core/-main`** — stops calling `clock/start!`. It opens the window and
   leaves `app` at `:main-menu` (clock stopped). The window still "is" the

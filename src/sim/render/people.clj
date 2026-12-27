@@ -73,7 +73,9 @@
         (or (get @rolled k)
             (get (swap! rolled assoc k (look/of e)) k)))))
 
-(defn- ->pixmap ^Pixmap [^BufferedImage im]
+(defn ->pixmap
+  "`im` as libGDX has pictures. Whoever asks disposes of it."
+  ^Pixmap [^BufferedImage im]
   (let [w (.getWidth im) h (.getHeight im)
         ^ints px (.getRGB im 0 0 w h nil 0 w)
         pm  (Pixmap. w h Pixmap$Format/RGBA8888)

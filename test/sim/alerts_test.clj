@@ -10,6 +10,7 @@
    [sim.entity   :as entity]
    [sim.mood     :as mood]
    [sim.plug     :as plug]
+   [sim.research :as research]
    [sim.world    :as world]
    [sim.zone     :as zone]))
 
@@ -45,16 +46,21 @@
 (defn- alert-by [world id]
   (first (filter #(= id (:id %)) (alerts/alerts world))))
 
+(defn- wrong
+  "The alerts of `world` but for :advice, which is about nothing being wrong."
+  [world]
+  (remove #(= :advice (:severity %)) (alerts/alerts world)))
+
 ;; --- quiet by default ------------------------------------------------------
 
 (deftest healthy-colony-raises-nothing
   (testing "the quiet-by-default guarantee: a fed, whole colony has no alerts"
     (let [w (with-entities [(pawn "Ana") (pawn "Bo") (food 40)])]
-      (is (= [] (alerts/alerts w))))))
+      (is (= [] (wrong w))))))
 
 (deftest empty-colony-raises-nothing
   (testing "no pawns at all: even low-food stays quiet (nobody to feed)"
-    (is (= [] (alerts/alerts (base-world))))))
+    (is (= [] (wrong (base-world))))))
 
 (deftest alerts-are-deterministic
   (let [w (with-entities [(pawn "Ana" {:health [cut]}) (food 40)])]
@@ -66,7 +72,7 @@
         colonists entity/colonists
         w         (with-entities [(pawn "Ana" {:health [cut]}) (food 40)])]
     (with-redefs [entity/colonists (fn [w] (swap! asked inc) (colonists w))]
-      (let [now? (fn [w] (reset! asked 0) [(count (alerts/alerts w)) (pos? @asked)])]
+      (let [now? (fn [w] (reset! asked 0) [(count (wrong w)) (pos? @asked)])]
         (is (= [1 true] (now? w)))
         (is (= [1 false] (now? w)) "however many widgets ask")
         (is (= [0 true] (now? (assoc-in w [:entities (:id (first (colonists w))) :health] []))) "another world")
@@ -111,7 +117,7 @@
         a   (alert-by w :pawn-downed)]
     (is (= 2 (:count a)) "ONE alert with a count, never one alert per pawn")
     (is (= (first ids) (:pawn-id a)) "the lowest affected id, deterministically")
-    (is (re-find #"2 colonists" (:label a)))))
+    (is (= "2 are down" (:label a)))))
 
 ;; --- needs tending ---------------------------------------------------------
 
@@ -143,7 +149,7 @@
         w      (with-entities [(thin "Ana" 0.1 0.0) (thin "Bo" 0.6 0.0) (thin "Cy" 0.7 0.5) (food 40)])
         a      (alert-by w :starving)
         [_ bo] (entity/pawns w)]
-    (is (= ["Starving to death: Bo" 1 (:id bo)] ((juxt :label :count :pawn-id) a))
+    (is (= ["Bo is starving to death" 1 (:id bo)] ((juxt :label :count :pawn-id) a))
         "not Ana, who has days, nor Cy, who has eaten")))
 
 ;; --- no doctor -------------------------------------------------------------
@@ -162,7 +168,7 @@
         a (alert-by w :no-doctor)]
     (is (some? a) "wounded present and every colonist downed")
     (is (= :warn (:severity a)))
-    (is (= "No colonist can treat the wounded" (:label a)))))
+    (is (= "Nobody can treat them" (:label a)))))
 
 (deftest no-doctor-fires-when-doctor-work-is-switched-off
   (let [w (with-entities [(pawn "Ana" {:health [cut]
@@ -180,23 +186,23 @@
     (is (some? a))
     (is (= :warn (:severity a)))
     (is (re-find #"Ana" (:label a)))
-    (is (re-find #"Sad wandering" (:label a)) "the label comes from mental/breaks")))
+    (is (re-find #"sad wandering" (:label a)) "the label comes from mental/breaks")))
 
 ;; --- break risk ------------------------------------------------------------
 
 (deftest a-low-mood-warns-before-the-breakdown
   (let [risk (fn [& moods]
                (->> (with-entities (conj (map-indexed #(pawn (str "P" %1) {:mood %2}) moods) (food 40)))
-                    alerts/alerts
+                    wrong
                     (mapv (juxt :severity :label :pawn-id))))]
     (is (= [] (risk 0.35 0.6)))
-    (is (= [:warn "Minor break risk: P1"] (take 2 (first (risk 0.6 0.3)))))
-    (is (= [[:critical "Major break risk: 2 colonists"]] (map #(take 2 %) (risk 0.3 0.1 0.1)))
+    (is (= [:warn "P1 is unhappy"] (take 2 (first (risk 0.6 0.3)))))
+    (is (= [[:critical "2 are close to breaking"]] (map #(take 2 %) (risk 0.3 0.1 0.1)))
         "the worse alert speaks for both")
-    (is (= [[:critical "Extreme break risk: P0"]] (map #(take 2 %) (risk 0.01))))
+    (is (= [[:critical "P0 is about to break"]] (map #(take 2 %) (risk 0.01))))
     (testing "not once they are breaking down"
       (is (= [:mental-break]
-             (map :id (alerts/alerts (with-entities [(pawn "Ana" {:mood 0.01 :mental-state {:id :sad-wander :age 0}})
+             (map :id (wrong (with-entities [(pawn "Ana" {:mood 0.01 :mental-state {:id :sad-wander :age 0}})
                                                      (food 40)]))))))))
 
 ;; --- low food --------------------------------------------------------------
@@ -211,7 +217,8 @@
 (deftest low-food-compares-storage-against-colonist-count
   (let [w (settled [(pawn "Ana") (pawn "Bo") (pawn "Cy") (food 6)])
         a (alert-by w :low-food)]
-    (is (= "Low food (6 meals stored)" (:label a)))
+    (is (= ["Little food left" "6 meals"] ((juxt :label :value) a)))
+    (is (= "No meals left" (:label (alert-by (settled [(pawn "Ana")]) :low-food))))
     (is (nil? (alert-by (assoc w :clock 0) :low-food)) "a new colony gets time to settle in")))
 
 (deftest low-food-counts-what-fills-a-stomach
@@ -220,8 +227,8 @@
     (is (some? (alert-by (settled [(pawn "Ana") (food 4)]) :low-food))))
   (testing "berries count for what is in them: 18 to a meal"
     (let [berries (fn [n] (assoc (food n) :def :berries :material :berries))]
-      (is (= "Low food (3 meals stored)"
-             (:label (alert-by (settled [(pawn "Ana") (food 1) (berries 45)]) :low-food))))
+      (is (= "3 meals"
+             (:value (alert-by (settled [(pawn "Ana") (food 1) (berries 45)]) :low-food))))
       (is (nil? (alert-by (settled [(pawn "Ana") (food 1) (berries 70)]) :low-food))))))
 
 (deftest food-lying-about-is-not-in-storage
@@ -235,11 +242,39 @@
                           (food 1)])
         severities (map :severity (alerts/alerts w))]
     (is (< 1 (count (distinct severities))))
-    (is (every? #{:critical :warn :note} severities))
-    (is (apply <= (map {:critical 0 :warn 1 :note 2} severities)))))
+    (is (= :advice (last severities)))
+    (is (apply <= (map {:critical 0 :warn 1 :note 2 :advice 3} severities)))))
 
-(deftest every-alert-carries-a-details-tab
-  (let [w (with-entities [(pawn "Ana" {:health [cut]}) (food 1)])]
-    (is (every? #(contains? #{:bio :needs :health :gear :social} (:tab %))
-                (alerts/alerts w))
-        "a click on an alert knows which pane tab to open")))
+(deftest every-alert-leads-somewhere-and-explains-itself
+  (doseq [a (alerts/alerts (settled [(pawn "Ana" {:health [cut]}) (food 1)]))]
+    (is (or (seq (:pawn-ids a)) (:go a) (= :low-food (:id a))) (:id a))
+    (is (string? (:says a)) (:id a))))
+
+;; --- one person --------------------------------------------------------------
+
+(deftest nobody-has-two-troubles-at-once
+  (let [of (fn [extra] (let [w (with-entities [(pawn "Ana" extra) (food 40)])]
+                         (:id (alerts/trouble w (first (entity/pawns w))))))
+        gash (assoc cut :part :torso :severity 30.0)]
+    (is (nil? (of {:job {:type :sleep}})))
+    (is (= :bleeding (of {:health [gash] :needs {:food 0.0} :mood 0.01})))
+    (is (= :starving (of {:needs {:food 0.0} :mood 0.01})))
+    (is (= :breaking (of {:mood 0.01 :mental-state {:id :sad-wander :age 0} :health [cut]})))
+    (is (= :close-to-breaking (of {:mood 0.01 :health [cut]})))
+    (is (= :hurt (of {:health [cut] :idle-until 99})))
+    (is (= :idle (of {:idle-until 99})))))
+
+;; --- advice ------------------------------------------------------------------
+
+(deftest advice-goes-once-it-is-taken
+  (let [advice (fn [w] (set (map :id (filter #(= :advice (:severity %)) (alerts/alerts w)))))
+        w      (settled [(pawn "Ana") (pawn "Bo") (food 40)])
+        w1     (entity/add-entity w (entity/make-built :research-bench [5 5]))
+        beds   #(research/finish % :carpentry)]
+    (is (= #{:no-bench} (advice w)))
+    (is (= #{:no-bench :no-stockpile} (advice (dissoc w :zones))))
+    (is (= #{} (advice (entity/add-entity w (entity/make-blueprint :research-bench [5 5])))) "one is planned")
+    (is (= #{:no-research} (advice w1)) "the bench is there and stands idle")
+    (is (= #{} (advice (research/choose w1 :stonework))))
+    (is (= "Build 2 beds" (:label (alert-by (beds w) :beds))) "once we know how")
+    (is (= "Build a bed" (:label (alert-by (entity/add-entity (beds w) (entity/make-blueprint :bed [7 7])) :beds))))))

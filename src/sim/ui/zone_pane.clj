@@ -1,147 +1,84 @@
 (ns sim.ui.zone-pane
-  "What the player sees and sets of the selected zone, at the bottom left where the selected
-   colonist's pane would be. A stockpile can only be deleted so far; a growing zone has its
-   crop chosen here, and its sowing stopped.
-
-   Same split as sim.ui.detail-pane: `layout` is pure, `draw` and `click!` are the GL edge.
-   The pane has its height from the kind of zone and the crops known, never from the zone's
-   state, so the buttons stay where they are."
+  "What the player sees and sets of the selected zone. A growing zone has its crop chosen here,
+   and whether it is sown and what else is cut; a stockpile can only be deleted so far."
   (:require
-   [sim.command       :as command]
-   [sim.defs          :as defs]
-   [sim.farming       :as farming]
-   [sim.flora         :as flora]
-   [sim.screens       :as screens]
-   [sim.think         :as think]
-   [sim.tile          :as tile]
-   [sim.ui-state      :as ui]
-   [sim.ui.build-menu :as build-menu]
-   [sim.ui.panel      :as panel]
-   [sim.world         :as world]
-   [sim.zone          :as zone])
-  (:import
-   (com.badlogic.gdx Gdx)
-   (com.badlogic.gdx.graphics Texture)
-   (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont)))
+   [sim.command   :as command]
+   [sim.defs      :as defs]
+   [sim.entity    :as entity]
+   [sim.farming   :as farming]
+   [sim.plug      :as plug]
+   [sim.text      :as text]
+   [sim.think     :as think]
+   [sim.ui-state  :as ui]
+   [sim.ui.kit    :as kit]
+   [sim.ui.layout :as layout]
+   [sim.ui.says   :as says]
+   [sim.zone      :as zone]))
 
 (set! *warn-on-reflection* true)
 
-(def ^:const ^:private pane-w 300)
-(def ^:const ^:private row-h 18)
-(def ^:const ^:private button-h 24)
-(def ^:const ^:private gap 3)
-
-(defn crop-line
-  "What the button for `crop` says: how long it takes in the soil of zone `z`, nights and
-   all, what one plant gives, and the skill it takes."
+(defn crop-tip
+  "PURE: what `crop` would do in the soil of zone `z`."
   [world z crop]
-  (let [{:keys [yield sow-min-skill]} (defs/thing crop)
-        soils (frequencies (map (fn [[x y]] (tile/tile-at (:grid world) x y)) (:cells z)))
-        days  (/ (reduce + 0.0 (map (fn [[soil n]] (* (long n) (flora/days-to-grow crop soil))) soils))
-                 (count (:cells z)))]
-    (str (defs/thing-label crop) ": "
-         (Math/round (double days)) " days, "
-         "gives " (reduce + (vals yield))
-         (when sow-min-skill (str " (skill " sow-min-skill ")")))))
+  (let [{:keys [yield sow-min-skill]} (defs/thing crop)]
+    {:title (defs/thing-label crop)
+     :lines (cond-> [[(str "Ripe in " (text/many (Math/round (farming/days world z crop)) "day" "days") " in this soil.")]
+                     [(str "One plant gives " (text/in-words (map (fn [[k n]] (str n " " (name k))) yield)) ".")]]
+              sow-min-skill (conj [(str "It takes Plants " sow-min-skill " to sow.")]))}))
 
-(defn- percent [x] (str (Math/round (* 100.0 (double x))) "%"))
-
-(defn- rows
-  "The lines of text about zone `z`."
+(defn state-of-things
+  "PURE: how the zone does, as [s tone]."
   [world z]
   (if (= :growing (:kind z))
-    (let [{:keys [cells sown growth dark held-up]} (farming/summary world z)]
-      [{:type :text :s (str sown " of " cells " cells sown"
-                            (when (pos? (long sown)) (str ", " (percent growth) " grown")))}
-       {:type :note :s (cond
-                         (= :off held-up)                      "Nothing new is being sown"
-                         (not (think/sower? world (:crop z)))  "Nobody here can sow this"
-                         (= :cold held-up)                     "Too cold to sow"
-                         (pos? (long dark))                    (str "Too dark under a roof: "
-                                                                    (if (= dark cells) "all of it" (str dark " cells")))
-                         :else                                 "Sown and harvested without orders")}])
-    [{:type :text :s (str (count (:cells z)) " cells")}
-     {:type :note :s "Loose things are brought here"}]))
+    (let [{:keys [cells dark held-up]} (farming/summary world z)]
+      (cond (= :off held-up)                      ["Nothing new is being sown." nil]
+            (not (think/sower? world (:crop z)))  ["Nobody here can sow this. It takes [Grow](work) work, and skill." :warn]
+            (= :cold held-up)                     ["Too cold to sow." :warn]
+            (pos? (long dark))                    [(if (= dark cells) "All of it lies under a roof, where nothing grows."
+                                                       (str (text/many dark "cell lies" "cells lie") " under a roof, where nothing grows.")) :warn]
+            :else                                 ["Sown and harvested without orders." nil]))
+    ["Loose things are brought here, by somebody with [Haul](work) work." nil]))
 
-(defn- buttons
-  "The buttons for zone `z`, top to bottom: [{:id :label :state}], :id being the command and
-   its arguments."
-  [world z]
-  (concat
-   (when (= :growing (:kind z))
-     (concat
-      (for [crop (farming/known-crops world)]
-        {:id [:grow crop] :label (crop-line world z crop) :state (if (= crop (:crop z)) :strong :idle)})
-      (for [[what label] [[:sow? "Sowing"] [:cut? "Cutting other plants"]]
-            :let [on? (get z what true)]]
-        {:id [:toggle what] :label (str label (if on? ": on" ": off")) :state (if on? :active :disabled)})))
-   [{:id [:delete] :label "Delete zone" :state :idle}]))
+(defn- how-full [world z]
+  (if (= :growing (:kind z))
+    (let [{:keys [cells sown growth]} (farming/summary world z)]
+      (str sown " of " (text/many cells "cell" "cells") " sown"
+           (when (pos? (long sown)) (str ", " (Math/round (* 100.0 (double growth))) "% grown"))))
+    (let [taken (into #{} (keep :pos) (entity/items world))]
+      (str (count (filter taken (:cells z))) " of " (text/many (count (:cells z)) "cell" "cells") " full"))))
 
-(defn layout
-  "Pure: the pane for zone `z` with its bottom-left corner at [x y], UI-cam space (Y up):
-   {:pane :title :rows [{:row :rect}] :buttons [{:id :label :state :rect}]}."
-  [world z [x y]]
-  (let [x     (long x)
-        y     (long y)
-        ipad  (long panel/ipad)
-        inner (- (long pane-w) (* 2 ipad))
-        rows  (rows world z)
-        btns  (buttons world z)
-        h     (+ (long panel/title-h) (* 2 ipad) (* (long row-h) (count rows)) (long gap)
-                 (* (+ (long button-h) (long gap)) (count btns)))
-        top   (- (+ y h) (long panel/title-h) ipad)
-        below (- top (* (long row-h) (count rows)) (long gap))]
-    {:pane    [x y pane-w h]
-     :title   (zone/label z)
-     :rows    (map-indexed (fn [i r] {:row r :rect [(+ x ipad) (- top (* (inc (long i)) (long row-h))) inner row-h]})
-                           rows)
-     :buttons (map-indexed (fn [i b] (assoc b :rect [(+ x ipad)
-                                                     (- below (long button-h) (* (long i) (+ (long button-h) (long gap))))
-                                                     inner button-h]))
-                           btns)}))
+(defn- pane [{:keys [room world ui] :as frame}]
+  (when (= :zone (layout/showing frame))
+    (let [z  (zone/zone world (:selected-zone ui))
+          id (:id z)
+          [x y w h :as rect] (layout/bottom-left room :zone)
+          x (long x) y (long y) w (long w) h (long h) p (long kit/pad)
+          top (+ y (long kit/tabs-h) p)
+          foot (- (+ y h) p (long kit/button-h))
+          inner (- w p p)
+          field? (= :growing (:kind z))
+          [s tone] (state-of-things world z)
+          crops (when field? (farming/known-crops world))
+          dw (kit/button-w "Delete")]
+      (kit/pane :zone rect
+                (concat
+                 (kit/tabs [x y w] [{:label (zone/label z) :on? true :do (fn [])}]
+                           {:fold {:open? true :do #(ui/select-zone! nil) :tip "Shut this. Esc does the same."}})
+                 (when field?
+                   (concat
+                    [(kit/text [(+ x p) top 72 kit/button-h] "Grow")]
+                    (kit/choice [(+ x p 80) top (- inner 80) kit/button-h]
+                                (for [crop crops]
+                                  {:label (farming/crop-name crop) :on? (= crop (:crop z))
+                                   :do #(command/grow! id crop) :tip #(crop-tip world z crop)}))
+                    (kit/tick [(+ x p 80) (+ top 36) 160 24] "Sow it" (:sow? z true) #(command/toggle-field! id :sow?)
+                              {:tip "Without this the field is harvested once more and then left alone."})
+                    (kit/tick [(+ x p 256) (+ top 36) 200 24] "Cut other plants" (:cut? z true) #(command/toggle-field! id :cut?)
+                              {:tip "Without this nothing is sown where something else stands."})))
+                 (:parts (kit/flow [(+ x p) (if field? (+ top 72) top) inner] (says/items world s) {:color (or tone :ink)}))
+                 [(kit/text [(+ x p) foot (- inner dw 12) kit/button-h] (how-full world z) {:color :dim})]
+                 (kit/button [(- (+ x w) p dw) foot dw kit/button-h] "Delete"
+                             {:delete? true :do #(command/delete-zone! id)
+                              :tip (if field? "What grows there stays." "What lies there stays.")}))))))
 
-(defn- hit?
-  "Is screen click (sx,sy), Y down, inside `rect`, Y up?"
-  [vh [x y w h] sx sy]
-  (let [top (- (double vh) (+ (double y) (double h)))]
-    (and (<= (double x) (double sx) (+ (double x) (double w)))
-         (<= top (double sy) (+ top (double h))))))
-
-(defn hit
-  "Pure: what screen click (sx,sy) lands on in `lay`: the :id of a button, :pane for anywhere
-   else on the pane, or nil."
-  [lay vh sx sy]
-  (or (some #(when (hit? vh (:rect %) sx sy) (:id %)) (:buttons lay))
-      (when (hit? vh (:pane lay) sx sy) :pane)))
-
-;; --- GL edge ---------------------------------------------------------------
-
-(defn- current-layout [world]
-  (when-let [z (zone/zone world (ui/selected-zone))]
-    (layout world z (build-menu/pane-corner (ui/architect-open?)))))
-
-(defn draw
-  "Draw the pane of the selected zone, if one is selected."
-  [^SpriteBatch batch ^BitmapFont font ^Texture pixel world]
-  (when-let [{:keys [pane title rows buttons]} (current-layout world)]
-    (panel/draw! batch pixel pane {:title title :font font})
-    (doseq [{:keys [row rect]} rows]
-      (panel/draw-row! batch font pixel row rect))
-    (doseq [{:keys [label state rect]} buttons]
-      (panel/button! batch font pixel rect label state))
-    (screens/hover-cursor! (mapv :rect buttons))))
-
-(defn click!
-  "Offer screen click (sx,sy) to the pane. True if it landed there, whether on a button or
-   not, so that nothing behind the pane is clicked."
-  [sx sy]
-  (when-let [lay (current-layout @world/world)]
-    (when-let [target (hit lay (.getHeight Gdx/graphics) sx sy)]
-      (when (vector? target)
-        (let [[verb what] target
-              id          (ui/selected-zone)]
-          (case verb
-            :grow   (command/grow! id what)
-            :toggle (command/toggle-field! id what)
-            :delete (command/delete-zone! id))))
-      true)))
+(plug/add! :pane {:id :zone :order 80 :pane pane})

@@ -1,24 +1,17 @@
 # fonts/
 
-Drop the UI typeface here as **`ui.ttf`**.
+The interface is set in **PT Sans**, regular and bold. `sim.render.fonts` looks for it in
+three places and takes the first that has both files:
 
-`sim.render.fonts` rasterizes that one file into three sizes (`:small` 12,
-`:body` 15, `:title` 20) with FreeType at window creation. Nothing else in the
-codebase names a font, so swapping the face is a file swap with no code change.
+1. this folder: `PT_Sans-Web-Regular.ttf` and `PT_Sans-Web-Bold.ttf`, with the license beside
+   them (`OFL.txt`, SIL Open Font License 1.1)
+2. the copy that comes with every Mac
+3. the font built into libGDX, which has one size and no bold; it is stretched and only there so
+   that the game can be played at all
 
-If `ui.ttf` is absent the game still runs: every size degrades to libGDX's
-built-in `BitmapFont` and a single line is logged saying so. That is deliberate,
-so the font pipeline could ship before the face was chosen.
+The letters are made with FreeType at the size in pixels at which they are drawn, and made anew
+when the player chooses another size of the interface or the window moves to a screen of another
+density. Nothing else in the code names a font.
 
-Two rules worth knowing before picking one:
-
-- Generation happens at the target pixel size, and the fonts are never scaled
-  up. A pixel face wants integer sizes; a smooth face is fine as-is.
-- On a HiDPI display the generator supersamples by the backbuffer ratio and
-  scales back down, so text stays texel-dense. That is automatic.
-
-The one tuning knob is the atlas filter (Nearest by default). If a smooth face
-reads jagged, switch both filters to Linear in `sim.render.fonts`.
-
-This directory sits at the repo root next to `graphics/`, which
-is where libGDX's `internal` file resolution looks first.
+`resources/text-widths.edn` says how wide each letter is, so that what fits into a row can be
+worked out and tested without a window (`sim.text`). Another font needs another table.

@@ -4,7 +4,7 @@
    condition that vanishes when the world improves; a LETTER records that
    something HAPPENED, and history cannot be derived from present state, so
    letters live in the world (:letters, plain data, saves for free) until the
-   player dismisses them. None is ever thrown away unread: the letter stack folds
+   player dismisses them. None is ever thrown away unread: the list folds
    what does not fit.
 
    One writer: ALL posting goes through `post` (the job/assign discipline), so
@@ -29,7 +29,6 @@
    :next-letter-id (the :next-zone-id pattern)."
   (:require
    [clojure.string :as str]
-   [sim.calendar :as calendar]
    [sim.defs :as defs]
    [sim.log  :as log]))
 
@@ -108,27 +107,23 @@
       (str base ": " s)
       base)))
 
-(defn heading
-  "`title`, with the hours left to answer a letter that will not wait for ever."
-  ^String [world {:keys [expires] :as letter}]
-  (if expires
-    (let [left (- (long expires) (long (:clock world 0)))
-          hour (long calendar/ticks-per-hour)]
-      (str (title letter) " (" (quot (+ left hour -1) hour) "h)"))
-    (title letter)))
-
 (defn fill
   "`text` with every {word} that `params` has (keyed by keyword) filled in."
   ^String [text params]
   (reduce-kv (fn [s k v] (str/replace s (str "{" (name k) "}") (str v)))
              (str text) params))
 
-(defn in-words
-  "\"a, b and c\", for a list in a letter."
-  ^String [parts]
-  (if (< 1 (count parts))
-    (str (str/join ", " (butlast parts)) " and " (last parts))
-    (str (first parts))))
+(defn titles
+  "What to call `letter` in a list, the best first, for as much room as there is: its :short with
+   the subject, the same with the first word of that, the title, the label alone."
+  [letter]
+  (let [base    (title (dissoc letter :subject))
+        subject (:subject letter)
+        short   (:short (defs/letter (:def letter)))]
+    (cond-> []
+      (and short subject) (conj (fill short {:subject subject}) (fill short {:subject (first (str/split subject #" "))}))
+      subject             (conj (title letter))
+      true                (conj base))))
 
 (defn body
   "Dialog body text for `letter`, its :params filled in; \"\" for an unknown def."

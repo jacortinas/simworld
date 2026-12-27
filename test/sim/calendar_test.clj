@@ -51,15 +51,15 @@
     (doseq [t (range 0 (* 2 calendar/ticks-per-hour) 37)]
       (is (<= 0 (calendar/minute (at t)) 59)))))
 
-(deftest label-is-1-based-and-zero-padded
-  (is (= "Day 1  06:00" (calendar/label (at 0)))
-      "tick 0 reads Day 1 (display is 1-based; `day` itself stays 0-based)")
-  (is (= "Day 2  00:00" (calendar/label (at-hour 1 0))))
-  (testing "single-digit hours and minutes keep their leading zero, so the
-            readout does not change width as time passes"
-    ;; minute 6 lands on an exact tick boundary (1250/60 is not an integer, so
-    ;; minute 5 would floor to 4); the point under test is the formatting.
-    (is (= "Day 2  04:06" (calendar/label (at-hour 1 4.1))))))
+(deftest the-player-counts-days-from-1
+  (is (= ["Day 1" "6:00"] ((juxt calendar/day-label calendar/clock-label) (at 0)))
+      "`day` itself stays 0-based")
+  (is (= ["Day 2" "0:00"] ((juxt calendar/day-label calendar/clock-label) (at-hour 1 0))))
+  (is (= "4:06" (calendar/clock-label (at-hour 1 4.1)))))
+
+(deftest a-span-is-told-in-one-unit
+  (is (= ["1 hour" "1 hour" "9 hours" "1 day" "2 days" "4 days"]
+         (map #(calendar/span (* % calendar/ticks-per-hour)) [0 1 9.5 24 40 90]))))
 
 (deftest a-day-is-1000-seconds-of-sim-time
   (testing "30 Hz x 1000 s, RimWorld's day length; 1250 ticks per in-game hour"

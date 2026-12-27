@@ -1,10 +1,10 @@
 (ns sim.inspect
   "PURE tile-inspection logic — no GL, no atoms. Turns (world, [x y]) into the
-   concept-line strings the hover panel renders, and into the sorted list of
+   concept-line strings sim.ui.cell-note shows, and into the sorted list of
    selectable entities the cursor can cycle through.
 
    Mirrors the debug-layer discipline: this is the headless-tested core; the
-   GL renderers (sim.ui.inspect-panel, sim.render.layers.selection) are dumb
+   GL renderers (sim.ui.cell-note, sim.render.layers.selection) are dumb
    views over it. Bounds-checks here so callers (sim.input) can hand us raw,
    possibly off-map coords without taking a sim.tile dependency."
   (:require

@@ -40,6 +40,6 @@
 
  :letter
  {:cave-found {:label "A cave" :envelope :neutral
-               :body "{name} has gone a few steps into the mountain, and the daylight has stayed behind.\n\nWhoever has a free hand lights a torch by themselves. What they pass is remembered, but anything may move in there once the light is gone. To keep a place lit, build a torch there (Architect, Furniture). Something further in seems to have a light of its own."}
+               :body "{name} has gone a few steps into the mountain, and the daylight has stayed behind.\n\nWhoever has a free hand lights a torch by themselves. What they pass is remembered, but anything may move in there once the light is gone. To keep a place lit, build a torch there (Build, Furniture). Something further in seems to have a light of its own."}
   :cave-end   {:label "Somebody was here" :envelope :good
-               :body "At the end of the cave {name} has found a burnt-out torch, a blanket, and one crate, neatly shut. No sign of whoever carried them all this way, nor of why they stopped here.\n\nTo open it, use the Open order (Architect, Orders), or select a colonist and right-click the crate."}}}
+               :body "At the end of the cave {name} has found a burnt-out torch, a blanket, and one crate, neatly shut. No sign of whoever carried them all this way, nor of why they stopped here.\n\nTo open it, use the Open order (Build, Orders), or select a colonist and right-click the crate."}}}

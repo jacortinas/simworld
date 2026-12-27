@@ -1,40 +1,32 @@
 (ns sim.render.fonts
-  "UI font lifecycle: one TTF rasterized by FreeType into three BitmapFonts.
+  "The letters of the interface: PT Sans, regular and bold, in the three sizes of sim.text.
 
-   Shaped exactly like sim.render.sprites (a defonce atom of GL resources,
-   `load!` from gdx create, `dispose!` from gdx dispose, a lookup that DEGRADES
-   rather than throws), because it is the same kind of thing: a GL-owned asset
-   cache that the pure layers never touch.
+   They are made by FreeType at the very size in pixels at which they are drawn, for the size of
+   the interface and the density of the screen there are (sim.ui.size), and made anew when one
+   of these changes. So a letter is never stretched. sim.text is told how wide they came out.
 
-   Three sizes, generated once and cached:
-     :small  tooltips, alert sublabels, chip initials
-     :body   everything the old default BitmapFont did
-     :title  panel title strips, the pane's colonist name
+   Where the font comes from, the first that is there:
+     1. fonts/ in the folder of the game (see fonts/README.md)
+     2. the copy that every Mac has
+     3. the one font libGDX brings along, which has one size and no bold. It is stretched, and
+        only there so that the game can be played without any font.
 
-   Two rules keep text crisp:
+   The signs of the interface (sim.art.signs) and a patch of plain white lie on the same sheet as
+   the letters, so that a whole pane is drawn without changing the texture.
 
-   1. NEVER setScale up. The blur this ns exists to fix came from upscaling a
-      small bitmap atlas. Crispness comes from GENERATING at the target pixel
-      size; the only setScale here is the HiDPI DOWNscale below, which is
-      texel-dense and sharp.
-   2. On a HiDPI display the backbuffer is larger than the logical window, so a
-      15px atlas would be stretched by the UI camera's projection no matter how
-      it was generated. `dpi-scale` measures that factor and the generator
-      supersamples by it, then scales back down. The recipe lives in one place.
-
-   Missing-file degrade: with no fonts/ui.ttf on disk every key falls back to a
-   bare (BitmapFont.), the same 'a content gap degrades, it does not crash'
-   discipline as sprites/graphic-region returning nil. That is deliberate: the
-   pipeline ships BEFORE a font face is chosen, and dropping the TTF in later is
-   a zero-code change.
-
-   Tuning knob: the atlas filters are Nearest, which is right for a pixel face
-   and for text drawn at native size. If a smooth (non-pixel) face reads jagged,
-   switch both filters to Linear. That is the single knob."
+   All of it belongs to the GL thread."
+  (:require
+   [sim.art.signs     :as signs]
+   [sim.render.people :as people]
+   [sim.text    :as text]
+   [sim.ui.size :as size])
   (:import
+   (java.nio ByteBuffer)
    (com.badlogic.gdx Gdx)
-   (com.badlogic.gdx.graphics Texture$TextureFilter)
-   (com.badlogic.gdx.graphics.g2d BitmapFont)
+   (com.badlogic.gdx.files FileHandle)
+   (com.badlogic.gdx.graphics Color Pixmap Pixmap$Format Texture Texture$TextureFilter)
+   (com.badlogic.gdx.graphics.g2d BitmapFont BitmapFont$Glyph PixmapPacker PixmapPacker$Page
+                                  TextureAtlas TextureRegion)
    (com.badlogic.gdx.graphics.g2d.freetype
     FreeTypeFontGenerator
     FreeTypeFontGenerator$FreeTypeFontParameter
@@ -42,86 +34,153 @@
 
 (set! *warn-on-reflection* true)
 
-(def ^:const font-path
-  "Where the UI face is expected. Loose art lives at the REPO ROOT next to
-   graphics/, not under resources/, so this resolves working-dir
-   relative through Gdx.files/internal."
-  "fonts/ui.ttf")
+(def ^:private in-the-game
+  {false ["fonts/PT_Sans-Web-Regular.ttf" 0]
+   true  ["fonts/PT_Sans-Web-Bold.ttf" 0]})
 
-(def sizes
-  "Generated point sizes, in UI-cam pixels (the UI camera never zooms, so these
-   are literal on-screen pixel heights)."
-  {:small 12 :body 15 :title 20})
+(def ^:private on-a-mac
+  "One file with eight faces in it."
+  {false ["/System/Library/Fonts/Supplemental/PTSans.ttc" 0]
+   true  ["/System/Library/Fonts/Supplemental/PTSans.ttc" 7]})
 
-(defonce ^:private fonts
-  (atom {}))
+(defn- file ^FileHandle [^String path]
+  (if (.startsWith path "/") (.absolute Gdx/files path) (.internal Gdx/files path)))
 
-(defn dpi-scale
-  "Backbuffer pixels per logical pixel, >= 1.0. 1.0 on a normal display, 2.0 on
-   a retina Mac. Measured, never assumed: guessing here is the difference
-   between crisp text and text that reads soft for no visible reason."
-  ^double []
-  (let [g Gdx/graphics]
-    (if (nil? g)
-      1.0
-      (let [w  (.getWidth g)
-            bw (.getBackBufferWidth g)]
-        (if (pos? w)
-          (max 1.0 (/ (double bw) (double w)))
-          1.0)))))
+(defn- source
+  "The first place with both faces, {bold? [path face]}, or nil."
+  []
+  (first (filter (fn [faces] (every? (fn [[path]] (.exists (file path))) (vals faces)))
+                 [in-the-game on-a-mac])))
 
-(defn- generate-font
-  "Rasterize one size from `gen` at `px` logical pixels, supersampled by `scale`
-   and scaled back down so it lands texel-dense on a HiDPI backbuffer."
-  ^BitmapFont [^FreeTypeFontGenerator gen ^long px ^double scale]
+(defn without-bitmaps
+  "PURE: the bytes of a font file without its ready-made pictures of small letters, which have no
+   soft edges and which FreeType would take instead of the outlines. The table that lists them is
+   given a name nobody asks for, in every face of the file; `font` itself is left alone."
+  ^bytes [^bytes font]
+  (let [out   (aclone font)
+        data  (ByteBuffer/wrap out)
+        faces (if (= 0x74746366 (.getInt data 0))                     ; "ttcf", several faces
+                (mapv #(.getInt data (int (+ 12 (* 4 (long %))))) (range (.getInt data 8)))
+                [0])]
+    (doseq [face faces
+            i    (range (.getShort data (int (+ (long face) 4))))
+            :let [at (int (+ (long face) 12 (* 16 (long i))))]
+            :when (= 0x45424c43 (.getInt data at))]                   ; "EBLC"
+      (.putInt data at (int 0x2d2d2d2d)))
+    out))
+
+(defn- outlines
+  "The font file at `path`, as FreeType should see it."
+  ^FileHandle [path]
+  (let [f    (file path)
+        font (without-bitmaps (.readBytes f))
+        data (doto (ByteBuffer/allocateDirect (alength font)) (.put font) (.flip))]
+    (proxy [FileHandle] [(.path f)]
+      (length [] (long (alength font)))
+      (map ([] data) ([_mode] data)))))
+
+(defonce ^:private made
+  ;; {:for screen-pixels-to-a-unit :fonts {[size bold?] BitmapFont} :packer PixmapPacker
+  ;;  :signs {[id size] TextureRegion} :white TextureRegion}
+  (atom nil))
+
+(defn- make
+  "One style at `px` pixels, measured in units of `fine` pixels."
+  ^BitmapFont [^FreeTypeFontGenerator face ^PixmapPacker packer px fine]
   (let [param (FreeTypeFontGenerator$FreeTypeFontParameter.)]
-    (set! (.size param) (int (Math/round (* (double px) scale))))
-    (set! (.hinting param) FreeTypeFontGenerator$Hinting/Full)
-    (set! (.genMipMaps param) false)
+    (set! (.size param) (int px))
+    (set! (.characters param) text/letters)
+    (set! (.packer param) packer)
+    (set! (.hinting param) FreeTypeFontGenerator$Hinting/Slight)
+    (set! (.gamma param) (float 1.0))                                 ; more makes light letters thin
     (set! (.minFilter param) Texture$TextureFilter/Nearest)
     (set! (.magFilter param) Texture$TextureFilter/Nearest)
-    (let [f (.generateFont gen param)]
-      (.setUseIntegerPositions f true)
-      (when (> scale 1.0)
-        (.setScale (.getData f) (float (/ 1.0 scale))))
+    (let [f (.generateFont face param)]
+      ;; Whoever draws puts it on a whole pixel (sim.ui.panel); libGDX would round to units.
+      (.setUseIntegerPositions f false)
+      (.setScale (.getData f) (float (/ 1.0 (double fine))))
       f)))
 
-(defn- fallback-fonts
-  "Three handles to bare default BitmapFonts, one per size key. Each key gets its
-   OWN instance so dispose! can free them uniformly without double-freeing."
-  []
-  (into {} (map (fn [k] [k (BitmapFont.)])) (keys sizes)))
+(defn- make-all [faces packer fine]
+  (let [open (update-vals faces (fn [[path face]] (FreeTypeFontGenerator. (outlines path) (int face))))]
+    (try
+      (into {} (for [[size bold? :as style] text/styles]
+                 [style (make (open bold?) packer (Math/round (* (double size) (double fine))) fine)]))
+      (finally (run! #(.dispose ^FreeTypeFontGenerator %) (vals open))))))
 
-(defn load!
-  "Generate every size from `font-path` and cache them. GL thread only (called
-   from the gdx create callback). Idempotent-ish: a second call replaces the
-   cache, so dispose! first if you ever reload. Degrades to default BitmapFonts
-   when the TTF is absent, logging once so the reason is visible."
+(defn- stand-ins
+  "The font of libGDX, 15 pixels large, stretched to every style."
   []
-  (let [fh (.internal Gdx/files font-path)]
-    (if-not (.exists fh)
-      (do (println (str "fonts: " font-path " not found, using the default BitmapFont"))
-          (reset! fonts (fallback-fonts)))
-      (let [gen   (FreeTypeFontGenerator. fh)
-            scale (dpi-scale)]
-        (try
-          (reset! fonts (into {} (map (fn [[k px]] [k (generate-font gen (long px) scale)]))
-                              sizes))
-          (finally
-            ;; The FT face is freed here; the generated BitmapFonts own their
-            ;; atlases and outlive the generator.
-            (.dispose gen)))))))
+  (into {} (for [[size :as style] text/styles]
+             [style (let [f (BitmapFont.)]
+                      (doseq [^TextureRegion r (.getRegions f)]
+                        (.setFilter ^Texture (.getTexture r) Texture$TextureFilter/Linear Texture$TextureFilter/Linear))
+                      (.setUseIntegerPositions f false)
+                      (.setScale (.getData f) (float (/ (double size) 17.0)))
+                      f)])))
 
-(defn dispose!
-  "Free every cached font. GL thread only (gdx dispose). This ns owns all three,
-   so nobody else may dispose one out from under it."
+(defn- pack-signs!
+  "Put the signs and the white patch on the sheet: {:signs :white}."
+  [^PixmapPacker packer fine]
+  (let [white (doto (Pixmap. 8 8 Pixmap$Format/RGBA8888) (.setColor Color/WHITE) (.fill))]
+    (.pack packer "white" white)
+    (.dispose white))
+  (doseq [id signs/all, size signs/sizes]
+    (let [pm (people/->pixmap (signs/image id (Math/round (* (double size) (double fine)))))]
+      (.pack packer (str (name id) "-" size) pm)
+      (.dispose pm)))
+  (let [atlas (TextureAtlas.)
+        _     (.updateTextureAtlas packer atlas Texture$TextureFilter/Nearest Texture$TextureFilter/Nearest false false)
+        white (.findRegion atlas "white")]
+    {:signs (into {} (for [id signs/all, size signs/sizes]
+                       [[id size] (.findRegion atlas (str (name id) "-" size))]))
+     ;; its middle, so that nothing beside it can show
+     :white (TextureRegion. white 2 2 4 4)}))
+
+(defn- wide
+  "How many units each letter of `f` takes."
+  [^BitmapFont f]
+  (let [data (.getData f)]
+    (fn [c]
+      (when-let [^BitmapFont$Glyph g (.getGlyph data c)]
+        (* (.xadvance g) (.scaleX data))))))
+
+(defn dispose! "Free all letters." []
+  (run! #(.dispose ^BitmapFont %) (vals (:fonts @made)))
+  (when-let [^PixmapPacker packer (:packer @made)]
+    (doseq [^PixmapPacker$Page page (.getPages packer)]
+      (some-> (.getTexture page) .dispose))
+    (.dispose packer))
+  (reset! made nil)
+  (text/go-by!))
+
+(defn ensure!
+  "Make the letters for the size of the interface there is now, if these are not they. Before
+   any batch begins."
   []
-  (doseq [[_ ^BitmapFont f] @fonts] (.dispose f))
-  (reset! fonts {}))
+  (let [{:keys [fine]} @size/now]
+    (when-not (= fine (:for @made))
+      (let [faces (source)
+            packer (PixmapPacker. 1024 1024 Pixmap$Format/RGBA8888 1 false)
+            fonts (if faces (make-all faces packer fine) (stand-ins))
+            signs (pack-signs! packer fine)]
+        (when (and (nil? faces) (nil? @made))
+          (println "fonts: no PT Sans, using the one of libGDX (see fonts/README.md)"))
+        (dispose!)
+        (reset! made (merge {:for fine :fonts fonts :packer packer} signs))
+        (text/go-by! (update-vals fonts wide))))))
 
 (defn font
-  "The cached BitmapFont for size key `k` (:small/:body/:title). An unknown key
-   degrades to :body. nil before load! has run."
-  ^BitmapFont [k]
-  (let [m @fonts]
-    (or (get m k) (get m :body))))
+  "The letters of `size` units, 14, 16 or 20, bold or not."
+  ^BitmapFont [size bold?]
+  (get (:fonts @made) [size (boolean bold?)]))
+
+(defn sign
+  "The sign `id` at 12, 16 or 24 units, white."
+  ^TextureRegion [id size]
+  (get (:signs @made) [id size]))
+
+(defn white
+  "A patch of plain white, to be stretched and tinted."
+  ^TextureRegion []
+  (:white @made))

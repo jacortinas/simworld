@@ -183,7 +183,7 @@
   (let [note (fn [w] (first (filter #(= :no-research (:id %)) (alerts/alerts w))))
         w    (with-bench (base))]
     (is (nil? (note (base))) "no bench, nothing to say")
-    (is (= :research (:pane (note w))))
+    (is (= :research (:go (note w))))
     (is (nil? (note (research/choose w :stonework))))
     (is (nil? (note (reduce research/finish w (research/nodes)))) "nothing left to choose")))
 

@@ -4,16 +4,23 @@
 
    The sim.detail pattern, one level up: DETECTORS plugged in at the point :alert, each a
    pure (world, colonists) -> alert-or-nil, and one dispatcher that runs them in
-   order. sim.ui.alert-stack is the dumb GL interpreter. Nothing here reads GL or
+   order. sim.ui.side-list shows them. Nothing here reads GL or
    ui-state, so the whole thing is headless-tested.
 
    An alert:
-     {:id kw :severity :critical|:warn|:note :label s :count n :pawn-id id :tab kw}
+     {:id kw :severity kw :label s :shorter [s ...] :value s :count n :pawn-id id :pawn-ids [id ...] :tab kw
+      :sign kw :says s :go kw}
+   :severity is :critical (somebody will die of it), :warn, :note (it can wait), or :advice,
+   which is no trouble at all but something the player could do now.
    :count aggregates: ONE alert per detector, never one per pawn, or a six-
    colonist starvation event would push everything else off the screen.
-   :pawn-id is the LOWEST-id affected pawn (deterministic, since entity/pawns
-   iterates the sorted :kinds index), so a click can select the right colonist;
-   :tab is the details-pane tab that click should open.
+   :pawn-ids are all it is about, lowest first (deterministic, since entity/pawns
+   iterates the sorted :kinds index), and :pawn-id is the first of them;
+   :tab is the tab of their pane that says more, and :go what else to open, a pane, a tool or
+   a node of research (sim.ui.go). :says is the explanation, with links as in topics.edn.
+
+   Whoever says what is wrong with ONE person asks `trouble`: the first that holds of
+   bleeding, starving, down, breaking down, hurt, idle. So nobody has two colors at once.
 
    Two deliberate non-goals:
 
@@ -22,7 +29,7 @@
      'needs treatment' is health/needs-tending?, so retuning either retunes the
      alert for free and the UI can never disagree with the sim.
    - Cold snap is NOT an alert. It is a world CONDITION, not a colony problem,
-     and the environment cluster (sim.ui.environment) is where conditions are
+     and the bottom bar is where conditions are
      read. Alerting it in both places would double-report the only lingering
      incident that exists.
 
@@ -32,6 +39,7 @@
    memoizes on (:kinds :item) identity the way sim.pathgrid memoizes on grid identity. Not
    before."
   (:require
+   [clojure.string :as str]
    [sim.defs   :as defs]
    [sim.entity :as entity]
    [sim.health :as health]
@@ -65,67 +73,115 @@
 (defn- aggregate
   "Fold the pawns matching `pred` into ONE alert body, or nil when none match.
    `one` labels the single-pawn case (it gets the pawn), `many` the plural case
-   (it gets the count). `pawns` is already id-ascending, so :pawn-id is
-   deterministically the lowest affected id."
+   (it gets the count). `pawns` is already id-ascending, so the ids are too."
   [pawns pred one many]
   (let [hits (filterv pred pawns)
         n    (count hits)]
     (when (pos? n)
       {:count   n
        :pawn-id (:id (first hits))
+       :pawn-ids (mapv :id hits)
        :label   (if (= 1 n) (one (first hits)) (many n))})))
 
-(defn- pawn-name ^String [pawn] (str (:name pawn "colonist")))
+(defn- pawn-name
+  "The first name, which is what everybody is called by."
+  ^String [pawn]
+  (first (str/split (str (:name pawn "Somebody")) #" ")))
+
+;; --- what is wrong with one of them ------------------------------------------
+
+(defn- down?
+  "Unable to act, and not where they should be then. In a bed they are, for good if they have
+   no legs left, and carried they are on the way there."
+  [pawn]
+  (and (health/downed? pawn) (nil? (rest/bed-of pawn)) (nil? (:carried-by pawn))))
+
+(defn idle?
+  "Has `pawn` nothing to do but stroll about?"
+  [world pawn]
+  (let [{:keys [job idle-until]} pawn]
+    (and (nil? (think/state-of world pawn))
+         (if job
+           (and (job/stroll? job) (not= :forced (:priority job)))
+           (< (long (:clock world 0)) (long (or idle-until 0)))))))
+
+(def ^:private troubles
+  "What can be wrong with somebody, the worst first."
+  [{:id :bleeding :severity :critical :sign :bleeding :tab :health :says "is bleeding to death"
+    :when (fn [_w p] (health/bleeding-out? p))}
+   {:id :starving :severity :critical :sign :food :tab :mood :says "is starving"
+    :when (fn [w p] (mood/feels? w p :starving))}
+   {:id :down     :severity :critical :sign :patient :tab :health :says "is down"
+    :when (fn [_w p] (health/downed? p))}
+   {:id :breaking :severity :warn :sign :mood :tab :mood :says "has broken down"
+    :when (fn [_w p] (some? (mental/break-label p)))}
+   {:id :close-to-breaking :severity :warn :sign :mood :tab :mood :says "may break down"
+    :when (fn [w p] (some? (mental/break-risk w p)))}
+   {:id :hurt     :severity :warn :sign :patient :tab :health :says "is hurt"
+    :when (fn [_w p] (health/needs-tending? p))}
+   {:id :idle     :severity :note :sign :feet :tab :skills :says "has nothing to do"
+    :when idle?}])
+
+(defn trouble
+  "The worst that is wrong with `pawn` right now, {:id :severity :sign :tab :says}, or nil."
+  [world pawn]
+  (some #(when ((:when %) world pawn) (dissoc % :when)) troubles))
 
 ;; --- detectors -------------------------------------------------------------
 
-(defn downed-alert
-  "Colonists on the ground: alive but unable to act. The most urgent thing in a colony,
-   because a downed pawn cannot feed or tend itself. One in a bed is where they should be,
-   for good if they have no legs left, and one being carried is on the way there."
+(defn bleeding-alert
+  "Those who will bleed to death within the day unless somebody dresses their wounds."
   [_world pawns]
   (aggregate (living pawns)
-             #(and (health/downed? %) (nil? (rest/bed-of %)) (nil? (:carried-by %)))
-             #(str "Downed: " (pawn-name %))
-             #(str % " colonists downed")))
+             health/bleeding-out?
+             #(str (pawn-name %) " is bleeding to death")
+             #(str % " are bleeding to death")))
+
+(defn downed-alert
+  "Colonists on the ground: alive but unable to act. A downed pawn cannot feed or tend itself."
+  [_world pawns]
+  (aggregate (living pawns)
+             down?
+             #(str (pawn-name %) " is down")
+             #(str % " are down")))
 
 (defn tending-alert
-  "Undressed wounds, defined by health/needs-tending? and nowhere else."
+  "Undressed wounds, defined by health/needs-tending? and nowhere else. Those who are bleeding to
+   death are spoken of already."
   [_world pawns]
   (aggregate (living pawns)
-             health/needs-tending?
-             #(str "Needs treatment: " (pawn-name %))
-             #(str % " colonists need treatment")))
+             #(and (health/needs-tending? %) (not (health/bleeding-out? %)))
+             #(str (pawn-name %) " is hurt")
+             #(str % " are hurt")))
 
 (defn starving-alert
   "Starvation, defined by sim.mood's situational detector and nowhere else. Once it is about
-   to kill somebody, the alert is about them alone, so that a click leads there."
+   to kill somebody, the alert is about them alone, so that it leads there."
   [world pawns]
   (let [pawns (living pawns)]
     (or (aggregate pawns health/starving-to-death?
-                   #(str "Starving to death: " (pawn-name %))
-                   #(str % " colonists starving to death"))
+                   #(str (pawn-name %) " is starving to death")
+                   #(str % " are starving to death"))
         (aggregate pawns
                    #(mood/feels? world % :starving)
-                   #(str "Starving: " (pawn-name %))
-                   #(str % " colonists starving")))))
+                   #(str (pawn-name %) " is starving")
+                   #(str % " are starving")))))
 
 (defn exhausted-alert
   "Colonists about to drop, or who just did, defined by sim.mood's detector."
   [world pawns]
   (aggregate (living pawns)
              #(mood/feels? world % :exhausted)
-             #(str "Exhausted: " (pawn-name %))
-             #(str % " colonists exhausted")))
+             #(str (pawn-name %) " is exhausted")
+             #(str % " are exhausted")))
 
-(defn no-research-alert
-  "A research bench stands idle because nothing has been chosen, and there is something
-   to choose."
-  [world _pawns]
-  (when (and (nil? (research/current world))
-             (some #(research/available? world %) (research/nodes))
-             (some research/bench? (entity/buildings world)))
-    {:count 1 :pawn-id nil :label "No research chosen"}))
+(defn idle-alert
+  "Hands with nothing to do."
+  [world pawns]
+  (aggregate (living pawns)
+             #(idle? world %)
+             #(str (pawn-name %) " is idle")
+             #(str % " are idle")))
 
 (defn no-doctor-alert
   "Somebody needs tending and NOBODY able is available to do it.
@@ -142,18 +198,21 @@
         able?   (fn [p] (and (not (health/downed? p))
                              (pos? (long (get (think/pawn-priorities p) :doctor 0)))))]
     (when (and (seq wounded) (not-any? able? alive))
-      {:count   (count wounded)
-       :pawn-id (:id (first wounded))
-       :label   "No colonist can treat the wounded"})))
+      {:count    (count wounded)
+       :pawn-id  (:id (first wounded))
+       :pawn-ids (mapv :id wounded)
+       :label    "Nobody can treat them"})))
 
 (defn break-alert
   "Mental breaks in progress. mental/break-label doubles as the detector: it is
    nil for a pawn who is fine."
   [_world pawns]
-  (aggregate (living pawns)
-             #(some? (mental/break-label %))
-             #(str (pawn-name %) ": " (mental/break-label %))
-             #(str % " colonists are breaking")))
+  (let [a (aggregate (living pawns)
+                     #(some? (mental/break-label %))
+                     #(str (pawn-name %) ": " (str/lower-case (mental/break-label %)))
+                     #(str % " have broken down"))]
+    (cond-> a
+      (= 1 (:count a)) (assoc :shorter [(str (first (str/split (:label a) #":")) " broke down")]))))
 
 (defn- by-break-risk
   "{:extreme [pawn ...] :major [...] :minor [...]}: the living whose mood is under their line."
@@ -165,11 +224,11 @@
    says how deep the worst of them is."
   [world pawns]
   (let [{:keys [extreme major]} (by-break-risk world pawns)
-        level (if extreme "Extreme" "Major")]
+        how (if extreme "about to break" "close to breaking")]
     (aggregate (sort-by :id (concat extreme major))
                any?
-               #(str level " break risk: " (pawn-name %))
-               #(str level " break risk: " % " colonists"))))
+               #(str (pawn-name %) " is " how)
+               #(str % " are " how))))
 
 (defn minor-break-risk-alert
   "Somebody's mood is under their line. Quiet while the worse alert is up."
@@ -178,8 +237,8 @@
     (when-not (or extreme major)
       (aggregate minor
                  any?
-                 #(str "Minor break risk: " (pawn-name %))
-                 #(str "Minor break risk: " % " colonists")))))
+                 #(str (pawn-name %) " is unhappy")
+                 #(str % " are unhappy")))))
 
 (defn stored-food
   "The stacks of food lying in a stockpile. Food elsewhere on the map is not laid in: it
@@ -200,27 +259,83 @@
         (when (< fills (* colonists (long low-food-per-colonist)))
           {:count   1
            :pawn-id nil
-           :label   (str "Low food (" meals " meals stored)")})))))
+           :label   (if (zero? meals) "No meals left" "Little food left")
+           :value   (when (pos? meals) (str meals (if (= 1 meals) " meal" " meals")))})))))
+
+;; --- advice: what one could do now ---------------------------------------------
+
+(defn- with-key
+  "All buildings whose def has `k`, those that are only planned too."
+  [world k]
+  (filter #(k (defs/thing (:def %))) (entity/buildings world)))
+
+(defn no-research-advice
+  "A research bench stands idle because nothing has been chosen, and there is something
+   to choose."
+  [world _pawns]
+  (when (and (nil? (research/current world))
+             (some #(research/available? world %) (research/nodes))
+             (some research/bench? (entity/buildings world)))
+    {:count 1 :label "Choose what to research"}))
+
+(defn bench-advice
+  "There is something to learn and nowhere to do it."
+  [world _pawns]
+  (when (and (some #(research/available? world %) (research/nodes))
+             (empty? (with-key world :bench-for)))
+    {:count 1 :label "Build a research bench"}))
+
+(defn bed-advice
+  "Fewer beds than people, though the colony can build them. Those that are planned count."
+  [world pawns]
+  (let [beds (count (with-key world :sleep-quality))
+        lack (- (count (living pawns)) beds)]
+    (when (and (pos? lack) (nil? (research/locked-by world :bed)))
+      {:count lack :label (if (= 1 lack) "Build a bed" (str "Build " lack " beds"))})))
+
+(defn stockpile-advice
+  "Nowhere to bring things to."
+  [world pawns]
+  (when (and (seq pawns) (empty? (zone/zones world :stockpile)))
+    {:count 1 :label "Lay out a stockpile"}))
 
 ;; --- registry (DATA) -------------------------------------------------------
 
-;; :tab is the details-pane tab a click on the alert opens for its :pawn-id.
 (plug/add-all! :alert
-  [{:id :pawn-downed   :severity :critical :tab :health :detect downed-alert}
-   {:id :needs-tending :severity :critical :tab :health :detect tending-alert}
-   {:id :starving      :severity :critical :tab :needs  :detect starving-alert}
-   {:id :break-risk-major :severity :critical :tab :needs :detect major-break-risk-alert}
-   {:id :no-doctor     :severity :warn     :tab :health :detect no-doctor-alert}
-   {:id :mental-break  :severity :warn     :tab :needs  :detect break-alert}
-   {:id :break-risk-minor :severity :warn :tab :needs :detect minor-break-risk-alert}
-   {:id :exhausted     :severity :warn     :tab :needs  :detect exhausted-alert}
-   {:id :low-food      :severity :warn     :tab :needs  :detect low-food-alert}
-   ;; not about a colonist: a click opens the Research tab instead (:pane)
-   {:id :no-research   :severity :note     :pane :research :detect no-research-alert}])
+  [{:id :bleeding      :severity :critical :sign :bleeding :tab :health :detect bleeding-alert
+    :says "They have less than a day to live. A [doctor](treatment) goes to them at once, if one is awake."}
+   {:id :starving      :severity :critical :sign :food :tab :mood   :detect starving-alert
+    :says "Nothing left in them. Three days of this kill. They eat by themselves when there is [food](food) they can get to."}
+   {:id :pawn-downed   :severity :critical :sign :patient :tab :health :detect downed-alert
+    :says "They cannot get up, nor eat by themselves. Somebody with Doctor work carries them to a [free bed](free-bed)."}
+   {:id :needs-tending :severity :critical :sign :patient :tab :health :detect tending-alert
+    :says "Wounds without a bandage. [Treatment](treatment) stops the bleeding, and they close faster."}
+   {:id :break-risk-major :severity :critical :sign :mood :tab :mood :detect major-break-risk-alert
+    :says "A matter of hours until they [break down](breaking). Their pane says what weighs on them."}
+   {:id :no-doctor     :severity :warn     :sign :doctor :tab :health :go :work :detect no-doctor-alert
+    :says "Nobody who is on their feet has Doctor work. [Give it to somebody](work)."}
+   {:id :mental-break  :severity :warn     :sign :mood :tab :mood  :detect break-alert
+    :says "They do as they like for most of a day, and take no orders. It passes, and they feel better for it."}
+   {:id :break-risk-minor :severity :warn  :sign :mood :tab :mood :detect minor-break-risk-alert
+    :says "Low enough that they may [break down](breaking) in the next days."}
+   {:id :exhausted     :severity :warn     :sign :rest :tab :mood  :detect exhausted-alert
+    :says "They will fall asleep where they stand. They go to a [free bed](free-bed) by themselves when they are let."}
+   {:id :low-food      :severity :warn     :sign :food :tab :mood  :detect low-food-alert
+    :says "Less than two and a half days of eating lie in stockpiles. What lies about elsewhere is not counted. Ways to get [food](food)."}
+   {:id :idle          :severity :note     :sign :feet :tab :skills :go :work :detect idle-alert
+    :says "Nothing to do of the work they are [set to](work)."}
+   {:id :no-research   :severity :advice   :sign :research :go :research :detect no-research-advice
+    :says "The bench stands idle. [Choose something](research) to learn."}
+   {:id :no-bench      :severity :advice   :sign :research :go :build/research-bench :detect bench-advice
+    :says "Better walls, beds and fields have to be learned first, at a [research bench](build/research-bench)."}
+   {:id :beds          :severity :advice   :sign :bed :go :build/bed :detect bed-advice
+    :says "Who has no bed sleeps on the ground and is the worse for it all day. [Build one](build/bed)."}
+   {:id :no-stockpile  :severity :advice   :sign :haul :go :zone-stockpile :detect stockpile-advice
+    :says "Things lie where they fell. Food in a [stockpile](zone-stockpile) is found, counted and close by."}])
 
 (def ^:private by-severity
   "() -> the detectors, the most severe first."
-  (plug/view :alert #(vec (sort-by (comp {:critical 0 :warn 1 :note 2} :severity) %))))
+  (plug/view :alert #(vec (sort-by (comp {:critical 0 :warn 1 :note 2 :advice 3} :severity) %))))
 
 (defn- detected
   "What `detectors` find in `world`, in their order. The list of colonists is made ONCE and
@@ -228,17 +343,18 @@
   [world detectors]
   (let [colonists (vec (entity/colonists world))]
     (into []
-          (keep (fn [{:keys [id severity tab pane detect]}]
+          (keep (fn [{:keys [detect] :as entry}]
                   (when-let [a (detect world colonists)]
-                    (cond-> (assoc a :id id :severity severity :tab tab)
-                      pane (assoc :pane pane)))))
+                    (merge {:pawn-ids (if-let [id (:pawn-id a)] [id] [])}
+                           (select-keys entry [:id :severity :tab :sign :says :go])
+                           a))))
           detectors)))
 
 (defonce ^:private last-asked (atom nil))    ; {:from [world detectors content] :alerts}
 
 (defn alerts
   "Every firing alert for `world`, the most severe first. [] for a healthy
-   colony: quiet by default is the whole point of an alert stack. Two widgets ask in every
+   colony: quiet by default is the whole point of an alert. Several panes ask in every
    frame, and a click asks again, so the answer is kept until the world is another one, or
    what is plugged in, or the content: that may be loaded anew while the game is paused."
   [world]

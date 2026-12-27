@@ -1,6 +1,6 @@
 (ns sim.ui.systems
-  "What the systems of the game draw: one line for every file that plugs in layers, tools or
-   tabs of the bottom bar. See sim.plug."
+  "Everything of the interface, one line for every file that plugs in panes, layers, tools or
+   buttons of the bottom bar. See sim.plug."
   (:require
    [sim.plug]
    ;; one to a line, with nothing else on it: git then merges two new ones by itself
@@ -9,4 +9,20 @@
    [sim.render.layers.trails]
    [sim.render.layers.dirt]
    [sim.render.layers.traffic]
+   [sim.ui.cell-note]
+   [sim.ui.stock-pane]
+   [sim.ui.colonist-bar]
+   [sim.ui.minimap]
+   [sim.ui.overlay-row]
+   [sim.ui.side-list]
+   [sim.ui.bottom-bar]
+   [sim.ui.build-pane]
+   [sim.ui.people-pane]
+   [sim.ui.work-pane]
+   [sim.ui.research-pane]
+   [sim.ui.colonist-pane]
+   [sim.ui.zone-pane]
+   [sim.ui.crash-notice]
+   [sim.ui.letter-pane]
+   [sim.ui.size-pane]
    ))

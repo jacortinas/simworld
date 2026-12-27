@@ -41,9 +41,16 @@
    :traffic-view    nil         ; the traffic overlay: nil (off), :people or :ways
    :mode            :select     ; :select, or the :id of the tool in hand (sim.tools)
    :drag            nil         ; in-progress placement rect {:start [tx ty] :current [tx ty]}
-   :build-menu-open nil         ; expanded build-menu category id (nil = collapsed)
-   :work-tab-open?  false       ; is the Work-priorities tab showing?
-   :detail-tab      :bio})      ; active tab of the selection detail pane
+   :open            nil         ; the pane opened from the bottom bar, or nil
+   :build-tab       :structure  ; the category of the build menu that is open
+   :last-used       []          ; tools, the latest first
+   :chosen-of       {}          ; {"Wall" tool-id}, what was last built of things that are one kind
+   :short?          false       ; does the pane of a colonist show one line only?
+   :detail-tab      :skills     ; its tab
+   :people          {:tab :everyone :sort :mood}
+   :folded          #{}         ; groups of the list at the right that are shut
+   :last-need       nil         ; where `N` led last
+   :menu-page       nil})       ; the page of the menu that is open, :interface, or nil
 
 (defonce ui-state (atom at-first))
 
@@ -54,10 +61,16 @@
   []
   (:selected @ui-state))
 
+(defn- shown
+  "`state` with the pane of the selection in sight: there is one place for panes, so another one
+   goes. But not while a tool is in hand, which belongs to the build menu."
+  [state]
+  (cond-> state (= :select (:mode state :select)) (assoc :open nil)))
+
 (defn select!
   "Set the selection to `id` (or nil to clear)."
   [id]
-  (swap! ui-state assoc :selected id :selected-zone nil))
+  (swap! ui-state #(cond-> (assoc % :selected id :selected-zone nil) id shown)))
 
 (defn selected-zone
   "Id of the selected zone, or nil. Either an entity is selected or a zone, never both."
@@ -67,7 +80,7 @@
 (defn select-zone!
   "Select zone `id`."
   [id]
-  (swap! ui-state assoc :selected-zone id :selected nil))
+  (swap! ui-state #(shown (assoc % :selected-zone id :selected nil))))
 
 (defn hover
   "Tile [tx ty] currently under the cursor, or nil. May be off-map: callers
@@ -201,57 +214,78 @@
   []
   (swap! ui-state assoc :drag nil))
 
-(defn build-menu-open
-  "The currently EXPANDED build-menu category id, or nil when collapsed. View
-   state; defaults safely when absent (reload/reset-safe)."
+(defn standing
+  "The view without what changes with every move of the mouse or the camera: what the panes are
+   made from."
   []
-  (:build-menu-open @ui-state))
+  (dissoc @ui-state :camera :hover :hover-point :drag))
 
-(defn set-build-menu-open!
-  "Expand build-menu category `cat-id` (or nil to collapse). Returns it."
-  [cat-id]
-  (swap! ui-state assoc :build-menu-open cat-id)
-  cat-id)
+;; --- the one pane at the bottom left ----------------------------------------
 
-(defn toggle-build-menu-category!
-  "Toggle category `cat-id`: collapse if it is the open one, else expand it.
-   Returns the new open category (cat-id or nil)."
-  [cat-id]
-  (:build-menu-open
-   (swap! ui-state update :build-menu-open #(when-not (= % cat-id) cat-id))))
-
-(defn architect-open?
-  "Is the Architect strip (the build-menu category row) showing? View state;
-   defaults false, so the bottom bar boots clean (RimWorld's collapsed tabs)."
+(defn open-pane
+  "What is open at the bottom left, the :id of a tab of the bottom bar such as :build, or nil:
+   then the selection has the place."
   []
-  (:architect-open? @ui-state false))
+  (:open @ui-state))
 
-(defn toggle-architect!
-  "Flip the Architect strip open/closed. Returns the new boolean."
-  []
-  (:architect-open? (swap! ui-state update :architect-open? not)))
+(defn opened
+  "Pure: `state` with pane `id` open, or none. The tool in hand goes back with the build menu,
+   where it is explained."
+  [state id]
+  (cond-> (assoc state :open id)
+    (not= :build id) (assoc :mode :select :drag nil)))
 
-(defn work-tab-open?
-  "Is the Work-priorities tab currently showing? View state; defaults false."
-  []
-  (:work-tab-open? @ui-state))
+(defn open-pane!
+  "Open pane `id`; nil shuts the one that is open. Returns id."
+  [id]
+  (swap! ui-state opened id)
+  id)
 
-(defn toggle-work-tab!
-  "Flip the Work tab open/closed; opening it closes the Research tab. Returns the new
-   boolean."
-  []
-  (:work-tab-open? (swap! ui-state #(-> % (update :work-tab-open? not) (assoc :research-tab-open? false)))))
+(defn toggle-pane!
+  "Open pane `id`, or shut it."
+  [id]
+  (:open (swap! ui-state #(opened % (when-not (= id (:open %)) id)))))
 
-(defn research-tab-open?
-  "Is the Research tab showing? View state; defaults false."
-  []
-  (boolean (:research-tab-open? @ui-state)))
+(defn build-tab "The category of the build menu that is open." [] (:build-tab @ui-state :structure))
 
-(defn toggle-research-tab!
-  "Flip the Research tab open/closed; opening it closes the Work tab. Returns the new
-   boolean."
-  []
-  (:research-tab-open? (swap! ui-state #(-> % (update :research-tab-open? not) (assoc :work-tab-open? false)))))
+(defn set-build-tab! [id] (swap! ui-state assoc :build-tab id) id)
+
+(def ^:const ^:private remembered "How many of the tools used last are kept." 6)
+
+(defn take-tool!
+  "Take tool `id` in hand, with the build menu open at `category`. `of` is the kind of thing it is
+   one of, like \"Wall\", if there are several."
+  [id category of]
+  (swap! ui-state
+         (fn [s]
+           (cond-> (assoc s :mode id :drag nil :open :build :build-tab category
+                          :last-used (vec (take remembered (cons id (remove #{id} (:last-used s))))))
+             of (assoc-in [:chosen-of of] id))))
+  id)
+
+(defn put-tool-away! "Nothing in hand." []
+  (swap! ui-state assoc :mode :select :drag nil))
+
+(defn toggle-short! "Show the pane of a colonist as one line, or whole again." []
+  (swap! ui-state update :short? not))
+
+(defn toggle-group!
+  "Fold or unfold group `id` of the list at the right."
+  [id]
+  (swap! ui-state update :folded #(let [s (or % #{})] (if (s id) (disj s id) (conj s id)))))
+
+(defn set-people!
+  "Change what the People table shows: :tab, or the column to :sort by."
+  [what value]
+  (swap! ui-state assoc-in [:people what] value))
+
+(defn look-at-node! "Show research node `id`." [id] (swap! ui-state assoc :node id))
+
+(defn menu-page [] (:menu-page @ui-state))
+(defn open-menu-page! "Open page `id` of the menu, or none." [id] (swap! ui-state assoc :menu-page id) id)
+
+(defn last-need [] (:last-need @ui-state))
+(defn set-last-need! [id] (swap! ui-state assoc :last-need id))
 
 (defn open-letter
   "Id of the letter currently open in the letter dialog, or nil. View state:
@@ -265,28 +299,14 @@
   (swap! ui-state assoc :open-letter id)
   id)
 
-(defn readout-collapsed
-  "Set of resource-readout category ids the player has folded shut. View state;
-   defaults to the empty set when absent (reload/reset-safe)."
-  []
-  (:readout-collapsed @ui-state #{}))
-
-(defn toggle-readout-category!
-  "Fold/unfold resource-readout category `c`. Returns the new collapsed set."
-  [c]
-  (:readout-collapsed
-   (swap! ui-state update :readout-collapsed
-          (fn [s] (let [s (or s #{})]
-                    (if (contains? s c) (disj s c) (conj s c)))))))
-
 (defn detail-tab
-  "Active tab id of the selection detail pane (sim.ui.detail-pane). View state;
-   defaults to :bio when absent (reload/reset-safe)."
+  "Active tab id of the pane of a person (sim.ui.colonist-pane). View state;
+   defaults to :skills when absent (reload/reset-safe)."
   []
-  (:detail-tab @ui-state :bio))
+  (:detail-tab @ui-state :skills))
 
 (defn set-detail-tab!
-  "Set the active detail-pane tab; returns it."
+  "Set the active tab of the pane of a person; returns it."
   [id]
   (swap! ui-state assoc :detail-tab id)
   id)
@@ -294,14 +314,13 @@
 (defn back-out
   "Pure: `state` one step closer to the default view, or nil when there is nothing
    left to back out of. One level per call, innermost first: the armed tool (and
-   its live drag), the selection, the open build-menu category, the Architect strip."
+   its live drag), the open pane, the selection."
   [state]
   (cond
     (not= :select (:mode state :select)) (assoc state :mode :select :drag nil)
+    (:open state)                        (assoc state :open nil)
     (some? (:selected state))            (assoc state :selected nil)
-    (some? (:selected-zone state))       (assoc state :selected-zone nil)
-    (:build-menu-open state)             (assoc state :build-menu-open nil)
-    (:architect-open? state)             (assoc state :architect-open? false)))
+    (some? (:selected-zone state))       (assoc state :selected-zone nil)))
 
 (defn back-out!
   "Step the live view state back one level (see back-out)."

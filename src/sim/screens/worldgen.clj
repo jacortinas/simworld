@@ -1,124 +1,57 @@
 (ns sim.screens.worldgen
-  "The :worldgen screen — shown while sim.worldgen/generate runs on a
-   background future. Polls (:worldgen @app) each frame and renders one of:
-     :running → phase label + animated trailing dots
-     :failed  → error message + Back button
-     :done    → triggers (app/enter-play! result) on this same frame
-   The animation uses System/nanoTime (real time), NOT the sim clock — the
-   clock is stopped during worldgen, so coupling to it would freeze the dots."
+  "The :worldgen screen, shown while sim.worldgen/generate runs on a future of its own. It looks at
+   (:worldgen @app) in every frame: how far that is, or what went wrong; and once there is a
+   world it goes over to :play in that very frame. The dots move by the wall clock, for the
+   world has no time yet."
   (:require
-   [sim.app     :as app]
-   [sim.screens :as screens])
-  (:import
-   (com.badlogic.gdx Gdx Input$Buttons Input$Keys InputAdapter)
-   (com.badlogic.gdx.graphics Color Texture)
-   (com.badlogic.gdx.graphics.g2d SpriteBatch BitmapFont GlyphLayout)))
+   [clojure.string :as str]
+   [sim.app       :as app]
+   [sim.plug      :as plug]
+   [sim.screens   :as screens]
+   [sim.ui.kit    :as kit]
+   [sim.ui.layout :as layout]))
 
 (set! *warn-on-reflection* true)
 
-(def ^:private bg-color    (Color. 0.05 0.05 0.08 1.0))
-(def ^:private text-color  (Color. 0.95 0.97 1.0  1.0))
-(def ^:private err-color   (Color. 1.0  0.45 0.45 1.0))
-(def ^:private btn-fill    (Color. 0.16 0.16 0.20 1.0))
-(def ^:private btn-border  (Color. 0.45 0.75 0.95 1.0))
-
-(def ^:const ^:private btn-w 180)
-(def ^:const ^:private btn-h 38)
-
-(defn back-button-rect
-  "Pure: [vw vh] -> [x y w h] for the Back button (only visible when failed)."
-  [^long vw ^long vh]
-  [(long (- (quot vw 2) (quot btn-w 2)))
-   (long (- (quot vh 2) (+ btn-h 40)))
-   btn-w btn-h])
-
 (defn- phase-label [phase]
   (case phase
-    :terrain  "Generating world... (terrain)"
-    :detail   "Generating world... (detail)"
-    "Generating world..."))
+    :terrain "Raising mountains"
+    :detail  "Planting trees"
+    "Making a world"))
 
-(defn- dots-suffix
-  "1..4 dots cycling every 300ms wall-clock. Pure of args, reads nanoTime."
-  []
-  (let [cycle-ms 300
-        ms       (quot (System/nanoTime) 1000000)
-        n        (inc (mod (quot ms cycle-ms) 4))]
-    (apply str (repeat n "."))))
+(defn- dots "How many dots there are at `ms`, 1 to 4." ^long [ms] (inc (mod (quot (long ms) 300) 4)))
 
-(defn- draw-centered-text!
-  [^SpriteBatch batch ^BitmapFont font ^String s y vw color]
-  (let [vw (long vw)]
-    (.setColor font color)
-    (let [tw (.width (GlyphLayout. font s))
-          tx (float (- (quot vw 2) (quot (long tw) 2)))]
-      (.draw font batch s tx (float y)))))
+(defn panes
+  "PURE: what to show in `room` of the state `wg` of world generation, with `n` dots."
+  [room {:keys [status phase error]} n]
+  (let [w 400 p 16 inner (- w p p)
+        failed? (= :failed status)
+        said    (when failed? (or (some-> ^Throwable error .getMessage) "No reason was given."))
+        text    (fn [x y] (kit/flow [x y inner] [(str said)] {:color :dim}))
+        body    (if failed? (min 200 (long (:h (text 0 0)))) 0)
+        h       (kit/grid (if failed? (+ p 32 body 16 (long kit/button-h) p) (+ p 24 p)))
+        [x y :as rect] (layout/middle room w h)
+        x (long x) y (long y)]
+    (kit/pane :worldgen rect {:modal? true :cover :night}
+              (if failed?
+                (concat [(kit/sign [(+ x p) (+ y p) 24 24] :alert :bad 24)
+                         (kit/text [(+ x p 32) (+ y p) (- inner 32) 24] "No world came of it" {:size 20 :bold? true})]
+                        (kit/fitted :worldgen [(+ x p) (+ y p 32) inner (kit/grid body)]
+                                    (fn [w] (kit/flow [(+ x p) (+ y p 32) w] [said] {:color :dim})))
+                        (let [bw (kit/button-w "Back")]
+                          (kit/button [(- (+ x w) p bw) (- (+ y h) p (long kit/button-h)) bw kit/button-h] "Back" {:do #(app/quit-to-menu!)})))
+                (let [s (phase-label phase) lw (kit/width-of s 20 true) x0 (kit/grid (+ x (quot (- w lw) 2)))]
+                  [(kit/text [x0 (+ y p) lw 24] s {:size 20 :bold? true})
+                   (kit/text [(+ x0 lw 2) (+ y p) 32 24] (str/join (repeat n ".")) {:size 20 :bold? true :color :dim})])))))
 
+(plug/add! :pane {:id :worldgen :order 100 :on #{:worldgen}
+                  :pane (fn [{:keys [room wall-ms]}] (panes room (:worldgen @app/app) (dots wall-ms)))
+                  :also (fn [{:keys [wall-ms]}] [(:worldgen @app/app) (dots wall-ms)])})
 
-(defn draw
-  [{:keys [^SpriteBatch batch ^BitmapFont font ^Texture pixel
-           ^com.badlogic.gdx.graphics.OrthographicCamera ui-cam
-           app tile-size]}]
-  (let [vw      (.getWidth  Gdx/graphics)
-        vh      (.getHeight Gdx/graphics)
-        wg      (:worldgen app)
-        status  (:status wg)]
-    (.setProjectionMatrix batch (.combined ui-cam))
-    (.begin batch)
-    (.setColor batch bg-color)
-    (.draw batch pixel (float 0) (float 0) (float vw) (float vh))
-    (case status
-      :running
-      (let [msg (str (phase-label (:phase wg)) " " (dots-suffix))]
-        (draw-centered-text! batch font msg (+ (quot vh 2) 8) vw text-color))
+(defmethod screens/draw-screen :worldgen [_ {:keys [app tile-size] :as ctx}]
+  (screens/draw-panes! ctx :worldgen 0)
+  (when (= :done (get-in app [:worldgen :status]))
+    (app/enter-play! (get-in app [:worldgen :result]) tile-size)))
 
-      :failed
-      (let [msg     (str "World generation failed: "
-                         (some-> ^Throwable (:error wg) .getMessage))
-            back    (back-button-rect vw vh)]
-        (draw-centered-text! batch font msg (+ (quot vh 2) 60) vw err-color)
-        (screens/draw-button! batch font pixel btn-border btn-fill text-color back "Back to Menu"))
-
-      :done
-      nil          ; nothing to draw; we trigger the transition below
-
-      nil)         ; :idle is unreachable from this screen, but be safe
-    (.end batch)
-
-    ;; Hover cursor — only the Back button is clickable, and only when :failed.
-    (screens/hover-cursor! (if (= status :failed)
-                             [(back-button-rect vw vh)]
-                             []))
-
-    ;; Self-driven transition: on the same frame we observe :status :done,
-    ;; flip to :play. enter-play! handles seed-colony!, clock/start!, and
-    ;; the screen + processor swap.
-    (when (= status :done)
-      (app/enter-play! (:result wg) tile-size))))
-
-(defmethod screens/draw-screen :worldgen [_ ctx]
-  (draw ctx))
-
-
-(defn make-processor
-  "Build the :worldgen InputProcessor.
-     - When :status :failed, Esc or click on Back returns to the main menu.
-     - Otherwise input is ignored — the user is waiting."
-  []
-  (proxy [InputAdapter] []
-    (keyDown [keycode]
-      (if (and (= :failed (get-in @app/app [:worldgen :status]))
-               (= (int keycode) Input$Keys/ESCAPE))
-        (do (app/quit-to-menu!) true)
-        false))
-    (touchDown [screen-x screen-y _pointer button]
-      (if (and (= :failed (get-in @app/app [:worldgen :status]))
-               (= (int button) Input$Buttons/LEFT))
-        (let [vw   (.getWidth  Gdx/graphics)
-              vh   (.getHeight Gdx/graphics)
-              back (back-button-rect vw vh)
-              y    (- vh screen-y)]
-          (if (screens/inside? back screen-x y)
-            (do (app/quit-to-menu!) true)
-            false))
-        false))))
+(defn make-processor []
+  (screens/make-processor #(when (= :failed (get-in @app/app [:worldgen :status])) (app/quit-to-menu!))))

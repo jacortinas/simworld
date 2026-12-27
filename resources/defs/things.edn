@@ -75,9 +75,8 @@
               :wild {:share 0.0049 :cluster-radius 5 :cluster-weight 250}
               :yield {:berries 10} :harvest-from 0.65 :regrows-from 0.3 :delicate? true
               :work-to-chop 125}
- ;; :category groups an item type under a resource-readout heading (sim.readout).
- ;; A use-time read like :cost/:light, never copied onto the instance; an item
- ;; def without one files under :misc, so the readout degrades, not crashes.
+ ;; :category says where an item stands in the list of stock (sim.stock): food first, then
+ ;; :resources, then the rest. A use-time read like :cost/:light, never copied onto the instance.
  ;; :stack-limit is the most units of it on one cell; without one, a single unit.
  :wood     {:kind :item :ticker-type :long :material :wood  :graphic :wood  :category :resources
             :stack-limit 75 :path-cost 7}
@@ -117,14 +116,16 @@
  ;; (research.edn); a test fails when it is neither.
  ;; :holds-roof? true makes it a support for the roof around it (sim.roof-support).
  :wall     {:kind :building :label "Stone wall" :ticker-type :long :material :stone
-            :architect {:in :structure :order 10 :by :line}
+            :about "Blocks the way and holds up a roof. Slow to build."
+            :architect {:in :structure :order 10 :by :line :one-of "Wall" :choice "Stone"}
             :graphic :wall :blocks-path? true :holds-roof? true
             :cost {:stone 5} :work-to-build 350 :work-to-deconstruct 279}
  ;; A wooden wall: same blocker as the stone wall, but its bill is WOOD, so it is
  ;; the sink that closes the chop-wood loop. Faster to build (wood is light work)
  ;; and cheaper, the early-game structure before stone.
  :wood-wall {:kind :building :ticker-type :long :material :wood :from-start? true
-             :architect {:in :structure :order 20 :by :line}
+             :about "Blocks the way and holds up a roof. Quick to build."
+             :architect {:in :structure :order 20 :by :line :one-of "Wall" :choice "Wood"}
              :graphic :wood-wall :blocks-path? true :holds-roof? true
              :cost {:wood 5} :work-to-build 28}
  ;; A door: a PASSABLE building (no path block) that the region layer treats as
@@ -146,11 +147,13 @@
  ;; where those with nothing to do drift to. It is built the ordinary way: a blueprint a
  ;; colonist hauls wood to and constructs.
  :campfire {:kind :building :ticker-type :long :material :wood :from-start? true
+            :about "Light at night, and where people gather when there is nothing to do."
             :architect {:in :structure :order 40}
             :graphic :campfire :path-cost 21 :gather-spot? true
             :cost {:wood 20} :work-to-build 59 :refund 0
             :light {:radius 10 :color [1.0 0.58 0.26] :intensity 0.55 :flame? true :smoke? true}}
  :door     {:kind :building :ticker-type :long :material :wood :from-start? true
+            :about "A way in that holds up a roof and keeps rooms apart."
             :architect {:in :structure :order 30 :by :span}
             :graphic :door :blocks-path? false :portal? true :holds-roof? true :open-ticks 19
             :cost {:wood 25} :work-to-build 175}
@@ -158,6 +161,7 @@
  ;; building with :bench-for :research is a research bench. The researcher works from a
  ;; cell beside it.
  :research-bench {:kind :building :ticker-type :long :material :wood :from-start? true
+                  :about "Where somebody with Research work learns new things."
                   :architect {:in :furniture :order 10}
                   :label "Research bench"
                   :graphic :research-bench :path-cost 25 :size [2 1]
@@ -167,6 +171,7 @@
  ;; The number is how fast a sleeper rests; the bare ground is :ground-sleep in
  ;; rules.edn. It must not block paths: the sleeper lies on it. :heal-per-day is what lying in it adds to healing (sim.health).
  :bed      {:kind :building :ticker-type :long :material :wood
+            :about "A good night. Who sleeps on the ground is the worse for it."
             :architect {:in :furniture :order 20}
             :label "Bed"
             :graphic :bed :blocks-path? false :path-cost 21 :size [1 2]

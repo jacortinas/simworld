@@ -61,14 +61,26 @@
   (is (true? (ui/toggle-debug-pathgrid?)) "independent flag toggles on from false")
   (is (false? (ui/toggle-debug-pathgrid?)) "toggles back off"))
 
-(deftest work-and-research-share-the-screen-one-at-a-time
-  (is (not (ui/research-tab-open?)))
-  (is (true? (ui/toggle-work-tab!)))
-  (is (true? (ui/toggle-research-tab!)))
-  (is (not (ui/work-tab-open?)) "opening one closes the other")
-  (is (true? (ui/toggle-work-tab!)))
-  (is (not (ui/research-tab-open?)))
-  (is (false? (ui/toggle-work-tab!))))
+(deftest there-is-one-place-for-panes
+  (ui/toggle-pane! :work)
+  (ui/toggle-pane! :research)
+  (is (= :research (ui/open-pane)) "opening one closes the other")
+  (ui/toggle-pane! :research)
+  (is (nil? (ui/open-pane)))
+  (testing "whoever is selected takes it, but not from the tool in hand"
+    (ui/open-pane! :work)
+    (ui/select! 5)
+    (is (nil? (ui/open-pane)))
+    (ui/take-tool! :mine :orders nil)
+    (ui/select! 5)
+    (is (= [:build :mine] [(ui/open-pane) (ui/mode)]))))
+
+(deftest tools-used-last-are-remembered
+  (doseq [id [:mine :chop :mine]] (ui/take-tool! id :orders nil))
+  (ui/take-tool! :build/wood-wall :structure "Wall")
+  (is (= [:build/wood-wall :mine :chop] (:last-used @ui/ui-state)) "each once, the latest first")
+  (is (= {"Wall" :build/wood-wall} (:chosen-of @ui/ui-state)))
+  (is (= :structure (ui/build-tab))))
 
 (deftest an-entity-or-a-zone-is-selected-never-both
   (ui/select! 5)

@@ -20,8 +20,7 @@
 (deftest a-new-game-looks-at-its-people-and-forgets-the-last-one
   (ui/select! 7)
   (ui/set-mode! :zone-stockpile)
-  (ui/toggle-architect!)
-  (ui/toggle-research-tab!)
+  (ui/open-pane! :research)
   (ui/set-open-letter! 3)
   (ui/center-camera! 4734 455 3.0)
   (clock/set-speed! 15.0)
@@ -34,7 +33,6 @@
                 people)
         "everybody within five cells of the middle of the picture")
     (is (= ui/standard-zoom zoom)))
-  (is (= [nil :select nil] [(ui/selected) (ui/mode) (ui/open-letter)]))
-  (is (not-any? true? [(ui/architect-open?) (ui/research-tab-open?) (ui/work-tab-open?)]))
+  (is (= [nil :select nil nil] [(ui/selected) (ui/mode) (ui/open-letter) (ui/open-pane)]))
   (is (= 1.0 (clock/speed*)))
   (is (= :play (app/current-screen))))

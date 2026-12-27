@@ -9,7 +9,7 @@
    [sim.ui-state :as ui]
    [sim.world    :as world])
   (:import
-   (com.badlogic.gdx Input$Buttons InputProcessor)))
+   (com.badlogic.gdx Input$Buttons Input$Keys InputProcessor)))
 
 (use-fixtures :each
   (fn [run]
@@ -19,17 +19,22 @@
                     (reset! ui/ui-state u))))))
 
 (defn- with-mouse-at
-  "Call `f` with an InputProcessor whose mouse is at `point` of the map, in tiles."
-  [point on-ui? f]
-  (with-redefs-fn {#'input/screen->point (fn [& _] point)}
-    #(f (input/make-processor {:camera-fn   (constantly nil)
-                               :tile-size   32
-                               :world-fn    (fn [] @world/world)
-                               :on-ui-click (constantly on-ui?)}))))
+  "Call `f` with an InputProcessor whose mouse is at `point` of the map, in tiles; `more` is what
+   else to inject."
+  ([point f] (with-mouse-at point {} f))
+  ([point more f]
+   (with-redefs-fn {#'input/screen->point (fn [& _] point)}
+     #(f (input/make-processor (merge {:camera-fn (constantly nil)
+                                       :tile-size 32
+                                       :world-fn  (fn [] @world/world)}
+                                      more))))))
 
-(defn- right-press! []
-  (with-mouse-at [1.5 1.5] true
-    (fn [^InputProcessor p] (.touchDown p 0 0 0 Input$Buttons/RIGHT))))
+(defn- on-a-pane
+  "All that is asked of the panes, noted in `calls`, the mouse being on one."
+  [calls]
+  (let [note (fn [what] (fn [& args] (swap! calls conj (into [what] args)) true))]
+    {:on-pane? (constantly true) :on-pane-click (fn [_ side] ((note :click) side)) :on-pane-drag (fn [_] ((note :drag)))
+     :on-release (note :release) :on-pane-wheel (fn [_ n] ((note :wheel) n))}))
 
 (deftest a-point-lies-in-one-tile
   (is (= [[2 3] [2 3] [2 2]] (map #'input/point->tile [[2.0 3.01] [2.99 4.0] [2.5 3.0]]))))
@@ -41,7 +46,7 @@
   (swap! ui/ui-state assoc :open-letter nil :mode :select :selected nil :camera {:x 0.0 :y 0.0 :zoom 1.0})
   (let [press! (fn [point]
                  (ui/select! nil)
-                 (with-mouse-at point false
+                 (with-mouse-at point
                    (fn [^InputProcessor p]
                      (.mouseMoved p 0 0)
                      (.touchDown p 0 0 0 Input$Buttons/LEFT)))
@@ -53,21 +58,52 @@
     (swap! ui/ui-state assoc-in [:camera :zoom] 4.0)
     (is (= 1 (first (press! [2.7 3.5]))) "from far away a tile is small and the mouse is not")))
 
-(deftest right-press-closes-the-research-tab-before-ordering-anybody
+(deftest what-the-mouse-does-over-a-pane-stays-there
   (reset! world/world {:clock 0 :grid (tile/make-grid 5 5 :grass) :log []
                        :entities {1 {:id 1 :kind :pawn :pos [3 3]}}})
-  (swap! ui/ui-state assoc :open-letter nil :mode :select :selected 1 :research-tab-open? true)
-  (right-press!)
-  (is (not (ui/research-tab-open?)))
+  (reset! ui/ui-state {:mode :select :selected 1 :hover [1 1] :camera {:x 0.0 :y 0.0 :zoom 1.0}})
+  (let [calls (atom [])]
+    (with-mouse-at [1.5 1.5] (on-a-pane calls)
+      (fn [^InputProcessor p]
+        (.mouseMoved p 0 0)
+        (.scrolled p 0.0 1.0)
+        (.touchDown p 0 0 0 Input$Buttons/LEFT)
+        (.touchDragged p 5 5 0)
+        (.touchUp p 5 5 0 Input$Buttons/LEFT)
+        (.touchDown p 0 0 0 Input$Buttons/RIGHT)))
+    (is (= [[:wheel 1.0] [:click :left] [:drag] [:release] [:click :right]] @calls)))
+  (is (= [nil 1 1.0] [(ui/hover) (ui/selected) (:zoom (ui/camera))]))
   (is (nil? (get-in @world/world [:entities 1 :job])) "no order leaked through the pane"))
 
-(deftest right-press-closes-the-letter-then-disarms-the-tool-then-deselects
+(deftest the-wheel-zooms-where-there-is-no-pane
+  (swap! ui/ui-state assoc :camera {:x 0.0 :y 0.0 :zoom 1.0})
+  (with-mouse-at [1.5 1.5] {:on-pane-wheel (constantly nil)} (fn [^InputProcessor p] (.scrolled p 0.0 1.0)))
+  (is (< 1.0 (:zoom (ui/camera)))))
+
+(defn- press-key! [k opts]
+  (with-mouse-at [1.5 1.5] opts (fn [^InputProcessor p] (.keyDown p k))))
+
+(deftest escape-goes-back-one-step-at-a-time
+  (let [asked (atom 0) esc! #(press-key! Input$Keys/ESCAPE {:on-open-pause-menu (fn [] (swap! asked inc))})
+        state #((juxt :open-letter :mode :open :selected) @ui/ui-state)]
+    (reset! ui/ui-state {:open-letter 9 :mode :chop :open :build :selected 1})
+    (is (= [[9 :chop :build 1] [nil :chop :build 1] [nil :select :build 1] [nil :select nil 1] [nil :select nil nil]]
+           (into [(state)] (repeatedly 4 #(do (esc!) (state))))))
+    (is (= 0 @asked))
+    (esc!)
+    (is (= 1 @asked) "and only then opens the menu")))
+
+(deftest n-asks-for-the-next-need
+  (let [asked (atom 0)]
+    (press-key! Input$Keys/N {:on-next-need #(swap! asked inc)})
+    (is (= 1 @asked))))
+
+(deftest a-right-press-disarms-the-tool-then-deselects
   (reset! world/world {:clock 0 :grid (tile/make-grid 5 5 :grass) :log []
                        :entities {1 {:id 1 :kind :tree :pos [3 3]}}})
-  (swap! ui/ui-state assoc :open-letter 9 :mode :chop :selected 1)
-  (right-press!)
-  (is (= [nil :chop 1] [(ui/open-letter) (ui/mode) (ui/selected)]) "the modal letter goes first")
-  (right-press!)
-  (is (= [:select 1] [(ui/mode) (ui/selected)]))
-  (right-press!)
-  (is (nil? (ui/selected))))
+  (reset! ui/ui-state {:mode :chop :selected 1})
+  (let [press! #(with-mouse-at [1.5 1.5] (fn [^InputProcessor p] (.touchDown p 0 0 0 Input$Buttons/RIGHT)))]
+    (press!)
+    (is (= [:select 1] [(ui/mode) (ui/selected)]))
+    (press!)
+    (is (nil? (ui/selected)))))

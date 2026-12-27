@@ -13,6 +13,7 @@ node_modules/
 
 # Saves and runtime artifacts
 saves/
+settings.edn
 profiles/
 flamegraphs/
 .snapshots/

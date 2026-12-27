@@ -1,12 +1,8 @@
 (ns sim.social.tab
-  "The Social tab of the details pane, as rows (sim.detail): everybody else in the colony with
-   what this colonist thinks of them, what they think back, and why, the strongest feelings
-   first; under that the last things that were said.
-
-   The pane has room for `room` rows. What does not fit is left out here, where it can be said
-   what it was, and both halves always get their share."
+  "The Social tab of whoever is selected, as rows (sim.detail): everybody else in the colony with
+   what this colonist thinks of them, the strongest feelings first, and why; under that what was
+   said lately."
   (:require
-   [clojure.string     :as str]
    [sim.calendar       :as calendar]
    [sim.entity         :as entity]
    [sim.plug           :as plug]
@@ -16,85 +12,45 @@
 
 (set! *warn-on-reflection* true)
 
-(def ^:const ^:private room 19)
-(def ^:const ^:private for-people "Rows at most for the others." 10)
-(def ^:const ^:private explained "So many of the strongest feelings are explained." 3)
-(def ^:const ^:private line-px "Pixels of text that fit in one row of the pane." 246)
-
-(defn- signed ^String [n] (str (when (pos? (long n)) "+") n))
-
-(defn- fits? [line] (<= (text/width line) (long line-px)))
-
-(defn wrap
-  "`line` as rows that fit. Text is broken here and not by the pane, which only draws the rows
-   it is given."
-  [line]
-  (text/wrap line line-px))
-
-;; ---------------------------------------------------------------------------
-;; The others.
-;; ---------------------------------------------------------------------------
-
-(defn- why
-  "The weightiest reasons for an opinion in one dim row, as many as fit; none if there are none."
-  [reasons]
-  (let [parts (map (fn [{:keys [label points]}] (str label " " (signed points))) reasons)
-        row   #(str "   " (str/join ", " %))
-        fits  (take-while (comp fits? row) (rest (reductions conj [] parts)))]
-    (when (seq fits)
-      [{:type :note :s (row (last fits))}])))
-
-(defn- person-rows
-  "One row for somebody else, with the reasons under it if `explain?`. Those one has no
-   feelings about to speak of are dim."
-  [world pawn explain? {:keys [other mine theirs]}]
-  (let [word (opinion/standing mine)]
-    (into [{:type (if (= :acquaintance word) :note :text)
-            :s    (str (signed mine) "  " (:name other)
-                       (when (not= :acquaintance word) (str ", " (name word)))
-                       "  (" (signed theirs) ")")}]
-          (when explain? (why (opinion/reasons world pawn other))))))
-
-(defn- people-rows [world pawn]
-  (let [circle (opinion/circle world pawn)
-        each   (map-indexed (fn [i entry] (person-rows world pawn (< (long i) (long explained)) entry)) circle)
-        most   (dec (long for-people))
-        shown  (count (take-while #(<= (long %) most) (rest (reductions + 0 (map count each)))))
-        left   (- (count circle) shown)]
-    (into [{:type :header :s "Opinions (and theirs in return)"}]
-          (cond
-            (empty? circle) [{:type :note :s "There is nobody else."}]
-            (zero? left)    (apply concat each)
-            :else           (concat (apply concat (take shown each))
-                                    [{:type :note :s (str "and " left (if (= 1 left) " other" " others"))}])))))
-
-;; ---------------------------------------------------------------------------
-;; What was said.
-;; ---------------------------------------------------------------------------
+(defn- person-row
+  "Somebody else, and what this colonist thinks of them."
+  [world pawn {:keys [other mine theirs]}]
+  (let [word    (opinion/standing mine)
+        reasons (opinion/reasons world pawn other)]
+    {:type  :line
+     :label (str (:name other) (when (not= :acquaintance word) (str ", " (name word))))
+     :value (text/signed mine)
+     :tone  (case word :friend :good :rival :bad nil)
+     :explain {:title (:name other)
+               :lines (concat (if (seq reasons)
+                                (map (fn [{:keys [label points]}] (str label " " (text/signed points))) reasons)
+                                ["No feelings about them to speak of."])
+                              [(str "They think " (text/signed theirs) " in return.")])}}))
 
 (def ^:const ^:private just-now "Hours for which something counts as news." 3)
 
 (defn- talk-rows
-  "The last things said, newest first, in `n` rows. Older ones are dim."
-  [world pawn n]
+  "What was said lately, newest first. Older things are dim."
+  [world pawn]
   (let [news? (fn [{:keys [at]}]
                 (<= (- (long (:clock world 0)) (long at)) (* (long just-now) (long calendar/ticks-per-hour))))
-        told  (for [entry (rseq (:log (:social pawn) []))]
-                (for [line (wrap (:says entry))] {:type (if (news? entry) :text :note) :s line}))
-        shown (count (take-while #(<= (long %) (long n)) (rest (reductions + 0 (map count told)))))]
-    (if (empty? told)
+        log   (rseq (:log (:social pawn) []))]
+    (if (empty? log)
       [{:type :note :s "Has not said a word yet."}]
-      (apply concat (take shown told)))))
+      (for [entry log]
+        (if (news? entry) {:type :text :items [(:says entry)]} {:type :note :s (:says entry)})))))
 
 (defn rows
   "The rows of the tab for `pawn`."
   [world pawn]
   (let [foe    (some->> (brawl/foe world (:id pawn)) (entity/entity world))
-        people (into (if foe [{:type :header :s (str "! Brawling with " (:name foe))}] [])
-                     (people-rows world pawn))]
-    (vec (concat people
+        circle (opinion/circle world pawn)]
+    (vec (concat (when foe [{:type :header :s (str "Fighting " (:name foe)) :tone :warn}])
+                 (if (seq circle)
+                   (map #(person-row world pawn %) circle)
+                   [{:type :note :s "There is nobody else."}])
                  [{:type :header :s "Lately"}]
-                 (talk-rows world pawn (- (long room) (count people) 1))))))
+                 (talk-rows world pawn)))))
 
 ;; What strangers think of each other they keep to themselves.
 (plug/add! :detail-tab {:id :social :label "Social" :rows rows

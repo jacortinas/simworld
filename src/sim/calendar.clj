@@ -59,7 +59,7 @@
   (tick-fraction (:clock world 0)))
 
 (defn hour
-  "Hour of the day, 0..23, for the environment readout."
+  "Hour of the day, 0..23, for the clock on the bottom bar."
   ^long [world]
   (long (quot (mod (since-midnight (:clock world 0)) ticks-per-day) ticks-per-hour)))
 
@@ -70,20 +70,12 @@
   (quot (since-midnight (:clock world 0)) (long ticks-per-day)))
 
 (defn minute
-  "Minute within the hour, 0..59, for the environment readout. Derived from the
+  "Minute within the hour, 0..59, for the clock on the bottom bar. Derived from the
    tick remainder rather than stored: one in-game minute is under 21 ticks, so
    the display ticks over roughly twice a second at 1x."
   ^long [world]
   (let [in-hour (mod (since-midnight (:clock world 0)) ticks-per-hour)]
     (quot (* 60 in-hour) ticks-per-hour)))
-
-(defn label
-  "The player-facing date/time string, 'Day 3  14:20'. The day is shown 1-BASED
-   (the `day` fn is 0-based, because everything that does arithmetic on it wants
-   0-based; only the display adds the 1), and the clock is zero-padded so the
-   readout does not jitter in width as the hour rolls over."
-  ^String [world]
-  (format "Day %d  %02d:%02d" (inc (day world)) (hour world) (minute world)))
 
 (defn night?
   "Is it time to sleep? RimWorld's default timetable: 22:00 to 06:00. Kept here rather
@@ -91,3 +83,22 @@
   [world]
   (let [h (hour world)]
     (or (>= h 22) (< h 6))))
+
+(defn clock-label
+  "\"8:05\", the time of day in `world`."
+  ^String [world]
+  (format "%d:%02d" (hour world) (minute world)))
+
+(defn day-label
+  "\"Day 3\". The day as the player counts it, from 1."
+  ^String [world]
+  (str "Day " (inc (day world))))
+
+(defn span
+  "So many ticks in words: \"9 hours\", \"2 days\"."
+  ^String [ticks]
+  (let [ticks (long ticks) day (long ticks-per-day)
+        [n unit] (if (< ticks day)
+                   [(max 1 (quot ticks (long ticks-per-hour))) "hour"]
+                   [(Math/round (/ (double ticks) day)) "day"])]
+    (str n " " unit (when (< 1 (long n)) "s"))))

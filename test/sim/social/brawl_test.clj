@@ -129,10 +129,10 @@
 (deftest the-player-is-told-who-and-why
   (let [w (brawl)
         l (last (letters/letters w))]
-    (is (= "Brawl: Bo and Ana" (letters/heading w l)))
+    (is (= "Brawl: Bo and Ana" (letters/title l)))
     (is (str/includes? (letters/body l) "Ana called Bo ballast."))
     (is (str/includes? (letters/body l) "Bo has gone for Ana"))
-    (is (some #(= "Brawl: Bo and Ana" (:label %)) (alerts/alerts w)))))
+    (is (some #(= "Bo and Ana brawl" (:label %)) (alerts/alerts w)))))
 
 (deftest a-brawl-is-the-same-every-time
   (let [end #(map (juxt :health :social :pos) (entity/colonists (nth (iterate simulation/tick (brawl)) %)))]

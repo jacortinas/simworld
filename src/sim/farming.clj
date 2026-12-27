@@ -9,6 +9,7 @@
 
    Pure. sim.think hands the work out, sim.job does it."
   (:require
+   [clojure.string :as str]
    [sim.defs     :as defs]
    [sim.flora    :as flora]
    [sim.research :as research]
@@ -128,6 +129,18 @@
                                        (or (:cut? z true) (nil? (in-the-way world cell))))]
                         [cell crop]))))
           (zone/zones world :growing))))
+
+(defn crop-name
+  "\"Rice\", what `crop` is called where it is clear that it is a plant."
+  ^String [crop]
+  (str/replace (defs/thing-label crop) #" plant$" ""))
+
+(defn days
+  "How many days `crop` takes in the soil of zone `z`, nights and all, on average over its cells."
+  ^double [world z crop]
+  (let [soils (frequencies (map (fn [[x y]] (tile/tile-at (:grid world) x y)) (:cells z)))]
+    (/ (double (reduce + 0.0 (map (fn [[soil n]] (* (long n) (flora/days-to-grow crop soil))) soils)))
+       (max 1 (count (:cells z))))))
 
 (defn summary
   "What the player wants to know of growing zone `z`: how many :cells it has, how many of
