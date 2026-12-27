@@ -15,8 +15,11 @@
    that come of it against pictures made anew."
   (:require
    [sim.defs           :as defs]
+   [sim.derived        :as derived]
    [sim.differs        :as differs]
+   [sim.entity         :as entity]
    [sim.flora          :as flora]
+   [sim.fog            :as fog]
    [sim.gloom          :as gloom]
    [sim.render.blocks  :as blocks]
    [sim.render.graphic :as graphic]
@@ -104,7 +107,47 @@
           (assoc :looks (if now (assoc looks id now) (dissoc looks id)))
           (update :due into (concat (when was (reaches index old)) (when now (reaches index new))))))))
 
-(defn- all-on [index shelves] (mapcat #(blocks/everywhere index % (constantly true)) shelves))
+(defonce ^:private dark-cache (atom nil))
+
+(defn- dark-cells
+  "For every cell, whether a plant or a building there is hidden, as gloom/hides? has it."
+  ^booleans [world]
+  (let [grid   (:grid world)
+        levels (gloom/levels world)
+        fogs   (fog/fogged-cells grid)
+        seen   (get-in world [:gloom :seen] #{})]
+    (derived/kept dark-cache [levels fogs seen]
+                  (fn [old]
+                    (let [hidden? (gloom/hides? world)
+                          w       (long (:width grid))
+                          out     (boolean-array (alength levels))]
+                      (dotimes [i (alength out)]
+                        (when (or (aget fogs i)
+                                  (and (pos? (aget levels i)) (hidden? {:kind :tree :pos [(rem i w) (quot i w)]})))
+                          (aset out i true)))
+                      (if (and old (= (alength ^booleans old) (alength out))) (derived/or-same old out) out))))))
+
+(defn- each-in
+  "Calls (f e) for all on the shelf `on` in `cells`, or everywhere if that is nil."
+  [index on ^java.util.BitSet cells f]
+  (if cells
+    (let [w (long (first (:size index)))]
+      (derived/each-cell cells 0 (fn [i] (let [x (rem (long i) w) y (quot (long i) w)] (blocks/each-on index on [x y x y] f)))))
+    (run! f (blocks/everywhere index on (constantly true)))))
+
+(defn- joined-anew
+  "The cells where a wall may join in another way than before: beside ground that changed from
+   `tiles` to `now`, and beside every building of `changed`, [id old new] each. nil for any."
+  [tiles now changed [w h]]
+  (when-let [^java.util.BitSet cells (derived/changed [tiles] [now])]
+    (let [w (long w) h (long h)]
+      (doseq [[_ old new] changed, e [old new]
+              :when (and e (= :building (:kind e)))
+              [x y] (entity/footprint e)
+              :let [x (long x) y (long y)]
+              :when (and (< -1 x w) (< -1 y h))]
+        (.set cells (int (+ x (* w y)))))
+      (derived/round cells w h))))
 
 (defn- begun
   "A plan of which nothing is painted. No thing has a look yet, for that takes a while when there
@@ -118,19 +161,26 @@
   [plan world art]
   (let [index (blocks/of world)
         from  [art (defs/content) (:size index)]
-        light [(gloom/levels world) (get-in world [:gloom :seen])]
-        joins [(:tiles (:grid world)) (walls/built world)]
-        same? (fn [a b] (every? true? (map identical? a b)))]
-    (if-not (and plan (same? (butlast from) (:from plan)) (= (:size index) (peek (:from plan))))
-      (assoc (begun index from) :light light :joins joins)
+        dark  (dark-cells world)
+        tiles (:tiles (:grid world))
+        built (walls/built world)
+        now   {:index index :dark dark :tiles tiles :built built}]
+    (if-not (and plan (every? true? (map identical? (butlast from) (:from plan))) (= (:size index) (peek (:from plan))))
+      (merge (begun index from) now)
       (let [changed (volatile! [])
-            _       (differs/each (:entities (:index plan)) (:entities index)
-                                  (fn [id old new] (when-not (= :pawn (:kind (or new old))) (vswap! changed conj [id old new]))))
-            plan    (reduce (fn [plan [id old new]] (looked-at plan world id old new)) (assoc plan :index index) @changed)
-            again   (fn [plan es] (reduce (fn [plan e] (looked-at plan world (:id e) e e)) plan es))]
-        (cond-> plan
-          (not (same? joins (:joins plan))) (-> (again (filter #(walls/joins? (:graphic %)) (all-on index [:buildings]))) (assoc :joins joins))
-          (not (same? light (:light plan))) (-> (again (all-on index [:trees :buildings :upright])) (assoc :light light)))))))
+            again   (volatile! [])
+            note    (fn [e] (vswap! again conj e))]
+        (differs/each (:entities (:index plan)) (:entities index)
+                      (fn [id old new] (when-not (= :pawn (:kind (or new old))) (vswap! changed conj [id old new]))))
+        (when-not (and (identical? tiles (:tiles plan)) (identical? built (:built plan)))
+          (each-in index :buildings (joined-anew (:tiles plan) tiles @changed (:size index))
+                   #(when (walls/joins? (:graphic %)) (note %))))
+        (when-not (identical? dark (:dark plan))
+          (let [cells (derived/changed [(:dark plan)] [dark])]
+            (doseq [on [:trees :buildings :upright]] (each-in index on cells note))))
+        (as-> (merge plan now) plan
+          (reduce (fn [plan [id old new]] (looked-at plan world id old new)) plan @changed)
+          (reduce (fn [plan e] (looked-at plan world (:id e) e e)) plan @again))))))
 
 (defn painted
   "`plan` once block `n` has its picture, of the things {:goods :standing} that are `in-block`."

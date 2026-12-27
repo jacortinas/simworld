@@ -66,7 +66,7 @@
     (workers/submit!
      (fn []
        (.add ready {:place place :id id
-                    :rock  (try (rock/pixels grid seed cells n)
+                    :rock  (try (rock/pixels grid seed cells n false)
                                 (catch Throwable e (.printStackTrace e)))})))))
 
 (defn- paint!

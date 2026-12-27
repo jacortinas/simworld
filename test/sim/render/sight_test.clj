@@ -60,6 +60,21 @@
         px (long (* n (- (double x) cx))) py (long (* n (- (double y) cy)))]
     (< 200 (bit-and 255 (aget (rock/cell-pixels grid 5 cx cy n) (+ px (* n py)))))))
 
+(deftest a-light-that-can-tell-no-difference-reaches-as-far-as-before
+  (let [rnd   (java.util.Random. 4)
+        light [30.5 30.5]
+        lay   (fn [grid from most] (tile/set-tile grid (+ from (.nextInt rnd most)) (+ from (.nextInt rnd most)) (if (.nextBoolean rnd) :stone :grass)))
+        met   (fn [grid] (let [{:keys [rocks edges]} (rock/outline grid 5)] {:stops rocks :edges edges :width 60}))
+        grids (take 250 (iterate #(if (.nextBoolean rnd) (lay % 24 13) (lay % 0 60))      ; near the light, or anywhere
+                                 (nth (iterate #(lay % 0 60) (tile/make-grid 60 60)) 200)))
+        pairs (map (fn [a b] [(sight/same-near? (met a) (met b) light 6)
+                              (java.util.Arrays/equals (sight/walls (met a) light 6) (sight/walls (met b) light 6))])
+                   grids (rest grids))
+        kinds (frequencies pairs)]
+    (is (nil? (kinds [true false])) "it never says so when there is one")
+    (is (< 20 (kinds [true true] 0)) "and says so often enough to be of use")
+    (is (< 20 (kinds [false false] 0)) "of changes that do matter")))
+
 (deftest light-ends-where-the-rock-is-seen-to
   (let [[on grid] (hills [14 10] [15 10] [15 11] [5 4])
         light     [10.5 10.5]

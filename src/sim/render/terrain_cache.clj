@@ -30,7 +30,9 @@
    this picture shows only until they are ready. Terrain is static here: water is baked as
    plain color, and what moves on it is drawn over the blit (sim.render.layers.water)."
   (:require
+   [sim.derived               :as derived]
    [sim.fog                   :as fog]
+   [sim.render.detail         :as detail]
    [sim.render.ground         :as ground]
    [sim.render.layers.fog     :as fog-layer]
    [sim.render.layers.rock    :as rock]
@@ -40,7 +42,8 @@
    (com.badlogic.gdx.graphics Color GL20 OrthographicCamera Pixmap$Format
                               Texture Texture$TextureFilter)
    (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)
-   (com.badlogic.gdx.graphics.glutils FrameBuffer)))
+   (com.badlogic.gdx.graphics.glutils FrameBuffer)
+   (com.badlogic.gdx.math Matrix4)))
 
 (set! *warn-on-reflection* true)
 
@@ -87,22 +90,15 @@
   [old new]
   (let [w (long (:width new)) h (long (:height new))]
     (when (and (map? old) (= w (:width old)) (= h (:height old)))
-      (let [^Iterable ta (:tiles old)
-            ^Iterable tb (:tiles new)
-            ia (.iterator ta)
-            ib (.iterator tb)
-            ^booleans sa (fog/seen old)
-            ^booleans sb (fog/seen new)]
-        (loop [i 0 rects []]
-          (cond
-            (not (.hasNext ib)) rects
-            (and (identical? (.next ia) (.next ib)) (= (aget sa i) (aget sb i))) (recur (inc i) rects)
-            (= (count rects) (long max-patches)) nil
-            :else
-            (let [x (rem i w) y (quot i w)]
-              (recur (inc i)
-                     (conj rects [(max 0 (- x reach)) (max 0 (- y reach))
-                                  (min (dec w) (+ x reach)) (min (dec h) (+ y reach))])))))))))
+      (when-let [cells (derived/changed [(:tiles old) (fog/seen old)] [(:tiles new) (fog/seen new)])]
+        (when (<= (.cardinality cells) (long max-patches))
+          (let [rects (volatile! [])]
+            (derived/each-cell cells 0
+                               (fn [i]
+                                 (let [x (rem (long i) w) y (quot (long i) w)]
+                                   (vswap! rects conj [(max 0 (- x reach)) (max 0 (- y reach))
+                                                       (min (dec w) (+ x reach)) (min (dec h) (+ y reach))]))))
+            @rects))))))
 
 (defn keep-opaque!
   "Let `batch` leave the alpha of what it paints on at 1. The default blend also mixes alpha, so
@@ -123,15 +119,63 @@
   (rock!)
   (fog-layer/draw world batch tile-size pixel bounds))
 
+(def ^:const ^:private scratch-px 512)
+(def ^:const ^:private most-mended "More rects than this, and all mipmaps are made anew." 12)
+
+(defn halved
+  "The pixels [x0 y0 x1 y1] (ends not in it) of the next mipmap that show any of these of the one
+   before."
+  [[x0 y0 x1 y1]]
+  [(quot (long x0) 2) (quot (long y0) 2) (quot (inc (long x1)) 2) (quot (inc (long y1)) 2)])
+
+(defn- mend-mipmaps!
+  "Bring the mipmaps up to date in the cells of `rects` alone; for the whole of a large map that
+   takes longer than everything else in the frame. Each is drawn from the one before into a
+   scratch buffer, every pixel the mean of four, and copied over. The last ones, where a pixel is
+   several cells and the size no longer an even number, are never looked at and stay."
+  [{:keys [^FrameBuffer fbo ^SpriteBatch batch w-px h-px]} rects tile-size]
+  (let [^Texture tex (.getColorBufferTexture fbo)
+        gl    Gdx/gl20
+        ts    (long tile-size)
+        side  (int scratch-px)
+        ^FrameBuffer scratch (or (:scratch @cache)
+                                 (let [b (FrameBuffer. Pixmap$Format/RGBA8888 side side false)] (swap! cache assoc :scratch b) b))
+        only! (fn [from to]
+                (.bind tex)
+                (.glTexParameteri gl GL20/GL_TEXTURE_2D detail/GL_TEXTURE_BASE_LEVEL (int from))
+                (.glTexParameteri gl GL20/GL_TEXTURE_2D detail/GL_TEXTURE_MAX_LEVEL (int to)))]
+    (.setProjectionMatrix batch (.setToOrtho2D (Matrix4.) (float 0) (float 0) (float side) (float side)))
+    (.disableBlending batch)
+    (.setColor batch Color/WHITE)
+    (.begin scratch)
+    (loop [level 1, w (long w-px), h (long h-px)
+           areas (for [[x0 y0 x1 y1] rects]           ; cells from the top; pixels from the bottom
+                   [(* ts (long x0)) (- (long h-px) (* ts (inc (long y1)))) (* ts (inc (long x1))) (- (long h-px) (* ts (long y0)))])]
+      (when (and (even? w) (even? h))
+        (let [w (quot w 2) h (quot h 2) areas (map halved areas)]
+          (only! (dec level) (dec level))
+          (doseq [[x0 y0 x1 y1] areas
+                  :let [x0 (long x0) y0 (long y0) wide (- (long x1) x0) high (- (long y1) y0)
+                        u (fn [x] (float (/ (double x) w))) v (fn [y] (float (/ (double y) h)))]]
+            (.begin batch)
+            (.draw batch tex (float 0) (float 0) (float wide) (float high) (float (u x0)) (float (v y0)) (float (u x1)) (float (v y1)))
+            (.end batch)
+            (.bind tex)
+            (.glCopyTexSubImage2D gl GL20/GL_TEXTURE_2D (int level) (int x0) (int y0) (int 0) (int 0) (int wide) (int high)))
+          (recur (inc level) w h areas))))
+    (.end scratch)
+    (.enableBlending batch)
+    (only! 0 1000)))
+
 (defn- render!
   "Paint terrain + fog for `world` into the cache's FBO over each of `rects` (full
-   detail, block 1), or over the whole map when `rects` is nil, then regenerate
-   the texture's mipmaps so far-zoom samples cleanly instead of shimmering. Must
+   detail, block 1), or over the whole map when `rects` is nil, and then make its mipmaps for
+   them, so far-zoom samples cleanly instead of shimmering. Must
    run OUTSIDE any other batch's begin.
 
    Ground decoration (jitter, edge fringes, clutter) makes a bake cost several
    draw calls PER CELL, so a full bake is a visible hitch; its time is logged."
-  [{:keys [^FrameBuffer fbo ^SpriteBatch batch w-px h-px]} world tile-size ^Texture pixel rects]
+  [{:keys [^FrameBuffer fbo ^SpriteBatch batch w-px h-px] :as c} world tile-size ^Texture pixel rects]
   (let [t0     (System/nanoTime)
         grid   (:grid world)
         cam    (doto (OrthographicCamera.)
@@ -148,11 +192,13 @@
       (paint! world batch tile-size pixel bounds #(rock/draw world batch tile-size bounds)))
     (.end batch)
     (.end fbo)
-    (let [tex (.getColorBufferTexture fbo)]
-      (.bind tex)
-      (.glGenerateMipmap Gdx/gl20 GL20/GL_TEXTURE_2D)
-      (.setFilter tex Texture$TextureFilter/MipMapLinearLinear
-                  Texture$TextureFilter/Linear))
+    (if (and rects (<= (count rects) (long most-mended)))
+      (mend-mipmaps! c rects tile-size)
+      (let [tex (.getColorBufferTexture fbo)]
+        (.bind tex)
+        (.glGenerateMipmap Gdx/gl20 GL20/GL_TEXTURE_2D)
+        (.setFilter tex Texture$TextureFilter/MipMapLinearLinear
+                    Texture$TextureFilter/Linear)))
     (when (nil? rects)
       (println (format "[terrain-cache] baked %dx%d cells in %.1f ms"
                        (long (:width grid)) (long (:height grid))

@@ -96,7 +96,7 @@
                                           (caught-up plan world art))))]
       (is (some pos? (map #(wrong-after % 40) (range 3))))))
   (testing "what comes to light in the dark"
-    (with-redefs [scenery/caught-up (blind-to :light (fn [w] [(gloom/levels w) (get-in w [:gloom :seen])]))]
+    (with-redefs [scenery/caught-up (blind-to :dark @#'scenery/dark-cells)]
       (is (some pos? (map #(wrong-after % 40) (range 3)))))))
 
 (deftest nothing-is-painted-for-nothing

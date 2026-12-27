@@ -22,6 +22,8 @@
   "OpenGL's name for the last halving of a texture that may be used, which libGDX leaves out."
   0x813D)
 
+(def ^:const GL_TEXTURE_BASE_LEVEL "The same for the first one." 0x813C)
+
 (def ^:const dead-band
   "On the way out a level holds until this share of the limit."
   0.86)

@@ -45,41 +45,37 @@
    has seen counts as much as a cave that nobody has: they have to look the same at any hour,
    or by night the cave would show in it."
   ^floats [world]
-  (let [{:keys [width height] :as grid} (:grid world)
-        w      (long width)
-        levels (gloom/levels world)
+  (let [levels (gloom/levels world)
+        fogs   (fog/fogged-cells (:grid world))
         seen   (get-in world [:gloom :seen] #{})
-        out    (float-array (* w (long height)))]
+        dark   (float-array unseen)
+        known  (float-array remembered)
+        out    (float-array (alength levels))]
     (dotimes [i (alength out)]
       (let [level (aget levels i)]
-        (aset out i (float (cond
-                             (fog/fogged? grid (rem i w) (quot i w)) 1.0
-                             (contains? seen i)                      (nth remembered level)
-                             :else                                   (nth unseen level))))))
+        (cond (aget fogs i)       (aset out i (float 1.0))
+              (zero? level)       nil                    ; both begin with 0
+              (contains? seen i)  (aset out i (aget known level))
+              :else               (aset out i (aget dark level)))))
     out))
 
+(defonce ^:private gloom-cache (atom nil))
+
 (defn dim-map
-  "The dim of the whole map as {:width :height :shade :gloom}, byte arrays in rows from the top
-   of the map down, with a sample at the middle of every cell and on every side and corner, as
-   in roof-shade/levels. The gloom of a side or a corner is the mean of the cells there."
+  "The dim of the whole map as {:width :height :shade :gloom :cells}: `gloom-of-cells`, and the
+   shade and the gloom each as roof-shade/sampled. The gloom of a side or a corner is the mean of
+   the cells there."
   [world]
   (let [{:keys [width height alpha]} (roof-shade/levels world)
-        w     (long (:width (:grid world)))
-        h     (long (:height (:grid world)))
-        n     (long width)
-        cells (gloom-of-cells world)
-        gloom (byte-array (* n (long height)))
-        ;; the one or two cells a sample lies on, along one axis
-        lo    (fn ^long [^long i] (max 0 (quot (dec i) 2)))
-        hi    (fn ^long [^long i ^long most] (min (dec most) (quot i 2)))]
-    (dotimes [j (long height)]
-      (let [y0 (* w (long (lo j))) y1 (* w (long (hi j h)))]
-        (dotimes [i n]
-          (let [x0 (long (lo i)) x1 (long (hi i w))
-                sum (+ (aget cells (+ x0 y0)) (aget cells (+ x1 y0)) (aget cells (+ x0 y1)) (aget cells (+ x1 y1)))]
-            (when (pos? sum)
-              (aset gloom (+ i (* n j)) (unchecked-byte (long (* 63.75 sum)))))))))
-    {:width n :height height :shade alpha :gloom gloom}))
+        cells (gloom-of-cells world)]
+    {:width  width
+     :height height
+     :shade  alpha
+     :cells  cells
+     :gloom  (roof-shade/sampled gloom-cache cells [(:width (:grid world)) (:height (:grid world))]
+                                 (fn [a b c d]
+                                   (long (* 63.75 (+ (aget cells (int a)) (aget cells (int b))
+                                                     (aget cells (int c)) (aget cells (int d)))))))}))
 
 (defn obstacles
   "What light ends at, for sim.render.sight/walls: {:width :stops :edges}, in tile order. A

@@ -126,7 +126,7 @@
                          (let [x (rem (long i) width) y (quot (long i) width)]
                            (lay-levels! out world (max 0 (- x felt)) (max 0 (- y felt))
                                         (min (dec width) (+ x felt)) (min (dec height) (+ y felt))))))
-                      out)))))
+                      (if (java.util.Arrays/equals old out) old out))))))
 
 (defn level
   "0 where it is as light as outside, up to `deepest` where no daylight comes."

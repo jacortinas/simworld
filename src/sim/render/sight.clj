@@ -170,6 +170,28 @@
                            (if (or start? stop?) 0 rough))))))))))
     row))
 
+(defn same-near?
+  "Is there nothing in two maps `a` and `b`, as `walls` takes them, by which a light at [x y]
+   that reaches `radius` could tell the one from the other?"
+  [a b [x y] radius]
+  (or (identical? a b)
+      (let [width (long (:width a))
+            ^booleans sa (:stops a) ^booleans sb (:stops b)
+            ^objects ea (:edges a) ^objects eb (:edges b)]
+        (and (= width (long (:width b))) (= (alength sa) (alength sb))
+             (let [height (quot (alength sa) width)
+                   ;; a ray ends in the first wall past its reach, or when it was in one for long
+                   far (+ 3.0 (double radius) (double thickest))
+                   x0 (max 0 (long (- (double x) far))) x1 (min (dec width) (long (+ (double x) far)))
+                   y0 (max 0 (long (- (double y) far))) y1 (min (dec height) (long (+ (double y) far)))]
+               (loop [cx x0 cy y0]
+                 (cond (< y1 cy) true
+                       (< x1 cx) (recur x0 (inc cy))
+                       :else     (let [i (+ cx (* width cy))]
+                                   (and (= (aget sa i) (aget sb i))
+                                        (or (nil? ea) (identical? (aget ea i) (aget eb i)))
+                                        (recur (inc cx) cy))))))))))
+
 (defn with-bodies
   "A copy of `row` with `bodies` in it, each [x y half-width] in cells, for a light at [lx ly].
    A body is as broad from every side. One that is all but in the fire throws no shadow, as it

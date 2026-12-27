@@ -23,6 +23,7 @@
    and have a round shadow, see sim.render.zsort/shadow-rect."
   (:require
    [sim.defs         :as defs]
+   [sim.derived      :as derived]
    [sim.entity       :as entity]
    [sim.fog          :as fog]
    [sim.render.walls :as walls]
@@ -48,26 +49,26 @@
 
 ;; --- walls and doors ----------------------------------------------------------
 
+(defonce ^:private terrain (atom nil))
+
 (defn- terrain-cover
   "`cover` of the bare map, without what was built on it."
-  [{:keys [width height] :as grid}]
-  (let [w     (long width)
-        n     (* w (long height))
-        solid (byte-array n)
-        takes (byte-array n)]
-    (dotimes [i n]
-      (let [x (rem i w) y (quot i w)]
-        (when-not (fog/fogged? grid x y)
-          (aset (if (walls/joins? (:graphic (defs/terrain (tile/tile-at grid x y)))) solid takes)
-                i (unchecked-byte 255)))))
-    {:solid solid :takes takes}))
-
-(defonce ^:private terrain (atom nil))   ; {:grid :cover}: a wall more leaves the map as it was
-
-(defn- terrain-cover-of [grid]
-  (:cover (if (identical? grid (:grid @terrain))
-            @terrain
-            (reset! terrain {:grid grid :cover (terrain-cover grid)}))))
+  [{:keys [width tiles] :as grid}]
+  (let [fogs   (fog/fogged-cells grid)
+        write! (fn [{:keys [^bytes solid ^bytes takes]} i]
+                 (let [i (int i) seen? (not (aget fogs i))
+                       wall? (and seen? (walls/joins? (:graphic (defs/terrain (nth tiles i)))))]
+                   (aset solid i (unchecked-byte (if wall? 255 0)))
+                   (aset takes i (unchecked-byte (if (and seen? (not wall?)) 255 0)))))]
+    (derived/kept terrain [tiles fogs width (defs/content)]
+                  (fn [_]
+                    (let [made {:solid (byte-array (count tiles)) :takes (byte-array (count tiles))}]
+                      (dotimes [i (count tiles)] (write! made i))
+                      made))
+                  (fn [{:keys [solid takes]} cells _]
+                    (let [made {:solid (aclone ^bytes solid) :takes (aclone ^bytes takes)}]
+                      (derived/each-cell cells 0 #(write! made %))
+                      made)))))
 
 (defn cover
   "What the shader has to know of every cell, in tile order, as byte arrays:
@@ -78,7 +79,7 @@
            shows in them."
   [world]
   (let [{:keys [width] :as grid}      (:grid world)
-        {:keys [^bytes solid takes]} (terrain-cover-of grid)
+        {:keys [^bytes solid takes]} (terrain-cover grid)
         solid (aclone solid)]
     (doseq [b     (entity/buildings world)
             :let  [door? (:portal? b)]

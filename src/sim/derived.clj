@@ -13,8 +13,8 @@
      - to mend is to COPY and change the copy: others still hold the old one
      - what came out the same is handed on as the same object (`or-same`), for the maps above
        it are kept by that
-   What a map is made from: a vector with one value for each cell, a boolean array of the same
-   kind, a number, or what is `standing`. If anything else is another object, or more than
+   What a map is made from: a vector with one value for each cell, an array of booleans or floats
+   of the same kind, a number, or what is `standing`. If anything else is another object, or more than
    `most` cells changed, the map is made in full.
 
    Depends on nothing in sim, so that any map can use it."
@@ -55,6 +55,19 @@
     (when (< (inc x) width)  (f (inc i)))
     (when (<= width i)       (f (- i width)))
     (when (< (+ i width) n)  (f (+ i width)))))
+
+(defn round
+  "`cells` and the eight round each of them, on a map of `width` by `height`."
+  ^BitSet [^BitSet cells ^long width ^long height]
+  (let [out (BitSet.)]
+    (each-cell cells 0
+               (fn [i]
+                 (let [i (long i) x (rem i width) y (quot i width)]
+                   (loop [ny (max 0 (dec y))]
+                     (when (<= ny (min (dec height) (inc y)))
+                       (.set out (int (+ (* ny width) (max 0 (dec x)))) (int (inc (+ (* ny width) (min (dec width) (inc x))))))
+                       (recur (inc ny)))))))
+    out))
 
 (defn or-same
   "`old` if the boolean array `new` holds the same, else `new`."
@@ -162,6 +175,15 @@
             (.set out (+ i k))
             (recur (+ i k 1))))))))
 
+(defn- compare-floats! [^BitSet out ^floats a ^floats b]
+  (let [n (alength a)]
+    (loop [i 0]
+      (when (< i n)
+        (let [k (Arrays/mismatch a i n b i n)]
+          (when (<= 0 k)
+            (.set out (+ i k))
+            (recur (+ i k 1))))))))
+
 (defn- compare-standing! [^BitSet out a b]
   (let [^ints as (:cells a) ^ints bs (:cells b)]
     (pair-up a b
@@ -178,6 +200,12 @@
 (defn- alike-booleans? [a b]
   (and (instance? boolean-array-class a) (instance? boolean-array-class b)
        (= (alength ^booleans a) (alength ^booleans b))))
+
+(def ^:private float-array-class (class (float-array 0)))
+
+(defn- alike-floats? [a b]
+  (and (instance? float-array-class a) (instance? float-array-class b)
+       (= (alength ^floats a) (alength ^floats b))))
 
 (defn- alike-vectors? [a b]
   (and (instance? PersistentVector a) (instance? PersistentVector b)
@@ -200,6 +228,7 @@
                                 (same? a b)           true
                                 (alike-vectors? a b)  (do (compare-vectors! out a b) true)
                                 (alike-booleans? a b) (do (compare-booleans! out a b) true)
+                                (alike-floats? a b)   (do (compare-floats! out a b) true)
                                 (alike-standing? a b) (do (compare-standing! out a b) true)
                                 :else                 false))
                             was now))

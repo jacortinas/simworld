@@ -195,7 +195,7 @@
 
 (defonce ^:private tools (atom nil))     ; shaders, meshes, the texture of rows: made once
 (defonce ^:private buffers (atom nil))   ; {:w :h :ground :bodies}, made again with the window
-(defonce ^:private dim (atom nil))       ; {:made-from :texture :veil}
+(defonce ^:private dim (atom nil))       ; {:made-from :samples :veil}, each a `picture-of`
 (defonce ^:private stops (atom nil))     ; {:made-from :cells :cover}, the walls for the light and the ground
 (defonce ^:private rows (atom nil))      ; {:by-id {id {:for :walls :standing :row}} :sent [row ...]}
 (defonce ^:private frame (atom nil))     ; the uniforms of this frame
@@ -221,47 +221,83 @@
      :pixmap  pixmap
      :rows-texture (doto (Texture. pixmap) (.setFilter Texture$TextureFilter/Nearest Texture$TextureFilter/Nearest))}))
 
-(defn- texture-of
-  "A texture `w` by `h`, whose pixel i is (pixel i), an RGBA8888 int."
-  ^Texture [w h pixel]
-  (let [w (long w) h (long h)
-        pix (Pixmap. (int w) (int h) Pixmap$Format/RGBA8888)
-        buf (.asIntBuffer (.order (.getPixels pix) java.nio.ByteOrder/BIG_ENDIAN))]
-    (dotimes [i (* w h)] (.put buf i (unchecked-int (long (pixel i)))))
-    (let [t (Texture. pix)]
-      (.setFilter t Texture$TextureFilter/Linear Texture$TextureFilter/Linear)
-      (.dispose pix)
-      t)))
+(defn- rows-that-differ
+  "[first last] of the rows, `w` long, in which a byte array of `old` is not like its one in `new`,
+   nil if there is none."
+  [w old new]
+  (let [w (long w)
+        ends (for [[^bytes a ^bytes b] (map vector old new)
+                   :when (not (identical? a b))
+                   :let  [from (java.util.Arrays/mismatch a b)]
+                   :when (<= 0 from)]
+               [from (loop [i (dec (alength a))] (if (= (aget a i) (aget b i)) (recur (dec i)) i))])]
+    (when (seq ends)
+      [(quot (long (reduce min (map first ends))) w) (quot (long (reduce max (map second ends))) w)])))
+
+(defn- picture-of
+  "A picture of the whole map, {:texture :size :bytes}: `size` pixels, each of the color `rgb` with
+   the bytes of [red green alpha] added to it. `old`, nil for none, is one like it that may be written
+   over: only the rows that differ are handed to the graphics card."
+  [old [w h :as size] rgb [red green alpha :as bytes]]
+  (let [w     (long w) h (long h) rgb (long rgb)
+        old   (when (= size (:size old)) old)
+        rows  (if old (rows-that-differ w (:bytes old) bytes) [0 (dec h)])]
+    (if-not rows
+      (assoc old :bytes bytes)
+      (let [[y0 y1] rows
+            y0    (long y0) high (inc (- (long y1) y0)) from (* w y0)
+            pix   (Pixmap. (int w) (int high) Pixmap$Format/RGBA8888)
+            ^bytes red red ^bytes green green ^bytes alpha alpha
+            all   (int-array (* w high))]
+        (dotimes [k (alength all)]
+          (let [i (+ from k)]
+            (aset all k (unchecked-int (bit-or rgb
+                                               (bit-shift-left (bit-and 255 (aget red i)) 24)
+                                               (bit-shift-left (bit-and 255 (aget green i)) 16)
+                                               (bit-and 255 (aget alpha i)))))))
+        (.put (.asIntBuffer (.order (.getPixels pix) java.nio.ByteOrder/BIG_ENDIAN)) all)
+        (let [^Texture t (or (:texture old) (doto (Texture. pix) (.setFilter Texture$TextureFilter/Linear Texture$TextureFilter/Linear)))]
+          (when old (.draw t pix (int 0) (int y0)))
+          (.dispose pix)
+          {:texture t :size size :bytes bytes})))))
+
+(defn- in-bytes
+  "`cells`, 0 to 1, as 0 to 255."
+  ^bytes [^floats cells]
+  (let [out (byte-array (alength cells))]
+    (dotimes [i (alength out)] (aset out i (unchecked-byte (long (* 255.0 (aget cells i))))))
+    out))
+
+(defn- brought-up
+  "`picture-of`, and what `old` had is given back if it could not be used again."
+  [old size rgb bytes]
+  (let [new (picture-of old size rgb bytes)]
+    (when (and old (not (identical? (:texture old) (:texture new)))) (.dispose ^Texture (:texture old)))
+    new))
 
 (defn- ensure-dim! [world]
   (let [now (lighting/made-from world)
         old @dim]
     (when-not (roof-shade/same? (:made-from old) now)
-      (doseq [k [:texture :veil]] (some-> ^Texture (k old) .dispose))
-      (let [{:keys [width height ^bytes shade ^bytes gloom]} (lighting/dim-map world)
-            cells   (lighting/gloom-of-cells world)
+      (let [{:keys [width height shade gloom cells]} (lighting/dim-map world)
+            {w :width h :height} (:grid world)
             [r g b] rock/fog-rgb
-            rock    (bit-or (bit-shift-left (long r) 24) (bit-shift-left (long g) 16) (bit-shift-left (long b) 8))]
+            rock    (bit-or (bit-shift-left (long r) 24) (bit-shift-left (long g) 16) (bit-shift-left (long b) 8))
+            none    (byte-array (* (long w) (long h)))]
         (reset! dim {:made-from now
-                     :texture (texture-of width height
-                                          (fn [i] (bit-or (bit-shift-left (bit-and 255 (aget shade i)) 24)
-                                                          (bit-and 255 (aget gloom i)))))
-                     :veil    (texture-of (:width (:grid world)) (:height (:grid world))
-                                          (fn [i] (bit-or rock (long (* 255.0 (aget cells i))))))})))))
+                     :samples (brought-up (:samples old) [width height] 0 [shade (byte-array (alength ^bytes shade)) gloom])
+                     :veil    (brought-up (:veil old) [w h] rock [none none (in-bytes cells)])})))))
 
-(defn- cover-texture ^Texture [world]
-  (let [{:keys [^bytes solid ^bytes takes]} (contact/cover world)]
-    (doto (texture-of (:width (:grid world)) (:height (:grid world))
-                      (fn [i] (bit-or (bit-shift-left (bit-and 255 (aget solid i)) 24)
-                                      (bit-shift-left (bit-and 255 (aget takes i)) 16)
-                                      255)))
-      (.setFilter Texture$TextureFilter/Nearest Texture$TextureFilter/Nearest))))
+(defn- cover-of [old world]
+  (let [{:keys [^bytes solid takes]} (contact/cover world)
+        new (brought-up old [(:width (:grid world)) (:height (:grid world))] 255 [solid takes (byte-array (alength solid))])]
+    (.setFilter ^Texture (:texture new) Texture$TextureFilter/Nearest Texture$TextureFilter/Nearest)
+    new))
 
 (defn- ensure-stops! [world]
   (let [now [(:grid world) (get-in world [:kinds :building])]]
     (when-not (roof-shade/same? (:made-from @stops) now)
-      (some-> ^Texture (:cover @stops) .dispose)
-      (reset! stops {:made-from now :cells (lighting/obstacles world) :cover (cover-texture world)}))
+      (reset! stops {:made-from now :cells (lighting/obstacles world) :cover (cover-of (:cover @stops) world)}))
     (:cells @stops)))
 
 (defn- ensure-buffers! []
@@ -283,10 +319,10 @@
   [old world cells bodies {:keys [at radius] :as light}]
   (let [for-what [at radius]
         standing (into (lighting/near bodies light) (lighting/trunks-near world light))
-        same?    (and old (= for-what (:for old)) (identical? cells (:cells old)))
+        same?    (and old (= for-what (:for old)) (sight/same-near? cells (:cells old) at radius))
         walls    (if same? (:walls old) (sight/walls cells at radius))]
     (if (and same? (= standing (:standing old)))
-      old
+      (if (identical? cells (:cells old)) old (assoc old :cells cells))
       {:for for-what :cells cells :walls walls :standing standing
        :row (if (seq standing) (sight/with-bodies walls at radius standing) walls)})))
 
@@ -398,7 +434,7 @@
     (.setUniformf s "u_shade" (float roof-shade/strength))
     (.setUniformi s "u_light" (int 1))
     (.setUniformi s "u_dim" (int 2))
-    (.bind ^Texture (:texture @dim) (int 2))
+    (.bind ^Texture (:texture (:samples @dim)) (int 2))
     (.bind (.getColorBufferTexture buffer) (int 1))
     ;; the batch binds its own pictures wherever the last one went
     (.glActiveTexture Gdx/gl GL20/GL_TEXTURE0)))
@@ -415,7 +451,7 @@
     (.setUniformf ground "u_cellFrom" (float fx) (float fy))
     (.setUniformf ground "u_wall" (float contact/wall-reach) (float contact/wall-strength))
     (.setUniformi ground "u_cover" (int 3))
-    (.bind ^Texture (:cover @stops) (int 3))
+    (.bind ^Texture (:texture (:cover @stops)) (int 3))
     (.glActiveTexture Gdx/gl GL20/GL_TEXTURE0)
     (.glEnable Gdx/gl GL20/GL_BLEND)
     (.setUniformf ground "u_add" (float 0.0))
@@ -454,7 +490,7 @@
   "Lay the dark inside of the mountains over a small picture of the whole map at [x y w h]:
    for the minimap, which would give away every cave."
   [^SpriteBatch batch [x y w h]]
-  (when-let [^Texture veil (:veil @dim)]
+  (when-let [^Texture veil (:texture (:veil @dim))]
     (.setColor batch Color/WHITE)
     (.draw batch veil (float x) (float y) (float w) (float h))))
 
@@ -468,7 +504,6 @@
   (doseq [k [:squares :screen]] (some-> ^Mesh (k @tools) .dispose))
   (some-> ^Pixmap (:pixmap @tools) .dispose)
   (some-> ^Texture (:rows-texture @tools) .dispose)
-  (doseq [k [:texture :veil]] (some-> ^Texture (k @dim) .dispose))
-  (some-> ^Texture (:cover @stops) .dispose)
+  (doseq [picture [(:samples @dim) (:veil @dim) (:cover @stops)]] (some-> ^Texture (:texture picture) .dispose))
   (doseq [k [:ground :bodies]] (some-> ^FrameBuffer (k @buffers) .dispose))
   (doseq [a [tools buffers dim stops rows frame]] (reset! a nil)))
