@@ -6,6 +6,7 @@
    [sim.derived  :as derived]
    [sim.entity   :as entity]
    [sim.fog      :as fog]
+   [sim.gloom    :as gloom]
    [sim.pathgrid :as pathgrid]
    [sim.regions  :as regions]
    [sim.roof     :as roof]
@@ -21,7 +22,8 @@
   "All that the maps are kept in."
   (into (vec (vals @#'derived/standing-caches))
         [@#'pathgrid/cache @#'pathgrid/walking-cache @#'regions/cache @#'rooms/cache @#'rooms/shelter-cache
-         @#'fog/cache @#'roof-support/cache @#'roof-support/joined-cache @#'roof-support/loose-cache]))
+         @#'fog/cache @#'roof-support/cache @#'roof-support/joined-cache @#'roof-support/loose-cache
+         @#'gloom/cache]))
 
 (def ^:private maps
   "name -> (fn [world]) -> the map as plain data, or arrays."
@@ -33,7 +35,8 @@
    :fog      (comp fog/seen :grid)
    :reach    #'roof-support/reach
    :joined   #'roof-support/joined
-   :loose    roof-support/unsupported-roof-cells})
+   :loose    roof-support/unsupported-roof-cells
+   :gloom    gloom/levels})
 
 (defn- plain
   "`x` with every array in it as a vector, so that = tells whether two are the same."

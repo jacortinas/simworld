@@ -110,6 +110,12 @@
                         old
                         {:holds now :near (mend-near near holds now cells width height)}))))))
 
+(defn holders
+  "For each cell, in tile order: does something there hold up a roof? For whoever asks about
+   many cells; not to be written to."
+  ^booleans [world]
+  (:holds (reach world)))
+
 (defn- settle!
   "Writes into `joined` whether the piece of roof that cell `i` is part of has a holder beside
    it, for all of that piece, which is then `done`. A holder is joined, and a cell with neither
@@ -138,7 +144,7 @@
 (defn- joined
   "For each cell: a holder, or roof joined to one."
   ^booleans [world]
-  (let [^booleans holds (:holds (reach world))
+  (let [holds (holders world)
         roofs (:cells (:roof-grid world))
         width (:width (:grid world))
         n     (alength holds)]
@@ -164,7 +170,7 @@
 (defn holds?
   "Does something at (x, y) hold up a roof?"
   [world x y]
-  (at world (:holds (reach world)) x y))
+  (at world (holders world) x y))
 
 (defn in-reach?
   "Is a holder near enough for a roof at (x, y), once it is joined on?"
