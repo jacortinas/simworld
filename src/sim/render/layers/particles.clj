@@ -41,7 +41,8 @@
    [sim.render.particles  :as particles]
    [sim.render.sprites    :as sprites]
    [sim.rng               :as rng]
-   [sim.ui-state          :as ui])
+   [sim.ui-state          :as ui]
+   [sim.weather           :as weather])
   (:import
    (com.badlogic.gdx.graphics Color)
    (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)))
@@ -141,8 +142,10 @@
         live  (swap! pool particles/step now-ms pts seed)
         ts    (double tile-size)
         size  (* 0.25 ts)                     ; the graphic's quarter-tile draw size
-        alpha (- 1.0 (* (double night-fade)
-                        (daynight/darkness (calendar/day-fraction world))))]
+        ;; none of them flies in the rain either
+        alpha (* (- 1.0 (* (double night-fade)
+                           (daynight/darkness (calendar/day-fraction world))))
+                 (- 1.0 (min 1.0 (double (reduce max 0.0 (vals (weather/coming-down world)))))))]
     (when (pos? alpha)
       (doseq [p live]
         (let [[x y]   (particles/particle-pos p now-ms)
@@ -159,13 +162,15 @@
         h      (double (:height (:grid world)))
         base   (rng/derive-seed (ground/ground-seed world) layer-salt)
         ;; a puff is half a tile at scale 1; the pure core's scale grows it
-        size   (* 0.5 ts)]
+        size   (* 0.5 ts)
+        [wx wy] (weather/wind world)
+        wind   [wx (- (double wy))]]
     (doseq [l (filter :smoke? (light/lights world bounds))]
       (let [[cx cy] (:pos l)
             ;; the fire's cell centre, a little above the flame's base
             origin  [(+ (double cx) 0.5) (+ (- h (double cy) 1.0) 0.7)]
             seed    (rng/derive-seed base (long (:id l)))]
-        (doseq [{:keys [pos alpha scale variant]} (particles/smoke-puffs origin now-ms seed)]
+        (doseq [{:keys [pos alpha scale variant]} (particles/smoke-puffs origin now-ms seed wind)]
           (blit batch :ambient/smoke variant
                 (* (double (nth pos 0)) ts) (* (double (nth pos 1)) ts)
                 (* size (double scale))

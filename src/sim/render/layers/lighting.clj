@@ -32,13 +32,13 @@
    night. For the ground beside it that is a wall like any other."
   (:require
    [sim.render.contact    :as contact]
-   [sim.render.daynight   :as daynight]
    [sim.render.light-tiles :as light-tiles]
    [sim.render.lighting   :as lighting]
    [sim.render.quads      :as quads]
    [sim.render.rock       :as rock]
    [sim.render.roof-shade :as roof-shade]
-   [sim.render.sight      :as sight])
+   [sim.render.sight      :as sight]
+   [sim.render.sky        :as sky])
   (:import
    (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Color GL20 GL30 Mesh OrthographicCamera Pixmap Pixmap$Format Texture Texture$TextureFilter
@@ -187,7 +187,7 @@
        "uniform sampler2D u_light; uniform sampler2D u_dim;
         uniform vec2 u_size; uniform vec2 u_dimScale; uniform vec2 u_dimFrom;
         uniform vec4 u_night; uniform vec3 u_rock; uniform float u_shade;
-        float g_light; float g_gloom;     // for whoever wants to know more of this pixel
+        float g_light; float g_gloom; float g_roof;     // for whoever wants to know more of this pixel
         void dimAndLight(out vec3 keep, out vec3 add) {
           vec2 at = gl_FragCoord.xy;
           vec4 dim = texture2D(u_dim, at * u_dimScale + u_dimFrom);
@@ -198,7 +198,7 @@
           vec3 sum = texture2D(u_light, at / u_size).rgb;
           vec3 s = 1.0 - exp(-2.6 * sum);
           float k = max(s.r, max(s.g, s.b));
-          g_light = k; g_gloom = dim.a;
+          g_light = k; g_gloom = dim.a; g_roof = dim.r;
           keep = 1.0 - a * (1.0 - s);
           // the haze of the light, but none on rock that nobody has seen: it is no surface
           // and there each color is made up for by itself, so that it stays as it is
@@ -567,7 +567,7 @@
                      :cell-scale [(/ wide pw) (/ (- high) ph)]
                      :cell-from  [left (- (double height) low)]
                      :from  [(/ (+ 0.5 (* 2.0 left)) n) (/ (+ 0.5 (* 2.0 (- (double height) low))) m)]
-                     :night (daynight/world-tint world)})
+                     :night (sky/tint world)})
       (add-up! t ground (:cell-scale @frame) (:cell-from @frame) lights eyes))))
 
 (defn- set-up!
@@ -620,6 +620,37 @@
     (.glDisable Gdx/gl GL20/GL_BLEND)
     (.render screen ground GL20/GL_TRIANGLES (int 0) (int 6)))
   (.begin batch))
+
+(defn shader-in-the-air
+  "A shader for something that fills the air over the whole screen. `fragment` is handed to it after
+   dimAndLight, and has cellAt() to tell what cell, y down, a pixel lies on."
+  ^ShaderProgram [fragment]
+  (shader screen-vertex (str dim-and-light
+                             "uniform vec2 u_cellScale; uniform vec2 u_cellFrom;
+                              vec2 cellAt() { return gl_FragCoord.xy * u_cellScale + u_cellFrom; }\n"
+                             fragment)))
+
+(defn pixels-a-cell
+  "How many pixels of the screen a cell covers in this frame, from side to side."
+  ^double []
+  (/ 1.0 (double (first (:cell-scale @frame)))))
+
+(declare on-bodies!)
+
+(defn fill-the-air!
+  "Lay `s`, one of those shaders, over all that `batch` has drawn. (tell! s) gives it its numbers."
+  [^SpriteBatch batch ^ShaderProgram s tell!]
+  (.end batch)
+  (let [{[sx sy] :cell-scale [fx fy] :cell-from} @frame]
+    (set-up! s (:ground @buffers))
+    (.setUniformf s "u_cellScale" (float sx) (float sy))
+    (.setUniformf s "u_cellFrom" (float fx) (float fy))
+    (tell! s)
+    (.glEnable Gdx/gl GL20/GL_BLEND)
+    (.glBlendFunc Gdx/gl GL20/GL_SRC_ALPHA GL20/GL_ONE_MINUS_SRC_ALPHA)
+    (.render ^Mesh (:screen @tools) s GL20/GL_TRIANGLES (int 0) (int 6)))
+  (.begin batch)
+  (on-bodies! batch))
 
 (defn- through-bodies! [^SpriteBatch batch blocks?]
   (let [^ShaderProgram s (:body @tools)]

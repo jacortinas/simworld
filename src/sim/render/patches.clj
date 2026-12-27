@@ -3,7 +3,7 @@
    whether there is water costs the graphics card a look at the whole screen, also where there is
    none for miles: so it is drawn in patches, only where its picture of the cells is not empty."
   (:import
-   (com.badlogic.gdx.graphics Texture)
+   (com.badlogic.gdx.graphics Pixmap Pixmap$Format Texture Texture$TextureFilter)
    (com.badlogic.gdx.graphics.g2d SpriteBatch)))
 
 (set! *warn-on-reflection* true)
@@ -33,6 +33,20 @@
            [(* side (long (first run))) (* side (long by))
             (min (dec width) (+ (* side (long (last run))) (dec side)))
             (min (dec height) (+ (* side (long by)) (dec side)))]))))
+
+(defn picture
+  "A picture of the whole map with a pixel for each of `cells`, a byte of red, soft from one to
+   the next."
+  ^Texture [{:keys [width height]} ^bytes cells]
+  (let [pix (Pixmap. (int width) (int height) Pixmap$Format/RGBA8888)
+        all (int-array (alength cells))]
+    (dotimes [i (alength all)]
+      (aset all i (unchecked-int (bit-or (bit-shift-left (bit-and 255 (aget cells i)) 24) 255))))
+    (.put (.asIntBuffer (.order (.getPixels pix) java.nio.ByteOrder/BIG_ENDIAN)) all)
+    (let [t (Texture. pix)]
+      (.setFilter t Texture$TextureFilter/Linear Texture$TextureFilter/Linear)
+      (.dispose pix)
+      t)))
 
 (defn draw!
   "Draw those of `patches` that are in sight of `bounds` out of `picture`, one of the whole map

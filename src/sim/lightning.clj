@@ -4,7 +4,7 @@
    RimWorld's rules.
 
    A strike is the event {:type :struck :at cell}. What it does there is for whoever hears it. This
-   file only remembers the last few, so that they can be seen (sim.render.layers.rain); so
+   file only remembers the last few, so that they can be seen (sim.render.sky); so
    anybody else who announces one has the bolt with it.
 
    World state, saved: (:lightning world), [{:at cell :tick tick} ...]."

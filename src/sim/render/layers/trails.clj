@@ -16,7 +16,7 @@
    [sim.trails               :as trails])
   (:import
    (com.badlogic.gdx Gdx)
-   (com.badlogic.gdx.graphics Color GL20 Pixmap Pixmap$Format Texture Texture$TextureFilter)
+   (com.badlogic.gdx.graphics Color GL20 Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)
    (com.badlogic.gdx.graphics.glutils ShaderProgram)))
 
@@ -81,22 +81,12 @@
     (when-not (.isCompiled s) (throw (ex-info (str "The shader of the trails does not compile: " (.getLog s)) {})))
     s))
 
-(defn- texture ^Texture [{:keys [width height]} ^bytes cells]
-  (let [pix (Pixmap. (int width) (int height) Pixmap$Format/RGBA8888)
-        buf (.asIntBuffer (.order (.getPixels pix) java.nio.ByteOrder/BIG_ENDIAN))]
-    (dotimes [i (alength cells)]
-      (.put buf i (unchecked-int (bit-or (bit-shift-left (bit-and 255 (aget cells i)) 24) 255))))
-    (let [t (Texture. pix)]
-      (.setFilter t Texture$TextureFilter/Linear Texture$TextureFilter/Linear)
-      (.dispose pix)
-      t)))
-
 (defn- mask-of ^Texture [{:keys [grid clock] :as world}]
   (let [look (quot (long (or clock 0)) (long every))]
     (when-not (and (identical? grid (:grid @mask)) (= look (:look @mask)))
       (some-> ^Texture (:texture @mask) .dispose)
       (let [cells (wear world)]
-        (reset! mask {:grid grid :look look :texture (some->> cells (texture grid))
+        (reset! mask {:grid grid :look look :texture (some->> cells (patches/picture grid))
                      :patches (some-> cells (patches/covering (:width grid)))})))
     (:texture @mask)))
 

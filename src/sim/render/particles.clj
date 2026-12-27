@@ -323,6 +323,10 @@
   "Widest sideways wander, in tiles, reached at the top of the climb: smoke frays
    as it rises."
   0.5)
+(def ^:private ^:const wind-takes
+  "Seconds of wind that a puff has gone along with at the end of its life. Less than it lives:
+   smoke is never as fast as the wind."
+  1.1)
 (def ^:private ^:const puff-max-alpha 0.42)
 (def ^:private ^:const puff-fade-in
   "Life fraction spent ramping to full opacity. Short: a puff appears AT the fire,
@@ -351,19 +355,20 @@
 (defn puff-pos
   "Position of a puff at life fraction `f`, given its `origin` (tile units, y-up)
    and its own `phase` (0..1). Rises linearly and wanders sideways on a sine whose
-   AMPLITUDE grows with height, so the column leans and frays instead of drawing a
-   ruler-straight line."
-  [origin f phase]
+   AMPLITUDE grows with height, so the column frays instead of drawing a
+   ruler-straight line. The `wind`, tiles a second, y-up, carries it off."
+  [origin f phase [wx wy]]
   (let [f  (clamp01 (double f))
         ox (double (nth origin 0))
         oy (double (nth origin 1))]
     [(+ ox (* (double puff-drift) f
-              (Math/sin (* tau (+ (double phase) (* 1.5 f))))))
-     (+ oy (* (double puff-rise) f))]))
+              (Math/sin (* tau (+ (double phase) (* 1.5 f)))))
+        (* f (double wind-takes) (double wx)))
+     (+ oy (* f (+ (double puff-rise) (* (double wind-takes) (double wy)))))]))
 
 (defn smoke-puffs
   "The live puffs above a fire at `origin` (tile units, y-up) at
-   `now-ms`, oldest first, as [{:pos [x y] :alpha :scale :variant} ...]. `:variant`
+   `now-ms`, in the `wind`, oldest first, as [{:pos [x y] :alpha :scale :variant} ...]. `:variant`
    is a 0..2 index into the layer's puff sprites, seeded per puff: a column of one
    repeated silhouette reads as a chain of dots rather than as smoke.
 
@@ -371,7 +376,7 @@
    k * puff-interval-ms ago, which makes the whole column a pure function of the
    clock. `seed` should be per-emitter (mix the building id in), so two fires on
    screen do not smoke in lockstep."
-  [origin now-ms seed]
+  [origin now-ms seed wind]
   (let [now      (long now-ms)
         interval (long puff-interval-ms)
         life     (double puff-life-ms)
@@ -385,7 +390,7 @@
                         f     (/ (double age) life)
                         alpha (puff-alpha f)]
                     (when (pos? alpha)
-                      {:pos     (puff-pos origin f (unit seed [puff-salt idx]))
+                      {:pos     (puff-pos origin f (unit seed [puff-salt idx]) wind)
                        :alpha   alpha
                        :scale   (puff-scale f)
                        :variant (long (* (unit seed [puff-salt idx 1]) 3))}))))

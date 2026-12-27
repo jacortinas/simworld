@@ -17,7 +17,7 @@
    [sim.render.water         :as water])
   (:import
    (com.badlogic.gdx Gdx)
-   (com.badlogic.gdx.graphics Color GL20 Pixmap Pixmap$Format Texture Texture$TextureFilter)
+   (com.badlogic.gdx.graphics Color GL20 Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)
    (com.badlogic.gdx.graphics.glutils ShaderProgram)))
 
@@ -107,24 +107,12 @@
     (when-not (.isCompiled s) (throw (ex-info (str "The water shader does not compile: " (.getLog s)) {})))
     s))
 
-(defn- texture ^Texture [{:keys [width height]} ^bytes waves]
-  (let [pix (Pixmap. (int width) (int height) Pixmap$Format/RGBA8888)
-        buf (.asIntBuffer (.order (.getPixels pix) java.nio.ByteOrder/BIG_ENDIAN))]
-    (let [all (int-array (alength waves))]
-      (dotimes [i (alength all)]
-        (aset all i (unchecked-int (bit-or (bit-shift-left (bit-and 255 (aget waves i)) 24) 255))))
-      (.put buf all))
-    (let [t (Texture. pix)]
-      (.setFilter t Texture$TextureFilter/Linear Texture$TextureFilter/Linear)
-      (.dispose pix)
-      t)))
-
 (defn- mask-of ^Texture [grid]
   (when-not (identical? grid (:grid @mask))
     (let [waves (water/waves grid)]
       (when-not (and @mask (identical? waves (:waves @mask)))
         (some-> ^Texture (:texture @mask) .dispose)
-        (swap! mask assoc :waves waves :texture (some->> waves (texture grid))
+        (swap! mask assoc :waves waves :texture (some->> waves (patches/picture grid))
                :patches (some-> waves (patches/covering (:width grid)))))
       (swap! mask assoc :grid grid)))
   (:texture @mask))

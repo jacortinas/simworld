@@ -4,7 +4,6 @@
    keyframe table usually breaks, so it gets its own test."
   (:require
    [clojure.test :refer [deftest is testing]]
-   [sim.calendar :as calendar]
    [sim.render.daynight :as daynight]))
 
 (defn- alpha ^double [f] (double (nth (daynight/tint-at f) 3)))
@@ -49,9 +48,3 @@
   (testing "always a 0..1 scalar"
     (doseq [i (range 100)]
       (is (<= 0.0 (daynight/glow-scale (/ (double i) 100.0)) 1.0)))))
-
-(deftest world-helpers-read-sim-time
-  (testing "keyed to the sim clock, which is why the sky freezes while paused"
-    (is (= (daynight/tint-at 0.0) (daynight/world-tint {:clock (calendar/tick-of 1 0)})))
-    (is (= (daynight/tint-at 0.5)
-           (daynight/world-tint {:clock (calendar/tick-of 0 12)})))))

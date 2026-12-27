@@ -208,7 +208,7 @@
         "and none that waits for the clock of the other game")))
 
 (deftest a-smoke-column-stands-over-a-fire-from-the-first-tick
-  (is (<= 3 (count (particles/smoke-puffs [10.0 10.0] 0 seed)) 5)))
+  (is (<= 3 (count (particles/smoke-puffs [10.0 10.0] 0 seed [0.0 0.0])) 5)))
 
 (deftest step-is-pure
   (let [pool (run-pool patch 3000)]
@@ -234,27 +234,27 @@
 (deftest puff-grows-and-rises
   (is (< (particles/puff-scale 0.0) (particles/puff-scale 0.5) (particles/puff-scale 1.0)))
   (let [origin [10.0 10.0]
-        ys     (map #(second (particles/puff-pos origin % 0.25)) [0.0 0.25 0.5 0.75 1.0])]
+        ys     (map #(second (particles/puff-pos origin % 0.25 [0.0 0.0])) [0.0 0.25 0.5 0.75 1.0])]
     (is (= ys (sort ys)) "monotonic climb")
-    (is (= [10.0 10.0] (particles/puff-pos origin 0.0 0.25)) "born at the fire")
-    (is (> (double (second (particles/puff-pos origin 1.0 0.25))) 11.5)))
+    (is (= [10.0 10.0] (particles/puff-pos origin 0.0 0.25 [0.0 0.0])) "born at the fire")
+    (is (> (double (second (particles/puff-pos origin 1.0 0.25 [0.0 0.0]))) 11.5)))
   (testing "the sideways wander widens with height and stays inside the drift"
     (is (every? (fn [f]
-                  (let [[x _] (particles/puff-pos [10.0 10.0] f 0.7)]
+                  (let [[x _] (particles/puff-pos [10.0 10.0] f 0.7 [0.0 0.0])]
                     (<= (Math/abs (- (double x) 10.0)) 0.5000001)))
                 (map #(/ (double %) 20.0) (range 21))))))
 
 (deftest smoke-puffs-form-a-bounded-rising-column
   (let [origin [10.0 10.0]
-        puffs  (particles/smoke-puffs origin 1000000 seed)]
+        puffs  (particles/smoke-puffs origin 1000000 seed [0.0 0.0])]
     (is (<= 3 (count puffs) 5) "a handful alive at once, by interval / lifetime")
     (is (every? #(pos? (double (:alpha %))) puffs))
     (testing "oldest first, so the column reads bottom-to-top in draw order"
       (let [ys (map #(second (:pos %)) puffs)]
         (is (= ys (reverse (sort ys))))))
     (testing "pure, and the column advances with time"
-      (is (= puffs (particles/smoke-puffs origin 1000000 seed)))
-      (is (not= puffs (particles/smoke-puffs origin 1000350 seed))))
+      (is (= puffs (particles/smoke-puffs origin 1000000 seed [0.0 0.0])))
+      (is (not= puffs (particles/smoke-puffs origin 1000350 seed [0.0 0.0]))))
     (testing "two fires do not puff in lockstep"
       (is (not= (map :pos puffs)
-                (map :pos (particles/smoke-puffs origin 1000000 (inc seed))))))))
+                (map :pos (particles/smoke-puffs origin 1000000 (inc seed) [0.0 0.0])))))))
