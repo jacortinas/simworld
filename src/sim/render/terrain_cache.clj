@@ -25,9 +25,9 @@
    texture is then sampled upside down by SpriteBatch convention, so the blit
    goes through a TextureRegion flipped vertically, net flip identity.
 
-   Baked at tile-size (32) px per tile, half the density of the objects standing on
-   it: a 250 x 250 map is already 8000 px square, and the ground is meant to stay
-   soft behind the things that matter. Terrain is static here: water is baked as
+   Baked at tile-size (32) px per tile: a 250 x 250 map is already 8000 px square, near the
+   largest texture there can be. Close up sim.render.sharp draws finer pieces over it, and
+   this picture shows only until they are ready. Terrain is static here: water is baked as
    plain color, and what moves on it is drawn over the blit (sim.render.layers.water)."
   (:require
    [sim.fog                   :as fog]
@@ -104,6 +104,25 @@
                      (conj rects [(max 0 (- x reach)) (max 0 (- y reach))
                                   (min (dec w) (+ x reach)) (min (dec h) (+ y reach))])))))))))
 
+(defn keep-opaque!
+  "Let `batch` leave the alpha of what it paints on at 1. The default blend also mixes alpha, so
+   every soft mark would thin the ground and let the window's clear color through."
+  [^SpriteBatch batch]
+  (.setBlendFunctionSeparate batch GL20/GL_SRC_ALPHA GL20/GL_ONE_MINUS_SRC_ALPHA
+                             GL20/GL_ZERO GL20/GL_ONE))
+
+(defn paint!
+  "Everything of the ground in the cells of `bounds`, inside `batch`, at whatever scale its camera
+   has. `rock!` puts in the rock, at the one moment for it."
+  [world ^SpriteBatch batch tile-size ^Texture pixel bounds rock!]
+  (.setColor batch Color/WHITE)
+  (terrain/draw world batch tile-size pixel bounds true 1)
+  ;; clutter sits ON the ground but UNDER the rock, which leans a little into
+  ;; the open cells of an inner corner.
+  (terrain/draw-clutter world batch tile-size bounds)
+  (rock!)
+  (fog-layer/draw world batch tile-size pixel bounds))
+
 (defn- render!
   "Paint terrain + fog for `world` into the cache's FBO over each of `rects` (full
    detail, block 1), or over the whole map when `rects` is nil, then regenerate
@@ -123,19 +142,10 @@
       (.glClearColor Gdx/gl 0.0 0.0 0.0 1.0)
       (.glClear Gdx/gl GL20/GL_COLOR_BUFFER_BIT))
     (.setProjectionMatrix batch (.combined cam))
-    ;; Leave the target's alpha at 1. The default blend also mixes alpha, so every
-    ;; soft mark would thin the ground and let the window's clear color through.
-    (.setBlendFunctionSeparate batch GL20/GL_SRC_ALPHA GL20/GL_ONE_MINUS_SRC_ALPHA
-                               GL20/GL_ZERO GL20/GL_ONE)
+    (keep-opaque! batch)
     (.begin batch)
     (doseq [bounds (or rects [[0 0 (dec (long (:width grid))) (dec (long (:height grid)))]])]
-      (.setColor batch Color/WHITE)
-      (terrain/draw world batch tile-size pixel bounds true 1)
-      ;; clutter sits ON the ground but UNDER the rock, which leans a little into
-      ;; the open cells of an inner corner.
-      (terrain/draw-clutter world batch tile-size bounds)
-      (rock/draw world batch tile-size bounds)
-      (fog-layer/draw world batch tile-size pixel bounds))
+      (paint! world batch tile-size pixel bounds #(rock/draw world batch tile-size bounds)))
     (.end batch)
     (.end fbo)
     (let [tex (.getColorBufferTexture fbo)]
@@ -170,7 +180,8 @@
   "Make the cached texture current for `world`: alloc on first use or a map-size
    change, repaint what changed on a grid-identity miss, no-op otherwise (the every-frame
    fast path is one identical? check). Call BEFORE the world batch's begin
-   (the FBO render pass owns the GL target while it runs)."
+   (the FBO render pass owns the GL target while it runs). Returns what looks different from
+   the last call: the rects painted, :all, or nil."
   [world tile-size ^Texture pixel]
   (let [grid (:grid world)
         w-px (long (* (long (:width grid)) (long tile-size)))
@@ -186,7 +197,8 @@
             rects (when (= seed (:seed c)) (dirty-rects (:grid c) grid))]
         (when-not (and rects (empty? rects))
           (render! c world tile-size pixel rects))
-        (swap! cache assoc :grid grid :seed seed)))))
+        (swap! cache assoc :grid grid :seed seed)
+        (if rects (seq rects) :all)))))
 
 (defn draw
   "Blit the cached terrain+fog as ONE quad at the map's world-pixel rect; the

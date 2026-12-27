@@ -33,6 +33,13 @@
    {:scale 0.625  :below 68.0}
    {:scale 1.25   :below ##Inf}])
 
+(def ground
+  "The ground close up (sim.render.sharp): pixels a tile of its pieces, and the px a tile :from
+   which they are drawn. Below all of them the picture of the whole map does, which has 32. So
+   no ground is ever enlarged by much more than a quarter."
+  [{:density 64 :from 42.0}
+   {:density 128 :from 82.0}])
+
 (defn px-a-tile
   "Real pixels across one tile at `zoom`."
   ^double [zoom density]
@@ -53,7 +60,17 @@
   "What holds at `px` pixels a tile, coming from the levels `was` (nil at the start)."
   [px was]
   {:px     (double px)
-   :people (step people-limits px (:people was))})
+   :people (step people-limits px (:people was))
+   :ground (step (map :from ground) px (:ground was))})
+
+(defn ground-density
+  "Pixels a tile of the sharp ground at `levels`, nil for none."
+  [levels]
+  (when (pos? (long (:ground levels))) (:density (nth ground (dec (long (:ground levels)))))))
+
+(def ground-sizes
+  "[density smallest px a tile it is shown at] of each kind of sharp ground."
+  (mapv (fn [{:keys [density from]}] [density (* (double dead-band) (double from))]) ground))
 
 (defonce ^{:doc "The levels of this frame."} now (atom (levels 40.0 nil)))
 

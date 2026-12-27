@@ -40,6 +40,7 @@
    [sim.render.cull                     :as cull]
    [sim.render.detail                   :as detail]
    [sim.render.people                   :as people]
+   [sim.render.sharp                    :as sharp]
    [sim.render.terrain-cache            :as terrain-cache]
    [sim.render.layers.zones             :as zones-layer]
    [sim.render.layers.chop-overlay      :as chop-overlay-layer]
@@ -117,7 +118,7 @@
     ;; as ONE quad per frame at full fidelity, which retired the per-frame
     ;; cull/LOD computation that used to live here. ensure! must run BEFORE the
     ;; world batch begins (the FBO render pass owns the GL target).
-    (terrain-cache/ensure! world tile-size pixel)
+    (sharp/ensure! world tile-size pixel vw vh (terrain-cache/ensure! world tile-size pixel))
     (people/tidy!)                    ; changes textures, so also before any batch
     ;; --- Sync world cam from ui-state data, then draw world layers ---
     (.set (.position world-cam) (float (:x cam)) (float (:y cam)) (float 0.0))
@@ -129,6 +130,7 @@
     (.begin batch)
     (.setColor batch Color/WHITE)
     (terrain-cache/draw world batch tile-size)
+    (sharp/draw world batch tile-size)   ; the same ground, finer, where the camera is close
     ;; The baked water stands still: what moves on it is drawn here.
     (water-layer/draw world batch tile-size (:zoom cam) now-ms)
     (draw-plugged! :land frame)
