@@ -33,6 +33,21 @@
   4)
 
 ;; ---------------------------------------------------------------------------
+;; Whole worlds
+;; ---------------------------------------------------------------------------
+
+(defn of-world
+  "(f old world), kept in `cache`, an atom that starts as nil, for the last two worlds that were asked
+   about: one is drawn while the next is made ready. `old` is what the latest one gave, or nil."
+  [cache world f]
+  (let [[[w1 v1] [w2 v2] :as kept] @cache]
+    (cond (and kept (identical? world w1)) v1
+          (and kept (identical? world w2)) v2
+          :else (let [now (f v1 world)]
+                  (reset! cache [[world now] [w1 v1]])
+                  now))))
+
+;; ---------------------------------------------------------------------------
 ;; Cells
 ;; ---------------------------------------------------------------------------
 

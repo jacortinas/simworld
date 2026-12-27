@@ -12,6 +12,7 @@
    Cost note: objects share one atlas page and colonists share others, so
    SpriteBatch only flushes where the sorted order crosses between the two."
   (:require
+   [sim.render.crowd            :as crowd]
    [sim.render.layers.buildings :as buildings]
    [sim.render.layers.flora     :as flora]
    [sim.render.layers.items     :as items]
@@ -25,10 +26,11 @@
   "Blit `standing` (from sim.render.zsort/standing-entities) in order."
   [world ^SpriteBatch batch standing tile-size height now-ms]
   (let [ts (long tile-size)
-        h  (long height)]
+        h  (long height)
+        crowd (crowd/of world)]
     (doseq [e standing]
       (case (:kind e)
-        :pawn     (pawns/draw-one world batch e ts h)
+        :pawn     (pawns/draw-one world batch crowd e ts h)
         :tree     (flora/draw-one batch e ts h)
         :building (buildings/draw-one world batch e ts h now-ms)
         (items/draw-one batch e ts h)))))

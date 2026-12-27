@@ -20,7 +20,6 @@
    [sim.look       :as look]
    [sim.render.body    :as body]
    [sim.render.detail  :as detail]
-   [sim.render.graphic :as graphic]
    [sim.render.interp  :as interp]
    [sim.render.workers :as workers])
   (:import
@@ -38,7 +37,7 @@
    whole ones of number `halvings` no picture ever shows a trace of its neighbour."
   8)
 (def ^:const ^:private halvings 3)
-(def ^:private max-pages [2 3 2])          ; for each size; 2304, 1134 and 198 pictures
+(def ^:private max-pages [3 5 2])          ; for each size; 3456, 1890 and 198 pictures
 (def ^:const ^:private upload-ns 2000000)  ; a frame, for pictures that are done
 (def ^:const ^:private max-asked 48)       ; pictures on their way at any time
 
@@ -232,7 +231,7 @@
                     p)))]
     (or (of size facing)
         (do (ask! size look facing)
-            (first (for [facing [facing :south :east :north :west]
+            (first (for [facing [facing :south :east :north]
                          size   (range 2 -1 -1)
                          :let   [p (of size facing)]
                          :when  p]
@@ -250,14 +249,18 @@
     (:face (picture (look-of pawn) :south size))))
 
 (defn draw-standing!
-  "Blit `pawn` at its interpolated anchor, facing the way it is walking."
-  [^SpriteBatch batch pawn tile-size height]
-  (when-let [r (region (look-of pawn) (graphic/facing-for (:move pawn)))]
+  "Blit `pawn` on the cell whose bottom-left corner is world-pixel `corner`."
+  [^SpriteBatch batch pawn facing corner tile-size]
+  ;; the picture from the west is that from the east in a mirror, see sim.art.person/image
+  (when-let [r (region (look-of pawn) (if (= :west facing) :east facing))]
     (let [ts    (double tile-size)
-          [x y] (body/standing-corner (interp/draw-pos pawn tile-size height) ts)
-          [w h] person/draw-size]
+          [x y] (body/standing-corner corner ts)
+          [w h] person/draw-size
+          x     (double x) w (* ts (double w)) h (* ts (double h))]
       (.setColor batch Color/WHITE)
-      (.draw batch r (float x) (float y) (float (* ts (double w))) (float (* ts (double h)))))))
+      (if (= :west facing)
+        (.draw batch r (float (+ x w)) (float y) (float (- w)) (float h))
+        (.draw batch r (float x) (float y) (float w) (float h))))))
 
 (defn draw-tucked-in!
   "Blit `pawn` asleep in a bed whose bottom-left corner is world-pixel `corner`."

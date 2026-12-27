@@ -27,13 +27,13 @@
    [sim.defs          :as defs]
    [sim.entity        :as entity]
    [sim.health        :as health]
-   [sim.letters       :as letters]
    [sim.render.blocks :as blocks]
-   [sim.render.cull   :as cull]
+   [sim.render.crowd  :as crowd]
    [sim.render.graphic :as graphic]
    [sim.render.interp :as interp])
   (:import
-   (java.util ArrayList Arrays)))
+   (java.util ArrayList Arrays)
+   (sim.render.crowd Person)))
 
 (set! *warn-on-reflection* true)
 
@@ -52,6 +52,10 @@
           :building     (entity/built? e)
           (:standing? e)))))
 
+(defn- key-at
+  ^long [y above id]
+  (+ (bit-shift-left (+ (* 2 (long (* 4096.0 (double y)))) (long above)) 32) (long id)))
+
 (defn sort-key
   "The place of `e` in the order of drawing, as one number: how far down the map it is drawn, then
    layer, then id. Ascending is far to near.
@@ -67,23 +71,24 @@
    take their order from wherever they were found and could swap frame
    to frame, which reads as z-fighting."
   ^long [e]
-  (let [y     (double (nth (interp/interp-cell e) 1))
-        above (case (:kind e)
-                :tree     0
-                :building (if (:blocks-path? e) 1 0)
-                1)]
-    (+ (bit-shift-left (+ (* 2 (long (* 4096.0 y))) above) 32) (long (:id e)))))
+  (key-at (nth (interp/interp-cell e) 1)
+          (case (:kind e)
+            :tree     0
+            :building (if (:blocks-path? e) 1 0)
+            1)
+          (:id e)))
 
 (deftype ^:private Placed [^long key e]
   Comparable
   (compareTo [_ other] (Long/compare key (.-key ^Placed other))))
 
 (defn far-to-near
-  "The entities in the list `found`, in the order in which they are drawn."
+  "The entities in the list `found`, each of them alone or as a Placed, in the order in which they
+   are drawn."
   [^ArrayList found]
   (let [n       (.size found)
         ordered (object-array n)]
-    (dotimes [i n] (let [e (.get found i)] (aset ordered i (Placed. (sort-key e) e))))
+    (dotimes [i n] (let [e (.get found i)] (aset ordered i (if (instance? Placed e) e (Placed. (sort-key e) e)))))
     (Arrays/sort ordered)
     (mapv (fn [^Placed p] (.-e p)) ordered)))
 
@@ -121,10 +126,14 @@
    (sim.render.scenery), and only what moves is drawn one by one."
   ([world bounds] (standing-entities world bounds any?))
   ([world bounds wanted?]
-   (let [b     (expand-bounds bounds blocks/reach)
-         found (ArrayList.)]
-     (run! (fn [e] (when (and (:pos e) (cull/in-bounds? b (:pos e)) (standing? e) (wanted? e)) (.add found e)))
-           (concat (entity/pawns world) (letters/waiting world)))
+   (let [[x0 y0 x1 y1 :as b] (expand-bounds bounds blocks/reach)
+         x0     (long x0) y0 (long y0) x1 (long x1) y1 (long y1)
+         found  (ArrayList.)
+         people (crowd/all (crowd/of world))]
+     (dotimes [i (alength people)]
+       (let [^Person p (aget people i) e (.-e p) pos (:pos e) x (long (nth pos 0)) y (long (nth pos 1))]
+         (when (and (<= x0 x x1) (<= y0 y y1) (wanted? e))
+           (.add found (Placed. (key-at (.-y p) 1 (.-id p)) e)))))
      (add-still! found world b wanted?)
      (far-to-near found))))
 

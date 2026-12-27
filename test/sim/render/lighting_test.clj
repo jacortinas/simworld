@@ -44,13 +44,13 @@
                                 :move {:from [5 5] :to [6 5] :elapsed 1 :cost 2})
                          (entity/make-pawn "Bo" [8 5])])
         [torch] (lighting/lights w [0 0 23 19] 0 10)
-        bodies  (lighting/bodies (entity/pawns w))]
+        bodies  (lighting/bodies w (entity/pawns w))]
     (is (= [6.0 5.5] (:at torch)) "half way between two cells")
     (is (= 2 (count bodies)))
     (is (= [8.5] (map first (lighting/near bodies torch))))
     (is (= 2 (count (lighting/near bodies (dissoc torch :carrier)))) "in the light of a fire both do")
     (testing "whoever lies down throws none"
-      (is (= [] (lighting/bodies [(assoc (entity/make-pawn "Cy" [3 3]) :id 9 :job {:type :sleep :phase :asleep})]))))))
+      (is (= [] (lighting/bodies w [(assoc (entity/make-pawn "Cy" [3 3]) :id 9 :job {:type :sleep :phase :asleep})]))))))
 
 (deftest no-more-lights-than-there-is-room-for
   (let [w (reduce entity/add-entity (world/initial-world {:width 24 :height 20})

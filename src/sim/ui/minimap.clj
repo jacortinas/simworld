@@ -6,6 +6,7 @@
    moves is plugged in at the point :minimap, as dots. The sums are pure, in world pixels and y
    UP like the camera."
   (:require
+   [sim.derived                :as derived]
    [sim.entity                 :as entity]
    [sim.gloom                  :as gloom]
    [sim.health                 :as health]
@@ -81,6 +82,14 @@
    {:id :colonists :color :ink :px 3
     :tiles (fn [world] (keep :pos (remove health/dead? (entity/colonists world))))}])
 
+(defonce ^:private kept (atom nil))
+
+(defn dots
+  "[[entry cells] ...] of all that is plugged in at :minimap."
+  [world]
+  (derived/of-world kept world
+                    (fn [_ world] (mapv (fn [{:keys [tiles] :as entry}] [entry (vec (tiles world))]) (plug/entries :minimap)))))
+
 ;; --- GL edge ----------------------------------------------------------------
 
 (defn- view
@@ -104,13 +113,13 @@
       (.setColor batch Color/WHITE)
       (.draw batch region (float mx) (float my) (float mw) (float mh))
       (lighting-layer/draw-veil batch mrect)
-      (doseq [{:keys [px tiles] c :color} (plug/entries :minimap)
+      (doseq [[{:keys [px] c :color} tiles] (dots world)
               :let [half (/ (double px) 2.0)]]
         (.setColor batch ^Color (color c))
         (run! (fn [tile]
                 (fill! (- (+ x0 (* kx (double (nth tile 0)))) half)
                        (- y0 (* ky (double (nth tile 1))) half) px px))
-              (tiles world)))
+              tiles))
       (when-let [[x y w h] (view mrect w-px h-px)]
         (let [x (double x) y (double y) w (double w) h (double h) t (double (:hairline @size/now))]
           (.setColor batch ^Color (color :pick))

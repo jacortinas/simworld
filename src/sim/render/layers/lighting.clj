@@ -540,7 +540,7 @@
         cells  (if (behind? busy?) (:cells @stops) (do (ensure-dim! world) (ensure-stops! world)))
         lights (lighting/lights world bounds now-ms most-lights)
         eyes   (take most-eyes (lighting/eyes world standing))]
-    (send-rows! t world cells (lighting/bodies standing) lights)
+    (send-rows! t world cells (lighting/bodies world standing) lights)
     ;; from a pixel of the window to a point of the dim texture
     (let [pw    (double (.getBackBufferWidth Gdx/graphics))
           ph    (double (.getBackBufferHeight Gdx/graphics))

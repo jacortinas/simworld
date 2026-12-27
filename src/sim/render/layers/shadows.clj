@@ -11,14 +11,15 @@
    Degrades to a no-op before sprites/load! has run, like every other layer."
   (:require
    [sim.defs           :as defs]
-   [sim.render.body    :as body]
    [sim.render.contact :as contact]
+   [sim.render.crowd   :as crowd]
    [sim.render.layers.buildings :as buildings]
    [sim.render.sprites :as sprites]
    [sim.render.zsort   :as zsort])
   (:import
    (com.badlogic.gdx.graphics Color Texture)
-   (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)))
+   (com.badlogic.gdx.graphics.g2d SpriteBatch TextureRegion)
+   (sim.render.crowd Person)))
 
 (set! *warn-on-reflection* true)
 
@@ -49,12 +50,12 @@
 (defn- box-of
   "Where `e` touches the ground, if it is a person or furniture. Nobody does in a bed, or when
    carried."
-  [world e tile-size height]
+  [world crowd e tile-size height]
   (cond
     (contact/box? e)    (contact/furniture-box e (sprites/drawn (:graphic e) {:seed (buildings/variant e) :opened? (:opened? e)}) tile-size height)
-    (= :pawn (:kind e)) (let [pose (body/pose world e)]
+    (= :pawn (:kind e)) (let [^Person p (crowd/person crowd e) pose (.-pose p)]
                           (when-not (or (= :tucked-in pose) (:carried-by e))
-                            (contact/person-box (body/rect world e tile-size height) (= :lying pose) tile-size)))))
+                            (contact/person-box (crowd/body-rect world p tile-size height) (= :lying pose) tile-size)))))
 
 (defn draw
   "The shadows of `standing`, the frame's sorted vector, as strong as `strength` (0 to 1). What
@@ -67,4 +68,4 @@
               :when (and (#{:tree :building} (:kind e)) (not (contact/wall? e)) (not (contact/box? e)))]
         (let [[x y w h] (zsort/shadow-rect e tile-size height)]
           (.draw batch blob (float x) (float y) (float w) (float h))))
-      (draw-boxes! batch (keep #(box-of world % tile-size height) standing) strength tile-size))))
+      (draw-boxes! batch (let [crowd (crowd/of world)] (keep #(box-of world crowd % tile-size height) standing)) strength tile-size))))

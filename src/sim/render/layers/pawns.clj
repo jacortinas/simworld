@@ -11,6 +11,7 @@
    [sim.defs           :as defs]
    [sim.entity         :as entity]
    [sim.render.body    :as body]
+   [sim.render.crowd   :as crowd]
    [sim.render.interp  :as interp]
    [sim.render.layers.buildings :as buildings]
    [sim.render.people  :as people]
@@ -18,7 +19,8 @@
    [sim.rest           :as rest])
   (:import
    (com.badlogic.gdx.graphics Color)
-   (com.badlogic.gdx.graphics.g2d SpriteBatch)))
+   (com.badlogic.gdx.graphics.g2d SpriteBatch)
+   (sim.render.crowd Person)))
 
 (set! *warn-on-reflection* true)
 
@@ -31,18 +33,19 @@
              (#(sprites/draw-graphic! batch % corner tile-size {:seed (buildings/variant bed)})))))
 
 (defn draw-one
-  "Blit `pawn` at its interpolated anchor, facing along its in-flight move; or lying down,
+  "Blit `pawn`, one of `crowd`, at its interpolated anchor, facing along its in-flight move; or lying down,
    asleep or downed, in bed or on the ground. Nothing for somebody being carried: they are
    drawn with their carrier, in front of them."
-  [world ^SpriteBatch batch pawn tile-size height]
+  [world ^SpriteBatch batch crowd pawn tile-size height]
   (when-not (:carried-by pawn)
-    (case (body/pose world pawn)
-      :tucked-in (draw-in-bed! batch pawn (entity/entity world (rest/bed-of pawn)) tile-size height)
-      :lying     (people/draw-lying! batch pawn :asleep Color/WHITE tile-size height)
-      :standing
-      (do
-        (people/draw-standing! batch pawn tile-size height)
-        (when-let [held (entity/entity world (:carrying pawn))]
-          (when (= :pawn (:kind held))
-            (people/draw-lying! batch (interp/as-carried world held)
-                                :asleep Color/WHITE tile-size height)))))))
+    (let [^Person p (crowd/person crowd pawn)]
+      (case (.-pose p)
+        :tucked-in (draw-in-bed! batch pawn (entity/entity world (rest/bed-of pawn)) tile-size height)
+        :lying     (people/draw-lying! batch pawn :asleep Color/WHITE tile-size height)
+        :standing
+        (do
+          (people/draw-standing! batch pawn (.-facing p) (crowd/corner p tile-size height) tile-size)
+          (when-let [held (some->> (:carrying pawn) (entity/entity world))]
+            (when (= :pawn (:kind held))
+              (people/draw-lying! batch (interp/as-carried world held)
+                                  :asleep Color/WHITE tile-size height))))))))

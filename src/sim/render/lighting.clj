@@ -11,15 +11,17 @@
    [sim.entity            :as entity]
    [sim.fog               :as fog]
    [sim.gloom             :as gloom]
-   [sim.health            :as health]
    [sim.render.blocks     :as blocks]
+   [sim.render.crowd      :as crowd]
    [sim.render.ground     :as ground]
    [sim.render.interp     :as interp]
    [sim.render.light      :as render-light]
    [sim.render.rock       :as rock]
    [sim.render.roof-shade :as roof-shade]
    [sim.roof-support      :as roof-support]
-   [sim.tile              :as tile]))
+   [sim.tile              :as tile])
+  (:import
+   (sim.render.crowd Person)))
 
 (set! *warn-on-reflection* true)
 
@@ -142,13 +144,15 @@
 (defn bodies
   "Who of `standing`, the frame's bodies, throws a shadow: people on their feet, as
    [[id x y half-width] ...], in cells."
-  [standing]
-  (into []
-        (keep (fn [{:keys [id kind] :as e}]
-                (when (and (= :pawn kind) (not (:carried-by e)) (not (health/lying? e)))
-                  (let [[x y] (interp/interp-cell e)]
-                    [id (+ 0.5 (double x)) (+ (double at-the-feet) (double y)) shoulders]))))
-        standing))
+  [world standing]
+  (let [crowd (crowd/of world)]
+    (into []
+          (keep (fn [e]
+                  (when (= :pawn (:kind e))
+                    (let [^Person p (crowd/person crowd e)]
+                      (when (= :standing (.-pose p))
+                        [(.-id p) (+ 0.5 (.-x p)) (+ (double at-the-feet) (.-y p)) shoulders])))))
+          standing)))
 
 (defn trunks-near
   "The trees in the reach of `light` that somebody would have to walk round, which throw a shadow
@@ -186,11 +190,13 @@
   "A faint light of their own for each of ours who is in the gloom, so that nobody is ever
    lost to the player, whom it lights and nothing else: like `lights`, without shadows."
   [world standing]
-  (into []
-        (keep (fn [e]
-                (when (and (= :pawn (:kind e)) (entity/ours? e))
-                  (let [[x y] (:pos e)]
-                    (when (pos? (gloom/level world x y))
-                      {:id (:id e) :at (at world {:pos (:pos e) :carrier (:id e)}) :radius 1.6
-                       :shake [0.0 0.0] :rgb [0.16 0.17 0.20]})))))
-        standing))
+  (let [^bytes levels (gloom/levels world)
+        {:keys [width height]} (:grid world)]
+    (into []
+          (keep (fn [e]
+                  (when (and (= :pawn (:kind e)) (entity/ours? e))
+                    (let [[x y] (:pos e)]
+                      (when (and (tile/in-bounds? width height x y) (pos? (aget levels (tile/idx width x y))))
+                        {:id (:id e) :at (at world {:pos (:pos e) :carrier (:id e)}) :radius 1.6
+                         :shake [0.0 0.0] :rgb [0.16 0.17 0.20]})))))
+          standing)))
