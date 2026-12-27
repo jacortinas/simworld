@@ -1,8 +1,8 @@
 (ns sim.render.layers.heat
   "How warm it is (sim.heat), laid over the map: for the player, who sees which room holds its
    warmth, where it gets out, and where one could sleep. Blue is cold and orange is warm; where it
-   is just right there is hardly any color. Rock has none, and what nobody has seen looks like
-   rock, or the overlay would show the caves.
+   is just right there is hardly any color, and it is always thin enough to see people through.
+   Rock has none, and what nobody has seen looks like rock, or the overlay would show the caves.
 
    One quad, and a small picture of the map with one pixel a cell, painted anew every so many
    ticks. `picture` is pure and tested; the drawing is not."
@@ -23,9 +23,9 @@
 
 (def ^:private ramp
   "[degrees [red green blue alpha]], coldest first."
-  [[-20 [26  44 130 205]]
-   [ -2 [44 112 208 180]]
-   [  8 [130 186 226 120]]
+  [[-20 [26  44 130 165]]
+   [ -2 [44 112 208 135]]
+   [  8 [130 186 226 100]]
    [ 14 [226 226 206  60]]
    [ 20 [246 200 110 110]]
    [ 28 [240 128  40 175]]
