@@ -24,6 +24,7 @@
    [sim.refuge]                          ; where they go to get out of it
    [sim.outdoors]                        ; what the weather does to who is out in it
    [sim.snow]                            ; snow that lies until it melts
+   [sim.lightning]                       ; storms strike, and who hears of it sees to the rest
    [sim.larder]                          ; food keeps longer in the cold
    [sim.fuel]                            ; fires that burn wood, and keeping them fed
    ))

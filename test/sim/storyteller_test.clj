@@ -260,6 +260,12 @@
     (is (empty? (:active-incidents (at done))))
     (is (some #{:cold-snap-over} (map :def (letters/letters (at done)))))))
 
+(deftest it-is-never-a-cold-snap-and-a-heat-wave-at-once
+  (doseq [[one other] [[:cold-snap :heat-wave] [:heat-wave :cold-snap]]
+          :let [w (assoc (colony 11 3) :active-incidents [{:def one :since 0 :until 90000000}])]]
+    (is (pos? (other (picks (colony 11 3)))))
+    (is (nil? (other (picks w))))))
+
 ;; --- a dangling reference --------------------------------------------------
 
 (deftest an-unknown-storyteller-is-a-quiet-sandbox

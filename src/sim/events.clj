@@ -13,6 +13,7 @@
      :tale       {:pawn :hear :says}          somebody told a story to those with the ids :hear (sim.travelers)
      :blow       {:pawn :foe}                 a brawler struck their foe (sim.social.brawl)
      :incident   {:incident}                  the storyteller's next beat
+     :struck     {:at}                        lightning struck a cell (sim.lightning)
      :weather    {:kind :lasts :over}         let there be this weather now; :lasts and :over if wanted (sim.weather)
 
    Most gameplay should be expressible as 'tick reads world + events, produces

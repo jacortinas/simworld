@@ -16,14 +16,14 @@
    An incident whose def has an :own-rate is not in that draw. It comes by a clock of its
    own, so that a new kind of event does not make the others rarer.
 
-   Three are here, the rest with the systems they belong to:
+   These are here, the rest with the systems they belong to:
      :wanderer-joins  somebody (sim.pawngen) asks to join, in a letter that waits a day.
                       They exist only in that letter until the player says yes; then they
                       walk in at the map edge.
      :resource-drop   cargo pods: stacks of one material come down around a spot under
                       the open sky, where people will find them (point :place).
-     :cold-snap       a lingering weather beat in :active-incidents; while it
-                      lasts, it is far colder outside (sim.weather).
+     :cold-snap       lingers in :active-incidents; while it lasts, it is far colder outside
+     :heat-wave       (sim.weather), or hotter.
 
    Determinism: every roll derives from (:rng-seed world) + clock + a salt via
    rng/derive-seed, so a same-seed run replays the same incident timeline.
@@ -163,7 +163,7 @@
 (defn- possible?
   "Can incident `id` happen NOW?"
   [world id]
-  (and (not (active? world id))
+  (and (not-any? #(active? world %) (conj (:not-during (defs/incident id)) id))
        (not (fired-lately? world id))
        (has-room? world id)))
 
@@ -384,24 +384,25 @@
                            :targets (range (:next-entity-id world) (:next-entity-id world'))})
             (log/append {:type :incident/resource-drop :material item :count total :at spot}))))))
 
-(defn- fire-cold-snap
-  "Start the lingering cold snap: an :active-incidents entry from now until a seeded
-   tick. sim.mood reads it (outdoor pawns only)."
-  [world]
+(defn- linger
+  "Incident `id` begins and goes on until a seeded tick, as an entry of :active-incidents, with the
+   letter of its name."
+  [world id]
   (let [clock           (long (:clock world 0))
-        [least longest] (:lasts (defs/incident :cold-snap))
+        [least longest] (:lasts (defs/incident id))
         [n _]           (rng/next-int (seed-for world fire-salt)
                                       (inc (- (long longest) (long least))))
         until           (+ clock (long least) (long n))]
     (-> world
-        (update :active-incidents (fnil conj []) {:def :cold-snap :since clock :until until})
-        (letters/post {:def :cold-snap})
-        (log/append {:type :incident/cold-snap :until until}))))
+        (update :active-incidents (fnil conj []) {:def id :since clock :until until})
+        (letters/post {:def id})
+        (log/append {:type :incident/lingers :incident id :until until}))))
 
 (plug/add-all! :incident
   [{:id :wanderer-joins :happen fire-wanderer      :room? #(seq (entry-cells %))}
    {:id :resource-drop  :happen fire-resource-drop :room? #(seq (drop-cells %))}
-   {:id :cold-snap      :happen fire-cold-snap}])
+   {:id :cold-snap      :happen #(linger % :cold-snap)}
+   {:id :heat-wave      :happen #(linger % :heat-wave)}])
 
 (defn- happen
   "The incident of the event happens."

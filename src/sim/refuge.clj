@@ -304,20 +304,34 @@
          :pawn-ids (mapv :id hits)
          :label    (if (next hits) (str (count hits) many) (str (first-name (first hits)) one))}))))
 
-(defn- warm-place?
-  "Is there a closed room with a fire burning in it, or one where it stays mild as it is?"
+(defn- in-reach?
+  "Is `cell` in a closed room that `pawns` can get to?"
+  [world pawns [x y :as cell]]
+  (and (rooms/indoors? world x y) (regions/reachable? world (some :pos pawns) cell)))
+
+(defn- mild-room?
+  "Is there a closed room where it stays mild as it is?"
   [world pawns]
-  (let [ours (some :pos pawns)
-        in?  (fn [[x y :as cell]] (and (rooms/indoors? world x y) (regions/reachable? world ours cell)))]
-    (boolean (or (nil? ours)
-                 (some #(and (<= 1.0 (double (:degrees %))) (in? (:at %))) (heat/sources world))   ; no mere body
-                 (some #(and (zero? (off world %)) (in? %) (not (gloom/hidden? world %))) (havens world))))))
+  (some #(and (zero? (off world %)) (in-reach? world pawns %) (not (gloom/hidden? world %))) (havens world)))
+
+(defn- heated-room?
+  "Is there a closed room with a fire burning in it? Somebody's own warmth is none."
+  [world pawns]
+  (some #(and (<= 1.0 (double (:degrees %))) (in-reach? world pawns (:at %))) (heat/sources world)))
 
 (defn- no-warm-place-alert
   "A cold snap, and nowhere to go."
   [world pawns]
-  (when (and (weather/cold-snap world) (seq pawns) (not (warm-place? world pawns)))
+  (when (and (weather/cold-snap world) (some :pos pawns)
+             (not (or (heated-room? world pawns) (mild-room? world pawns))))
     {:count 1 :label "No warm place"}))
+
+(defn- no-cool-place-alert
+  "Too hot outside, and nowhere to go."
+  [world pawns]
+  (when (and (<= (double worth-it) (exposure/discomfort (weather/degrees world))) (some :pos pawns)
+             (not (mild-room? world pawns)))
+    {:count 1 :label "No cool place"}))
 
 ;; ---------------------------------------------------------------------------
 
@@ -345,4 +359,6 @@
     :detect (suffering-alert :heat " has heatstroke" " have heatstroke")
     :says "It is so hot where they are that it kills within a day or two. They go somewhere cooler by themselves, if there is such a place."}
    {:id :no-warm-place :severity :warn :sign :warmth :go :build/campfire :detect no-warm-place-alert
-    :says "The cold will last for days, and there is no closed room with a fire in it. [Warmth](warmth) is what keeps people alive through the nights."}])
+    :says "The cold will last for days, and there is no closed room with a fire in it. [Warmth](warmth) is what keeps people alive through the nights."}
+   {:id :no-cool-place :severity :advice :sign :warmth :go :mine :detect no-cool-place-alert
+    :says "It is too hot everywhere, and that wears on people. Inside a mountain it stays cool: [dig out](mine) a room there and put the beds in it."}])

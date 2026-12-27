@@ -1,6 +1,6 @@
 (ns sim.refuge-test
-  "Where people go to get out of the cold, and whether a colony with a house and a fire lives
-   through a cold snap."
+  "Where people go to get out of the cold or the heat, and whether a colony with a house and a fire
+   lives through a cold snap, and any colony through a heat wave."
   (:require
    [clojure.test    :refer [deftest is testing]]
    [sim.alerts      :as alerts]
@@ -9,11 +9,13 @@
    [sim.health      :as health]
    [sim.heat        :as heat]
    [sim.job         :as job]
+   [sim.mood        :as mood]
    [sim.refuge      :as refuge]
    [sim.rest        :as rest]
    [sim.roof        :as roof]
    [sim.simulation  :as simulation]
    [sim.think       :as think]
+   [sim.tile        :as tile]
    [sim.weather     :as weather]
    [sim.world       :as world]))
 
@@ -134,16 +136,19 @@
 
 (def ^:private day 30000)
 
-(defn- snap-of
-  "`w`, with a cold snap of the longest kind from its first evening on, at each hour of it."
-  [w]
-  (->> (assoc w :active-incidents [{:def :cold-snap :since 7500 :until (+ 7500 105000)}])
+(defn- hours-of
+  "`w`, with an `incident` of the longest kind from its first evening on, at each hour of it."
+  [incident w]
+  (->> (assoc w :active-incidents [{:def incident :since 7500 :until (+ 7500 105000)}])
        (iterate #(run % 1250))
        (take 88)))
 
+(def ^:private snap-of (partial hours-of :cold-snap))
+
 (defn- four [w] (apply add w (for [[i n] (map-indexed vector ["Ana" "Bo" "Cy" "Di"])] (pawn n [(+ 14 i) 14]))))
 (defn- larder [w] (apply add w (for [i (range 6)] (entity/make-item :food [(+ 14 i) 17] 10))))
-(defn- worst-of [hours] (apply max 0.0 (for [w hours, p (entity/pawns w)] (health/condition p :hypothermia))))
+(defn- worst-of [hours & [condition]]
+  (apply max 0.0 (for [w hours, p (entity/pawns w)] (health/condition p (or condition :hypothermia)))))
 
 (deftest a-colony-with-a-house-and-a-fire-lives-through-a-cold-snap
   (let [hours (snap-of (-> (meadow) house four larder (add (entity/make-item :wood [12 12] 75))))]
@@ -158,3 +163,24 @@
   (let [hours (snap-of (-> (meadow) four larder))]
     (is (< (count (entity/pawns (last hours))) 4))
     (is (<= 0.62 (worst-of hours)))))
+
+(defn- rock
+  "`w` with a mountain in its corner, and a hall in it with four beds and a door."
+  [w]
+  (let [all  (for [x (range 20) y (range 12)] [x y])
+        dug? (fn [[x y]] (or (and (<= 4 x 16) (<= 2 y 8)) (and (= 7 x) (< 8 y))))]
+    (as-> w w
+      (update w :grid #(reduce (fn [g [x y :as cell]] (tile/set-tile g x y (if (dug? cell) :rough-stone :stone))) % all))
+      (reduce (fn [w [x y]] (roof/set-roof-in w x y :thick)) w all)
+      (apply add w (entity/make-door [7 9]) (map #(entity/make-built :bed %) [[4 4] [6 4] [8 4] [9 7]])))))
+
+(deftest a-heat-wave-is-lived-through-and-best-in-the-rock
+  (let [wave    #(hours-of :heat-wave (-> (meadow) % four larder))
+        [open house rock :as all] (pmap (comp doall wave) [identity house rock])
+        spirits (fn [hours] (let [ms (for [w hours, p (entity/pawns w)] (mood/mood w p))] (/ (reduce + ms) (count ms))))]
+    (is (< 37.5 (apply max (map weather/degrees open)) 38.1) "17 more than on an ordinary afternoon")
+    (is (= [4 4 4] (map #(count (entity/pawns (last %))) all)))
+    (is (every? #(< (worst-of % :heatstroke) 0.2) all) "nobody even needs to lie down")
+    (is (< (+ 0.05 (spirits open)) (spirits rock)) "but it wears on those without a cool place")
+    (let [told (fn [hours] (some #(= :no-cool-place (:id %)) (mapcat alerts/alerts hours)))]
+      (is (= [true true nil] (map told [open house rock])) "and the player is told"))))
