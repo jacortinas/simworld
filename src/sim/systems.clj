@@ -17,6 +17,7 @@
    [sim.trails]                          ; grass worn down where people walk
    [sim.dirt]                            ; what boots bring into the house
    [sim.traffic]                         ; where people walk, for whoever asks
+   [sim.stock]                           ; what we have, and what we had a day ago
    ))
 
 (set! *warn-on-reflection* true)

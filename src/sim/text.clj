@@ -85,7 +85,7 @@
   "`text`, or as much of it as fits into `w` units with three dots behind it."
   ([text w] (cut text w 16 false))
   ([text w size bold?]
-   (let [w (double w)
+   (let [w (+ (double w) 1.0e-6)                 ; widths are sums of fractions
          ^String s text]
      (if (<= (width s size bold?) w)
        s
@@ -95,3 +95,34 @@
              (if (or (<= n 0) (<= (width head size bold?) room))
                (str (str/trimr head) "…")
                (recur (dec n))))))))))
+
+;; --- words ------------------------------------------------------------------
+
+(defn many
+  "\"1 bed\", \"3 beds\"."
+  ^String [n one more]
+  (str n " " (if (= 1 (long n)) one more)))
+
+(defn signed
+  "\"+4\" or \"−4\", with a real minus."
+  ^String [n]
+  (let [n (long n)] (cond (pos? n) (str "+" n) (neg? n) (str "−" (- n)) :else "0")))
+
+(defn about
+  "`n` with its sign, in at most five letters: \"+940\", \"−1.3k\", \"+15k\"."
+  ^String [n]
+  (let [n (long n) size (abs n)]
+    (if (< size 1000)
+      (signed n)
+      (str (if (neg? n) "−" "+")
+           (if (< size 10000)
+             (let [tenths (quot size 100)] (str (quot tenths 10) (when (pos? (rem tenths 10)) (str "." (rem tenths 10)))))
+             (quot size 1000))
+           "k"))))
+
+(defn in-words
+  "\"a, b and c\"."
+  ^String [parts]
+  (if (< 1 (count parts))
+    (str (str/join ", " (butlast parts)) " and " (last parts))
+    (str (first parts))))

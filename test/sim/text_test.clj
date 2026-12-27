@@ -36,3 +36,10 @@
     (is (= 30.0 (text/width "abc")))
     (is (not (identical? before (text/made-of))) "whoever keeps a layout can tell")
     (is (not= 30.0 (text/width "abc" 14 false)) "the others as in the table")))
+
+(deftest numbers-and-lists-in-words
+  (is (= ["" "Ana" "Ana and Bo" "Ana, Bo and Cy"]
+         (map text/in-words [[] ["Ana"] ["Ana" "Bo"] ["Ana" "Bo" "Cy"]])))
+  (is (= ["1 day" "0 days" "3 days"] (map #(text/many % "day" "days") [1 0 3])))
+  (is (= ["+4" "−4" "0"] (map text/signed [4 -4 0])))
+  (is (= ["+999" "+1k" "−1.3k" "+15k"] (map text/about [999 1000 -1331 15300]))))
