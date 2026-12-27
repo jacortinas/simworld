@@ -1185,7 +1185,7 @@
         (let [done (+ (double (:roof-progress job 0)) (skill/work-speed world pawn :build))]
           (if (< done roof-work-ticks)
             (td/delta [(td/assoc-in-op pid [:job :roof-progress] done)])
-            (let [cells (roof-plan/patch world cell (roof-plan/blocked-by-trees world))]
+            (let [cells (roof-plan/patch world cell (flora/blocking-roofs world))]
               (td/cat-delta
                {:ops (mapv #(td/set-roof-op % :thin) cells)
                 :log [{:type :job/roofed :pawn pid :cell cell :cells (count cells)}]}

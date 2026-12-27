@@ -11,9 +11,7 @@
 
    PURE. The closed rooms are kept by sim.derived until there are others."
   (:require
-   [sim.defs         :as defs]
    [sim.derived      :as derived]
-   [sim.entity       :as entity]
    [sim.roof         :as roof]
    [sim.roof-support :as roof-support]
    [sim.rooms        :as rooms]
@@ -87,16 +85,9 @@
   [world]
   (filterv (fn [[x y]] (roof-support/supported? world x y)) (pending-cells world)))
 
-(defn blocked-by-trees
-  "Cell -> the tree on it that has to go before the cell can be roofed."
-  [world]
-  (into {}
-        (comp (filter #(:blocks-roof? (defs/thing (:def %)))) (map (juxt :pos identity)))
-        (entity/trees world)))
-
 (defn patch
   "What gets its roof along with `cell`: of the 3x3 around it, all that wants one and will
-   be joined on. Not the cells in `blocked` (blocked-by-trees)."
+   be joined on. Not the cells in `blocked` (flora/blocking-roofs)."
   [world cell blocked]
   (let [wants?  #(and (not (contains? blocked %)) (wants-roof? world %))
         crossed (into #{cell} (filter wants?) (beside cell sides))]
