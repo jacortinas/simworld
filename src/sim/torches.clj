@@ -12,7 +12,7 @@
 
    Who goes down with one in hand drops it (:torch-fell).
 
-   On a pawn: (:torch pawn) is {:lit? is it burning, :lit-until the last tick it was light
+   On a pawn: (:torch pawn) is {:lit? is it burning, :held? was it in the hand at the last look, :lit-until the last tick it was light
    about them}. Travelers carry torches too, so one sees them come."
   (:require
    [sim.curve    :as curve]
@@ -94,8 +94,10 @@
         lit? (cond (health/downed? pawn) false
                    (:lit? torch)         (< glow lit-enough)
                    :else                 (< glow light/dark-below))
-        dark? (and (not (and lit? (hand-free? pawn))) (light/dark? world pos))]
+        held? (boolean (and lit? (hand-free? pawn)))
+        dark? (and (not held?) (light/dark? world pos))]
     {:lit?      lit?
+     :held?     held?
      :lit-until (if dark? (:lit-until torch (:clock world 0)) (:clock world 0))}))
 
 (defn torch-system
@@ -107,7 +109,7 @@
                 (let [now (see-to-torch world pawn)]
                   (cond-> w
                     (not= now torch)                         (entity/update-entity id assoc :torch now)
-                    (and (health/downed? pawn) (:lit? torch)) (events/enqueue (events/event :torch-fell {:at (:pos pawn) :name (:name pawn)}))))
+                    (and (health/downed? pawn) (:held? torch)) (events/enqueue (events/event :torch-fell {:at (:pos pawn) :name (:name pawn)}))))
                 w))
             world
             (entity/pawns world))))

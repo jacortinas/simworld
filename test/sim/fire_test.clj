@@ -9,8 +9,6 @@
    [sim.entity         :as entity]
    [sim.events         :as events]
    [sim.fire           :as fire]
-   [sim.flora          :as flora]
-   [sim.heat           :as heat]
    [sim.roof           :as roof]
    [sim.simulation     :as simulation]
    [sim.weather        :as weather]))
@@ -152,7 +150,13 @@
     (is (= {} (:fires (events/handle (plot 21 :gravel 14) (events/event :struck {:at [10 10]}))))))
   (let [fell (map #(count (:fires (events/handle (plot 21 :grass 14 %) (events/event :torch-fell {:at [10 10]})))) (range 200))]
     (is (every? #{0 1} fell))
-    (is (< 30 (reduce + fell) 70) "one in four")))
+    (is (< 30 (reduce + fell) 70) "one in four"))
+  (testing "at the edge of the map too, and nothing burns beyond it"
+    (doseq [at [[0 0] [5 0] [0 5] [20 20]], seed (range 1 40)
+            :let [w (plot 21 (if (even? seed) :grass :gravel) 14 seed)]]
+      (is (every? (fn [[x y]] (and (<= 0 x 20) (<= 0 y 20)))
+                  (keys (:fires (events/handle w (events/event :torch-fell {:at at}))))))))
+  (is (= [[0 0]] (keys (:fires (elements/pour (stack (plot 9 :gravel 14) :wood [0 0]) [[-1 0] [0 0] [0 9]] {:warmth 5 :wet 1 :flame 1.0}))))))
 
 (deftest a-roof-falls-when-what-held-it-has-burnt
   (let [w   (-> (plot 31 :gravel 14)

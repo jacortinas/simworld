@@ -216,7 +216,7 @@
          on-site (:sites @(:ground ctx))
          clear?  #(and (not (on-site %)) (pathgrid/standable? world %))]
      (->> cells
-          (filter #(regions/reachable? world pos %))
+          (filter #(regions/goes-to? world pos %))
           (sort-by (juxt #(if (clear? %) 0 1) rank #(manhattan pos %) identity))
           first))))
 
@@ -318,7 +318,7 @@
                    (cheapest (get @(:stacks ctx) material)
                              #(manhattan pos (:pos %))
                              #(and (reservation/reservable? claims (:id %) (:id pawn))
-                                   (regions/reachable? world pos (:pos %))))))
+                                   (regions/goes-to? world pos (:pos %))))))
            (sort-by near)
            (some (fn [item]
                    (some->> (delivery-round world pawn ctx item (wants (:material item)))
@@ -583,7 +583,7 @@
   [world pawn ctx spot]
   (let [cells (->> (draws world pawn :cell 35 stroll-offsets)
                    (map #(shift spot %))
-                   (filter #(and (regions/reachable? world (:pos pawn) %)
+                   (filter #(and (regions/goes-to? world (:pos pawn) %)
                                  (not (trigger/unsafe? world %))
                                  (not (pathgrid/portal? (pathgrid/for-world world) (first %) (second %))))))
         free? #(not (or (contains? @(:taken ctx) %) (contains? (:new-goals ctx) %)))
@@ -628,7 +628,7 @@
         claims  (:claims ctx)
         stacks  (:stacks @(:ground ctx))
         usable? (fn [target cell] (and (reservation/reservable? claims target (:id pawn))
-                                       (regions/reachable? world pos cell)))]
+                                       (regions/goes-to? world pos cell)))]
     (when (seq @(:loose ctx))
       (when-let [open (seq (filter #(and (usable? % %)
                                          (let [there (stacks %)]
@@ -649,7 +649,7 @@
   (let [pos    (:pos pawn)
         free?  #(and (reservation/reservable? (:claims ctx) (:id %) (:id pawn))
                      (reservation/reservable? (:claims ctx) (:pos %) (:id pawn))
-                     (regions/reachable? world pos (:pos %)))
+                     (regions/goes-to? world pos (:pos %)))
         stacks (:stacks @(:ground ctx))
         size   #(long (:count % 1))]
     (some (fn [zone]
@@ -675,7 +675,7 @@
         claims (:claims ctx)
         free?  #(reservation/reservable? claims % (:id pawn))]
     (->> (vals @(:obstacles ctx))
-         (into [] (comp cat (filter #(and (free? (:id %)) (regions/reachable? world pos (:pos %))))))
+         (into [] (comp cat (filter #(and (free? (:id %)) (regions/goes-to? world pos (:pos %))))))
          (sort-by (juxt #(manhattan pos (:pos %)) :id))
          (some (fn [thing]
                  (if (= :tree (:kind thing))
@@ -733,7 +733,7 @@
          (filter #(and (rest/bed? %)
                        (not (taken? %))
                        (reservation/reservable? (:claims ctx) (:id %) (:id pawn))
-                       (regions/reachable? world pos (:pos %))))
+                       (regions/goes-to? world pos (:pos %))))
          (sort-by (juxt #(if (unfit? %) 1 0)
                         #(if (owner %) 0 1)
                         #(- (rest/quality %))
@@ -810,7 +810,7 @@
   "The nearest colonist lying where they fell, to carry to a bed."
   [world pawn ctx]
   (some (fn [q]
-          (when (regions/reachable? world (:pos pawn) (:pos q))
+          (when (regions/goes-to? world (:pos pawn) (:pos q))
             (when-let [bed (bed-to-carry-to world q ctx)]
               (job/rescue (:id q) (:id bed)))))
         (patients-for pawn ctx health/downed?)))

@@ -476,27 +476,19 @@
          :name (str "Corpse of " (:name pawn "colonist"))
          :look (look/of pawn)))
 
-(defn- cause-of-death
-  "The id of the hediff that did it, if that is one with something to tell: what is fatal as
-   such, or else the kind of wound that did them the most harm."
-  [pawn]
-  (or (fatal pawn)
-      (when-let [wounds (seq (:health pawn))]
-        (let [harm (reduce (fn [m {:keys [def severity]}] (update m def (fnil + 0.0) severity)) (sorted-map) wounds)
-              most (key (apply max-key val harm))]
-          (when (:death-letter (defs/hediff most)) most)))))
-
 (defn kill
   "Death: replace the pawn with a :corpse ITEM at its cell, drop anything carried, log,
-   and ENQUEUE :pawn-died, for whoever cares (see sim.events). Both say when it was hunger
-   that did it, or cold, or fire: :cause :malnutrition. The event has the :person too, as they were, for they
-   are nowhere to be looked up any more."
-  [world pawn]
+   and ENQUEUE :pawn-died, for whoever cares (see sim.events). Both have a :cause, the id of the
+   hediff that did it, if that is one with something to tell: hunger, cold, or a burn. It is
+   `blow`, the kind of the wound that was too much, if none of the others is fatal. The event has
+   the :person too, as they were, for they are nowhere to be looked up any more."
+  [world pawn & [blow]]
   (let [pid    (:id pawn)
         pos    (:pos pawn)
+        cause  (or (fatal pawn) (when (:death-letter (defs/hediff blow)) blow))
         death  (cond-> {:name (:name pawn) :at pos}
-                 (:faction pawn)          (assoc :faction (:faction pawn))
-                 (cause-of-death pawn)    (assoc :cause (cause-of-death pawn)))
+                 (:faction pawn) (assoc :faction (:faction pawn))
+                 cause           (assoc :cause cause))
         lay-there (vec (entity/items-at world pos))
         body   (corpse pawn pos)]
     ;; One stack to a cell: the body lies where they died, what lay there or in their hands
@@ -536,7 +528,7 @@
                           (entity/update-entity pawn-id assoc :health (:health pawn'))
                           (log/append {:type :health/injured :pawn pawn-id
                                        :hediff kind :part part :severity amount}))]
-         (if (dead? pawn') (kill world' pawn') world'))))))
+         (if (dead? pawn') (kill world' pawn' kind) world'))))))
 
 (defn hurt-until-dying
   "Pawn `pawn-id` as somebody who has been badly hurt: blows of 4 to 10 points, cuts and

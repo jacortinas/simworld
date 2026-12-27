@@ -4,7 +4,7 @@
    All of it happened: what lit it, who was nearest and what they were doing, what is gone.
 
    Two plain, saved values. (:blaze world) is the fire of now, {:since tick :seen tick :lost {what
-   units} :dead [name]}, absent when there is none. (:sparked world) is the last thing that may
+   units} :dead [name]}, nil when there is none. (:sparked world) is the last thing that may
    have lit one, {:at cell :tick tick :says s}."
   (:require
    [clojure.string   :as str]
@@ -26,11 +26,10 @@
 
 (defn- first-name [nm] (first (str/split (str nm) #" ")))
 
-(defn- worst
-  "The cell with the largest of the fires that matter, or nil."
+(defn- on-fire
+  "The cells whose fires matter, the largest first."
   [world]
-  (when-let [cells (seq (filter #(pos? (fire/size world %)) (firefighting/to-fight world)))]
-    (apply max-key #(fire/size world %) cells)))
+  (sort-by #(- (fire/size world %)) (filter #(pos? (fire/size world %)) (firefighting/to-fight world))))
 
 ;; ---------------------------------------------------------------------------
 ;; How it started
@@ -77,8 +76,10 @@
     :item [(str/lower-case (defs/thing-label def)) (or count 1)]
     [(str/lower-case (defs/thing-label def)) 1]))
 
-(defn- lose [world {:keys [thing]}]
-  (if (and (:blaze world) (pos? (fire/size world (:pos thing))))
+(defn- lose
+  "While there is a fire near what is ours, all that burns is counted, wherever it stood."
+  [world {:keys [thing]}]
+  (if (and (:blaze world) (some #(pos? (fire/size world %)) (entity/footprint thing)))
     (let [[what n] (called thing)]
       (update-in world [:blaze :lost [(:kind thing) what]] (fnil + 0) n))
     world))
@@ -101,7 +102,7 @@
     world
     (letters/post world {:def    :fire-over
                          :params {:span (calendar/span (- (long seen) (long since)))
-                                  :lost (if (seq lost) (listed (map amount (sort-by (comp - val) lost))) "nothing that was built or stored")
+                                  :lost (if (seq lost) (listed (map amount (sort-by (juxt (comp - val) key) lost))) "nothing that was built or stored")
                                   :dead (if (seq dead) (str "It also took " (listed dead) ".") "Everybody got out alive.")}})))
 
 (defn blaze-system
@@ -110,21 +111,21 @@
   (let [clock (long (:clock world 0))]
     (if-not (and (or blaze (seq (:fires world))) (schedule/due? clock fire/every 0))
       world
-      (if-let [cell (worst world)]
+      (if-let [cell (first (on-fire world))]
         (-> (cond-> world (nil? blaze) (tell-of-it cell))
             (assoc :blaze (assoc (or blaze {:since clock}) :seen clock)))
         (cond-> world
           (and blaze (< (long over-after) (- clock (long (:seen blaze)))))
-          (-> (tell-the-end blaze) (dissoc :blaze)))))))
+          (-> (tell-the-end blaze) (assoc :blaze nil)))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Alerts
 ;; ---------------------------------------------------------------------------
 
 (defn- fire-alert [world _colonists]
-  (when-let [cell (worst world)]
-    (let [n (count (filter #(pos? (fire/size world %)) (firefighting/to-fight world)))]
-      {:count n :cells [cell] :label "Fire" :value (str n (if (= 1 n) " tile" " tiles"))})))
+  (when-let [cells (seq (on-fire world))]
+    (let [n (count cells)]
+      {:count n :cells [(first cells)] :label "Fire" :value (str n (if (= 1 n) " tile" " tiles"))})))
 
 (defn- people-alert [_world colonists]
   (when-let [alight (seq (filter :burning colonists))]

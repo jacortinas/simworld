@@ -414,3 +414,11 @@
     (and (>= ra 0) (>= rb 0)
          (let [^ints component (:component idx)]
            (== (aget component ra) (aget component rb))))))
+
+(defn goes-to?
+  "Would somebody walk from `a` to `b` of their own accord: can they, and is it no place that
+   people shun, as a fire? What whoever chooses a target for them has to ask, or they choose the
+   same one again and again and never set out."
+  [world a b]
+  (and (reachable? world a b)
+       (not (pathgrid/shuns? world b))))

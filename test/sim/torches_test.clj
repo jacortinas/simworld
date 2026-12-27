@@ -47,6 +47,16 @@
       (is (= 0.9 (/ (double (stats/stat-now free (ana free) :work-speed-global))
                     (double (stats/stat (ana free) :work-speed-global))))))))
 
+(deftest who-goes-down-drops-the-torch-they-held
+  (let [fell (fn [torch more]
+               (let [w (entity/add-entity (night (entity/make-built :bed [14 8])) (merge (entity/make-pawn "Bo" [5 5]) {:torch torch} more))]
+                 (some #(some (comp #{:torch-fell} :type) (:events %))
+                       (reductions (fn [w _] (torches/torch-system (update w :clock inc) nil)) w (range 40)))))
+        down {:health [{:def :cut :part :left-leg :severity 28.0 :age 0 :tended? true} {:def :cut :part :right-leg :severity 28.0 :age 0 :tended? true}]}]
+    (is (fell {:lit? true :held? true :lit-until 0} down))
+    (is (not (fell {:lit? true :held? false :lit-until 0} down)) "one who slept, or had their hands full, held none")
+    (is (not (fell {:lit? true :held? true :lit-until 0} {})))))
+
 (defn- by-the-light
   "What the dark leaves of the speed of somebody at `pos`, going by all the lights there are."
   [w pos]

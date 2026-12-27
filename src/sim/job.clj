@@ -455,6 +455,16 @@
     td/empty-delta
     (td/delta [(td/assoc-in-op (:id pawn) [:job :state] :in-progress)])))
 
+(defn walk-delta
+  "One tick of the way of `pawn` to `target`, for a job that fails if there is none; `arrived` is
+   the delta that comes on top when they are there."
+  [world pawn target arrived]
+  (let [[result d] (movement/walk-toward world pawn target)]
+    (td/cat-delta d (case result
+                      :arrived arrived
+                      :failed  (mark-state-delta pawn :failed)
+                      :walking (mark-in-progress-delta pawn)))))
+
 (defn- drop-carried-delta
   "Delta putting down what the pawn carries, where they stand, with a :job/drop log.
    Empty if not carrying."
@@ -546,11 +556,7 @@
   (let [job (:job pawn)]
     (if (done? job)
       td/empty-delta
-      (let [[result d] (movement/walk-toward world pawn (:target job))]
-        (case result
-          :arrived (td/cat-delta d (mark-state-delta pawn :complete))
-          :failed  (td/cat-delta d (mark-state-delta pawn :failed))
-          :walking (td/cat-delta d (mark-in-progress-delta pawn)))))))
+      (walk-delta world pawn (:target job) (mark-state-delta pawn :complete)))))
 
 (def ^:const ^:private carrying-capacity
   "Units somebody with two good hands carries in one go."
@@ -576,11 +582,7 @@
       (mark-state-delta pawn :failed)
 
       (= :go-to-item (:phase (:job pawn)))
-      (let [[result d] (movement/walk-toward world pawn (:pos item))]
-        (case result
-          :arrived (td/cat-delta d (next-phase-delta pid :pickup))
-          :failed  (td/cat-delta d (mark-state-delta pawn :failed))
-          :walking (td/cat-delta d (mark-in-progress-delta pawn))))
+      (walk-delta world pawn (:pos item) (next-phase-delta pid :pickup))
 
       :else
       (let [n (min (long (units item)) (carry-limit pawn item) (long (:count item 1)))]
@@ -651,7 +653,7 @@
   (and (food? item)
        (:pos item)
        (reservation/reservable? claims (:id item) (:id pawn))
-       (regions/reachable? world (:pos pawn) (:pos item))))
+       (regions/goes-to? world (:pos pawn) (:pos item))))
 
 (defn- helping
   "How many units of `food` make a meal for `eater`: what fills them up, at least one."
@@ -673,11 +675,7 @@
       (mark-state-delta pawn :failed)
 
       (= :go-to-food (:phase (:job pawn)))
-      (let [[result d] (movement/walk-toward world pawn (:pos food))]
-        (case result
-          :arrived (td/cat-delta d (next-phase-delta pid :pickup))
-          :failed  (td/cat-delta d (mark-state-delta pawn :failed))
-          :walking (td/cat-delta d (mark-in-progress-delta pawn))))
+      (walk-delta world pawn (:pos food) (next-phase-delta pid :pickup))
 
       ;; :pickup, with the same same-tick reservation guard as :haul.
       (not (reservation/can-reserve? world (:id food) pid))

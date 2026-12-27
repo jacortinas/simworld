@@ -145,8 +145,8 @@
 (defn find-path
   "Find a path from start [x y] to goal [x y] over the world's grid, stepping in
    8 directions, for a walker who takes `ticks` for a straight step (an ordinary
-   colonist's by default) and who `dares?` to go through a fire. Returns a vector of [x y] tiles inclusive of start and
-   goal, or nil if no path exists."
+   colonist's by default) and who `dares?` to go through a fire. Returns a vector of [x y]
+   tiles inclusive of start and goal, or nil if no path exists."
   ([world start goal] (find-path world start goal (walker-ticks)))
   ([world start goal ticks] (find-path world start goal ticks false))
   ([world start goal ticks dares?]
@@ -170,6 +170,10 @@
        ;; so skip A* instead of letting it explore the whole reachable component to
        ;; conclude the same.
        (not (regions/reachable? world start goal))
+       nil
+
+       ;; Nor would the walker ever step on it.
+       (and (not dares?) (pathgrid/shuns? world goal))
        nil
 
        :else

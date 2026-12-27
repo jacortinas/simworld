@@ -86,6 +86,30 @@
       (is (= :get-out (:type (:job (ana (ticks w 20))))))
       (is (not-any? #{(:pos (ana out))} (cells [9 9] 5))))))
 
+(deftest nor-does-anybody-stand-about-in-burning-air
+  (let [w (-> (room (plot 25 :gravel 14) [9 9] 7 :wall) (hot 600 (cells [9 9] 7))
+              (with-ana [12 10] :idle-until 2000))]
+    (is (= :get-out (:type (:job (ana (ticks w 20))))))))
+
+(deftest what-burns-is-chosen-by-nobody
+  (let [berries (fn [w cell] (entity/add-entity w (entity/make-item :berries cell 40)))
+        w       (-> (plot 61 :gravel 14) (berries [22 10]) (berries [50 10]) (light 1.0 [22 10])
+                    (with-ana [10 10] :needs {:food 0.11 :rest 1.0}))
+        later   (ticks w 60)]
+    (is (= [50 10] (:pos (entity/entity later (:item-id (:job (ana later)))))) "they set out for the other food at once"))
+  (is (nil? (pathfinding/find-path (light (plot 21 :gravel 14) 1.0 [10 10]) [2 2] [10 10])))
+  (is (some? (pathfinding/find-path (light (plot 21 :gravel 14) 1.0 [10 10]) [2 2] [10 10] 15 true)) "but they may be sent"))
+
+(deftest a-death-has-its-true-cause
+  (let [dies  (fn [wounds blow amount]
+                (let [w  (with-ana (plot 9 :gravel 14) [4 4] :health wounds)
+                      id (:id (ana w))]
+                  (some (fn [w] (when-not (entity/entity w id) (map :cause (filter #(= :pawn-died (:type %)) (:events w)))))
+                        (rest (reductions (fn [w seed] (health/apply-damage w id blow amount seed)) w (range 60))))))
+        wound (fn [def part severity] {:def def :part part :severity severity :age 0 :tended? true})]
+    (is (= [:burn] (dies [(wound :missing :left-leg 30.0)] :burn 9)) "with a leg gone as well")
+    (is (= [nil] (dies [(wound :burn :torso 9.0)] :cut 9)) "an old burn is not to blame for a cut")))
+
 (deftest nobody-walks-into-a-fire
   (let [wall-of-fire (for [x (range 0 21) :when (not= x 18)] [x 10])
         w     (-> (apply stack (plot 21 :gravel 14) :wood wall-of-fire) (as-> w (apply light w 1.0 wall-of-fire)))

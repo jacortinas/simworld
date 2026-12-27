@@ -1,7 +1,7 @@
 (ns sim.heat
   "How warm it is, cell by cell. Warmth comes from what gives it (the point :heat: fires, and
-   people themselves), or is taken by what gives less than nothing. It spreads through the air, a little through walls, and is lost through the
-   roof, or much faster where there is none. What it does to people is sim.exposure.
+   people themselves), or is taken by what gives less than nothing. It spreads through the air, a
+   little through walls, and is lost through the roof, or much faster where there is none. What it does to people is sim.exposure.
 
    RimWorld has one temperature for a whole room. OURS is for each cell, worked out with its
    rates, so that a closed room settles where it does there, within a degree or so. Then it is

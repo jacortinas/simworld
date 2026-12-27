@@ -12,7 +12,8 @@
      - LASTING, as a campfire gives warmth: an entry at the point :heat or :wet, or only that
        key in the def of a building.
      - AT ONCE: `pour`, or its op in sim.tick-delta. {:warmth -500 :wet 300 :flame 0.6} takes
-       500 degrees off, one of :flame less than 0 beats a fire down, and so on; what is there reacts to it in the same tick.
+       500 degrees off, wets, and sets alight; less than 0 of :flame beats a fire down. What is
+       there reacts to it in the same tick.
 
    How a thing takes them is content: :reacts, in its own def or in that of what it is made of.
      :catches    how easily it burns, 1 = wood. What has none does not burn
@@ -22,7 +23,8 @@
   (:require
    [sim.defs   :as defs]
    [sim.entity :as entity]
-   [sim.plug   :as plug]))
+   [sim.plug   :as plug]
+   [sim.tile   :as tile]))
 
 (set! *warn-on-reflection* true)
 
@@ -43,9 +45,11 @@
 
 (defn pour
   "The world after so much of each element, `amounts` {element amount}, has come down on every one
-   of `cells`."
+   of `cells`, as far as they are on the map."
   [world cells amounts]
-  (let [landed (reduce (fn [w {:keys [id pour]}]
+  (let [{:keys [width height]} (:grid world)
+        cells  (filterv (fn [[x y]] (tile/in-bounds? width height x y)) cells)
+        landed (reduce (fn [w {:keys [id pour]}]
                          (if-let [amount (get amounts id)] (pour w cells amount) w))
                        world
                        (plug/entries :element))]
@@ -61,5 +65,5 @@
     (for [dy (range (- r) (inc r)), dx (range (- r) (inc r))
           :let  [cx (+ (long x) (long dx)) cy (+ (long y) (long dy))]
           :when (and (<= (+ (* dx dx) (* dy dy)) (* (double radius) (double radius)))
-                     (< -1 cx (long width)) (< -1 cy (long height)))]
+                     (tile/in-bounds? width height cx cy))]
       [cx cy])))

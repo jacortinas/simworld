@@ -27,9 +27,7 @@
 (defn share
   "How much of `e` is gone, 0 to 1."
   ^double [e]
-  (if-let [damage (:damage e)]
-    (min 1.0 (/ (double damage) (double (or (holds-out e) damage))))
-    0.0))
+  (/ (double (:damage e 0.0)) (double (:holds-out (defs/thing (:def e)) 1.0))))
 
 (defn harm
   "The world after entity `id` has suffered `amount`; less than nothing mends it."

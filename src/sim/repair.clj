@@ -7,12 +7,10 @@
    nobody built are left to fall."
   (:require
    [clojure.string  :as str]
-   [sim.damage      :as damage]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
    [sim.fire        :as fire]
    [sim.job         :as job]
-   [sim.movement    :as movement]
    [sim.plug        :as plug]
    [sim.reservation :as reservation]
    [sim.skill       :as skill]
@@ -59,11 +57,7 @@
       (not (to-mend? b))   (job/mark-state-delta pawn (if b :complete :failed))
 
       (= :go-to-site phase)
-      (let [[result d] (movement/walk-toward world pawn stand)]
-        (td/cat-delta d (case result
-                          :arrived (job/next-phase-delta (:id pawn) :mend)
-                          :failed  (job/mark-state-delta pawn :failed)
-                          :walking (job/mark-in-progress-delta pawn))))
+      (job/walk-delta world pawn stand (job/next-phase-delta (:id pawn) :mend))
 
       :else
       (td/cat-delta (job/work-xp-delta pawn :build)

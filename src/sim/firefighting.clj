@@ -1,7 +1,7 @@
 (ns sim.firefighting
   "People put out fires near what is theirs, unasked, and before they eat or sleep: with a coat, a
-   branch, whatever is at hand, one swing after another. A swing is a flame of less than nothing. The work type Fire comes first of all and
-   is on for everybody.
+   branch, whatever is at hand, one swing after another. A swing is a flame of less than nothing.
+   The work type Fire comes first of all and is on for everybody.
 
    RimWorld's rules: a swing takes 0.32 off a fire, so a young one is out at once and a grown one
    after six; one person to a fire, others take the next; whoever is alight and cannot
@@ -16,12 +16,10 @@
   (:require
    [sim.defs        :as defs]
    [sim.derived     :as derived]
-   [sim.elements    :as elements]
    [sim.entity      :as entity]
    [sim.fire        :as fire]
    [sim.health      :as health]
    [sim.job         :as job]
-   [sim.movement    :as movement]
    [sim.pathgrid    :as pathgrid]
    [sim.plug        :as plug]
    [sim.regions     :as regions]
@@ -62,8 +60,9 @@
                           far  (long near-ours)]
                       (doseq [[x y] (ours world)
                               :let [x (long x) y (long y) from (max 0 (- x far)) to (min width (+ x far 1))]
-                              y (range (max 0 (- y far)) (min height (+ y far 1)))]
-                        (java.util.Arrays/fill near (int (tile/idx width from y)) (+ (int (tile/idx width from y)) (int (- to from))) true))
+                              y (range (max 0 (- y far)) (min height (+ y far 1)))
+                              :let [i (tile/idx width from y)]]
+                        (java.util.Arrays/fill near (int i) (int (+ i (- to from))) true))
                       near)))))
 
 (defn to-fight
@@ -97,7 +96,7 @@
 
 (defmethod reservation/reserved-targets :fight-fire [{:keys [cell]}] [[:fire cell]])
 
-(defn- burns?
+(defn- alight?
   "Is there a fire on `cell`, or somebody alight?"
   [world cell]
   (or (pos? (fire/size world cell))
@@ -109,14 +108,10 @@
         ticks (inc (long ticks))]
     (cond
       (job/done? job)           td/empty-delta
-      (not (burns? world cell)) (job/mark-state-delta pawn :complete)
+      (not (alight? world cell)) (job/mark-state-delta pawn :complete)
 
       (= :go phase)
-      (let [[result d] (movement/walk-toward world pawn stand)]
-        (td/cat-delta d (case result
-                          :arrived (job/next-phase-delta id :beat)
-                          :failed  (job/mark-state-delta pawn :failed)
-                          :walking (job/mark-in-progress-delta pawn))))
+      (job/walk-delta world pawn stand (job/next-phase-delta id :beat))
 
       (< ticks (long swing-ticks))
       (td/delta [(td/assoc-in-op id [:job :ticks] ticks)])
@@ -135,7 +130,7 @@
   [world {:keys [id pos] :as pawn} ctx]
   (when (pos? (health/capacity pawn :manipulation))
     (->> @(:to-fight ctx)
-         (filter #(and (not= pos %) (reservation/reservable? (:claims ctx) [:fire %] id)))
+         (filter #(reservation/reservable? (:claims ctx) [:fire %] id))
          (sort-by (juxt #(think/manhattan pos %) identity))
          (some (fn [cell]
                  (when-let [stand (think/cheapest (places-to-stand world cell)
@@ -176,19 +171,24 @@
   (let [clock (long (:clock world 0))
         due   (when (alarm? world)
                 (filter #(schedule/due? clock (:rare schedule/bands) (:id %)) (entity/colonists world)))]
-    (reduce (fn [w {:keys [id] :as pawn}]
-              (if-let [job (when (and (not (stays? w pawn)) (called? w pawn))
-                             (give-fight w pawn (think/context w)))]
-                (-> (entity/drop-carried w id)
-                    (entity/update-entity id assoc :idle-until nil)
-                    (job/assign id job))
-                w))
-            world
-            due)))
+    (first
+     (reduce (fn [[w ctx :as acc] {:keys [id] :as pawn}]
+               (if (or (stays? w pawn) (not (called? w pawn)))
+                 acc
+                 (let [ctx (or ctx (think/context w))]
+                   (if-let [job (give-fight w pawn ctx)]
+                     (let [w (-> (entity/drop-carried w id)
+                                 (entity/update-entity id assoc :idle-until nil)
+                                 (job/assign id job))]
+                       [w (think/note-assigned ctx (entity/entity w id))])
+                     [w ctx]))))
+             [world nil]
+             due))))
 
 ;; ---------------------------------------------------------------------------
 
 (plug/add! :work/type {:id :fire :order 5 :label "Fire" :sign :fire})
+;; What makes Fire a work type. The reflex below is always there first.
 (plug/add! :work/giver {:id :fight-fire :work {:fire 10} :give give-fight})
 (plug/add! :think/view {:id :to-fight :view to-fight})
 ;; After those who bleed to death and their doctors, before all else that people do for themselves.

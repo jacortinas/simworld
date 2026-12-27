@@ -160,7 +160,7 @@
          (some (fn [b]
                  (when-let [item (think/cheapest (get @(:stacks ctx) (:material (fuel-of b)))
                                                  #(think/manhattan pos (:pos %))
-                                                 #(and (free? %) (regions/reachable? world pos (:pos %))))]
+                                                 #(and (free? %) (regions/goes-to? world pos (:pos %))))]
                    (when-let [stand (think/nearest-stand world (assoc pawn :pos (:pos item)) ctx
                                                          (think/adjacent-stand-cells world b))]
                      (refuel item b stand))))))))

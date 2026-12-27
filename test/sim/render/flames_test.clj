@@ -2,7 +2,6 @@
   "What is drawn of a fire: flames, sparks, black ground, hot air, and the light of all fires."
   (:require [clojure.test :refer [deftest is testing]]
             [sim.heat :as heat]
-            [sim.light :as light]
             [sim.plug :as plug]
             [sim.render.flames :as flames]
             [sim.render.layers.fire :as layer]

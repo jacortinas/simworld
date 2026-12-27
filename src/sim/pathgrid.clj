@@ -236,12 +236,15 @@
       (derived/kept shunned-cache found (fn [_] (reduce both found)))
       (first found))))
 
+(defn shunned-ticks
+  "What `shunned` says of one cell; 0 is nothing."
+  ^double [world [x y]]
+  (if-let [ticks (shunned world)] (aget ticks (tile/idx (:width (:grid world)) x y)) 0.0))
+
 (defn shuns?
   "Would nobody go to `cell` of their own accord?"
-  [world [x y]]
-  (if-let [ticks (shunned world)]
-    (== Double/POSITIVE_INFINITY (aget ticks (tile/idx (:width (:grid world)) x y)))
-    false))
+  [world cell]
+  (== Double/POSITIVE_INFINITY (shunned-ticks world cell)))
 
 (def ^:const ^:private dreaded
   "What a cell nobody goes to counts for if somebody has to. RimWorld's for a fire."

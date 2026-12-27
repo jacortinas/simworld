@@ -169,8 +169,8 @@
     (update world :fires dissoc cell)))
 
 (defn- strike
-  "A spark, or a flame so large, on `cell`: it lights what is there, or not. One of less than
-   nothing is a blow that beats a fire down."
+  "A spark, or a flame so large, on `cell`: it lights what is there, or not, one chance a tick. One
+   of less than nothing is a blow that beats a fire down."
   [world cell size]
   (let [now (get (:fires world) cell)]
     (cond
@@ -185,6 +185,11 @@
       (with-size world cell size)
 
       :else world)))
+
+(defn- beside
+  "The cells of the map round about `cell`, eight at most."
+  [world [x y]]
+  (tile/neighbors-8 (:grid world) x y))
 
 (def ^:private near (vec (for [dy [-1 0 1] dx [-1 0 1] :when (not= 0 dx dy)] [dx dy])))
 (def ^:private far (vec (for [dy (range -2 3) dx (range -2 3) :when (<= 4 (+ (* dx dx) (* dy dy)) 5)] [dx dy])))
@@ -338,17 +343,15 @@
 (defn- shun
   "Nobody goes into a fire, or into air that burns them, of their own accord, and they keep a cell
    away where they can."
-  [{:keys [fires heat grid]}]
+  [{:keys [fires heat grid] :as world}]
   (derived/kept shunned [fires heat (defs/content)]
                 (fn [_]
                   (let [{:keys [width height]} grid
                         hot (when (field/fits? heat grid) (hot-cells heat))]
                     (when (or (seq fires) (seq hot))
                       (let [out (double-array (* (long width) (long height)))]
-                        (doseq [[x y] (keys fires), [dx dy] near
-                                :let  [cx (+ (long x) (long dx)) cy (+ (long y) (long dy))]
-                                :when (tile/in-bounds? width height cx cy)]
-                          (aset out (tile/idx width cx cy) (double beside-it)))
+                        (doseq [fire (keys fires), [x y] (beside world fire)]
+                          (aset out (tile/idx width x y) (double beside-it)))
                         (doseq [i (concat hot (map (fn [[x y]] (tile/idx width x y)) (keys fires)))]
                           (aset out (int i) Double/POSITIVE_INFINITY))
                         out))))))
@@ -373,26 +376,29 @@
 
 (def ^:const ^:private together "Cells on a side of the squares whose fires shine as one light." 4)
 
-(defonce ^:private shine-cache (atom nil))
+(defn- one-light
+  "The light of `fires`, all that burn in the square [bx by]. It stands on one of them, the nearest
+   to the middle, and grows by steps, for a light that has not changed costs nothing."
+  [[bx by] fires]
+  (let [side (long together)
+        off  (fn [[x y]] (+ (abs (- (rem (long x) side) 1.5)) (abs (- (rem (long y) side) 1.5))))
+        step (long (* 2.0 (Math/sqrt (transduce (map val) + 0.0 fires))))]
+    {:id    (- (+ 1 (long bx) (* 4096 (long by))))
+     :pos   (first (sort-by (juxt off identity) (map key fires)))
+     :color [1.0 0.44 0.17] :intensity 0.7 :flame? true
+     :radius (+ 5 (min 7 step))
+     :smoke  (min 3.5 (+ 1.0 (* 0.5 step)))}))
+
+(defonce ^:private shining (atom nil))
 
 (defn- shine
-  "The light of all fires. There may be hundreds and a screen has room for 128 lights, so those of
-   one square are one. It stands on a cell that burns, and grows by steps, for a light that has not
-   changed costs nothing."
+  "There may be hundreds of fires and a screen has room for 128 lights, so they shine by squares."
   [{:keys [fires]}]
-  (derived/kept shine-cache [fires]
+  (derived/kept shining [fires]
                 (fn [_]
-                  (let [square (fn [[[x y] _]] [(quot (long x) (long together)) (quot (long y) (long together))])]
-                    (for [[[bx by] of-it] (sort-by key (group-by square fires))
-                          :let [middle (fn [b] (+ (* (long together) (long b)) 1.5))
-                                off    (fn [[[x y] _]] (+ (Math/abs (- (double x) (double (middle bx)))) (Math/abs (- (double y) (double (middle by))))))
-                                much   (Math/sqrt (transduce (map (comp double val)) + 0.0 of-it))]]
-                      {:id        (- (+ 1 (long bx) (* 4096 (long by))))
-                       :pos       (key (first (sort-by (juxt off key) of-it)))
-                       :radius    (+ 5 (min 7 (long (* 2.0 much))))
-                       :color     [1.0 0.44 0.17]
-                       :intensity 0.7 :flame? true
-                       :smoke     (min 3.5 (+ 1.0 (* 0.5 (long (* 2.0 much)))))})))))
+                  (->> (group-by (fn [[[x y] _]] [(quot (long x) (long together)) (quot (long y) (long together))]) fires)
+                       (sort-by key)
+                       (mapv (fn [[square of-it]] (one-light square of-it)))))))
 
 (defn- at-once
   "What has come down on `cells` can only make a fire there smaller by itself. The heat may light
@@ -414,12 +420,10 @@
 (defn- torch-fell
   "One torch in four that somebody drops lights what lies there or beside it. OURS."
   [world {:keys [at]}]
-  (let [[x y] at
-        there (first (filter #(burns? world %)
-                             (cons at (map (fn [[dx dy]] [(+ (long x) (long dx)) (+ (long y) (long dy))]) near))))]
-    (if (and there (< (roll world at :torch) 0.25))
-      (elements/pour world [there] {:flame smallest})
-      world)))
+  (if-let [there (when (< (roll world at :torch) 0.25)
+                   (first (filter #(burns? world %) (cons at (beside world at)))))]
+    (elements/pour world [there] {:flame smallest})
+    world))
 
 (defn- note [world cell]
   (cond

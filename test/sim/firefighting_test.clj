@@ -7,7 +7,6 @@
    [sim.burning-ground :refer [cells hour light plot room stack with-steady-weather]]
    [sim.elements       :as elements]
    [sim.entity         :as entity]
-   [sim.fire           :as fire]
    [sim.firefighting   :as firefighting]
    [sim.job            :as job]
    [sim.letters        :as letters]

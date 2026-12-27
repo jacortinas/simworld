@@ -16,6 +16,7 @@
     (is (= 8 (count kinds)))
     (is (every? #(< 1 (count (distinct (map (comp :grid :world) %)))) (vals kinds)) "some of them dug")
     (is (every? #(< 1 (count (filter (comp :lit? :torch) (mapcat (comp entity/pawns :world) %)))) (vals kinds)))
+    (is (every? #(some (comp seq :fires :world) %) (vals kinds)) "a fire at every zoom")
     (testing "the last one has the ground as it is, by identity, so nothing is painted again"
       (is (identical? (:grid w) (:grid (:world (peek scenes))))))
     (is (= #{(set (keys (:entities w)))} (set (map (comp set keys :entities :world) scenes))) "nobody new")))

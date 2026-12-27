@@ -23,7 +23,6 @@
    [sim.health     :as health]
    [sim.heat       :as heat]
    [sim.job        :as job]
-   [sim.movement   :as movement]
    [sim.pathgrid   :as pathgrid]
    [sim.plug       :as plug]
    [sim.regions    :as regions]
@@ -126,33 +125,26 @@
   [world {:keys [pos]}]
   (and pos (pathgrid/shuns? world pos)))
 
-(defn- keeps-off? [world cell]
-  (let [ticks (pathgrid/shunned world)]
-    (or (nil? ticks) (zero? (aget ticks (+ (long (first cell)) (* (long (second cell)) (long (:width (:grid world))))))))))
-
 (defn- way-out
   "To the nearest cell that is neither hot nor beside a fire."
   [world {:keys [pos]} _ctx]
   (some-> (think/cheapest (elements/round world pos 25)
                           #(think/manhattan pos %)
-                          #(and (keeps-off? world %) (pathgrid/standable? world %) (regions/reachable? world pos %)))
+                          #(and (zero? (pathgrid/shunned-ticks world %)) (pathgrid/standable? world %) (regions/reachable? world pos %)))
           job/go-to
           (assoc :type :get-out :dares? true)))
 
 (defmethod job/advance-delta :get-out
-  [world {:keys [job] :as pawn}]
-  (if (or (job/done? job) (and (nil? (:move pawn)) (keeps-off? world (:pos pawn))))
-    (if (job/done? job) td/empty-delta (job/mark-state-delta pawn :complete))
-    (let [[result d] (movement/walk-toward world pawn (:target job))]
-      (td/cat-delta d (case result
-                        :arrived (job/mark-state-delta pawn :complete)
-                        :failed  (job/mark-state-delta pawn :failed)
-                        :walking (job/mark-in-progress-delta pawn))))))
+  [world {:keys [job pos move] :as pawn}]
+  (cond
+    (job/done? job)                                                td/empty-delta
+    (and (nil? move) (zero? (pathgrid/shunned-ticks world pos))) (job/mark-state-delta pawn :complete)
+    :else (job/walk-delta world pawn (:target job) (job/mark-state-delta pawn :complete))))
 
 (defn- startled?
   "Has `pawn` just found out that they are in a fire, and nobody has told them to be?"
   [world {:keys [id job] :as pawn}]
-  (and job
+  (and (or job (:idle-until pawn))
        (schedule/due? (:clock world 0) notices id)
        (not (:dares? job))
        (not= :forced (:priority job))

@@ -8,7 +8,6 @@
    [sim.defs            :as defs]
    [sim.elements        :as elements]
    [sim.entity          :as entity]
-   [sim.fire            :as fire]
    [sim.heat            :as heat]
    [sim.plug            :as plug]
    [sim.save            :as save]
@@ -104,6 +103,7 @@
     (is (zero? (wet/share w [6 5])))
     (is (< 0.2 (wet/share (after w 12) [5 5]) 0.6))
     (is (nil? (:wet (after w 24))) "and then there is nothing to keep")
+    (is (< 0.85 (wet/share (after (elements/pour (plot 15 :gravel 1) [[5 5]] {:wet 1000}) 12) [5 5]) 0.99) "slowly when it is cold")
     (is (= 1.0 (wet/share (after (elements/pour (plot 15 :gravel -10) [[5 5]] {:wet 1000}) 12) [5 5])))
     (is (= 1.0 (wet/share (plot 15 :water 14) [5 5])))
     (testing "and is saved"
