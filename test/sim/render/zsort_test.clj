@@ -27,7 +27,7 @@
 (defn- order
   "Ids of the sorted standing entities of `w` over the whole grid."
   [w]
-  (mapv :id (zsort/standing-entities w [0 0 11 (dec gh)] ts gh)))
+  (mapv :id (zsort/standing-entities w [0 0 11 (dec gh)])))
 
 ;; ---------------------------------------------------------------------------
 ;; Membership
@@ -57,18 +57,18 @@
             drawn FIRST (a smaller key)"
     (let [far  (assoc (entity/make-pawn "far"  [3 5]) :id 1)
           near (assoc (entity/make-pawn "near" [3 6]) :id 2)]
-      (is (< (compare (zsort/sort-key far ts gh) (zsort/sort-key near ts gh)) 0))))
+      (is (< (compare (zsort/sort-key far) (zsort/sort-key near)) 0))))
   (testing "same row: the id ASCENDING tie-break (the z-fighting guard)"
     (let [a (assoc (entity/make-pawn "a" [1 5]) :id 7)
           b (assoc (entity/make-pawn "b" [9 5]) :id 3)]
-      (is (< (compare (zsort/sort-key b ts gh) (zsort/sort-key a ts gh)) 0))))
+      (is (< (compare (zsort/sort-key b) (zsort/sort-key a)) 0))))
   (testing "a glider sorts BETWEEN its from- and to-rows, so it re-sorts smoothly
             mid-step instead of popping at the cell boundary"
     (let [settled-from (assoc (entity/make-pawn "f" [3 5]) :id 1)
           settled-to   (assoc (entity/make-pawn "t" [3 6]) :id 1)
           mid          (assoc (entity/make-pawn "m" [3 6]) :id 1
                               :move {:from [3 5] :to [3 6] :elapsed 5 :cost 10})
-          k            #(first (zsort/sort-key % ts gh))]
+          k            zsort/sort-key]
       (is (< (k settled-from) (k mid) (k settled-to))))))
 
 ;; ---------------------------------------------------------------------------
@@ -103,7 +103,7 @@
       (is (= [pawn-id] (order w)))))
   (testing "the same entities in a SHUFFLED input produce an identical order"
     (let [es (for [i (range 20)] (assoc (entity/make-pawn (str i) [(mod i 5) (quot i 5)]) :id i))
-          k  #(zsort/sort-key % ts gh)]
+          k  zsort/sort-key]
       (is (= (mapv :id (sort-by k es))
              (mapv :id (sort-by k (shuffle es)))
              (mapv :id (sort-by k (reverse es))))))))
@@ -113,7 +113,7 @@
         (add-all (w0) [(entity/make-pawn "in"   [5 5])
                        (entity/make-tree [5 1])       ; 2 cells past bounds y0=3
                        (entity/make-tree [5 11])])]   ; far below bounds
-    (let [ids (mapv :id (zsort/standing-entities w [3 3 8 7] ts gh))]
+    (let [ids (mapv :id (zsort/standing-entities w [3 3 8 7]))]
       (is (some #{inside} ids))
       (is (some #{above-margin} ids)
           "within the 3-cell margin: kept, because an oversized sprite anchored

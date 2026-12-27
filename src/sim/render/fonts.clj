@@ -22,10 +22,11 @@
    [sim.ui.size :as size])
   (:import
    (java.nio ByteBuffer)
+   (java.util Arrays HashMap IdentityHashMap)
    (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.files FileHandle)
    (com.badlogic.gdx.graphics Color Pixmap Pixmap$Format Texture Texture$TextureFilter)
-   (com.badlogic.gdx.graphics.g2d BitmapFont BitmapFont$Glyph PixmapPacker PixmapPacker$Page
+   (com.badlogic.gdx.graphics.g2d BitmapFont BitmapFont$Glyph BitmapFontCache PixmapPacker PixmapPacker$Page
                                   TextureAtlas TextureRegion)
    (com.badlogic.gdx.graphics.g2d.freetype
     FreeTypeFontGenerator
@@ -81,7 +82,7 @@
 
 (defonce ^:private made
   ;; {:for screen-pixels-to-a-unit :fonts {[size bold?] BitmapFont} :packer PixmapPacker
-  ;;  :signs {[id size] TextureRegion} :white TextureRegion}
+  ;;  :signs {[id size] TextureRegion} :white TextureRegion :texts {BitmapFont {text corners}}}
   (atom nil))
 
 (defn- make
@@ -167,13 +168,33 @@
         (when (and (nil? faces) (nil? @made))
           (println "fonts: no PT Sans, using the one of libGDX (see fonts/README.md)"))
         (dispose!)
-        (reset! made (merge {:for fine :fonts fonts :packer packer} signs))
+        (reset! made (merge {:for fine :fonts fonts :packer packer :texts (IdentityHashMap.)} signs))
         (text/go-by! (update-vals fonts wide))))))
 
 (defn font
   "The letters of `size` units, 14, 16 or 20, bold or not."
   ^BitmapFont [size bold?]
   (get (:fonts @made) [size (boolean bold?)]))
+
+(def ^:const ^:private most-texts 4000)
+
+(defn written
+  "The corners of `s` written from the point 0, 0, as SpriteBatch takes them: [[Texture floats]
+   ...]. Kept, for the same few words stand on the screen for a long time. Not to be changed."
+  [^String s size bold?]
+  (let [f ^BitmapFont (font size bold?)
+        ^IdentityHashMap all (:texts @made)
+        ^HashMap of (or (.get all f) (let [m (HashMap.)] (.put all f m) m))]
+    (or (.get of s)
+        (let [cache (doto (BitmapFontCache. f false) (.addText s (float 0) (float 0)))
+              pages (vec (for [page (range (.size (.getRegions f)))
+                               :let [n (.getVertexCount cache (int page))]
+                               :when (pos? n)]
+                           [(.getTexture ^TextureRegion (.get (.getRegions f) (int page)))
+                            (Arrays/copyOf (.getVertices cache (int page)) n)]))]
+          (when (<= (long most-texts) (.size of)) (.clear of))
+          (.put of s pages)
+          pages))))
 
 (defn sign
   "The sign `id` at 12, 16 or 24 units, white."

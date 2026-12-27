@@ -36,14 +36,13 @@
 
    They are shown by severity, and within one by :order. Every detector goes through all the
    colonists, so they are asked once for each world, however many widgets want to know.
-   low-food is the one that walks all items, and if item counts ever reach the thousands it
-   memoizes on (:kinds :item) identity the way sim.pathgrid memoizes on grid identity. Not
-   before."
+   None walks all items: what there is of everything is kept by sim.holdings."
   (:require
    [clojure.string :as str]
    [sim.defs   :as defs]
    [sim.entity :as entity]
    [sim.health :as health]
+   [sim.holdings :as holdings]
    [sim.job    :as job]
    [sim.mental :as mental]
    [sim.mood   :as mood]
@@ -242,11 +241,12 @@
                  #(str % " are unhappy")))))
 
 (defn stored-food
-  "The stacks of food lying in a stockpile. Food elsewhere on the map is not laid in: it
-   may be anywhere, and the player should be told to bring it home."
-  [world]
-  (let [stored? (zone/stockpile-cells world)]
-    (filter #(and (job/food? %) (stored? (:pos %))) (entity/items world))))
+  "How many full stomachs the food in stockpiles comes to. Food elsewhere on the map is not laid
+   in: it may be anywhere, and the player should be told to bring it home."
+  ^double [world]
+  (transduce (keep (fn [[def {:keys [stored]}]]
+                     (when (job/food? {:def def}) (* (long stored) (job/nutrition {:def def})))))
+             + 0.0 (holdings/held world)))
 
 (defn low-food-alert
   "Too little food in storage for the living colonists. It says how many meals it comes to,
@@ -254,8 +254,7 @@
   [world pawns]
   (let [colonists (count (living pawns))]
     (when (and (pos? colonists) (>= (long (:clock world 0)) (long low-food-silent)))
-      (let [fills (transduce (map #(* (long (:count % 1)) (job/nutrition %))) + 0.0
-                             (stored-food world))
+      (let [fills (stored-food world)
             meals (long (/ (+ fills 1.0e-6) (job/nutrition {:def :food})))]
         (when (< fills (* colonists (long low-food-per-colonist)))
           {:count   1

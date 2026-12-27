@@ -12,7 +12,7 @@
   (:import (java.awt.image BufferedImage)))
 
 (defn- drawn-pixels
-  "[x y] of every pixel of `im` that is really there."
+  "[x y] of every pixel of `im`, one to a unit, that is really there."
   [^BufferedImage im]
   (for [y (range (.getHeight im)) x (range (.getWidth im))
         :when (< 100 (bit-and 255 (unsigned-bit-shift-right (.getRGB im x y) 24)))]
@@ -25,14 +25,14 @@
     (doseq [i      (range 40)
             facing [:south :east :north :asleep]
             :let   [look (look/of (first (pawngen/pawn (rng/derive-seed 4242 i) [0 0])))
-                    im   (person/image look facing)
+                    im   (person/image look facing 1.0)
                     px   (drawn-pixels im)
                     xs   (map first px)
                     ys   (map second px)
                     own  [(reduce min xs) (reduce min ys) (inc (reduce max xs)) (inc (reduce max ys))]]]
-      (is (= person/image-size [(.getWidth ^BufferedImage im) (.getHeight ^BufferedImage im)]))
+      (is (= [person/width person/height] [(.getWidth ^BufferedImage im) (.getHeight ^BufferedImage im)]))
       (is (< (/ (count (filter outside px)) (count px)) 0.08) (str "too much sticks out of it: " look))
-      (is (every? #(<= (abs %) 10) (map - own sides))
+      (is (every? #(<= (abs %) 16) (map - own sides))
           (str "a side is more than a seventh of a tile off: " own " " look)))))
 
 (defn- colony

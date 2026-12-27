@@ -7,7 +7,7 @@
 
    TWO PATHS, chosen by the caller's cull inputs:
 
-   - CELL path (`detail?` and block 1, which is what the FBO bake always passes):
+   - CELL path (`detail?` and block 1, which is what everything that is kept passes):
      three sub-passes over the visible rect, base quads, then edge fringes, then
      detail sprites. The order is the point: a fringe must sit over the flat
      ground of BOTH cells it spans but under the sprites, otherwise it smears the

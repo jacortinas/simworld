@@ -18,6 +18,8 @@
    Units are sim.art.ink's: 128 per tile, y down. The colors are its shading rule."
   (:require
    [sim.art.ink :as ink]
+   [sim.defs    :as defs]
+   [sim.derived :as derived]
    [sim.fog     :as fog]
    [sim.tile    :as tile]))
 
@@ -81,14 +83,6 @@
           (>= t 1.0)  1.0
           (neg? t)    (* 0.5 (+ 1.0 t) (+ 1.0 t))
           :else       (- 1.0 (* 0.5 (- 1.0 t) (- 1.0 t))))))
-
-(defn- around
-  "1.0 / 0.0 for each of the 3x3 cells around (x, y) that `pred` accepts. Past the
-   edge of the map the border cell simply continues."
-  ^doubles [grid x y pred]
-  (let [w (long (:width grid)) h (long (:height grid)) x (long x) y (long y)]
-    (double-array (for [dy [-1 0 1] dx [-1 0 1]]
-                    (if (pred (max 0 (min (dec w) (+ x (long dx)))) (max 0 (min (dec h) (+ y (long dy))))) 1.0 0.0)))))
 
 (defn- field
   "The blurred 3x3 `cells` at (u, v), units from the middle cell's top left."
@@ -194,26 +188,47 @@
         (toward c fog-c (max (* 0.45 (clamp01 (/ f 0.14))) (clamp01 (/ (- f 0.11) 0.05))))))
     (if (pos? (+ body shadow)) (pack c body (* shadow (- 1.0 body))) 0)))
 
-(defn- rock?
-  "Rock, as far as the colony can tell: a cave nobody has broken into must not show in the
-   shape of the rock around it."
-  [grid x y]
-  (or (tile/opaque? (tile/tile-at grid x y)) (fog/fogged? grid x y)))
+(defonce ^:private rocks-cache (atom nil))
+
+(defn- rock-cells
+  "For every cell, in tile order: is it rock, as far as the colony can tell? A cave nobody has
+   broken into must not show in the shape of the rock around it."
+  ^booleans [{:keys [width tiles] :as grid}]
+  (let [fogs   (fog/fogged-cells grid)
+        write! (fn [^booleans out i] (let [i (int i)] (aset out i (boolean (or (aget fogs i) (tile/opaque? (nth tiles i)))))))]
+    (derived/kept rocks-cache [tiles fogs width (defs/content)]
+                  (fn [_] (let [out (boolean-array (count tiles))] (dotimes [i (alength out)] (write! out i)) out))
+                  (fn [^booleans old cells _]
+                    (let [out (aclone old)]
+                      (derived/each-cell cells 0 #(write! out %))
+                      (derived/or-same old out))))))
+
+(defn- flags-around
+  "1.0 / 0.0 for the flags `cells` of the 3x3 cells around (x, y). Past the edge of the map the
+   border cell simply continues."
+  ^doubles [{:keys [width height]} ^booleans cells x y]
+  (let [w (long width) h (long height) x (long x) y (long y)
+        out (double-array 9)]
+    (dotimes [k 9]
+      (let [cx (max 0 (min (dec w) (+ x (dec (rem k 3)))))
+            cy (max 0 (min (dec h) (+ y (dec (quot k 3)))))]
+        (when (aget cells (+ cx (* w cy))) (aset out k 1.0))))
+    out))
 
 (defn shows?
   "Could any pixel of cell (x, y) show rock or its shadow? Hidden cells do not: the
    fog layer fills them."
   [grid x y]
   (and (not (fog/fogged? grid x y))
-       (boolean (some #(= 1.0 %) (around grid x y #(rock? grid %1 %2))))))
+       (boolean (some #(= 1.0 %) (flags-around grid (rock-cells grid) x y)))))
 
 (defn cell-pixels
   "Cell (x, y) as n*n RGBA8888 ints, row by row from the top. Clear where the ground
    shows, a soft shadow just outside the rock."
   ^ints [grid seed x y n]
   (let [n     (long n)
-        rocks (around grid x y #(rock? grid %1 %2))
-        fogs  (around grid x y #(fog/fogged? grid %1 %2))
+        rocks (flags-around grid (rock-cells grid) x y)
+        fogs  (flags-around grid (fog/fogged-cells grid) x y)
         ox    (* 128.0 (long x)) oy (* 128.0 (long y))
         step  (/ 128.0 n)
         out   (int-array (* n n))
@@ -246,15 +261,7 @@
 (defn- mixed? [^doubles rocks]
   (let [sum (areduce rocks i s 0.0 (+ s (aget rocks i)))] (< 0.0 sum 9.0)))
 
-(defn- changed
-  "The cells whose flag is not the same in the two."
-  [^booleans before ^booleans now]
-  (loop [i 0 found []]
-    (cond (= i (alength now))                  found
-          (= (aget before i) (aget now i)) (recur (inc i) found)
-          :else                                (recur (inc i) (conj found i)))))
-
-(defonce ^:private outlines (atom nil))      ; the last one, with the :grid and :seed it is of
+(defonce ^:private outlines (atom nil))
 
 (defn outline
   "Where the rock ends, for the whole map in tile order: {:rocks :edges}. A flag for every cell
@@ -262,24 +269,18 @@
    above 0 in the rock; nil for the others, which are all rock or have none. When cells were
    dug away only those around them are made again."
   [{:keys [width height] :as grid} seed]
-  (let [old @outlines]
-    (if (and (identical? grid (:grid old)) (= seed (:seed old)))
-      old
-      (let [w     (long width) h (long height)
-            rocks (boolean-array (* w h))
-            _     (dotimes [i (* w h)] (aset rocks i (boolean (rock? grid (rem i w) (quot i w)))))
-            old?  (and (= seed (:seed old)) (= [width height] [(:width (:grid old)) (:height (:grid old))]))
-            ^objects edges (if old? (aclone ^objects (:edges old)) (object-array (* w h)))
-            todo  (if old?
-                    (distinct (for [i  (changed (:rocks old) rocks)
-                                    dy [-1 0 1] dx [-1 0 1]
-                                    :let [x (+ (rem (long i) w) (long dx)) y (+ (quot (long i) w) (long dy))]
-                                    :when (and (< -1 x w) (< -1 y h))]
-                                (+ x (* w y))))
-                    (range (* w h)))]
-        (doseq [i todo]
-          (let [i  (long i)
-                x  (rem i w) y (quot i w)
-                by (around grid x y (fn [x y] (aget rocks (+ (long x) (* w (long y))))))]
-            (aset edges i (when (mixed? by) (edge grid seed x y by)))))
-        (reset! outlines {:grid grid :seed seed :rocks rocks :edges edges})))))
+  (let [w      (long width) h (long height)
+        rocks  (rock-cells grid)
+        write! (fn [^objects edges i]
+                 (let [i (long i) x (rem i w) y (quot i w)
+                       by (flags-around grid rocks x y)]
+                   (aset edges i (when (mixed? by) (edge grid seed x y by)))))]
+    (derived/kept outlines [rocks (long seed) w h]
+                  (fn [_]
+                    (let [edges (object-array (* w h))]
+                      (dotimes [i (* w h)] (write! edges i))
+                      {:rocks rocks :edges edges}))
+                  (fn [{:keys [edges]} cells _]
+                    (let [edges (aclone ^objects edges)]
+                      (derived/each-cell (derived/round cells w h) 0 #(write! edges %))
+                      {:rocks rocks :edges edges})))))

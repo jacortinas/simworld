@@ -3,13 +3,16 @@
    side of sim.render.lighting (what) and sim.render.sight (how far light gets).
 
    IN A FRAME. `ensure!`, before the world batch begins, adds up all the light there is on the
-   screen in a buffer of its own, by one square for each light and a shader that asks for
-   every pixel how much of the fire it can see. Then `over-ground!` dims and lights all that
-   lies flat, and from `on-bodies!` to `plain!` whatever the batch draws is dimmed and lit as
+   screen in a buffer of its own. The shader runs once for each pixel, and asks of the lights that
+   reach that part of the screen (sim.render.light-tiles), the strong ones first, how much of the
+   fire it can see, until it has all the light that the buffer holds. From `below!` on, all that lies flat is painted
+   in a picture beside the screen, and `over-ground!` puts that on the screen, dimmed and lit:
+   one look at each pixel, where mixing with the screen itself would take two. From `on-bodies!` to `plain!` whatever the batch draws is dimmed and lit as
    it is drawn. What comes after `plain!` is for the player and looks the same by night.
 
    There are TWO buffers, as a body does not lie in its own shadow: the ground gets the light
-   that the bodies stop, and the bodies the light without that.
+   that the bodies stop, and the bodies the light without that. One run fills both, and where
+   nothing is in the way of a light it is over after a single look (sight/nearest).
 
    HOW A PIXEL IS MADE: `a` is how dim it is there and `t` the color of that dimness, the light
    is `s`. Then what was painted is multiplied by 1 - a(1 - s), and t(1 - s) is added, so where
@@ -28,26 +31,31 @@
    OUTSIDE OF THE MAP there is nothing: one color, that of rock nobody has seen, by day and
    night. For the ground beside it that is a wall like any other."
   (:require
-   [sim.gloom             :as gloom]
    [sim.render.contact    :as contact]
    [sim.render.daynight   :as daynight]
+   [sim.render.light-tiles :as light-tiles]
    [sim.render.lighting   :as lighting]
+   [sim.render.quads      :as quads]
    [sim.render.rock       :as rock]
    [sim.render.roof-shade :as roof-shade]
    [sim.render.sight      :as sight])
   (:import
    (com.badlogic.gdx Gdx)
-   (com.badlogic.gdx.graphics Color GL20 Mesh OrthographicCamera Pixmap Pixmap$Format Texture Texture$TextureFilter
+   (com.badlogic.gdx.graphics Color GL20 GL30 Mesh OrthographicCamera Pixmap Pixmap$Format Texture Texture$TextureFilter
                               VertexAttribute VertexAttributes$Usage)
    (com.badlogic.gdx.graphics.g2d SpriteBatch)
    (com.badlogic.gdx.graphics.glutils FrameBuffer ShaderProgram)
-   (com.badlogic.gdx.math Matrix4)
-   (java.nio ByteBuffer)))
+   (com.badlogic.gdx.utils BufferUtils)
+   (java.nio ByteBuffer)
+   (java.util.function IntConsumer)
+   (java.util.stream IntStream)
+   (org.lwjgl.opengl GL20C)))
 
 (set! *warn-on-reflection* true)
 
 (def ^:const ^:private most-lights 128)
-(def ^:const ^:private floats-each 10)      ; per corner: place 2, from the light 2, color 3, row 3
+(def ^:const ^:private most-eyes 32)
+(def ^:private most-of-both (+ most-lights most-eyes))
 
 ;; ---------------------------------------------------------------------------
 ;; Shaders
@@ -55,66 +63,122 @@
 
 (def ^:private precision "#ifdef GL_ES\nprecision highp float;\n#endif\n")
 
-(def ^:private light-vertex
-  "attribute vec2 a_position; attribute vec2 a_from; attribute vec3 a_rgb; attribute vec3 a_row;
-   uniform mat4 u_projTrans; varying vec2 v_from; varying vec3 v_rgb; varying vec3 v_row;
-   void main() { v_from = a_from; v_rgb = a_rgb; v_row = a_row;
-                 gl_Position = u_projTrans * vec4(a_position, 0.0, 1.0); }")
-
 (def ^:private light-fragment
-  "v_row is where in u_rows the light has its row, how far it reaches, and 0 if nothing is ever
-   in its way. The bytes of a row are explained in sim.render.sight."
+  "u_at has of each light where it is, how far it reaches, and where in u_rows it has its row, below
+   0 if nothing is ever in its way. The bytes of a row, and of the one half a texture further on that says how far off
+   the nearest thing in the way is, are explained in sim.render.sight.
+   It writes both buffers at once: what comes to the ground, and to the bodies."
   (str precision
-       "varying vec2 v_from; varying vec3 v_rgb; varying vec3 v_row;
-        uniform sampler2D u_rows; uniform float u_bodies;
-        const float TURN = 6.28318531; const float FIRE = 0.17;
+       "const int MOST = " most-of-both ";
+        uniform sampler2D u_rows; uniform sampler2D u_heads; uniform sampler2D u_list;
+        uniform vec4 u_at[MOST]; uniform vec4 u_rgb[MOST];
+        uniform vec2 u_cellScale; uniform vec2 u_cellFrom; uniform vec2 u_tiles; uniform float u_side; uniform float u_listRows;
+        float g_row; float g_radius;      // of the light that is looked at
+        const float LIST = " light-tiles/list-side ".0; const float TURN = 6.28318531; const float FIRE = 0.17;
 
         // wall, thickness, side, body
         vec4 ask(float angle) {
-          vec4 b = floor(texture2D(u_rows, vec2(fract(angle / TURN), v_row.x)) * 255.0 + 0.5);
+          vec4 b = floor(texture2D(u_rows, vec2(fract(angle / TURN), g_row)) * 255.0 + 0.5);
           float half_ = floor(b.b * 0.5);
-          float body = (b.a < 254.5 && u_bodies > 0.5) ? b.a / 254.0 * v_row.y : 1000.0;
+          float body = b.a < 254.5 ? b.a / 254.0 * g_radius : 1000.0;
           return vec4(b.r + b.g / 256.0, half_ / 16.0, b.b - 2.0 * half_, body);
         }
-        // how much of one ray gets as far as d; into a wall it gets a little way
-        float reaches(vec4 r, float d, vec2 dir) {
-          float lit = 1.0;
-          float in_ = d - r.x;
-          if (in_ > 0.0) {
-            float deep = in_ * abs(r.z > 0.5 ? dir.x : dir.y);
-            lit = in_ > r.y ? 0.0 : (deep < 1.0 ? 1.0 - 0.45 * deep : max(0.0, 0.55 - 1.8 * (deep - 1.0)));
-          }
+        // how much of one ray gets as far as d: past a body, and into a wall, it gets a little way
+        float pastBody(vec4 r, float d) {
           float behind = d - r.w;
-          if (behind > 0.0) lit *= mix(0.10, 0.88, smoothstep(0.0, 3.6, behind));
+          return behind > 0.0 ? mix(0.10, 0.88, smoothstep(0.0, 3.6, behind)) : 1.0;
+        }
+        float intoWall(vec4 r, float d, vec2 dir) {
+          float in_ = d - r.x;
+          if (in_ <= 0.0) return 1.0;
+          float deep = in_ * abs(r.z > 0.5 ? dir.x : dir.y);
+          return in_ > r.y ? 0.0 : (deep < 1.0 ? 1.0 - 0.45 * deep : max(0.0, 0.55 - 1.8 * (deep - 1.0)));
+        }
+        float halfShadow(float o, float d, float off) {
+          if (o >= d) return 0.0;
+          float wide = min(0.30, FIRE * (d - o) / (max(o, 0.3) * d));
+          return abs(off) <= wide + 0.025 ? wide : 0.0;
+        }
+        // atan(from.y, from.x), wrong by a twentieth of a ray at most, and twice as fast
+        float turnOf(vec2 from) {
+          vec2 a = abs(from);
+          float t = min(a.x, a.y) / max(a.x, a.y), t2 = t * t;
+          float turn = ((-0.0464964749 * t2 + 0.15931422) * t2 - 0.327622764) * t2 * t + t;
+          if (a.y > a.x) turn = 1.57079637 - turn;
+          if (from.x < 0.0) turn = 3.14159274 - turn;
+          return from.y < 0.0 ? -turn : turn;
+        }
+        // how much of the light gets to a point `from` it, d away: on the ground, on bodies
+        vec2 seen(vec2 from, float d) {
+          float angle = turnOf(from);
+          vec4 b = floor(texture2D(u_rows, vec2(fract(angle / TURN), g_row + 0.5)) * 255.0 + 0.5);
+          vec2 nearest = vec2(b.r + b.g / 256.0, b.b + b.a / 256.0);
+          if (nearest.x >= d) return vec2(1.0);
+          vec2 dir = from / d;
+          vec2 spread = vec2(0.0);
+          vec4 straight = ask(angle);
+          // no half-shadow is wider than that of the nearest thing: nobody need look further to the side
+          float widest = min(0.30, FIRE * (d - nearest.x) / (max(nearest.x, 0.3) * d)) + 0.025;
+          for (int i = -3; i <= 3; i++) {
+            float off = float(i) * 0.05;
+            if (abs(off) > widest) continue;
+            vec4 r = i == 0 ? straight : ask(angle + off);
+            spread = max(spread, vec2(halfShadow(min(r.x, r.w), d, off), halfShadow(r.x, d, off)));
+          }
+          vec4 r = straight;
+          float wall = intoWall(r, d, dir);
+          vec2 lit = vec2(wall * pastBody(r, d), wall);
+          if (spread.x >= 0.002) {
+            vec2 sum = vec2(0.0);
+            for (int i = -4; i <= 4; i++) {
+              r = i == 0 ? straight : ask(angle + spread.x * float(i) * 0.25);
+              float in_ = intoWall(r, d, dir);
+              sum += vec2(in_ * pastBody(r, d), in_);
+            }
+            lit = vec2(sum.x / 9.0, spread.y == spread.x ? sum.y / 9.0 : wall);
+          }
+          if (nearest.y >= d) lit.y = 1.0;
+          else if (spread.y >= 0.002 && spread.y != spread.x) {
+            float sum = 0.0;
+            for (int i = -4; i <= 4; i++) sum += intoWall(ask(angle + spread.y * float(i) * 0.25), d, dir);
+            lit.y = sum / 9.0;
+          }
           return lit;
         }
         void main() {
-          float d = length(v_from);
-          float t = 1.0 - d / v_row.y;
-          if (t <= 0.0) discard;
-          float s = t * t * (3.0 - 2.0 * t);
-          float strength = pow(s, 1.35);
-          if (v_row.z > 0.5 && d > 0.05) {
-            float angle = atan(v_from.y, v_from.x);
-            vec2 dir = v_from / d;
-            float spread = 0.0;
-            for (int i = -3; i <= 3; i++) {
-              float off = float(i) * 0.05;
-              vec4 r = ask(angle + off);
-              float o = min(r.x, r.w);
-              if (o < d) {
-                float wide = min(0.30, FIRE * (d - o) / (max(o, 0.3) * d));
-                if (abs(off) <= wide + 0.025) spread = max(spread, wide);
-              }
+          vec2 at = gl_FragCoord.xy * u_cellScale + u_cellFrom;
+          vec4 head = floor(texture2D(u_heads, (floor(gl_FragCoord.xy / u_side) + 0.5) / u_tiles) * 255.0 + 0.5);
+          float begin = head.r + 256.0 * head.g;
+          int many = int(head.b);
+          vec3 ground = vec3(0.0); vec3 bodies = vec3(0.0);
+          vec4 four = vec4(0.0);
+          int in4 = 4;
+          for (int i = 0; i < MOST; i++) {
+            if (i >= many) break;
+            if (in4 == 4) {
+              four = floor(texture2D(u_list, (vec2(mod(begin, LIST), floor(begin / LIST)) + 0.5) / vec2(LIST, u_listRows)) * 255.0 + 0.5);
+              begin += 1.0; in4 = 0;
             }
-            if (spread < 0.002) strength *= reaches(ask(angle), d, dir);
-            else {
-              float sum = 0.0;
-              for (int i = -4; i <= 4; i++) sum += reaches(ask(angle + spread * float(i) * 0.25), d, dir);
-              strength *= sum / 9.0;
-            }
+            int n = int(in4 == 0 ? four.r : in4 == 1 ? four.g : in4 == 2 ? four.b : four.a);
+            in4++;
+            vec4 light = u_at[n];
+            vec2 from = at - light.xy;
+            float d = length(from);
+            float t = 1.0 - d / light.z;
+            if (t <= 0.0) continue;
+            float s = t * t * (3.0 - 2.0 * t);
+            vec3 rgb = u_rgb[n].rgb * pow(s, 1.35);
+            // less than half of the smallest step of the buffer: spare the shadows
+            if (max(rgb.r, max(rgb.g, rgb.b)) < 0.00195) continue;
+            vec2 lit = vec2(light.w < 0.0 ? 0.0 : 1.0, 1.0);      // eyes light nobody but who has them
+            if (light.w >= 0.0 && d > 0.05) { g_row = light.w; g_radius = light.z; lit = seen(from, d); }
+            ground += rgb * lit.x; bodies += rgb * lit.y;
+            // more than all is no more: the buffer ends at 1
+            vec3 less = min(ground, bodies);
+            if (min(less.r, min(less.g, less.b)) >= 1.0) break;
           }
-          gl_FragColor = vec4(v_rgb * strength, 1.0);
+          gl_FragData[0] = vec4(ground, 1.0);
+          gl_FragData[1] = vec4(bodies, 1.0);
         }"))
 
 (def ^:private dim-and-light
@@ -142,14 +206,14 @@
           add = t * mix(vec3(1.0 - k), 1.0 - s, nothing) + s * a * 0.20 * (1.0 - nothing);
         }\n"))
 
-(def ^:private ground-vertex
+(def ^:private screen-vertex
   "attribute vec2 a_position; void main() { gl_Position = vec4(a_position, 0.0, 1.0); }")
 
 (def ^:private ground-fragment
   "u_cover has one pixel for each cell: red is how much of a wall stands there, green whether
    there is ground to darken. The blur is that of contact/below."
   (str dim-and-light
-       "uniform float u_add; uniform sampler2D u_cover;
+       "uniform sampler2D u_paint; uniform sampler2D u_cover;
         uniform vec2 u_cells; uniform vec2 u_cellScale; uniform vec2 u_cellFrom; uniform vec2 u_wall;
         bool outside(vec2 at) { return at.x < 0.0 || at.y < 0.0 || at.x >= u_cells.x || at.y >= u_cells.y; }
         float solid(vec2 cell) { return outside(cell) ? 1.0 : texture2D(u_cover, (cell + 0.5) / u_cells).r; }
@@ -167,26 +231,25 @@
         }
         void main() {
           vec2 at = gl_FragCoord.xy * u_cellScale + u_cellFrom;
-          if (outside(at)) { gl_FragColor = vec4(u_add > 0.5 ? u_rock : vec3(0.0), 1.0); return; }
+          if (outside(at)) { gl_FragColor = vec4(u_rock, 1.0); return; }
           vec3 keep; vec3 add; dimAndLight(keep, add);
           // what is hidden in the dark stays hidden, and light reaches into a corner
           float dark = besideWalls(at) * (1.0 - g_gloom * (1.0 - g_light)) * (1.0 - 0.3 * g_light);
           vec3 left = 1.0 - dark * vec3(1.0, 0.98, 0.90);
-          gl_FragColor = vec4((u_add > 0.5 ? add : keep) * left, 1.0);
+          vec3 paint = texture2D(u_paint, gl_FragCoord.xy / u_size).rgb;
+          gl_FragColor = vec4((paint * keep + add) * left, 1.0);
         }"))
 
 (def ^:private body-vertex
-  "attribute vec4 a_position; attribute vec4 a_color; attribute vec2 a_texCoord0;
-   uniform mat4 u_projTrans; varying vec4 v_color; varying vec2 v_uv;
-   void main() { v_color = a_color; v_color.a = v_color.a * (255.0 / 254.0); v_uv = a_texCoord0;
-                 gl_Position = u_projTrans * a_position; }")
+  (str quads/corner "void main() { pass(); }"))
 
 (def ^:private body-fragment
-  (str dim-and-light
-       "varying vec4 v_color; varying vec2 v_uv; uniform sampler2D u_texture;
-        void main() { vec4 c = v_color * texture2D(u_texture, v_uv);
+  (str quads/paint dim-and-light
+       "uniform float u_blocks;
+        void main() { // half a halving sharper, as the pictures of blocks have been made small once
+                      vec4 c = v_color * paint(u_blocks > 0.5 ? -0.5 : 0.0);
                       vec3 keep; vec3 add; dimAndLight(keep, add);
-                      gl_FragColor = vec4(c.rgb * keep + add, c.a); }"))
+                      gl_FragColor = vec4(c.rgb * keep + (u_blocks > 0.5 ? add * c.a : add), c.a); }"))
 
 ;; ---------------------------------------------------------------------------
 ;; What is kept on the graphics card. Everything here is for the GL thread only.
@@ -194,9 +257,10 @@
 
 (defonce ^:private tools (atom nil))     ; shaders, meshes, the texture of rows: made once
 (defonce ^:private buffers (atom nil))   ; {:w :h :ground :bodies}, made again with the window
-(defonce ^:private dim (atom nil))       ; {:made-from :texture :veil}
+(defonce ^:private dim (atom nil))       ; {:made-from :samples :veil}, each a `picture-of`
 (defonce ^:private stops (atom nil))     ; {:made-from :cells :cover}, the walls for the light and the ground
 (defonce ^:private rows (atom nil))      ; {:by-id {id {:for :walls :standing :row}} :sent [row ...]}
+(defonce ^:private flat (atom nil))      ; a picture as large as the screen, see `below!`
 (defonce ^:private frame (atom nil))     ; the uniforms of this frame
 
 (defn- shader ^ShaderProgram [vertex fragment]
@@ -209,58 +273,133 @@
          ^"[Lcom.badlogic.gdx.graphics.VertexAttribute;"
          (into-array VertexAttribute (map (fn [[n name]] (VertexAttribute. VertexAttributes$Usage/Generic (int n) ^String name)) attributes))))
 
+(defn- data-texture
+  "The name of a new texture for numbers, not for looks."
+  []
+  (let [gl Gdx/gl20 t (.glGenTexture gl)]
+    (.glBindTexture gl GL20/GL_TEXTURE_2D t)
+    (doseq [[k v] [[GL20/GL_TEXTURE_MIN_FILTER GL20/GL_NEAREST] [GL20/GL_TEXTURE_MAG_FILTER GL20/GL_NEAREST]
+                   [GL20/GL_TEXTURE_WRAP_S GL20/GL_CLAMP_TO_EDGE] [GL20/GL_TEXTURE_WRAP_T GL20/GL_CLAMP_TO_EDGE]]]
+      (.glTexParameteri gl GL20/GL_TEXTURE_2D (int k) (int v)))
+    t))
+
+(defonce ^:private hand-over (atom nil))     ; a buffer that the card can read from
+
+(defn- send-numbers!
+  "Have `bytes` as the texture `t` on place `unit`, `w` x `h` pixels of four."
+  [t unit w h ^bytes bytes]
+  (let [size (* 4 (long w) (long h))
+        ^ByteBuffer b (let [^ByteBuffer b @hand-over]
+                        (if (and b (<= size (.capacity b))) b (reset! hand-over (BufferUtils/newByteBuffer (* 2 size)))))]
+    (.clear b)
+    (.put b bytes 0 (min size (alength bytes)))
+    (.position b 0)
+    (.limit b size)
+    (doto Gdx/gl20
+      (.glActiveTexture (+ GL20/GL_TEXTURE0 (int unit)))
+      (.glBindTexture GL20/GL_TEXTURE_2D (int t))
+      (.glPixelStorei GL20/GL_UNPACK_ALIGNMENT 1)
+      (.glTexImage2D GL20/GL_TEXTURE_2D 0 GL20/GL_RGBA (int w) (int h) 0 GL20/GL_RGBA GL20/GL_UNSIGNED_BYTE b))))
+
 (defn- make-tools []
-  (let [pixmap (Pixmap. (int sight/rays) (int most-lights) Pixmap$Format/RGBA8888)]
-    {:light   (shader light-vertex light-fragment)
-     :ground  (shader ground-vertex ground-fragment)
+  (let [pixmap (Pixmap. (int sight/rays) (int (* 2 (long most-lights))) Pixmap$Format/RGBA8888)]
+    {:light   (shader screen-vertex light-fragment)
+     :ground  (shader screen-vertex ground-fragment)
      :body    (shader body-vertex body-fragment)
-     :squares (mesh (* 6 (+ 32 (long most-lights))) [[2 "a_position"] [2 "a_from"] [3 "a_rgb"] [3 "a_row"]])
      :screen  (doto (mesh 6 [[2 "a_position"]])
                 (.setVertices (float-array [-1 -1 1 -1 1 1 -1 -1 1 1 -1 1])))
+     :heads   (data-texture) :list (data-texture)
      :pixmap  pixmap
      :rows-texture (doto (Texture. pixmap) (.setFilter Texture$TextureFilter/Nearest Texture$TextureFilter/Nearest))}))
 
-(defn- texture-of
-  "A texture `w` by `h`, whose pixel i is (pixel i), an RGBA8888 int."
-  ^Texture [w h pixel]
-  (let [w (long w) h (long h)
-        pix (Pixmap. (int w) (int h) Pixmap$Format/RGBA8888)
-        buf (.asIntBuffer (.order (.getPixels pix) java.nio.ByteOrder/BIG_ENDIAN))]
-    (dotimes [i (* w h)] (.put buf i (unchecked-int (long (pixel i)))))
-    (let [t (Texture. pix)]
-      (.setFilter t Texture$TextureFilter/Linear Texture$TextureFilter/Linear)
-      (.dispose pix)
-      t)))
+(defn- rows-that-differ
+  "[first last] of the rows, `w` long, in which a byte array of `old` is not like its one in `new`,
+   nil if there is none."
+  [w old new]
+  (let [w (long w)
+        ends (for [[^bytes a ^bytes b] (map vector old new)
+                   :when (not (identical? a b))
+                   :let  [from (java.util.Arrays/mismatch a b)]
+                   :when (<= 0 from)]
+               [from (loop [i (dec (alength a))] (if (= (aget a i) (aget b i)) (recur (dec i)) i))])]
+    (when (seq ends)
+      [(quot (long (reduce min (map first ends))) w) (quot (long (reduce max (map second ends))) w)])))
+
+(defn- picture-of
+  "A picture of the whole map, {:texture :size :bytes}: `size` pixels, each of the color `rgb` with
+   the bytes of [red green alpha] added to it. `old`, nil for none, is one like it that may be written
+   over: only the rows that differ are handed to the graphics card."
+  [old [w h :as size] rgb [red green alpha :as bytes]]
+  (let [w     (long w) h (long h) rgb (long rgb)
+        old   (when (= size (:size old)) old)
+        rows  (if old (rows-that-differ w (:bytes old) bytes) [0 (dec h)])]
+    (if-not rows
+      (assoc old :bytes bytes)
+      (let [[y0 y1] rows
+            y0    (long y0) high (inc (- (long y1) y0)) from (* w y0)
+            pix   (Pixmap. (int w) (int high) Pixmap$Format/RGBA8888)
+            ^bytes red red ^bytes green green ^bytes alpha alpha
+            all   (int-array (* w high))]
+        (dotimes [k (alength all)]
+          (let [i (+ from k)]
+            (aset all k (unchecked-int (bit-or rgb
+                                               (bit-shift-left (bit-and 255 (aget red i)) 24)
+                                               (bit-shift-left (bit-and 255 (aget green i)) 16)
+                                               (bit-and 255 (aget alpha i)))))))
+        (.put (.asIntBuffer (.order (.getPixels pix) java.nio.ByteOrder/BIG_ENDIAN)) all)
+        (let [^Texture t (or (:texture old) (doto (Texture. pix) (.setFilter Texture$TextureFilter/Linear Texture$TextureFilter/Linear)))]
+          (when old (.draw t pix (int 0) (int y0)))
+          (.dispose pix)
+          {:texture t :size size :bytes bytes})))))
+
+(defn- in-bytes
+  "`cells`, 0 to 1, as 0 to 255."
+  ^bytes [^floats cells]
+  (let [out (byte-array (alength cells))]
+    (dotimes [i (alength out)] (aset out i (unchecked-byte (long (* 255.0 (aget cells i))))))
+    out))
+
+(defn- brought-up
+  "`picture-of`, and what `old` had is given back if it could not be used again."
+  [old size rgb bytes]
+  (let [new (picture-of old size rgb bytes)]
+    (when (and old (not (identical? (:texture old) (:texture new)))) (.dispose ^Texture (:texture old)))
+    new))
+
+(defonce ^:private waited? (atom false)) ; did the walls and the shade stay behind in the last frame
+
+(defn- behind?
+  "Is the light to go by the walls and the shade of the frame before? When somebody digs, the ground
+   is painted anew (`busy?`), and all the maps of the light change as well: those come one frame
+   later, but never two."
+  [busy?]
+  (let [wait? (boolean (and busy? @dim @stops (not @waited?)))]
+    (reset! waited? wait?)
+    wait?))
 
 (defn- ensure-dim! [world]
   (let [now (lighting/made-from world)
         old @dim]
     (when-not (roof-shade/same? (:made-from old) now)
-      (doseq [k [:texture :veil]] (some-> ^Texture (k old) .dispose))
-      (let [{:keys [width height ^bytes shade ^bytes gloom]} (lighting/dim-map world)
-            cells   (lighting/gloom-of-cells world)
+      (let [{:keys [width height shade gloom cells]} (lighting/dim-map world)
+            {w :width h :height} (:grid world)
             [r g b] rock/fog-rgb
-            rock    (bit-or (bit-shift-left (long r) 24) (bit-shift-left (long g) 16) (bit-shift-left (long b) 8))]
+            rock    (bit-or (bit-shift-left (long r) 24) (bit-shift-left (long g) 16) (bit-shift-left (long b) 8))
+            none    (byte-array (* (long w) (long h)))]
         (reset! dim {:made-from now
-                     :texture (texture-of width height
-                                          (fn [i] (bit-or (bit-shift-left (bit-and 255 (aget shade i)) 24)
-                                                          (bit-and 255 (aget gloom i)))))
-                     :veil    (texture-of (:width (:grid world)) (:height (:grid world))
-                                          (fn [i] (bit-or rock (long (* 255.0 (aget cells i))))))})))))
+                     :samples (brought-up (:samples old) [width height] 0 [shade (byte-array (alength ^bytes shade)) gloom])
+                     :veil    (brought-up (:veil old) [w h] rock [none none (in-bytes cells)])})))))
 
-(defn- cover-texture ^Texture [world]
-  (let [{:keys [^bytes solid ^bytes takes]} (contact/cover world)]
-    (doto (texture-of (:width (:grid world)) (:height (:grid world))
-                      (fn [i] (bit-or (bit-shift-left (bit-and 255 (aget solid i)) 24)
-                                      (bit-shift-left (bit-and 255 (aget takes i)) 16)
-                                      255)))
-      (.setFilter Texture$TextureFilter/Nearest Texture$TextureFilter/Nearest))))
+(defn- cover-of [old world]
+  (let [{:keys [^bytes solid takes]} (contact/cover world)
+        new (brought-up old [(:width (:grid world)) (:height (:grid world))] 255 [solid takes (byte-array (alength solid))])]
+    (.setFilter ^Texture (:texture new) Texture$TextureFilter/Nearest Texture$TextureFilter/Nearest)
+    new))
 
 (defn- ensure-stops! [world]
   (let [now [(:grid world) (get-in world [:kinds :building])]]
     (when-not (roof-shade/same? (:made-from @stops) now)
-      (some-> ^Texture (:cover @stops) .dispose)
-      (reset! stops {:made-from now :cells (lighting/obstacles world) :cover (cover-texture world)}))
+      (reset! stops {:made-from now :cells (lighting/obstacles world) :cover (cover-of (:cover @stops) world)}))
     (:cells @stops)))
 
 (defn- ensure-buffers! []
@@ -270,7 +409,14 @@
                       (-> .getColorBufferTexture (.setFilter Texture$TextureFilter/Linear Texture$TextureFilter/Linear))))]
     (when-not (and (= w (:w @buffers)) (= h (:h @buffers)))
       (doseq [k [:ground :bodies]] (some-> ^FrameBuffer (k @buffers) .dispose))
-      (reset! buffers {:w w :h h :ground (make) :bodies (make)}))
+      (let [^FrameBuffer ground (make) ^FrameBuffer bodies (make)]
+        ;; one run of the shader fills both: the picture of the second hangs on the first as well
+        (.begin ground)
+        (.glFramebufferTexture2D Gdx/gl20 GL20/GL_FRAMEBUFFER GL30/GL_COLOR_ATTACHMENT1 GL20/GL_TEXTURE_2D
+                                 (.getTextureObjectHandle (.getColorBufferTexture bodies)) 0)
+        (GL20C/glDrawBuffers (int-array [GL20/GL_COLOR_ATTACHMENT0 GL30/GL_COLOR_ATTACHMENT1]))
+        (.end ground)
+        (reset! buffers {:w w :h h :ground ground :bodies bodies})))
     @buffers))
 
 ;; ---------------------------------------------------------------------------
@@ -279,92 +425,132 @@
 
 (defn- row-of
   "The row of `light`, out of `old` where nothing about it has changed."
-  [old cells bodies {:keys [at radius] :as light}]
+  [old world cells bodies {:keys [at radius] :as light}]
   (let [for-what [at radius]
-        standing (lighting/near bodies light)
-        same?    (and old (= for-what (:for old)) (identical? cells (:cells old)))
+        standing (into (lighting/near bodies light) (lighting/trunks-near world light))
+        same?    (and old (= for-what (:for old)) (sight/same-near? cells (:cells old) at radius))
         walls    (if same? (:walls old) (sight/walls cells at radius))]
     (if (and same? (= standing (:standing old)))
-      old
+      (if (identical? cells (:cells old)) old (assoc old :cells cells))
       {:for for-what :cells cells :walls walls :standing standing
        :row (if (seq standing) (sight/with-bodies walls at radius standing) walls)})))
 
+(defn- with-nearest
+  "`row-of`, and in :nearest what sight/nearest says of its row."
+  [old {:keys [row] :as now} {:keys [radius]}]
+  (cond (:nearest now) now
+        (identical? row (:row old)) (assoc now :nearest (:nearest old))
+        :else (assoc now :nearest (sight/nearest row radius))))
+
+(def ^:const ^:private at-once "So many lights are looked after together by one thread." 8)
+
+(defn- each-light
+  "[(f light) ...] of all `lights`. Many are shared out: this thread takes its part, and whoever is
+   free takes some of the rest, so that it never waits for a thread that has not begun."
+  [f lights]
+  (let [n (count lights)]
+    (if (<= n (* 2 (long at-once)))
+      (mapv f lights)
+      (let [out  (object-array n)
+            each (long at-once)]
+        (-> (IntStream/range 0 (int (quot (+ n (dec each)) each)))
+            (.parallel)
+            (.forEach (reify IntConsumer
+                        (accept [_ k]
+                          (loop [i (* each (long k))]
+                            (when (and (< i n) (< i (* each (inc (long k)))))
+                              (aset out i (f (nth lights i)))
+                              (recur (inc i))))))))
+        (vec out)))))
+
 (defn- send-rows!
   "Have the rows of `lights` on the graphics card, in that order."
-  [{:keys [^Pixmap pixmap ^Texture rows-texture]} cells bodies lights]
+  [{:keys [^Pixmap pixmap ^Texture rows-texture]} world cells bodies lights]
   (let [old   (:by-id @rows)
-        by-id (into {} (map (fn [l] [(:id l) (row-of (get old (:id l)) cells bodies l)])) lights)
+        each  (fn [l] (let [was (get old (:id l))]
+                      [(:id l) (with-nearest was (row-of was world cells bodies l) l)]))
+        by-id (into {} (each-light each lights))
         now   (mapv #(:row (by-id (:id %))) lights)
         sent  (:sent @rows)]
     (when-not (and (<= (count now) (count sent)) (every? true? (map identical? now sent)))
       (let [^ByteBuffer buf (.getPixels pixmap)]
         (dotimes [i (count now)]
           (.position buf (int (* 4 (long sight/rays) i)))
-          (.put buf ^bytes (nth now i)))
+          (.put buf ^bytes (nth now i))
+          (.position buf (int (* 4 (long sight/rays) (+ i (long most-lights)))))
+          (.put buf ^bytes (:nearest (by-id (:id (nth lights i))))))
         (.position buf 0)
         (.draw rows-texture pixmap 0 0)))
     (reset! rows {:by-id by-id :sent now})))
 
-(defn- corners
-  "The two triangles of every light, `floats-each` numbers a corner. Those of `eyes` have no
+(defn- numbers-of
+  "[places colors] of `lights` and after them `eyes`, four numbers each, for the shader. Eyes have no
    row and nothing in their way."
-  ^floats [lights eyes]
-  (let [all (concat (map-indexed vector lights) (map (fn [e] [nil e]) eyes))
-        out (float-array (* 6 (long floats-each) (count all)))]
-    (loop [k 0, [[i {[x y] :at [dx dy] :shake :keys [radius rgb]}] & more] all]
-      (when radius
-        (let [radius (double radius) x (double x) y (double y) dx (double dx) dy (double dy)
-              v      (if i (/ (+ 0.5 (double i)) (double most-lights)) 0.0)]
-          (dorun
-           (map-indexed
-            (fn [c [sx sy]]
-              (let [o (+ k (* (long floats-each) (long c)))
-                    fx (* radius (double sx)) fy (* radius (double sy))]
-                (dorun (map-indexed (fn [j n] (aset out (+ o (long j)) (float n)))
-                                    [(+ x dx fx) (+ y dy fy) fx fy (rgb 0) (rgb 1) (rgb 2) v radius (if i 1.0 0.0)]))))
-            [[-1 -1] [1 -1] [1 1] [-1 -1] [1 1] [-1 1]]))
-          (recur (+ k (* 6 (long floats-each))) more))))
-    out))
+  [lights eyes]
+  (let [n (count lights) all (into (vec lights) eyes)
+        at (float-array (* 4 (count all))) rgb (float-array (* 4 (count all)))]
+    (dotimes [i (count all)]
+      (let [{[x y] :at [dx dy] :shake [r g b] :rgb :keys [radius]} (nth all i)
+            k (* 4 i)]
+        (aset at k       (float (+ (double x) (double dx))))
+        (aset at (+ k 1) (float (+ (double y) (double dy))))
+        (aset at (+ k 2) (float radius))
+        (aset at (+ k 3) (float (if (< i n) (/ (+ 0.5 i) (* 2.0 (double most-lights))) -1.0)))
+        (aset rgb k       (float r))
+        (aset rgb (+ k 1) (float g))
+        (aset rgb (+ k 2) (float b))))
+    [at rgb]))
 
 (defn- add-up!
-  "Fill `buffer` with the light of the squares of :squares."
-  [{:keys [^ShaderProgram light ^Mesh squares ^Texture rows-texture]} ^FrameBuffer buffer ^Matrix4 view corners bodies?]
+  "Fill `buffer`, both of its pictures, with the light of `lights` and `eyes`. A pixel of the screen
+   lies at `from` + `scale` times its place, in cells."
+  [{:keys [^ShaderProgram light ^Mesh screen ^Texture rows-texture heads list]} ^FrameBuffer buffer [sx sy] from lights eyes]
   (.begin buffer)
   (.glClearColor Gdx/gl 0.0 0.0 0.0 0.0)
   (.glClear Gdx/gl GL20/GL_COLOR_BUFFER_BIT)
-  (when (pos? (long corners))
-    (.glEnable Gdx/gl GL20/GL_BLEND)
-    (.glBlendFunc Gdx/gl GL20/GL_ONE GL20/GL_ONE)
-    (.bind light)
-    (.setUniformMatrix light "u_projTrans" view)
-    (.bind rows-texture (int 0))
-    (.setUniformi light "u_rows" (int 0))
-    (.setUniformf light "u_bodies" (float (if bodies? 1.0 0.0)))
-    (.render squares light GL20/GL_TRIANGLES (int 0) (int corners)))
+  (when (or (seq lights) (seq eyes))
+    (let [w     (.getWidth buffer) h (.getHeight buffer)
+          sx    (* (double sx) (/ (double (.getBackBufferWidth Gdx/graphics)) w))
+          sy    (* (double sy) (/ (double (.getBackBufferHeight Gdx/graphics)) h))
+          side  (light-tiles/side (/ 1.0 (Math/abs sx)))
+          [fx fy] from
+          {:keys [across down used] :as tiles} (light-tiles/tiles (into (vec lights) eyes) [w h] side [sx sy] from)
+          [^floats at ^floats rgb] (numbers-of lights eyes)
+          rows  (max 1 (quot (+ (long used) (dec (long light-tiles/list-side))) (long light-tiles/list-side)))]
+      (.glDisable Gdx/gl GL20/GL_BLEND)
+      (.bind light)
+      (send-numbers! heads 1 across down (:heads tiles))
+      (send-numbers! list 2 light-tiles/list-side rows (:list tiles))
+      (.bind rows-texture (int 0))
+      (.glActiveTexture Gdx/gl GL20/GL_TEXTURE0)
+      (.setUniformi light "u_rows" (int 0))
+      (.setUniformi light "u_heads" (int 1))
+      (.setUniformi light "u_list" (int 2))
+      (.setUniform4fv light "u_at" at (int 0) (alength at))
+      (.setUniform4fv light "u_rgb" rgb (int 0) (alength rgb))
+      (.setUniformf light "u_cellScale" (float sx) (float sy))
+      (.setUniformf light "u_cellFrom" (float fx) (float fy))
+      (.setUniformf light "u_tiles" (float across) (float down))
+      (.setUniformf light "u_side" (float side))
+      (.setUniformf light "u_listRows" (float rows))
+      (.render screen light GL20/GL_TRIANGLES (int 0) (int 6))
+      (.glEnable Gdx/gl GL20/GL_BLEND)))
   (.end buffer))
 
 (defn ensure!
   "Everything that has to be ready before the world batch begins: what is dim, and the light on
-   what `cam` shows. `standing` are the frame's bodies, `bounds` the cells in view."
-  [world standing ^OrthographicCamera cam tile-size bounds now-ms]
+   what `cam` shows. `people` are those of the frame (sim.render.crowd), `bounds` the cells in view, `busy?` is
+   whether some of the ground was painted in this frame."
+  [world people ^OrthographicCamera cam tile-size bounds now-ms busy?]
   (when-not @tools (reset! tools (make-tools)))
-  (ensure-dim! world)
   (let [t      @tools
-        {:keys [ground bodies]} (ensure-buffers!)
+        {:keys [ground]} (ensure-buffers!)
         {:keys [width height]} (:grid world)
         ts     (double tile-size)
-        cells  (ensure-stops! world)
+        cells  (if (behind? busy?) (:cells @stops) (do (ensure-dim! world) (ensure-stops! world)))
         lights (lighting/lights world bounds now-ms most-lights)
-        eyes   (take 32 (lighting/eyes world standing))
-        view   (doto (Matrix4. (.combined cam))          ; from cells, y down, to the screen
-                 (.translate (float 0.0) (float (* ts (double height))) (float 0.0))
-                 (.scale (float ts) (float (- ts)) (float 1.0)))
-        points (corners lights eyes)
-        ground-corners (* 6 (count lights))]
-    (send-rows! t cells (lighting/bodies world standing) lights)
-    (when (pos? (alength points)) (.setVertices ^Mesh (:squares t) points))
-    (add-up! t ground view ground-corners true)
-    (add-up! t bodies view (+ ground-corners (* 6 (count eyes))) false)
+        eyes   (take most-eyes (lighting/eyes world people))]
+    (send-rows! t world cells (lighting/bodies people) lights)
     ;; from a pixel of the window to a point of the dim texture
     (let [pw    (double (.getBackBufferWidth Gdx/graphics))
           ph    (double (.getBackBufferHeight Gdx/graphics))
@@ -381,7 +567,8 @@
                      :cell-scale [(/ wide pw) (/ (- high) ph)]
                      :cell-from  [left (- (double height) low)]
                      :from  [(/ (+ 0.5 (* 2.0 left)) n) (/ (+ 0.5 (* 2.0 (- (double height) low))) m)]
-                     :night (daynight/world-tint world)}))))
+                     :night (daynight/world-tint world)})
+      (add-up! t ground (:cell-scale @frame) (:cell-from @frame) lights eyes))))
 
 (defn- set-up!
   "Give `s`, a shader with dimAndLight in it, what it needs, with the light of `buffer`."
@@ -397,15 +584,28 @@
     (.setUniformf s "u_shade" (float roof-shade/strength))
     (.setUniformi s "u_light" (int 1))
     (.setUniformi s "u_dim" (int 2))
-    (.bind ^Texture (:texture @dim) (int 2))
+    (.bind ^Texture (:texture (:samples @dim)) (int 2))
     (.bind (.getColorBufferTexture buffer) (int 1))
     ;; the batch binds its own pictures wherever the last one went
     (.glActiveTexture Gdx/gl GL20/GL_TEXTURE0)))
 
+(defn below!
+  "What is drawn from here to `over-ground!` lies flat. Before the world batch begins."
+  []
+  (let [w (max 1 (.getBackBufferWidth Gdx/graphics)) h (max 1 (.getBackBufferHeight Gdx/graphics))
+        ^FrameBuffer old @flat]
+    (when-not (and old (= w (.getWidth old)) (= h (.getHeight old)))
+      (some-> old .dispose)
+      (reset! flat (FrameBuffer. Pixmap$Format/RGB888 (int w) (int h) false)))
+    (.begin ^FrameBuffer @flat)
+    (.glClear Gdx/gl GL20/GL_COLOR_BUFFER_BIT)))
+
 (defn over-ground!
-  "Dim and light all that `batch` has drawn up to now: the ground, and what lies on it."
+  "Put all that `batch` has drawn since `below!` on the screen, dimmed and lit: the ground, and what
+   lies on it."
   [^SpriteBatch batch]
   (.end batch)
+  (.end ^FrameBuffer @flat (int 0) (int 0) (.getBackBufferWidth Gdx/graphics) (.getBackBufferHeight Gdx/graphics))
   (let [{:keys [^ShaderProgram ground ^Mesh screen]} @tools
         {[w h] :cells [sx sy] :cell-scale [fx fy] :cell-from} @frame]
     (set-up! ground (:ground @buffers))
@@ -414,23 +614,31 @@
     (.setUniformf ground "u_cellFrom" (float fx) (float fy))
     (.setUniformf ground "u_wall" (float contact/wall-reach) (float contact/wall-strength))
     (.setUniformi ground "u_cover" (int 3))
-    (.bind ^Texture (:cover @stops) (int 3))
-    (.glActiveTexture Gdx/gl GL20/GL_TEXTURE0)
-    (.glEnable Gdx/gl GL20/GL_BLEND)
-    (.setUniformf ground "u_add" (float 0.0))
-    (.glBlendFunc Gdx/gl GL20/GL_DST_COLOR GL20/GL_ZERO)
-    (.render screen ground GL20/GL_TRIANGLES (int 0) (int 6))
-    (.setUniformf ground "u_add" (float 1.0))
-    (.glBlendFunc Gdx/gl GL20/GL_ONE GL20/GL_ONE)
+    (.bind ^Texture (:texture (:cover @stops)) (int 3))
+    (.setUniformi ground "u_paint" (int 0))
+    (.bind (.getColorBufferTexture ^FrameBuffer @flat) (int 0))
+    (.glDisable Gdx/gl GL20/GL_BLEND)
     (.render screen ground GL20/GL_TRIANGLES (int 0) (int 6)))
   (.begin batch))
 
+(defn- through-bodies! [^SpriteBatch batch blocks?]
+  (let [^ShaderProgram s (:body @tools)]
+    (.flush batch)
+    (set-up! s (:bodies @buffers))
+    (.setUniformf s "u_blocks" (float (if blocks? 1.0 0.0)))
+    (.setBlendFunction batch (if blocks? GL20/GL_ONE GL20/GL_SRC_ALPHA) GL20/GL_ONE_MINUS_SRC_ALPHA)
+    (.setShader batch s)))
+
 (defn on-bodies!
   "From here on whatever `batch` draws is dimmed and lit by itself."
-  [^SpriteBatch batch]
-  (let [s (:body @tools)]
-    (set-up! s (:bodies @buffers))
-    (.setShader batch s)))
+  [batch]
+  (through-bodies! batch false))
+
+(defn on-pictures!
+  "The same for pictures of whole blocks (sim.render.far), whose color is multiplied by how much
+   it covers. To be followed by `on-bodies!`."
+  [batch]
+  (through-bodies! batch true))
 
 (defn plain!
   "From here on `batch` draws in full color again, whatever the hour."
@@ -441,21 +649,17 @@
   "Lay the dark inside of the mountains over a small picture of the whole map at [x y w h]:
    for the minimap, which would give away every cave."
   [^SpriteBatch batch [x y w h]]
-  (when-let [^Texture veil (:veil @dim)]
+  (when-let [^Texture veil (:texture (:veil @dim))]
     (.setColor batch Color/WHITE)
     (.draw batch veil (float x) (float y) (float w) (float h))))
 
-(defn in-sight
-  "Those of `things` that somebody could see where they are."
-  [world things]
-  (filterv #(not (gloom/out-of-sight? world %)) things))
-
 (defn dispose! []
   (doseq [k [:light :ground :body]] (some-> ^ShaderProgram (k @tools) .dispose))
-  (doseq [k [:squares :screen]] (some-> ^Mesh (k @tools) .dispose))
+  (some-> ^Mesh (:screen @tools) .dispose)
+  (doseq [k [:heads :list]] (some->> (k @tools) int (.glDeleteTexture Gdx/gl20)))
   (some-> ^Pixmap (:pixmap @tools) .dispose)
   (some-> ^Texture (:rows-texture @tools) .dispose)
-  (doseq [k [:texture :veil]] (some-> ^Texture (k @dim) .dispose))
-  (some-> ^Texture (:cover @stops) .dispose)
+  (doseq [picture [(:samples @dim) (:veil @dim) (:cover @stops)]] (some-> ^Texture (:texture picture) .dispose))
   (doseq [k [:ground :bodies]] (some-> ^FrameBuffer (k @buffers) .dispose))
-  (doseq [a [tools buffers dim stops rows frame]] (reset! a nil)))
+  (some-> ^FrameBuffer @flat .dispose)
+  (doseq [a [tools buffers dim stops rows flat frame]] (reset! a nil)))

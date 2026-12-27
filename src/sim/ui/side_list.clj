@@ -189,4 +189,4 @@
     (when (seq groups)
       (kit/pane :list [x y w (- (long y1) (long y))] parts))))
 
-(plug/add! :pane {:id :list :order 60 :pane pane})
+(plug/add! :pane {:id :list :order 60 :pane pane :ahead alerts/alerts})

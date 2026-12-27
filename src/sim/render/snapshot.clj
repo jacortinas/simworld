@@ -342,7 +342,7 @@
    occlusion at all, which the old fixed items/buildings/pawns sequence could not."
   [^java.awt.Graphics2D g world ts height]
   (let [bounds   [0 0 (dec (long (:width (:grid world)))) (dec (long height))]
-        standing (zsort/standing-entities world bounds ts height)]
+        standing (zsort/standing-entities world bounds)]
     (draw-shadows g standing ts height)
     (doseq [e standing]
       (case (:kind e)

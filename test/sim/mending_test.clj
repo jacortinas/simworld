@@ -2,22 +2,27 @@
   "Every map that is mended (sim.derived) has to be what it would be if it were made anew, after
    any change to the world, and any other world asked about in between."
   (:require
-   [clojure.test     :refer [deftest is]]
-   [sim.derived      :as derived]
-   [sim.entity       :as entity]
-   [sim.fog          :as fog]
-   [sim.gloom        :as gloom]
-   [sim.heat         :as heat]
-   [sim.light        :as light]
-   [sim.pathgrid     :as pathgrid]
-   [sim.regions      :as regions]
-   [sim.roof         :as roof]
-   [sim.roof-plan    :as roof-plan]
-   [sim.roof-support :as roof-support]
-   [sim.rooms        :as rooms]
-   [sim.tile         :as tile]
-   [sim.world        :as world]
-   [sim.worldgen     :as worldgen])
+   [clojure.test          :refer [deftest is]]
+   [sim.derived           :as derived]
+   [sim.entity            :as entity]
+   [sim.fog               :as fog]
+   [sim.gloom             :as gloom]
+   [sim.heat              :as heat]
+   [sim.light             :as light]
+   [sim.pathgrid          :as pathgrid]
+   [sim.regions           :as regions]
+   [sim.render.contact    :as contact]
+   [sim.render.lighting   :as lighting]
+   [sim.render.rock       :as rock]
+   [sim.render.roof-shade :as roof-shade]
+   [sim.render.water      :as water]
+   [sim.roof              :as roof]
+   [sim.roof-plan         :as roof-plan]
+   [sim.roof-support      :as roof-support]
+   [sim.rooms             :as rooms]
+   [sim.tile              :as tile]
+   [sim.world             :as world]
+   [sim.worldgen          :as worldgen])
   (:import
    (java.util Random)))
 
@@ -27,7 +32,8 @@
         [@#'pathgrid/cache @#'pathgrid/walking-cache @#'regions/cache @#'rooms/cache @#'rooms/shelter-cache
          @#'fog/cache @#'roof-support/cache @#'roof-support/joined-cache @#'roof-support/loose-cache
          @#'gloom/cache @#'roof-plan/enclosed-cache @#'light/standing
-         @#'heat/cache]))
+         @#'fog/fogged-cache @#'contact/terrain @#'rock/rocks-cache @#'rock/outlines @#'water/cache
+         @#'roof-shade/shaded-cache @#'roof-shade/levels-cache @#'lighting/gloom-cache @#'heat/cache]))
 
 (def ^:private maps
   "name -> (fn [world]) -> the map as plain data, or arrays."
@@ -43,7 +49,18 @@
    :gloom    gloom/levels
    :enclosed roof-plan/enclosed-cells
    :light    #'light/lit-by-standing
-   :heat     heat/shares})
+   :heat     heat/shares
+   ;; what the drawing side makes of them
+   :fogged   (comp fog/fogged-cells :grid)
+   :cover    (comp @#'contact/terrain-cover :grid)
+   :outline  #(update (rock/outline (:grid %) 5) :edges (partial mapv (fn [e] (some-> e vec))))
+   :waves    (comp water/waves :grid)
+   :dim      lighting/dim-map})
+
+(deftest what-is-hidden-is-the-same-asked-of-one-cell-or-of-all
+  (let [{:keys [width height] :as grid} (:grid (worldgen/generate (world/initial-world {:width 60 :height 50}) {:seed 3 :width 60 :height 50}))]
+    (is (= (vec (fog/fogged-cells grid))
+           (for [y (range height) x (range width)] (fog/fogged? grid x y))))))
 
 (defn- plain
   "`x` with every array in it as a vector, so that = tells whether two are the same."

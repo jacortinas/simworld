@@ -39,7 +39,7 @@
                          ".###.#.."
                          "..##...."
                          "........")
-          field (fn [x y u v] (#'rock/field (#'rock/around g x y #(tile/opaque? (tile/tile-at g %1 %2)))
+          field (fn [x y u v] (#'rock/field (#'rock/flags-around g (boolean-array (map tile/opaque? (:tiles g))) x y)
                                             (double u) (double v)))
           same? (fn [a b] (< (Math/abs (- (double a) (double b))) 1e-9))]
       (is (every? true? (for [y (range 6) x (range 7) v (range 0 170 5)]

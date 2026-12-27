@@ -13,10 +13,10 @@
    [sim.calendar :as calendar]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
+   [sim.holdings :as holdings]
    [sim.job      :as job]
    [sim.plug     :as plug]
-   [sim.text     :as text]
-   [sim.zone     :as zone]))
+   [sim.text     :as text]))
 
 (set! *warn-on-reflection* true)
 
@@ -55,25 +55,20 @@
     (long (/ (+ (double fills) 1e-6) (double (job/nutrition {:def :food}))))))
 
 (defn- places
-  "\"30 in stockpiles, 5 being carried\" for `items`, counted by (size item)."
-  [items stored? size]
-  (let [where  (fn [{:keys [pos]}] (cond (nil? pos) :carried (stored? pos) :stored :else :about))
-        by     (update-vals (group-by where items) #(reduce + 0 (map size %)))]
-    (for [[k words] [[:stored "in stockpiles"] [:about "lying about"] [:carried "being carried"]]
-          :let [n (long (by k 0))] :when (pos? n)]
-      (str n " " words))))
+  "\"30 in stockpiles, 5 being carried\" for one of holdings/held."
+  [where]
+  (for [[k words] [[:stored "in stockpiles"] [:about "lying about"] [:carried "being carried"]]
+        :let [n (long (get where k 0))] :when (pos? n)]
+    (str n " " words)))
 
 (def ^:private order {:resources 0 :misc 2})
 
-(defn rows
-  "What to show, food first: [{:id :label :graphic :count :change :low? :lines} ...]. :change is
-   that of a day, nil when it is not known; :lines say where all of it is."
+(defn- made-rows
+  "See `rows`."
   [world]
-  (let [now     (held world)
+  (let [where   (holdings/held world)
+        now     (update-vals where (fn [{:keys [stored about carried]}] (+ (long stored) (long about) (long carried))))
         then    (a-day-ago world)
-        items   (group-by :def (entity/items world))
-        stored? (zone/stockpile-cells world)
-        size    #(long (:count % 1))
         eaten   (sort (filter food? (keys now)))
         change  (fn [n was] (when then (- (long n) (long was))))]
     (into [{:id     :food
@@ -82,7 +77,7 @@
             :change (change (meals now) (meals then))
             :low?   (some? (alerts/low-food-alert world (entity/colonists world)))
             :lines  (into [(str "Counted in meals, " (text/many (meals now) "meal" "meals") " in all.")]
-                          (map #(str (defs/thing-label %) ": " (text/in-words (places (items %) stored? size))))
+                          (map #(str (defs/thing-label %) ": " (text/in-words (places (where %)))))
                           eaten)}]
           (for [k (sort-by (fn [k] [(order (:category (defs/thing k)) 1) k])
                            (remove food? (distinct (concat (keys now) (keys then)))))
@@ -92,4 +87,16 @@
              :graphic (:graphic (defs/thing k))
              :count   n
              :change  (change n (get then k 0))
-             :lines   [(if (pos? (long n)) (str (text/in-words (places (items k) stored? size)) ".") "None left.")]}))))
+             :lines   [(if (pos? (long n)) (str (text/in-words (places (where k))) ".") "None left.")]}))))
+
+(defonce ^:private latest (atom nil))    ; [world rows]
+
+(defn rows
+  "What to show, food first: [{:id :label :graphic :count :change :low? :lines} ...]. :change is
+   that of a day, nil when it is not known; :lines say where all of it is. Worked out once for each
+   world and content, however often it is asked."
+  [world]
+  (let [[of content made] @latest]
+    (if (and (identical? of world) (identical? content (defs/content)))
+      made
+      (nth (reset! latest [world (defs/content) (made-rows world)]) 2))))

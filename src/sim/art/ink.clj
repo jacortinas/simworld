@@ -2,8 +2,8 @@
   "The drawing kit every simworld graphic is made with: vector shapes plus ONE
    shading rule, so art written on different days still looks like one hand.
 
-   Units: 128 per tile, y down. Images are rendered at 64 px per tile, so 2 units
-   are one pixel. Shapes are SVG path strings (absolute M L C Q Z), any
+   Units: 128 per tile, y down. Images are rendered at 128 px per tile, so a unit is
+   one pixel, which is what the closest zoom shows on a normal screen. Shapes are SVG path strings (absolute M L C Q Z), any
    java.awt.Shape, or combinations built with plus / minus / both.
 
    Java2D, no GL: it runs headless in tests and in the forge, and at runtime for
@@ -19,7 +19,7 @@
 ;; The game window owns the macOS main thread; a non-headless AWT would fight it.
 (System/setProperty "java.awt.headless" "true")
 
-(def ^:const px-per-unit 0.5)
+(def ^:const px-per-unit 1.0)
 (def ink   [34 27 31])      ; outlines: near-black and warm, never pure black
 (def shade [38 31 54])      ; shadows lean cool
 (def glow  [255 244 208])   ; lights lean warm

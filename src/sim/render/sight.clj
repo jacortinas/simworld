@@ -11,6 +11,8 @@
      B    how long the ray stays inside of the wall, in 1/16 of a cell, and in the lowest bit
           which way the wall faces: 1 if the ray came in through its left or right side
      A    the distance to the first body, 255 being the end of the light, or none
+   A second row, `nearest`, lets the card skip most of the work: how far it is at least to
+   whatever stands in the way in a direction or beside it.
    Directions go from 0 to a full turn; the map's y grows downwards, so they turn clockwise.
 
    What is built fills its cells. A MOUNTAIN does not: it is drawn round and ragged
@@ -81,13 +83,47 @@
                                               (long side))))
     (aset row (+ k 3) (unchecked-byte 255))))
 
+(defn- worth-it
+  "Which of the rays from (x, y) can end in anything within `far` cells: those that point at a cell
+   that stops light, or that the edge of the mountain runs through. The others need not be
+   walked, and in the open that is all of them."
+  ^booleans [{:keys [^booleans stops ^objects edges width]} x y far]
+  (let [x      (double x) y (double y) far (double far)
+        width  (long width)
+        height (quot (alength stops) width)
+        n      (long rays)
+        per    (/ n (* 2.0 Math/PI))
+        out    (boolean-array n)
+        own-x  (long (Math/floor x)) own-y (long (Math/floor y))
+        x0 (max 0 (long (Math/floor (- x far)))) x1 (min (dec width) (long (Math/floor (+ x far))))
+        y0 (max 0 (long (Math/floor (- y far)))) y1 (min (dec height) (long (Math/floor (+ y far))))]
+    (loop [cx x0 cy y0]
+      (cond (< y1 cy) out
+            (< x1 cx) (recur x0 (inc cy))
+            :else
+            (let [i (+ cx (* width cy))]
+              (when (or (aget stops i) (and edges (some? (aget edges i))))
+                (let [dx (- (+ cx 0.5) x) dy (- (+ cy 0.5) y)]
+                  (if (and (<= (Math/abs (- cx own-x)) 1) (<= (Math/abs (- cy own-y)) 1))
+                    ;; right beside the light it can take up half of all there is to see
+                    (java.util.Arrays/fill out true)
+                    (let [mid  (* per (Math/atan2 dy dx))
+                          ;; no corner is further than 0.7072 from the middle
+                          wide (+ 1.0 (* per (Math/asin (min 1.0 (/ 0.7072 (Math/hypot dx dy))))))
+                          to   (long (Math/ceil (+ mid wide)))]
+                      (loop [k (long (Math/floor (- mid wide)))]
+                        (when (<= k to)
+                          (aset out (Math/floorMod k n) true)
+                          (recur (inc k))))))))
+              (recur (inc cx) cy))))))
+
 (defn walls
   "The row of a light at [x y] (in cells, with fractions) that reaches `radius` cells, with no
    bodies in it. `width` is that of the map, `stops` a flag for every cell that light ends at.
    `edges` has the samples of the cells that the edge of the mountain runs through, where the
    ray has to look for it; nil if there is none. The cell the light is in stops nothing, or a
    torch in a doorway would go out."
-  ^bytes [{:keys [^booleans stops ^objects edges width]} [x y] radius]
+  ^bytes [{:keys [^booleans stops ^objects edges width] :as cells} [x y] radius]
   (let [width  (long width)
         height (quot (alength stops) width)
         x      (double x)
@@ -96,79 +132,107 @@
         row    (byte-array (* 4 (long rays)))
         ray    (double-array 7)
         ^doubles cs cosines
-        ^doubles sn sines]
+        ^doubles sn sines
+        worth   (worth-it cells x y far)
+        none    (unchecked-byte (long nothing))]
     (aset ray 0 x)
     (aset ray 1 y)
     (dotimes [i rays]
-      (let [dx (aget cs i)
-            dy (aget sn i)
-            sx (if (pos? dx) 1 -1)
-            sy (if (pos? dy) 1 -1)
-            ;; how far along the ray it is from one line of the grid to the next
-            step-x (Math/abs (/ 1.0 dx))
-            step-y (Math/abs (/ 1.0 dy))
-            ;; a slope faces no side; this one changes over where both come to the same
-            slope  (if (< (Math/abs dy) (Math/abs dx)) 1 0)
-            cx (long (Math/floor x))
-            cy (long (Math/floor y))
-            to-x (* step-x (if (pos? sx) (- (+ cx 1.0) x) (- x cx)))
-            to-y (* step-y (if (pos? sy) (- (+ cy 1.0) y) (- y cy)))
-            across? (< to-x to-y)
-            out     (if across? to-x to-y)]      ; where it leaves the light's own cell
-        (aset ray 2 dx)
-        (aset ray 3 dy)
-        ;; `t` is how far we are, in cell (cx, cy), which we came into through its left or right
-        ;; side if `came` is 1. In a wall `enter` is where that began, and `rough` 1 if in rock.
-        (loop [cx    (if across? (+ cx sx) cx)
-               cy    (if across? cy (+ cy sy))
-               to-x  (if across? (+ to-x step-x) to-x)
-               to-y  (if across? to-y (+ to-y step-y))
-               t     out
-               came  (if across? 1 0)
-               enter -1.0, side 0, rough 0]
-          (let [on-map?  (and (<= 0 cx) (< cx width) (<= 0 cy) (< cy height))
-                c        (+ cx (* cy width))
-                edge     (when (and on-map? edges) (aget edges c))
-                in?      (<= 0.0 enter)
-                thin?    (and (= 1 rough) (< (- t enter) sliver))]
-            (cond
-              (and in? (< thickest (- t enter)))
-              (put-wall! row i enter thickest side)
+      (if-not (aget worth i)
+        (let [k (* 4 i)]
+          (aset row k none)
+          (aset row (+ k 3) (unchecked-byte 255)))
+        (let [dx (aget cs i)
+              dy (aget sn i)
+              sx (if (pos? dx) 1 -1)
+              sy (if (pos? dy) 1 -1)
+              ;; how far along the ray it is from one line of the grid to the next
+              step-x (Math/abs (/ 1.0 dx))
+              step-y (Math/abs (/ 1.0 dy))
+              ;; a slope faces no side; this one changes over where both come to the same
+              slope  (if (< (Math/abs dy) (Math/abs dx)) 1 0)
+              cx (long (Math/floor x))
+              cy (long (Math/floor y))
+              to-x (* step-x (if (pos? sx) (- (+ cx 1.0) x) (- x cx)))
+              to-y (* step-y (if (pos? sy) (- (+ cy 1.0) y) (- y cy)))
+              across? (< to-x to-y)
+              out     (if across? to-x to-y)]      ; where it leaves the light's own cell
+          (aset ray 2 dx)
+          (aset ray 3 dy)
+          ;; `t` is how far we are, in cell (cx, cy), which we came into through its left or right
+          ;; side if `came` is 1. In a wall `enter` is where that began, and `rough` 1 if in rock.
+          (loop [cx    (if across? (+ cx sx) cx)
+                 cy    (if across? cy (+ cy sy))
+                 to-x  (if across? (+ to-x step-x) to-x)
+                 to-y  (if across? to-y (+ to-y step-y))
+                 t     out
+                 came  (if across? 1 0)
+                 enter -1.0, side 0, rough 0]
+            (let [on-map?  (and (<= 0 cx) (< cx width) (<= 0 cy) (< cy height))
+                  c        (+ cx (* cy width))
+                  edge     (when (and on-map? edges) (aget edges c))
+                  in?      (<= 0.0 enter)
+                  thin?    (and (= 1 rough) (< (- t enter) sliver))]
+              (cond
+                (and in? (< thickest (- t enter)))
+                (put-wall! row i enter thickest side)
 
-              (and (not in?) (or (< far t) (not on-map?)))
-              (let [k (* 4 i)]
-                (aset row k       (unchecked-byte (long nothing)))
-                (aset row (+ k 3) (unchecked-byte 255)))
+                (and (not in?) (or (< far t) (not on-map?)))
+                (let [k (* 4 i)]
+                  (aset row k       (unchecked-byte (long nothing)))
+                  (aset row (+ k 3) (unchecked-byte 255)))
 
-              (and in? (nil? edge) (not thin?) (not (and on-map? (aget stops c))))
-              (put-wall! row i enter (- t enter) side)
+                (and in? (nil? edge) (not thin?) (not (and on-map? (aget stops c))))
+                (put-wall! row i enter (- t enter) side)
 
-              :else
-              (let [across? (< to-x to-y)
-                    end     (if across? to-x to-y)
-                    at      (if (nil? edge)
-                              -1.0
-                              (do (aset ray 4 (double cx)) (aset ray 5 (double cy)) (aset ray 6 end)
-                                  (crossing edge ray t (if in? -1.0 1.0))))]
-                (if (<= 0.0 at)
-                  ;; the edge of the rock, in the middle of this cell
-                  (cond
-                    (not in?)                                    (recur cx cy to-x to-y at came at (long slope) 1)
-                    (and (= 1 rough) (< (- at enter) sliver))    (recur cx cy to-x to-y at came -1.0 0 0)
-                    :else                                        (put-wall! row i enter (- at enter) side))
-                  (let [solid? (and on-map? (nil? edge) (aget stops c))
-                        start? (and solid? (not in?))
-                        stop?  (and in? (nil? edge) (not solid?))]
-                    (recur (if across? (+ cx sx) cx)
-                           (if across? cy (+ cy sy))
-                           (if across? (+ to-x step-x) to-x)
-                           (if across? to-y (+ to-y step-y))
-                           end
-                           (if across? 1 0)
-                           (if start? t (if stop? -1.0 enter))
-                           (if start? came side)
-                           (if (or start? stop?) 0 rough))))))))))
+                :else
+                (let [across? (< to-x to-y)
+                      end     (if across? to-x to-y)
+                      at      (if (nil? edge)
+                                -1.0
+                                (do (aset ray 4 (double cx)) (aset ray 5 (double cy)) (aset ray 6 end)
+                                    (crossing edge ray t (if in? -1.0 1.0))))]
+                  (if (<= 0.0 at)
+                    ;; the edge of the rock, in the middle of this cell
+                    (cond
+                      (not in?)                                    (recur cx cy to-x to-y at came at (long slope) 1)
+                      (and (= 1 rough) (< (- at enter) sliver))    (recur cx cy to-x to-y at came -1.0 0 0)
+                      :else                                        (put-wall! row i enter (- at enter) side))
+                    (let [solid? (and on-map? (nil? edge) (aget stops c))
+                          start? (and solid? (not in?))
+                          stop?  (and in? (nil? edge) (not solid?))]
+                      (recur (if across? (+ cx sx) cx)
+                             (if across? cy (+ cy sy))
+                             (if across? (+ to-x step-x) to-x)
+                             (if across? to-y (+ to-y step-y))
+                             end
+                             (if across? 1 0)
+                             (if start? t (if stop? -1.0 enter))
+                             (if start? came side)
+                             (if (or start? stop?) 0 rough)))))))))))
     row))
+
+(defn same-near?
+  "Is there nothing in two maps `a` and `b`, as `walls` takes them, by which a light at [x y]
+   that reaches `radius` could tell the one from the other?"
+  [a b [x y] radius]
+  (or (identical? a b)
+      (let [width (long (:width a))
+            ^booleans sa (:stops a) ^booleans sb (:stops b)
+            ^objects ea (:edges a) ^objects eb (:edges b)]
+        (and (= width (long (:width b))) (= (alength sa) (alength sb))
+             (let [height (quot (alength sa) width)
+                   ;; a ray ends in the first wall past its reach, or when it was in one for long
+                   far (+ 3.0 (double radius) (double thickest))
+                   x0 (max 0 (long (- (double x) far))) x1 (min (dec width) (long (+ (double x) far)))
+                   y0 (max 0 (long (- (double y) far))) y1 (min (dec height) (long (+ (double y) far)))]
+               (loop [cx x0 cy y0]
+                 (cond (< y1 cy) true
+                       (< x1 cx) (recur x0 (inc cy))
+                       :else     (let [i (+ cx (* width cy))]
+                                   (and (= (aget sa i) (aget sb i))
+                                        (or (nil? ea) (identical? (aget ea i) (aget eb i)))
+                                        (recur (inc cx) cy))))))))))
 
 (defn with-bodies
   "A copy of `row` with `bodies` in it, each [x y half-width] in cells, for a light at [lx ly].
@@ -193,6 +257,55 @@
                     (aset row k (unchecked-byte dist))))
                 (recur (inc i))))))))
     row))
+
+(def ^:const beside
+  "How far to either side of its own direction, in radians, the shader looks for what throws a
+   shadow (sim.render.layers.lighting)."
+  0.15)
+
+(defn- least
+  "For each of `xs`, which go round in a circle, the least of those up to `reach` places away."
+  ^ints [^ints xs ^long reach]
+  (let [n    (alength xs)
+        at   (fn ^long [^long i] (aget xs (Math/floorMod i n)))
+        out  (int-array n)
+        line (int-array (+ n (* 2 reach)))]       ; places whose numbers go up: the first is the least
+    (loop [i (- reach), from 0, to 0]
+      (when (< i (+ n reach))
+        (let [x    (long (at i))
+              from (if (and (< from to) (< (aget line from) (- i (* 2 reach)))) (inc from) from)
+              to   (long (loop [to to] (if (and (< from to) (<= x (long (at (aget line (dec to)))))) (recur (dec to)) to)))]
+          (aset line to (int i))
+          (when (<= reach i) (aset out (- i reach) (int (at (aget line from)))))
+          (recur (inc i) from (inc to)))))
+    out))
+
+(defn nearest
+  "The row that goes with `row`, of a light that reaches `radius` cells: for each direction R G how
+   far it is to the nearest wall or body within `beside` of it, B A the same for walls alone, in
+   1/256 of a cell, high byte first, rounded down. Closer to the light than that a pixel is in
+   nobody's shadow, nor in the soft edge of one."
+  ^bytes [^bytes row radius]
+  (let [n     (long rays)
+        reach (+ 2 (long (Math/ceil (* n (/ (double beside) (* 2.0 Math/PI))))))
+        walls (int-array n)
+        all   (int-array n)
+        step  (/ (* 256.0 (double radius)) 254.0)]
+    (dotimes [i n]
+      (let [k    (* 4 i)
+            wall (bit-or (bit-shift-left (bit-and 255 (aget row k)) 8) (bit-and 255 (aget row (+ k 1))))
+            body (bit-and 255 (aget row (+ k 3)))]
+        (aset walls i (int wall))
+        (aset all i (int (if (= 255 body) wall (min wall (long (* step body))))))))
+    (let [^ints all (least all reach) ^ints walls (least walls reach)
+          out (byte-array (* 4 n))]
+      (dotimes [i n]
+        (let [k (* 4 i) a (aget all i) w (aget walls i)]
+          (aset out k       (unchecked-byte (bit-shift-right a 8)))
+          (aset out (+ k 1) (unchecked-byte (bit-and a 255)))
+          (aset out (+ k 2) (unchecked-byte (bit-shift-right w 8)))
+          (aset out (+ k 3) (unchecked-byte (bit-and w 255)))))
+      out)))
 
 (defn toward
   "What `row` says of direction (dx, dy): {:wall :thick :side? :body}, distances in cells, as the

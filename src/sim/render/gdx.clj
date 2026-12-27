@@ -33,10 +33,16 @@
    [sim.ui-state      :as ui]
    [sim.ui.size       :as size]
    [sim.world         :as world]
+   [sim.render.ahead     :as ahead]
    [sim.render.fonts     :as fonts]
    [sim.render.layers.lighting :as lighting-layer]
    [sim.render.layers.water :as water-layer]
+   [sim.render.frames    :as frames]
+   [sim.render.pace      :as pace]
+   [sim.render.quads     :as quads]
    [sim.render.people    :as people]
+   [sim.render.far       :as far]
+   [sim.render.sharp     :as sharp]
    [sim.render.sprites   :as sprites])
   (:import
    (com.badlogic.gdx ApplicationAdapter Gdx Input$Keys InputAdapter InputMultiplexer InputProcessor)
@@ -49,8 +55,7 @@
 
 ;; Single source of truth for pixels-per-tile. Public so REPL helpers
 ;; (user/look-at!) and the sprite layers reference it instead of re-hardcoding.
-;; Art is drawn at 64 px per tile (sim.art.ink), so it stays sharp zoomed in to 0.5
-;; and on a 2x display.
+;; Art is drawn at 128 px per tile (sim.art.ink), which is what the closest zoom shows.
 (def ^:const tile-size  32)
 (def ^:const ^:private screen-w   800)
 (def ^:const ^:private screen-h   600)
@@ -123,7 +128,7 @@
       (create []
         ;; All GL-resource creation MUST happen here: at this point libGDX
         ;; has bound the OpenGL context to this thread.
-        (reset! batch (SpriteBatch.))
+        (reset! batch (quads/batch))
         (reset! pixel (make-pixel))
         (settings/load!)
         (measure-window!)
@@ -153,6 +158,8 @@
         (.setInputProcessor Gdx/input (get @sim.app/processors :main-menu)))
 
       (render []
+        (pace/wait!)
+        (frames/begin!)
         (poll-camera-keys!)
         (size/tick! (System/currentTimeMillis))
         (fit-units! @ui-cam)
@@ -161,7 +168,7 @@
               ^Texture            px  @pixel
               ^OrthographicCamera wc  @world-cam
               ^OrthographicCamera uc  @ui-cam
-              w   @world-atom
+              w   (ahead/world-to-draw @world-atom (clock/standing?))
               ctx {:batch      b
                    :pixel     px
                    :world-cam wc
@@ -171,7 +178,8 @@
                    :app       @sim.app/app}]
           (.glClearColor Gdx/gl 0.12 0.13 0.16 1.0)
           (.glClear      Gdx/gl GL20/GL_COLOR_BUFFER_BIT)
-          (sim.screens/draw-screen (sim.app/current-screen) ctx)))
+          (sim.screens/draw-screen (sim.app/current-screen) ctx))
+        (frames/end!))
 
       (resize [w h]
         (.setToOrtho ^OrthographicCamera @world-cam false (double w) (double h))
@@ -182,10 +190,13 @@
         ;; parked main thread (sim.core/-main) fall through so the process
         ;; exits; in the REPL it just halts ticking and leaves the session up.
         (clock/stop!)
+        (pace/stop!)
         (sprites/dispose!)
         (people/dispose!)
         (lighting-layer/dispose!)
         (water-layer/dispose!)
+        (sharp/dispose!)
+        (far/dispose!)
         (doseq [{:keys [dispose!]} (plug/entries :layer)] (when dispose! (dispose!)))
         (fonts/dispose!)
         (when-let [b @batch] (.dispose ^SpriteBatch b))
@@ -198,11 +209,12 @@
    the main thread; `dispose` (window close) stops the sim clock."
   ([] (run! world/world))
   ([world-atom]
-   (let [cfg (doto (Lwjgl3ApplicationConfiguration.)
+   (let [paced? (pace/start!)            ; then nothing else may hold a frame back
+         cfg (doto (Lwjgl3ApplicationConfiguration.)
                (.setTitle "sim")
                (.setWindowedMode 800 600)
-               (.useVsync true)
-               (.setForegroundFPS 60))]
+               (.useVsync (not paced?))
+               (.setForegroundFPS (if paced? 0 60)))]
      (Lwjgl3Application. (make-listener world-atom) cfg))))
 
 (defn stop!

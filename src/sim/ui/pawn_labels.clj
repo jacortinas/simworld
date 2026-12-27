@@ -22,14 +22,15 @@
    [sim.entity        :as entity]
    [sim.gloom         :as gloom]
    [sim.health        :as health]
-   [sim.letters       :as letters]
+   [sim.render.crowd  :as crowd]
    [sim.render.interp :as interp]
    [sim.ui-state      :as ui]
    [sim.text          :as text]
    [sim.ui.panel      :as panel]
    [sim.ui.size       :as size])
   (:import
-   (com.badlogic.gdx.graphics.g2d SpriteBatch)))
+   (com.badlogic.gdx.graphics.g2d SpriteBatch)
+   (sim.render.crowd Person)))
 
 (set! *warn-on-reflection* true)
 
@@ -67,15 +68,18 @@
   (let [cam (ui/camera)]
     (when (visible-at-zoom? (:zoom cam))
       (let [[vw vh] (size/window)
-            gh (:height (:grid world))]
-        (doseq [p (concat (entity/pawns world) (letters/waiting world))
-                :when (and (:pos p) (not (:carried-by p)) (not (health/dead? p))
-                           (not (gloom/out-of-sight? world p)))]
-          (let [[wx wy] (label-anchor p tile-size gh)
-                [sx sy] (world->screen cam vw vh wx wy)]
+            gh     (:height (:grid world))
+            hides? (gloom/hides? world)
+            people (crowd/all (crowd/of world))
+            right  (+ (double vw) 60.0) top (+ (double vh) 20.0)]
+        (dotimes [i (alength people)]
+          (let [^Person one (aget people i)
+                p       (.-e one)
+                [px py] (crowd/corner one tile-size gh)
+                [sx sy] (world->screen cam vw vh (+ (double px) (/ (double tile-size) 2.0)) py)]
             ;; cull with a margin so a label straddling the edge still draws
-            (when (and (< -60.0 (double sx) (+ (double vw) 60.0))
-                       (< -20.0 (double sy) (+ (double vh) 20.0)))
+            (when (and (< -60.0 (double sx) right) (< -20.0 (double sy) top)
+                       (not (:carried-by p)) (not (health/dead? p)) (not (hides? p)))
               (let [[sx sy] (size/over-map [sx sy])
                     nm (str (:name p "colonist"))
                     tw (text/width nm 14 false)]

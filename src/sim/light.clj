@@ -103,10 +103,25 @@
                      :carried  carried
                      :hands    (group-by :pos carried)})))))))
 
+(defonce ^:private for-drawing (atom nil))   ; ([world entries lights] ...), of the last few ticks
+
+(defn ready!
+  "Have the lights of `world` at hand for whoever draws it, and give it back. For the clock, at the
+   end of a tick: `found` then knows nearly all of them, while a frame would come to it in the
+   middle of the next tick, and the two would take each other's memory away. Nothing hangs on it."
+  [world]
+  (let [now [world (plug/entries :light) (:lights (found world))]]
+    (swap! for-drawing (fn [before] (cons now (doall (take 3 before))))))
+  world)
+
 (defn lights
   "Every light on the map, from all who have some."
   [world]
-  (:lights (found world)))
+  (if-let [[_ _ lights] (let [entries (plug/entries :light)]
+                          (some (fn [[of by :as one]] (when (and (identical? of world) (identical? by entries)) one))
+                                @for-drawing))]
+    lights
+    (:lights (found world))))
 
 ;; ---------------------------------------------------------------------------
 ;; Where it falls

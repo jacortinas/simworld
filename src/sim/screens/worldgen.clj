@@ -1,15 +1,20 @@
 (ns sim.screens.worldgen
   "The :worldgen screen, shown while sim.worldgen/generate runs on a future of its own. It looks at
    (:worldgen @app) in every frame: how far that is, or what went wrong; and once there is a
-   world it goes over to :play in that very frame. The dots move by the wall clock, for the
+   world it is rehearsed, a frame at a time behind this screen (sim.screens.rehearsal), and
+   then the game begins. The dots move by the wall clock, for the
    world has no time yet."
   (:require
    [clojure.string :as str]
    [sim.app       :as app]
    [sim.plug      :as plug]
    [sim.screens   :as screens]
+   [sim.screens.play :as play]
+   [sim.screens.rehearsal :as rehearsal]
    [sim.ui.kit    :as kit]
-   [sim.ui.layout :as layout]))
+   [sim.ui.layout :as layout]
+   [sim.ui-state  :as ui]
+   [sim.world     :as world]))
 
 (set! *warn-on-reflection* true)
 
@@ -48,10 +53,20 @@
                   :pane (fn [{:keys [room wall-ms]}] (panes room (:worldgen @app/app) (dots wall-ms)))
                   :also (fn [{:keys [wall-ms]}] [(:worldgen @app/app) (dots wall-ms)])})
 
+(defonce ^:private still-to-come (atom nil))    ; scenes, nil before the world is settled
+
 (defmethod screens/draw-screen :worldgen [_ {:keys [app tile-size] :as ctx}]
-  (screens/draw-panes! ctx :worldgen 0)
-  (when (= :done (get-in app [:worldgen :status]))
-    (app/enter-play! (get-in app [:worldgen :result]) tile-size)))
+  (let [done? (= :done (get-in app [:worldgen :status]))]
+    (when-let [scene (when done? (first @still-to-come))]
+      (rehearsal/draw! scene #(play/draw (assoc ctx :world %)))
+      (swap! still-to-come subvec 1))
+    (screens/draw-panes! ctx :worldgen 0)
+    (cond
+      (not done?)              (reset! still-to-come nil)
+      (nil? @still-to-come)    (when (app/settle! (get-in app [:worldgen :result]) tile-size)
+                                 (let [{:keys [x y]} (ui/camera)]
+                                   (reset! still-to-come (rehearsal/scenes @world/world x y))))
+      (empty? @still-to-come)  (do (reset! still-to-come nil) (app/begin!)))))
 
 (defn make-processor []
   (screens/make-processor #(when (= :failed (get-in @app/app [:worldgen :status])) (app/quit-to-menu!))))

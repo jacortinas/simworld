@@ -82,28 +82,38 @@
 (defn- cell-of [spec] (:cell spec [128 128]))
 (defn- cells-in [spec] (apply * (:grid spec [1 1])))
 
+(def ^:const ^:private bleed-px 8)
+
+(defn- bled
+  "The color of clear pixel `i` of `src`, still clear: the mean of those beside it that have
+   one, 0 if none has."
+  ^long [^ints src ^long i ^long w]
+  (let [x    (rem i w)
+        left (if (pos? x) (long (aget src (dec i))) 0)
+        next (if (< x (dec w)) (long (aget src (inc i))) 0)
+        up   (if (>= i w) (long (aget src (- i w))) 0)
+        down (if (< (+ i w) (alength src)) (long (aget src (+ i w))) 0)
+        n    (+ (if (zero? left) 0 1) (if (zero? next) 0 1) (if (zero? up) 0 1) (if (zero? down) 0 1))]
+    (if (zero? n)
+      0
+      (let [mean (fn ^long [^long sh]
+                   (let [part (fn ^long [^long c] (bit-and (bit-shift-right c sh) 255))]
+                     (quot (+ (long (part left)) (long (part next)) (long (part up)) (long (part down))) n)))]
+        (bit-or (bit-shift-left (long (mean 16)) 16) (bit-shift-left (long (mean 8)) 8) (long (mean 0)))))))
+
 (defn- bleed!
   "Give the clear pixels around the art its color (still clear). Scaling averages
    neighbouring pixels, and black hiding in the clear ones would rim light art."
   ^BufferedImage [^BufferedImage im]
-  (let [w (.getWidth im) h (.getHeight im)]
-    (dotimes [_ 4]
-      (let [^ints src (.getRGB im 0 0 w h nil 0 w)
-            out (aclone src)]
-        (dotimes [i (alength src)]
-          (when (zero? (aget src i))
-            (let [x (rem i w) y (quot i w)
-                  near (for [[dx dy] [[-1 0] [1 0] [0 -1] [0 1]]
-                             :let [nx (+ x (long dx)) ny (+ y (long dy))]
-                             :when (and (< -1 nx w) (< -1 ny h))
-                             :let [c (aget src (+ nx (* ny w)))]
-                             :when (not (zero? c))]
-                         c)]
-              (when (seq near)
-                (let [avg (fn [sh] (quot (long (reduce + (map #(bit-and (bit-shift-right (long %) (long sh)) 255) near))) (count near)))]
-                  (aset out i (unchecked-int (bit-or (bit-shift-left (long (avg 16)) 16)
-                                                     (bit-shift-left (long (avg 8)) 8) (long (avg 0))))))))))
-        (.setRGB im 0 0 w h out 0 w)))
+  (let [w (.getWidth im) h (.getHeight im)
+        out (loop [n 0 ^ints src (.getRGB im 0 0 w h nil 0 w)]
+              (if (= n (long bleed-px))
+                src
+                (let [^ints out (aclone src)]
+                  (dotimes [i (alength src)]
+                    (when (zero? (aget src i)) (aset out i (unchecked-int (bled src i w)))))
+                  (recur (inc n) out))))]
+    (.setRGB im 0 0 w h ^ints out 0 w)
     im))
 
 (defn cell-image "One cell of image `spec`." ^BufferedImage [spec i]
@@ -180,9 +190,9 @@
 
 (defn sheet!
   "Every image, labelled and on grass, then a crowd of colonists with their facings.
-   Shown at 1.5x the closest in-game size, plus a small copy at normal zoom."
+   Shown at three quarters of the closest zoom, plus a small copy near normal zoom."
   [file]
-  (let [W 1500 s 1.5
+  (let [W 1500 s 0.75
         rows (atom 30)
         out  (BufferedImage. W 4000 BufferedImage/TYPE_INT_RGB)
         g    (.createGraphics out)
@@ -191,19 +201,19 @@
     (.setColor g (Color. 98 142 78)) (.fillRect g 0 0 W 4000)
     (.setFont g (Font. "SansSerif" Font/BOLD 14))
     (reduce (fn [[x y row-h] [k spec]]
-              (let [im (image spec) w (* s (.getWidth im)) h (* s (.getHeight im)) full (+ w 14 (* 0.5 (.getWidth im)))
+              (let [im (image spec) w (* s (.getWidth im)) h (* s (.getHeight im)) full (+ w 14 (* 0.25 (.getWidth im)))
                     [x y row-h] (if (> (+ (double x) full) W) [14 (+ (double y) (double row-h) 30) 0] [x y row-h])]
                 (.setColor g Color/WHITE)
                 (.drawString g ^String (name k) (int x) (int (- (double y) 6)))
                 (put im x y s)
-                (put im (+ (double x) w 8) (+ (double y) (* 0.67 h)) 0.5)
+                (put im (+ (double x) w 8) (+ (double y) (* 0.67 h)) 0.25)
                 (reset! rows (+ (double y) (max (double row-h) h) 30))
                 [(+ (double x) (max full 110) 16) y (max (double row-h) h)]))
             [14 30 0] (sort-by (fn [[k spec]] [(str/starts-with? (name k) "icon") (second (cell-of spec)) (name k)]) (images)))
     (dotimes [n 45]
       (let [l (look/roll {:name (str "Sheet " n) :gender (if (even? n) :female :male) :age (+ 18 (rem (* n 7) 60))})
             f (if (< n 30) :south (nth [:south :east :north] (rem n 3)))]
-        (put (person/image l f) (+ 8 (* 99 (rem n 15))) (+ (double @rows) (* 124 (quot n 15))) s)))
+        (put (person/image l f 1.25) (+ 8 (* 99 (rem n 15))) (+ (double @rows) (* 124 (quot n 15))) s)))
     (.dispose ^Graphics2D g)
     (io/make-parents file)
     (ImageIO/write (.getSubimage out 0 0 W (int (min 4000 (+ (double @rows) 380)))) "png" (io/file file))

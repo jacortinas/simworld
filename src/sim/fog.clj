@@ -68,6 +68,34 @@
                                           @found))]
                           (derived/or-same old (spread (aclone old) clear? width (filterv joined? cells))))))))))
 
+(defonce ^:private fogged-cache (atom nil))
+
+(defn fogged-cells
+  "What `fogged?` says of every cell, in tile order: for whoever asks about many."
+  ^booleans [{:keys [width height tiles] :as grid}]
+  (let [width  (long width)
+        height (long height)
+        write! (fn [^booleans out ^booleans seen tiles i]
+                 (let [i (long i) x (rem i width) y (quot i width)]
+                   (aset out i
+                         (not (or (aget seen i)
+                                  (and (tile/hides? (nth tiles i))
+                                       (loop [k 0]
+                                         (when (< k 9)
+                                           (let [nx (+ x (dec (rem k 3))) ny (+ y (dec (quot k 3)))]
+                                             (or (and (< -1 nx width) (< -1 ny height) (aget seen (+ nx (* width ny))))
+                                                 (recur (inc k))))))))))))
+        seen   (seen grid)]
+    (derived/kept fogged-cache [tiles seen width (defs/content)]
+                  (fn [_]
+                    (let [out (boolean-array (* width height))]
+                      (dotimes [i (alength out)] (write! out seen tiles i))
+                      out))
+                  (fn [^booleans old cells _]
+                    (let [out (aclone old)]
+                      (derived/each-cell (derived/round cells width height) 0 #(write! out seen tiles %))
+                      (derived/or-same old out))))))
+
 (defn fogged?
   "Is cell (x, y) hidden? False off the map: there is nothing to draw."
   [{:keys [width height] :as grid} x y]

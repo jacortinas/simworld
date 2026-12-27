@@ -3,7 +3,7 @@
 
    At load each image is cut into its :grid cells and the cells are packed onto
    shared atlas pages, so drawing a mixed scene does not switch texture per object.
-   The art is smooth, drawn at 64 px per 32-unit tile, so it is sampled linearly
+   The art is smooth, drawn at 128 px per 32-unit tile, so it is sampled linearly
    with mipmaps. That makes neighbouring cells of a page blend into each other at
    their edges, which would show as seams between joined walls; so every cell is
    packed with its own edge pixels repeated around it (`gutter`).
@@ -15,10 +15,11 @@
   (:require
    [sim.defs :as defs]
    [sim.render.contact :as contact]
+   [sim.render.detail  :as detail]
    [sim.render.graphic :as graphic])
   (:import
    (com.badlogic.gdx Gdx)
-   (com.badlogic.gdx.graphics Color Pixmap Pixmap$Blending Pixmap$Format Texture Texture$TextureFilter)
+   (com.badlogic.gdx.graphics Color GL20 Pixmap Pixmap$Blending Pixmap$Format Texture Texture$TextureFilter)
    (com.badlogic.gdx.graphics.g2d PixmapPacker SpriteBatch TextureAtlas TextureRegion)))
 
 (set! *warn-on-reflection* true)
@@ -93,7 +94,8 @@
    callers degrade)."
   ^TextureRegion [] (get-in @radials [:regions :blob]))
 
-(def ^:const ^:private gutter 8)      ; px; good for three halvings, past which art is tiny
+(def ^:const ^:private halvings 4)    ; down to 8 px a tile; further away the smallest one has to do
+(def ^:const ^:private gutter 16)     ; px: one pixel of the last halving, so no neighbour shows
 (def ^:const ^:private page-px 2048)
 
 (defn- cell-pixmap
@@ -150,6 +152,9 @@
                                  (int (- (.getRegionWidth r) (* 2 (long gutter))))
                                  (int (- (.getRegionHeight r) (* 2 (long gutter))))))]
     (.dispose packer)
+    (doseq [^Texture t (.getTextures ta)]
+      (.bind t)
+      (.glTexParameteri Gdx/gl20 GL20/GL_TEXTURE_2D detail/GL_TEXTURE_MAX_LEVEL halvings))
     (reset! atlas
             {:atlas ta
              :cells (into {} (map (fn [[path {n :cells}]]
@@ -201,6 +206,22 @@
           (.draw batch region (float (+ x w)) (float y) (float (- w)) (float h))
           (.draw batch region (float x) (float y) (float w) (float h)))
         (.setColor batch Color/WHITE)))))
+
+(defn write-quad!
+  "Write what SpriteBatch would for `region` at [x y w h] in the color `bits` into `out`, from its
+   place `i` on: 20 numbers. For whoever keeps pictures to draw them again and again."
+  [^floats out i ^TextureRegion region [x y w h] bits]
+  (let [i (long i) x (float x) y (float y) x2 (+ x (float w)) y2 (+ y (float h)) bits (float bits)
+        u (.getU region) v (.getV2 region) u2 (.getU2 region) v2 (.getV region)
+        put (fn [k x y u v]
+              (let [k (+ i (* 5 (long k)))]
+                (aset out k (float x)) (aset out (+ k 1) (float y)) (aset out (+ k 2) bits)
+                (aset out (+ k 3) (float u)) (aset out (+ k 4) (float v))))]
+    (put 0 x y u v) (put 1 x y2 u v2) (put 2 x2 y2 u2 v2) (put 3 x2 y u2 v)))
+
+(defn made
+  "An object that is another one after all art was loaded anew."
+  [] (:atlas @atlas))
 
 (defn draw-turned!
   "Blit graphic `graphic-id` with its middle at `mark`'s :x and :y, in tiles from the map's top

@@ -25,7 +25,9 @@
 
 (defonce ^:private cache (atom nil))
 
-(defn- cells-for [world]
+(defn built
+  "`cells`, the same object as long as no building came or went."
+  [world]
   (let [k (get-in world [:kinds :building])
         c @cache]
     (if (and c (identical? k (:key c)))
@@ -50,7 +52,7 @@
 (defn links
   "The joined-cell index (sim.render.graphic/links) of the wall at (x, y)."
   [world x y]
-  (let [walls (cells-for world) grid (:grid world)]
+  (let [walls (built world) grid (:grid world)]
     (graphic/links (fn [nx ny]
                      (or (contains? walls [nx ny])
                          (when-let [t (tile/tile-at grid nx ny)]

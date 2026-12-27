@@ -56,4 +56,4 @@
     (kit/pane :stock [x y w (+ h 8)]
               (kit/fitted :stock [(+ x 8) (+ y 4) (- w 16) h] make))))
 
-(plug/add! :pane {:id :stock :order 20 :pane pane})
+(plug/add! :pane {:id :stock :order 20 :pane pane :ahead stock/rows})

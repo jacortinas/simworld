@@ -37,22 +37,34 @@
    [sim.ui.scene                        :as scene]
    [sim.ui.side-list                    :as side-list]
    [sim.ui.systems]
+   [sim.gloom                           :as gloom]
+   [sim.render.ahead                    :as ahead]
+   [sim.render.bodies                   :as bodies]
+   [sim.render.contact                  :as contact]
+   [sim.render.crowd                    :as crowd]
    [sim.render.cull                     :as cull]
+   [sim.render.detail                   :as detail]
+   [sim.render.far                      :as far]
    [sim.render.people                   :as people]
+   [sim.render.ground                   :as ground]
+   [sim.render.rock                     :as rock]
+   [sim.render.roof-shade               :as roof-shade]
+   [sim.render.sharp                    :as sharp]
    [sim.render.terrain-cache            :as terrain-cache]
    [sim.render.layers.zones             :as zones-layer]
    [sim.render.layers.chop-overlay      :as chop-overlay-layer]
    [sim.render.layers.mine-overlay      :as mine-overlay-layer]
    [sim.render.layers.roof-designation  :as roof-designation-layer]
-   [sim.render.layers.items             :as items-layer]
+   [sim.render.layers.goods             :as goods-layer]
    [sim.render.layers.shadows           :as shadows-layer]
    [sim.render.layers.standing          :as standing-layer]
    [sim.render.layers.particles         :as particles-layer]
    [sim.render.layers.blueprints        :as blueprints-layer]
    [sim.render.layers.lighting          :as lighting-layer]
    [sim.render.layers.water             :as water-layer]
-   [sim.render.zsort                    :as zsort]
+   [sim.render.water                    :as water]
    [sim.render.layers.selection         :as selection-layer]
+   [sim.render.frames                   :as frames]
    [sim.render.layers.debug             :as debug-layer]
    [sim.render.layers.debug-regions     :as debug-regions-layer]
    [sim.render.layers.debug-pathgrid    :as debug-pathgrid-layer]
@@ -61,10 +73,21 @@
    [sim.render.layers.roof              :as roof-layer]
    [sim.render.layers.build-cursor      :as build-cursor-layer])
   (:import
+   (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Color OrthographicCamera Texture)
    (com.badlogic.gdx.graphics.g2d SpriteBatch)))
 
 (set! *warn-on-reflection* true)
+
+;; What nearly every layer asks of a world, and what is slow to make when somebody digs or builds.
+(ahead/look-at! :people crowd/of)
+(ahead/look-at! :land (fn [{:keys [grid] :as world}]
+                        (rock/outline grid (ground/ground-seed world))
+                        (water/waves grid)
+                        (contact/cover world)
+                        (gloom/levels world)
+                        (roof-shade/levels world)
+                        (bodies/standing world)))
 
 ;; Tile size lives in sim.render.gdx (the GL ns owns pixels-per-tile); we
 ;; pull it in here via the ctx map rather than re-requiring gdx (would be a
@@ -75,6 +98,12 @@
   [place frame]
   (doseq [{:keys [at draw]} (plug/entries :layer)]
     (when (= place at) (draw frame))))
+
+(defn- density
+  "Real pixels for each pixel of the window."
+  ^double []
+  (let [g Gdx/graphics w (.getWidth g)]
+    (if (pos? w) (/ (double (.getBackBufferWidth g)) w) 1.0)))
 
 (defn draw
   "Render :play. ctx provides GL resources + world/app snapshots + tile-size. With :still? true
@@ -97,53 +126,61 @@
         ;; Viewport geometry, computed ONCE per frame and shared: `bounds` is the
         ;; clamped tile rect the item and standing passes cull against.
         bounds (cull/visible-bounds cam vw vh tile-size (:width grid) height)
+        ;; How finely all of it is drawn.
+        {:keys [edges]} (detail/look! (:zoom cam) (density))
+        ;; Far away what stands and lies still comes from pictures.
+        far?     (far/ensure! world tile-size bounds)
         ;; The frame's depth-sorted bodies, computed ONCE and consumed by the lighting, the
         ;; shadow sub-pass and the body pass. Nobody sees what is in the dark.
-        standing (lighting-layer/in-sight world (zsort/standing-entities world bounds tile-size height))
+        standing (bodies/in-frame world bounds far?)
         frame    {:batch batch :pixel pixel :world world :now-ms now-ms
-                  :tile-size tile-size :bounds bounds}]
+                  :tile-size tile-size :bounds bounds}
+        ;; What of the ground was painted anew: rects, :all or nil.
+        painted  (terrain-cache/ensure! world tile-size pixel)]
     ;; Terrain + rock fog come from the FBO cache (sim.render.terrain-cache):
     ;; repainted only where the grid changed (mining), then blitted
     ;; as ONE quad per frame at full fidelity, which retired the per-frame
     ;; cull/LOD computation that used to live here. ensure! must run BEFORE the
     ;; world batch begins (the FBO render pass owns the GL target).
-    (terrain-cache/ensure! world tile-size pixel)
-    (people/tidy!)                    ; frees textures, so also before any batch
+    (sharp/ensure! world tile-size pixel vw vh painted)
+    (people/tidy!)                    ; changes textures, so also before any batch
     ;; --- Sync world cam from ui-state data, then draw world layers ---
     (.set (.position world-cam) (float (:x cam)) (float (:y cam)) (float 0.0))
     (set! (.zoom world-cam) (float (:zoom cam)))
     (.update world-cam)
     ;; The light on the screen is added up in a buffer of its own, so before the batch too.
-    (lighting-layer/ensure! world standing world-cam tile-size bounds now-ms)
+    (lighting-layer/ensure! world (bodies/people standing) world-cam tile-size bounds now-ms (and painted (not= :all painted)))
     (.setProjectionMatrix batch (.combined world-cam))
+    (lighting-layer/below!)
     (.begin batch)
     (.setColor batch Color/WHITE)
     (terrain-cache/draw world batch tile-size)
+    (sharp/draw world batch tile-size)   ; the same ground, finer, where the camera is close
     ;; The baked water stands still: what moves on it is drawn here.
-    (water-layer/draw world batch tile-size (:zoom cam) now-ms)
+    (water-layer/draw world batch tile-size bounds (:zoom cam) now-ms)
     (draw-plugged! :land frame)
     ;; Stockpile-zone floor overlay + live drag preview: above terrain, below
     ;; flora/items/pawns so stored items show on top of the zone.
-    (zones-layer/draw world batch tile-size pixel)
+    (zones-layer/draw world batch tile-size bounds pixel)
     ;; Mine-designation tint: a translucent marker on every :mine-cells rock cell.
-    (mine-overlay-layer/draw world batch tile-size pixel)
+    (mine-overlay-layer/draw world batch tile-size bounds pixel)
     ;; Roof-area (tan) / no-roof-area (red) designation tints, so painted roof zones
     ;; read before a pawn builds or strips them.
-    (roof-designation-layer/draw world batch tile-size pixel)
+    (roof-designation-layer/draw world batch tile-size bounds pixel)
     (draw-plugged! :ground frame)
     ;; Ground items stay a FLAT layer below the bodies: an item lies on the floor
     ;; and has no silhouette to occlude with (see sim.render.zsort).
-    (shadows-layer/draw-under-goods world batch tile-size bounds)
-    (items-layer/draw world batch tile-size bounds)
+    (goods-layer/draw world batch tile-size bounds edges (not far?))
     ;; The depth-sorted bodies: pawns, flora and built structures in ONE pass,
     ;; far-to-near, so a tall plant occludes what stands behind it. The sort runs
     ;; once per frame and feeds two passes: shadows first (so a blob can never
     ;; land on a body already drawn), then the bodies themselves.
-    (shadows-layer/draw world batch standing tile-size)
+    (shadows-layer/draw world batch standing edges tile-size)
     ;; Night, shade and firelight over all that lies flat; from here on the bodies are lit
     ;; one by one, as they do not lie in their own shadow.
     (lighting-layer/over-ground! batch)
     (lighting-layer/on-bodies! batch)
+    (when far? (far/draw world batch tile-size bounds))
     (standing-layer/draw world batch standing tile-size height now-ms)
     ;; Ambient life (render-only): butterflies over the flower decals
     ;; and smoke off the fires. ABOVE the bodies, because they are airborne and
@@ -156,7 +193,7 @@
     ;; Chop and deconstruct tint: a translucent marker on every tree and building that
     ;; is to come down. ABOVE the bodies, for the blueprint reason: a designation must
     ;; stay readable, and trees and walls draw over their own cells.
-    (chop-overlay-layer/draw world batch tile-size pixel)
+    (chop-overlay-layer/draw world batch tile-size bounds pixel)
     ;; Blueprints (unbuilt designations) ghosted ABOVE the bodies: a planned
     ;; wall/door is a UI affordance over the world, not an object in it, so it
     ;; must stay legible under a pawn standing on it. Needs the 1px pixel for the
@@ -191,6 +228,7 @@
     ;; cam, so they are sharp at any zoom, and every pane lies over them.
     (pawn-labels/draw batch world tile-size)
     (debug-hitboxes-layer/draw-labels batch world tile-size)
+    (frames/draw batch)
     (if still?
       (scene/draw-still! batch :play world tile-size now-ms (System/currentTimeMillis))
       (scene/draw! batch :play world tile-size now-ms (System/currentTimeMillis)))

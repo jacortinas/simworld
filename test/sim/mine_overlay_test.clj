@@ -11,4 +11,4 @@
   (let [w (-> (world/initial-world {})
               (update :grid #(-> % (tile/set-tile 2 2 :stone) (tile/set-tile 5 7 :stone)))
               (assoc :mine-cells #{[2 2] [5 7] [9 9]}))]
-    (is (= #{[2 2] [5 7]} (set (overlay/marked-cells w))) "and not where there is no rock")))
+    (is (= #{[2 2] [5 7]} (set (overlay/marked-cells w [0 0 99 99]))) "and not where there is no rock")))

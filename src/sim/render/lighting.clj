@@ -11,14 +11,17 @@
    [sim.entity            :as entity]
    [sim.fog               :as fog]
    [sim.gloom             :as gloom]
-   [sim.health            :as health]
+   [sim.render.blocks     :as blocks]
+   [sim.render.crowd]
    [sim.render.ground     :as ground]
    [sim.render.interp     :as interp]
    [sim.render.light      :as render-light]
    [sim.render.rock       :as rock]
    [sim.render.roof-shade :as roof-shade]
    [sim.roof-support      :as roof-support]
-   [sim.tile              :as tile]))
+   [sim.tile              :as tile])
+  (:import
+   (sim.render.crowd Person)))
 
 (set! *warn-on-reflection* true)
 
@@ -44,41 +47,37 @@
    has seen counts as much as a cave that nobody has: they have to look the same at any hour,
    or by night the cave would show in it."
   ^floats [world]
-  (let [{:keys [width height] :as grid} (:grid world)
-        w      (long width)
-        levels (gloom/levels world)
+  (let [levels (gloom/levels world)
+        fogs   (fog/fogged-cells (:grid world))
         seen   (get-in world [:gloom :seen] #{})
-        out    (float-array (* w (long height)))]
+        dark   (float-array unseen)
+        known  (float-array remembered)
+        out    (float-array (alength levels))]
     (dotimes [i (alength out)]
       (let [level (aget levels i)]
-        (aset out i (float (cond
-                             (fog/fogged? grid (rem i w) (quot i w)) 1.0
-                             (contains? seen i)                      (nth remembered level)
-                             :else                                   (nth unseen level))))))
+        (cond (aget fogs i)       (aset out i (float 1.0))
+              (zero? level)       nil                    ; both begin with 0
+              (contains? seen i)  (aset out i (aget known level))
+              :else               (aset out i (aget dark level)))))
     out))
 
+(defonce ^:private gloom-cache (atom nil))
+
 (defn dim-map
-  "The dim of the whole map as {:width :height :shade :gloom}, byte arrays in rows from the top
-   of the map down, with a sample at the middle of every cell and on every side and corner, as
-   in roof-shade/levels. The gloom of a side or a corner is the mean of the cells there."
+  "The dim of the whole map as {:width :height :shade :gloom :cells}: `gloom-of-cells`, and the
+   shade and the gloom each as roof-shade/sampled. The gloom of a side or a corner is the mean of
+   the cells there."
   [world]
   (let [{:keys [width height alpha]} (roof-shade/levels world)
-        w     (long (:width (:grid world)))
-        h     (long (:height (:grid world)))
-        n     (long width)
-        cells (gloom-of-cells world)
-        gloom (byte-array (* n (long height)))
-        ;; the one or two cells a sample lies on, along one axis
-        lo    (fn ^long [^long i] (max 0 (quot (dec i) 2)))
-        hi    (fn ^long [^long i ^long most] (min (dec most) (quot i 2)))]
-    (dotimes [j (long height)]
-      (let [y0 (* w (long (lo j))) y1 (* w (long (hi j h)))]
-        (dotimes [i n]
-          (let [x0 (long (lo i)) x1 (long (hi i w))
-                sum (+ (aget cells (+ x0 y0)) (aget cells (+ x1 y0)) (aget cells (+ x0 y1)) (aget cells (+ x1 y1)))]
-            (when (pos? sum)
-              (aset gloom (+ i (* n j)) (unchecked-byte (long (* 63.75 sum)))))))))
-    {:width n :height height :shade alpha :gloom gloom}))
+        cells (gloom-of-cells world)]
+    {:width  width
+     :height height
+     :shade  alpha
+     :cells  cells
+     :gloom  (roof-shade/sampled gloom-cache cells [(:width (:grid world)) (:height (:grid world))]
+                                 (fn [a b c d]
+                                   (long (* 63.75 (+ (aget cells (int a)) (aget cells (int b))
+                                                     (aget cells (int c)) (aget cells (int d)))))))}))
 
 (defn obstacles
   "What light ends at, for sim.render.sight/walls: {:width :stops :edges}, in tile order. A
@@ -143,18 +142,33 @@
 (def ^:const ^:private trunk 0.14)
 
 (defn bodies
-  "Who throws a shadow among `standing`, the frame's bodies: [[id x y half-width] ...], in cells.
-   People on their feet, and trees that somebody would have to walk round."
-  [world standing]
+  "Who of `people`, those of the frame (sim.render.crowd), throws a shadow: whoever is on their feet,
+   as [[id x y half-width] ...], in cells."
+  [people]
   (into []
-        (keep (fn [{:keys [id kind def] :as e}]
-                (when-let [half (case kind
-                                  :pawn (when-not (or (:carried-by e) (health/lying? e)) shoulders)
-                                  :tree (when (and (not (:standable? (defs/thing def))) (< 0.25 (double (:growth e 1.0)))) trunk)
-                                  nil)]
-                  (let [[x y] (interp/interp-cell e)]
-                    [id (+ 0.5 (double x)) (+ (double at-the-feet) (double y)) half]))))
-        standing))
+        (keep (fn [^Person p]
+                (when (= :standing (.-pose p))
+                  [(.-id p) (+ 0.5 (.-x p)) (+ (double at-the-feet) (.-y p)) shoulders])))
+        people))
+
+(defn trunks-near
+  "The trees in the reach of `light` that somebody would have to walk round, which throw a shadow
+   too, as `near` has them. They are looked for here and not among the frame's bodies, as those
+   have no trees in them far away."
+  [world {:keys [radius] [lx ly] :at}]
+  (let [lx (double lx) ly (double ly) r (double radius)
+        hides? (gloom/hides? world)
+        out (volatile! [])]
+    (blocks/each-on (blocks/of world) :trees
+                    (mapv #(long (Math/floor %)) [(- lx r) (- ly r) (+ lx r) (+ ly r)])
+                    (fn [{:keys [def pos] :as e}]
+                      (let [x (+ 0.5 (double (nth pos 0))) y (+ (double at-the-feet) (double (nth pos 1)))]
+                        (when (and (< (Math/abs (- x lx)) r) (< (Math/abs (- y ly)) r)
+                                   (< 0.25 (double (:growth e 1.0)))
+                                   (not (:standable? (defs/thing def)))
+                                   (not (hides? e)))
+                          (vswap! out conj [x y trunk])))))
+    @out))
 
 (defn near
   "Those of `bodies` that stand in `light`, as sim.render.sight/with-bodies wants them. Not
@@ -172,12 +186,14 @@
 (defn eyes
   "A faint light of their own for each of ours who is in the gloom, so that nobody is ever
    lost to the player, whom it lights and nothing else: like `lights`, without shadows."
-  [world standing]
-  (into []
-        (keep (fn [e]
-                (when (and (= :pawn (:kind e)) (entity/ours? e))
-                  (let [[x y] (:pos e)]
-                    (when (pos? (gloom/level world x y))
-                      {:id (:id e) :at (at world {:pos (:pos e) :carrier (:id e)}) :radius 1.6
-                       :shake [0.0 0.0] :rgb [0.16 0.17 0.20]})))))
-        standing))
+  [world people]
+  (let [^bytes levels (gloom/levels world)
+        {:keys [width height]} (:grid world)]
+    (into []
+          (keep (fn [^Person p]
+                  (let [[x y] (:pos (.-e p))]
+                    (when (and (entity/ours? (.-e p)) (tile/in-bounds? width height x y)
+                               (pos? (aget levels (tile/idx width x y))))
+                      {:id (.-id p) :at [(+ 0.5 (.-x p)) (+ 0.5 (.-y p))] :radius 1.6
+                       :shake [0.0 0.0] :rgb [0.16 0.17 0.20]}))))
+          people)))

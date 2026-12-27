@@ -6,10 +6,12 @@
    moves is plugged in at the point :minimap, as dots. The sums are pure, in world pixels and y
    UP like the camera."
   (:require
+   [sim.derived                :as derived]
    [sim.entity                 :as entity]
    [sim.gloom                  :as gloom]
    [sim.health                 :as health]
    [sim.plug                   :as plug]
+   [sim.render.ahead           :as ahead]
    [sim.render.layers.lighting :as lighting-layer]
    [sim.render.terrain-cache   :as terrain-cache]
    [sim.ui-state               :as ui]
@@ -49,13 +51,12 @@
     (when (and (<= 0.0 fx 1.0) (<= 0.0 fy 1.0))
       [(* fx (double w-px)) (* fy (double h-px))])))
 
-(defn tile-center-px
-  "Pure: tile [tx ty] -> its center in world pixels, with the render Y-flip
-   against `grid-height` (the same transform every world layer applies)."
-  [[tx ty] tile-size grid-height]
-  (let [ts (double tile-size)]
-    [(+ (* (double tx) ts) (/ ts 2.0))
-     (+ (* (- (double grid-height) (double ty) 1.0) ts) (/ ts 2.0))]))
+(defn cells-on
+  "Pure: [x0 kx y0 ky], by which the middle of tile [x y] is at x0 + kx x and y0 - ky y in
+   `mrect`, a picture of a map of `width` x `height` tiles. The map's y grows downwards."
+  [[mx my mw mh] width height]
+  (let [kx (/ (double mw) (double width)) ky (/ (double mh) (double height))]
+    [(+ (double mx) (* 0.5 kx)) kx (- (+ (double my) (double mh)) (* 0.5 ky)) ky]))
 
 (defn clamp-rect
   "Pure: rect `[x y w h]` intersected with bounds rect `[bx by bw bh]`, or nil
@@ -71,7 +72,7 @@
 
 ;; --- dots -------------------------------------------------------------------
 
-(defn- in-sight [world things] (remove #(gloom/out-of-sight? world %) things))
+(defn- in-sight [world things] (remove (gloom/hides? world) things))
 
 ;; Later ones are drawn on top.
 (plug/add-all! :minimap
@@ -81,6 +82,16 @@
     :tiles (fn [world] (keep :pos (in-sight world (remove entity/ours? (entity/pawns world)))))}
    {:id :colonists :color :ink :px 3
     :tiles (fn [world] (keep :pos (remove health/dead? (entity/colonists world))))}])
+
+(defonce ^:private kept (atom nil))
+
+(defn dots
+  "[[entry cells] ...] of all that is plugged in at :minimap."
+  [world]
+  (derived/of-world kept world
+                    (fn [_ world] (mapv (fn [{:keys [tiles] :as entry}] [entry (vec (tiles world))]) (plug/entries :minimap)))))
+
+(ahead/look-at! :minimap dots)
 
 ;; --- GL edge ----------------------------------------------------------------
 
@@ -96,20 +107,22 @@
 
 (defn- draw
   "The map in `rect`, y up. Nothing until the land has been drawn for the first time."
-  [^SpriteBatch batch rect {:keys [world tile-size color fill!]}]
+  [^SpriteBatch batch rect {:keys [world color fill!]}]
   (when-let [{:keys [^TextureRegion region w-px h-px]} (terrain-cache/snapshot)]
     (let [[mx my mw mh :as mrect] (map-rect rect w-px h-px)
-          gh (:height (:grid world))]
+          {:keys [width height]} (:grid world)
+          [x0 kx y0 ky] (cells-on mrect width height)
+          x0 (double x0) kx (double kx) y0 (double y0) ky (double ky)]
       (.setColor batch Color/WHITE)
       (.draw batch region (float mx) (float my) (float mw) (float mh))
       (lighting-layer/draw-veil batch mrect)
-      (doseq [{:keys [px tiles] c :color} (plug/entries :minimap)]
+      (doseq [[{:keys [px] c :color} tiles] (dots world)
+              :let [half (/ (double px) 2.0)]]
         (.setColor batch ^Color (color c))
-        (doseq [tile (tiles world)]
-          (let [[wx wy] (tile-center-px tile tile-size gh)
-                [dx dy] (world->mini mrect w-px h-px wx wy)
-                half    (/ (double px) 2.0)]
-            (fill! (- (double dx) half) (- (double dy) half) px px))))
+        (run! (fn [tile]
+                (fill! (- (+ x0 (* kx (double (nth tile 0)))) half)
+                       (- y0 (* ky (double (nth tile 1))) half) px px))
+              tiles))
       (when-let [[x y w h] (view mrect w-px h-px)]
         (let [x (double x) y (double y) w (double w) h (double h) t (double (:hairline @size/now))]
           (.setColor batch ^Color (color :pick))

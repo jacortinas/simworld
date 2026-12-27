@@ -12,7 +12,7 @@
    edges that no map of cells knows of: the water is what is bluer than it is red or green. A
    blurred look at the same picture (one of its mipmaps) says how far off the land is."
   (:require
-   [sim.render.roof-shade    :as roof-shade]
+   [sim.render.patches       :as patches]
    [sim.render.terrain-cache :as terrain-cache]
    [sim.render.water         :as water])
   (:import
@@ -100,7 +100,7 @@
    }"))
 
 (defonce ^:private shader (atom nil))
-(defonce ^:private mask (atom nil))      ; {:made-from [grid] :texture}, no :texture without water
+(defonce ^:private mask (atom nil))      ; {:grid :waves :texture :patches}, no :texture without water
 
 (defn- make-shader ^ShaderProgram []
   (let [s (ShaderProgram. ^String vertex ^String fragment)]
@@ -110,17 +110,23 @@
 (defn- texture ^Texture [{:keys [width height]} ^bytes waves]
   (let [pix (Pixmap. (int width) (int height) Pixmap$Format/RGBA8888)
         buf (.asIntBuffer (.order (.getPixels pix) java.nio.ByteOrder/BIG_ENDIAN))]
-    (dotimes [i (alength waves)]
-      (.put buf i (unchecked-int (bit-or (bit-shift-left (bit-and 255 (aget waves i)) 24) 255))))
+    (let [all (int-array (alength waves))]
+      (dotimes [i (alength all)]
+        (aset all i (unchecked-int (bit-or (bit-shift-left (bit-and 255 (aget waves i)) 24) 255))))
+      (.put buf all))
     (let [t (Texture. pix)]
       (.setFilter t Texture$TextureFilter/Linear Texture$TextureFilter/Linear)
       (.dispose pix)
       t)))
 
 (defn- mask-of ^Texture [grid]
-  (when-not (roof-shade/same? (:made-from @mask) [grid])
-    (some-> ^Texture (:texture @mask) .dispose)
-    (reset! mask {:made-from [grid] :texture (some->> (water/waves grid) (texture grid))}))
+  (when-not (identical? grid (:grid @mask))
+    (let [waves (water/waves grid)]
+      (when-not (and @mask (identical? waves (:waves @mask)))
+        (some-> ^Texture (:texture @mask) .dispose)
+        (swap! mask assoc :waves waves :texture (some->> waves (texture grid))
+               :patches (some-> waves (patches/covering (:width grid)))))
+      (swap! mask assoc :grid grid)))
   (:texture @mask))
 
 (def ^:const ^:private blurred
@@ -130,8 +136,8 @@
 
 (defn draw
   "Let the water of `world` move, over the ground that `batch` has just drawn. `zoom` is that of
-   the camera, `now-ms` the world's own time."
-  [world ^SpriteBatch batch tile-size zoom now-ms]
+   the camera, `bounds` the cells in sight, `now-ms` the world's own time."
+  [world ^SpriteBatch batch tile-size bounds zoom now-ms]
   (let [{:keys [width height] :as grid} (:grid world)]
     (when-let [waves (mask-of grid)]
       (when-let [^Texture ground (some-> ^TextureRegion (:region (terrain-cache/snapshot)) .getTexture)]
@@ -153,7 +159,7 @@
           (.bind ground (int 1))
           (.glActiveTexture Gdx/gl GL20/GL_TEXTURE0)
           (.setColor batch Color/WHITE)
-          (.draw batch waves (float 0.0) (float 0.0) (float (* ts (double width))) (float (* ts (double height))))
+          (patches/draw! batch waves (:patches @mask) bounds width height ts)
           (.setShader batch nil))))))
 
 (defn dispose! []

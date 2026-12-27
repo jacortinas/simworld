@@ -36,7 +36,8 @@
             covered (into #{} (for [[x0 y0 x1 y1] rects
                                     x (range x0 (inc x1)) y (range y0 (inc y1))]
                                 [x y]))]
-        (is (= (count cells) (count rects)))
+        (is (<= (reduce + (for [[x0 y0 x1 y1] rects] (* (- (inc x1) x0) (- (inc y1) y0)))) (* 25 (count cells)))
+            "no more to paint than a patch for each")
         (is (every? (fn [[x y]] (tile/in-bounds? 12 12 x y)) covered) "clamped to the map")
         (is (empty? (for [x (range 12) y (range 12)
                           :when (and (not= (picture g x y) (picture g' x y))
@@ -65,6 +66,11 @@
                       :when (and (not= (picture g x y) (picture g' x y))
                                  (not (covered [x y])))]
                   [x y])))))
+
+(deftest a-cave-is-not-painted-many-times-over
+  (let [cave  (set (for [x (range 1 8) y (range 1 8)] [x y]))
+        rects (cache/dirty-rects (mountain cave) (mountain (conj cave [8 4])))]
+    (is (>= 200 (reduce + (for [[x0 y0 x1 y1] rects] (* (- (inc x1) x0) (- (inc y1) y0))))) "50 patches would be 1250")))
 
 (deftest a-cave-does-not-show-in-the-rock-around-it
   (let [seen (fn [g] (for [x (range 20) y (range 20) :when (not (fog/fogged? g x y))]

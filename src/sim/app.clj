@@ -199,27 +199,45 @@
                        :found     (count tiles)})))
     (swap! world/world world/seed-colony (:rng-seed @world/world 0) tiles)))
 
-(defn enter-play!
-  "Called by the :worldgen screen on the GL thread when it observes
-   :status :done. Atomically: install generated world, seed pawns, look at the
-   middle of the map (where they are; `tile-size` world units to a cell), start
-   clock (boots paused, at normal speed), swap to :play and matching input processor.
-   On any failure: log to *err*, reset to a blank world, return to :main-menu."
-  [{:keys [grid] :as world'} tile-size]
+(defn- or-to-menu
+  "(f), and true. If it fails: log to *err*, reset to a blank world, return to :main-menu, false."
+  [f]
   (try
-    (reset! world/world world')
-    (seed-colony!)
-    (ui/start-over! (* 0.5 (long (:width grid)) (long tile-size))
-                    (* 0.5 (long (:height grid)) (long tile-size)))
-    (clock/set-speed! 1.0)
-    (clock/start!)
-    (transition! :enter-play)
+    (f)
+    true
     (catch Throwable t
       (binding [*out* *err*]
-        (println "[sim.app] enter-play! failed; rolling back to main menu:")
+        (println "[sim.app] the game could not begin; rolling back to main menu:")
         (.printStackTrace t))
       (reset! world/world (world/initial-world {}))
-      (transition! :quit-to-menu))))
+      (transition! :quit-to-menu)
+      false)))
+
+(defn settle!
+  "Install a generated world, seed pawns, and look at the middle of the map (where they are;
+   `tile-size` world units to a cell). False if that went wrong. GL thread."
+  [{:keys [grid] :as world'} tile-size]
+  (or-to-menu
+   (fn []
+     (reset! world/world world')
+     (seed-colony!)
+     (ui/start-over! (* 0.5 (long (:width grid)) (long tile-size))
+                     (* 0.5 (long (:height grid)) (long tile-size))))))
+
+(defn begin!
+  "Let the game of the world that has been settled begin: start clock (boots paused, at normal
+   speed), swap to :play and matching input processor. GL thread."
+  []
+  (or-to-menu
+   (fn []
+     (clock/set-speed! 1.0)
+     (clock/start!)
+     (transition! :enter-play))))
+
+(defn enter-play!
+  "Settle a generated world and begin at once."
+  [world' tile-size]
+  (when (settle! world' tile-size) (begin!)))
 
 (defn enter-pause-menu!
   "Open the pause-menu overlay. Captures the current paused? state so Resume

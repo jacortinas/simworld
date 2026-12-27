@@ -38,8 +38,9 @@ own art: readable at a glance, one hand throughout, endless variety.
 
 ## The style
 
-- 128 units per tile, y down, rendered at 64 px per tile. 2 units are one pixel, so
-  nothing thinner than 2 units survives.
+- 128 units per tile, y down, rendered at 128 px per tile, which is what the closest zoom
+  shows: a unit is one pixel. At normal zoom a tile has 40 px, so nothing thinner than 3
+  units can be made out there. People are drawn in three sizes (`sim.render.detail`).
 - Solid objects go through `ink/part!`: warm near-black outline, flat body, cool shadow
   lower right, warm light upper left. Do not hand-shade around it.
 - Silhouette first. If the small copy is mush, fix the outline, not the detail.

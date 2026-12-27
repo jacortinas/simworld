@@ -66,7 +66,7 @@
 (defn lying-rect
   "[x y w h] of the body of whoever lies across the cell whose corner is [px py]."
   [[px py] ts]
-  (let [[iw ih]       person/image-size
+  (let [[iw ih]       [person/width person/height]
         [bx by bw bh] person/body-box
         [w h]         (map #(* (double ts) (double %)) person/draw-size)
         unit          (/ (double w) (double iw))
@@ -81,24 +81,24 @@
      (+ (- my (* 0.5 (double w))) left)
      bh bw]))
 
+(defn upright-rect
+  "[x y w h] of the body in an upright picture whose corner is [cx cy]."
+  [[cx cy] ts]
+  (let [[bx by bw bh] person/body-box
+        unit (/ (* (double ts) (double (nth person/draw-size 0))) (double person/width))]
+    [(+ (double cx) (* unit (double bx)))
+     (+ (double cy) (* unit (- (double person/height) (double by) (double bh))))
+     (* unit (double bw))
+     (* unit (double bh))]))
+
 (defn rect
   "[x y w h] of `pawn`'s body as drawn right now, on a map `height` cells high."
   [world pawn ts height]
-  (let [[iw ih]       person/image-size
-        [bx by bw bh] person/body-box
-        [w _]         (map #(* (double ts) (double %)) person/draw-size)
-        unit          (/ (double w) (double iw))
-        ;; the body in the upright picture, from its bottom-left corner
-        left          (* unit (double bx))
-        foot          (* unit (- (double ih) (double by) (double bh)))
-        bw            (* unit (double bw))
-        bh            (* unit (double bh))
-        cell          #(interp/draw-pos (interp/as-carried world pawn) ts height)
-        upright       (fn [[cx cy]] [(+ (double cx) left) (+ (double cy) foot) bw bh])]
+  (let [cell #(interp/draw-pos (interp/as-carried world pawn) ts height)]
     (case (pose world pawn)
-      :standing  (upright (standing-corner (cell) ts))
-      :tucked-in (upright (tucked-in-corner
-                           (bed-corner (entity/entity world (rest/bed-of pawn)) ts height) ts))
+      :standing  (upright-rect (standing-corner (cell) ts) ts)
+      :tucked-in (upright-rect (tucked-in-corner
+                                (bed-corner (entity/entity world (rest/bed-of pawn)) ts height) ts) ts)
       :lying     (lying-rect (cell) ts))))
 
 (defn- miss
