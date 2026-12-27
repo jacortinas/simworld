@@ -55,24 +55,25 @@
  ;;   :sow-work       ticks of work to sow one cell
  ;;   :sow-min-skill  the Plants level it takes to sow it
  ;;   :frost-kills    [lowest highest]: each plant dies below a temperature of its own
- ;;                   somewhere between the two, in degrees Celsius
+ ;;                   somewhere between the two, in degrees Celsius. OURS: that of real crops;
+ ;;                   RimWorld's stand up to -10 at the least
  ;; A crop gives its :yield once and is gone. Like a building it is either :from-start? or
  ;; unlocked by a research node. :blocks-sowing? is for what lets nothing be sown beside it.
  :rice-plant   {:kind :tree :holds-out 85 :reacts {:catches 1.0} :ticker-type :rare :graphic :rice-plant :path-cost 7 :standable? true
                 :grow-days 3 :fertility-min 0.7 :fertility-sensitivity 1.0
-                :sow-work 85 :frost-kills [-18 -10]
+                :sow-work 85 :frost-kills [-4 -1]
                 :yield {:rice 6} :harvest-from 0.65 :delicate? true :work-to-chop 100}
  :potato-plant {:kind :tree :holds-out 85 :reacts {:catches 1.0} :ticker-type :rare :graphic :potato-plant :path-cost 7 :standable? true
                 :grow-days 5.8 :fertility-min 0.7 :fertility-sensitivity 0.4
-                :sow-work 85 :frost-kills [-18 -10]
+                :sow-work 85 :frost-kills [-4 -1]
                 :yield {:potatoes 11} :harvest-from 0.65 :delicate? true :work-to-chop 100}
  :corn-plant   {:kind :tree :holds-out 150 :reacts {:catches 1.0} :ticker-type :rare :graphic :corn-plant :path-cost 7 :standable? true
                 :grow-days 11.3 :fertility-min 0.7 :fertility-sensitivity 1.0
-                :sow-work 85 :frost-kills [-18 -10]
+                :sow-work 85 :frost-kills [-4 -1]
                 :yield {:corn 22} :harvest-from 0.65 :delicate? true :work-to-chop 100}
  :strawberry-plant {:kind :tree :holds-out 85 :reacts {:catches 1.0} :ticker-type :rare :graphic :strawberry-plant :path-cost 7 :standable? true
                 :grow-days 4.6 :fertility-min 0.7 :fertility-sensitivity 1.0
-                :sow-work 85 :sow-min-skill 5 :frost-kills [-18 -10]
+                :sow-work 85 :sow-min-skill 5 :frost-kills [-4 -1]
                 :yield {:berries 8} :harvest-from 0.65 :delicate? true :work-to-chop 100}
  :berry-bush {:kind :tree :holds-out 120 :reacts {:catches 1.0} :ticker-type :rare :graphic :berry-bush :path-cost 15 :standable? true
               :grow-days 6 :fertility-min 0.5 :fertility-sensitivity 0.5

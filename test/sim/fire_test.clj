@@ -17,15 +17,15 @@
 
 (deftest the-rule
   (doseq [[size catches degrees wet then]
-          [[1.0  1.0   14  0.0  1.074]     ; a mild day
-           [1.0  1.0   15  0.0  1.0825]    ; RimWorld's rate, from 15 up
+          [[1.0  1.0    7  0.0  1.058]     ; an ordinary night
+           [1.0  1.0   10  0.0  1.0825]    ; RimWorld's rate, from 10 up
            [1.0  1.0  800  0.0  1.0825]    ; and no more in a furnace
            [1.0  1.3   20  0.0  1.107]     ; grass
-           [1.0  1.0    5  0.0  1.0]       ; holds its own
-           [1.0  1.0   -5  0.0  0.9175]    ; shrinks as fast as it would grow
-           [1.0  1.0  -19  0.0  0.802]     ; and faster, the colder it is
+           [1.0  1.0    0  0.0  1.0]       ; holds its own at freezing
+           [1.0  1.0  -10  0.0  0.9175]    ; shrinks as fast as it would grow
+           [1.0  1.0  -19  0.0  0.843]     ; and faster, the colder it is
            [1.0  1.0 -273  0.0  0.0]       ; no lower limit
-           [0.15 1.0   -5  0.0  0.0]       ; too small to go on
+           [0.15 1.0  -10  0.0  0.0]       ; too small to go on
            [1.75 1.0   20  0.0  1.75]      ; no larger than that
            [1.0  1.0   20  1.0  0.7825]    ; soaked
            [1.0  1.0   20  0.275 1.0]      ; as wet as it can just stand
@@ -35,8 +35,8 @@
 
 (deftest what-a-spark-and-the-heat-light
   (is (= 1.0 (fire/spark-catches 1.0 20 0)))
-  (is (= 0.5 (fire/spark-catches 1.0 5 0)))
-  (is (= 0.0 (fire/spark-catches 1.0 -5 0) (fire/spark-catches 1.0 20 1) (fire/spark-catches 0.0 20 0)))
+  (is (= 0.5 (fire/spark-catches 1.0 0 0)))
+  (is (= 0.0 (fire/spark-catches 1.0 -10 0) (fire/spark-catches 1.0 20 1) (fire/spark-catches 0.0 20 0)))
   (is (= 0.0 (fire/heat-lights {:catches 1.0} 240)))
   (is (= 0.063 (fire/heat-lights {:catches 1.0} 1000)))
   (is (= 0.0 (fire/heat-lights {} 1000)))
@@ -83,9 +83,9 @@
 
 (deftest the-cold-kills-a-fire
   (doseq [[outside lives dies] [[14 [0.1 0.5 1.0 1.75] []]
-                                [0 [0.5 1.0 1.75] [0.1]]
-                                [-10 [1.0 1.75] [0.1 0.5]]
-                                [-19 [1.75] [0.1 0.5 1.0]]]
+                                [-5 [0.5 1.0 1.75] [0.1]]
+                                [-15 [1.0 1.75] [0.1 0.5]]
+                                [-24 [1.75] [0.1 0.5 1.0]]]
           [sizes lives?] [[lives true] [dies false]]
           size sizes]
     (is (= lives? (pos? (fire/size (-> (plot 25 :gravel outside) (stack :wood [12 12]) (light size [12 12]) (after 2)) [12 12])))
@@ -100,12 +100,12 @@
   (let [burnt #(count (:burnt %))
         mild  (pmap #(wildfire 14 %) seeds)]
     (is (< 60 (/ (reduce + (map burnt mild)) (count seeds)) 260))
-    (testing "in a hard frost lightning lights nothing for long, and what burns well already dies too"
+    (testing "in a hard frost lightning lights nothing for long, and what burns well already does not get far"
       (let [bolt  #(events/handle (plot 41 :grass -19 %) (events/event :struck {:at [20 20]}))
             fires #(count (:fires (after % 3)))
             cold  (pmap #(wildfire -19 %) seeds)]
         (is (every? zero? (pmap (comp fires bolt) seeds)))
-        (is (< (* 8 (reduce + (map burnt cold))) (reduce + (map burnt mild))))))
+        (is (< (* 4 (reduce + (map burnt cold))) (reduce + (map burnt mild))))))
     (testing "leaves some of the ground green, and burnt ground does not burn again"
       (let [w    (first (filter #(< 50 (burnt %)) mild))
             cell (first (keys (:burnt w)))]

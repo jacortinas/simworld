@@ -169,7 +169,7 @@ where we differ and why.
   32 cells of rice feed one colonist; a field sown on day 2 is harvested on day 6.
   COLD goes by the temperature outside (`sim.weather`): 14 on an ordinary day, 7 more or less by
   the hour; at the worst of a cold snap -5 in the afternoon and -19 before dawn. Growth stops from 6 down to 0,
-  nothing is sown at 0 or below, and each crop dies somewhere between -10 and -18
+  nothing is sown at 0 or below, and each crop dies somewhere between -1 and -4, as real ones do (OURS; RimWorld's from -10 down): 2 to 4 hours after the letter
   (`flora/frost-system`, one letter per snap): a full snap takes the field.
 - **Items lie one stack to a cell**, at most `:stack-limit` units (75 wood or stone, 10
   meals, 1 corpse). The picture says one, some, or full (`:steps` in `graphics.edn`; a test
@@ -1159,6 +1159,9 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/doing.clj`: PURE: what somebody is doing in a few words; the point `:doing`, by job type or state.
 - `src/sim/under_way.clj`: PURE: work that takes a while and how far it is; the point `:under-way`.
 - `src/sim/settings.clj`: what the player chose for themselves, in `settings.edn`.
+- `src/sim/temperature.clj`: how a temperature is WRITTEN: Fahrenheit, or Celsius if the player chose that (Menu, Interface).
+  The world, all content and the REPL are in Celsius. Never write a degree sign by hand: `temperature/text`, and in a text
+  that is content `{-2.5°}`, in Celsius, which `says` and `letters/body` fill in.
 - `src/sim/detail.clj`: PURE: what the tabs of a colonist say, as rows. Headless-tested.
 - `src/sim/command.clj`: player commands; the one bridge between the world
   and ui-state atoms. left-click = cycle-select; right-click = move order

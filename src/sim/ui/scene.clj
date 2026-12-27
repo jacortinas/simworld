@@ -10,7 +10,7 @@
              not all in one frame: see `caught-up`
      :ui     the view state (sim.ui-state) without what changes with every move of the mouse
      :wall-ms the time of the player
-   A pane is made again only when one of these changed (but for the time), or what the entry
+   A pane is made again only when one of these changed (but for the time), or a setting it shows, or what the entry
    says it goes by :also, (also frame) -> any value. What it has to ask of the world and takes long
    can be asked :ahead, (ahead world), on another thread before the panes see that world. It has to
    be something that keeps its last answer, as sim.alerts/alerts does.
@@ -29,6 +29,7 @@
    [sim.defs     :as defs]
    [sim.plug     :as plug]
    [sim.render.workers :as workers]
+   [sim.settings :as settings]
    [sim.text     :as text]
    [sim.ui-state :as ui]
    [sim.ui.kit   :as kit]
@@ -179,7 +180,7 @@
   "What a pane is made from: the world, and all the rest."
   [{:keys [pane also]} {:keys [world ui room screen] :as frame}]
   [world [ui room screen (System/identityHashCode (text/made-of)) (System/identityHashCode (defs/content))
-          (System/identityHashCode pane) (when also (also frame))]])
+          (System/identityHashCode pane) (settings/chosen-of :scale) (when also (also frame))]])
 
 (defn caught-up
   "The panes of `entries` as they are to be shown in `frame`, {:kept {id [from panes]} :behind?},

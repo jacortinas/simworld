@@ -24,6 +24,7 @@
    [sim.field    :as field]
    [sim.plug     :as plug]
    [sim.schedule :as schedule]
+   [sim.temperature :as temperature]
    [sim.tile     :as tile]
    [sim.weather  :as weather]))
 
@@ -228,7 +229,7 @@
   "How warm it is on a cell. Of rock there is nothing to say."
   [world [x y :as cell]]
   (when-not (tile/holds-roof? (tile/tile-at (:grid world) x y))
-    (str (Math/round (degrees world cell)) "°C")))
+    (temperature/text (degrees world cell))))
 
 (defs/add-category! :heat map?)
 (defs/add-content! "defs/heat.edn")

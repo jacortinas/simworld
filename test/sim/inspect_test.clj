@@ -35,7 +35,7 @@
       :entities (into {} (map (juxt :id identity)) entities)})))
 
 (defn- light-line? [line] (boolean (re-find #"^  (Dark|Lit|Brightly lit) \(" line)))
-(defn- warmth-line? [line] (boolean (re-find #"^  -?\d+°C$" line)))
+(defn- warmth-line? [line] (boolean (re-find #"^  -?\d+°F$" line)))
 
 (defn- described
   "describe-tile without the lines that say how light and how warm it is."
@@ -53,8 +53,8 @@
 (deftest how-warm-it-is
   (let [w    (assoc (world/initial-world {:width 9 :height 9}) :clock 7500)
         warm (fn [w tile] (filterv warmth-line? (inspect/describe-tile w tile)))]
-    (is (= ["  17°C"] (warm w [2 2])) "at noon")
-    (is (= ["  7°C"] (warm (assoc w :clock 27500) [2 2])) "at four in the morning")
+    (is (= ["  63°F"] (warm w [2 2])) "at noon")
+    (is (= ["  45°F"] (warm (assoc w :clock 27500) [2 2])) "at four in the morning")
     (is (= [] (warm (update w :grid tile/set-tile 2 2 :stone) [2 2])))))
 
 (deftest what-lies-in-the-dark-is-not-told

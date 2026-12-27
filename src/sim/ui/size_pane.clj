@@ -1,8 +1,11 @@
 (ns sim.ui.size-pane
-  "How large the interface is, for the player to choose (sim.ui.size): a page of the menu, and the
-   question whether a new size can stay, which goes away by itself together with that size."
+  "How large the interface is (sim.ui.size) and in which scale it writes temperatures
+   (sim.temperature), for the player to choose: a page of the menu, and the question whether a new
+   size can stay, which goes away by itself together with that size."
   (:require
    [sim.plug      :as plug]
+   [sim.settings  :as settings]
+   [sim.temperature :as temperature]
    [sim.ui-state  :as ui]
    [sim.ui.kit    :as kit]
    [sim.ui.layout :as layout]
@@ -26,9 +29,10 @@
   (let [w 520 p 16 inner (- w p p)
         offered (size/offered ww wh)
         text (fn [x y] (kit/flow [x y inner] [(hint offered)] {:color :dim}))
-        h  (kit/grid (+ (long kit/tabs-h) p 32 (long kit/button-h) 12 (long (:h (text 0 0))) p (long kit/button-h) p))
+        h  (kit/grid (+ (long kit/tabs-h) p 32 (long kit/button-h) 12 (long (:h (text 0 0))) p 32 (long kit/button-h) p (long kit/button-h) p))
         [x y :as rect] (layout/middle room w h)
         x (long x) y (long y) top (+ y (long kit/tabs-h) p)
+        by (- (+ y h) p (long kit/button-h) p (long kit/button-h))
         back #(ui/open-menu-page! nil)]
     (kit/pane :size rect {:modal? true}
               (concat
@@ -42,6 +46,10 @@
                                             :do #(size/try! s (System/currentTimeMillis))}
                                      (not fits?) (assoc :cannot? true :tip "This window is too small for that.")))))
                (:parts (text (+ x p) (+ top 32 (long kit/button-h) 12)))
+               [(kit/text [(+ x p) (- by 32) inner 24] "Temperatures" {:size 20 :bold? true})]
+               (kit/choice [(+ x p) by inner kit/button-h]
+                           (for [{:keys [id label]} temperature/scales]
+                             {:label label :on? (= id (:id (temperature/scale))) :do #(settings/choose! :scale id)}))
                (kit/button [(+ x p) (- (+ y h) p (long kit/button-h)) (kit/button-w "Back") kit/button-h] "Back" {:do back})))))
 
 (defn question

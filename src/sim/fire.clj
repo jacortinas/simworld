@@ -8,7 +8,7 @@
    two cells off, never further. Walls that burn down take their roof along by the rules there are
    for that. What burns, and how well, is content (sim.elements, :reacts).
 
-   The numbers are RimWorld's, at 14 degrees and in still, dry air. OURS:
+   The numbers are RimWorld's, from 10 degrees up and in still, dry air. OURS:
      - cold holds a fire down, and kills it. There only rain does, and a little
      - wet does, however it got there
      - a cell is a hot or cool place of its own, there a whole room is one. So walls light by heat
@@ -52,10 +52,10 @@
 ;; ---------------------------------------------------------------------------
 
 (defn- fares
-  "How well fire does in air of so many `degrees`: 1 from 15 up, nothing at 5, and the colder it
-   is below that, the faster it dies."
+  "How well fire does in air of so many `degrees`: 1 from 10 up, nothing at freezing, and the
+   colder it is below that, the faster it dies."
   ^double [^double degrees]
-  (min 1.0 (/ (- degrees 5.0) 10.0)))
+  (min 1.0 (/ degrees 10.0)))
 
 (defn grown
   "How large a fire is at the next look: by how well what is there `catches`, how warm the air

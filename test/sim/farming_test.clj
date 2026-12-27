@@ -212,13 +212,13 @@
     (is (= (grown 0.0) (grown 0.4)) "down to six degrees they do not mind")
     (is (< 0.0 (grown 0.6) (grown 0.5)))
     (is (= 0.0 (grown 0.7)) "at freezing they stop")
-    (is (= 64 (left 16 1.0) (left 4 0.6)) "down to ten below they live, so by day they all do")
-    (is (< 15 (left 4 0.8) 50) "each has its own limit")
-    (is (= 0 (left 4 1.0)) "and none lives through a night at the worst of a snap")
+    (is (= 64 (left 16 0.8) (left 4 0.27)) "a touch of frost they live through")
+    (is (< 15 (left 4 0.36) 50) "each has its own limit")
+    (is (= 0 (left 16 1.0) (left 4 0.6)) "and none lives through a snap, not even by day")
     (testing "one letter says so, however many die and however often"
-      (let [w     (in-snap (at-hour w0 4) 0.8)
+      (let [w     (in-snap (at-hour w0 4) 0.33)
             once  (flora/frost-system w (entity/trees w))
-            twice (flora/frost-system (assoc once :clock (+ 1200 (:clock once))) (entity/trees once))]
+            twice (flora/frost-system (assoc once :clock (+ 300 (:clock once))) (entity/trees once))]
         (is (< (count (entity/trees twice)) (count (entity/trees once)) 64))
         (is (= [:crops-frozen] (map :def (letters/letters twice))))))
     (testing "all of it by itself, as time goes by"

@@ -30,7 +30,8 @@
   (:require
    [clojure.string :as str]
    [sim.defs :as defs]
-   [sim.log  :as log]))
+   [sim.log  :as log]
+   [sim.temperature :as temperature]))
 
 (set! *warn-on-reflection* true)
 
@@ -126,9 +127,9 @@
       true                (conj base))))
 
 (defn body
-  "Dialog body text for `letter`, its :params filled in; \"\" for an unknown def."
+  "Dialog body text for `letter`, its :params and {temperatures°} filled in; \"\" for an unknown def."
   ^String [letter]
-  (fill (:body (defs/letter (:def letter))) (:params letter {})))
+  (fill (temperature/filled (:body (defs/letter (:def letter)) "")) (:params letter {})))
 
 (defn envelope
   "Envelope kind for `letter`: :good, :neutral or :threat; :neutral for an

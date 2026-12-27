@@ -3,7 +3,8 @@
 
    Content is a sentence with links, [words](link): the words are underlined, and there opens
    the topic of that name (topics.edn), or a click leads to what the link stands for
-   (sim.ui.go). {words in braces} are counted when it is opened."
+   (sim.ui.go). {words in braces} are counted when it is opened, and {temperatures°}
+   written in the scale of the player (sim.temperature)."
   (:require
    [clojure.string :as str]
    [sim.alerts   :as alerts]
@@ -12,6 +13,7 @@
    [sim.health   :as health]
    [sim.job      :as job]
    [sim.rest     :as rest]
+   [sim.temperature :as temperature]
    [sim.text     :as text]
    [sim.think    :as think]
    [sim.ui.go    :as go]))
@@ -33,7 +35,7 @@
                      "person" "people"))})
 
 (defn- filled [s world]
-  (str/replace s #"\{(\w+)\}" (fn [[all word]] (if-let [f (facts word)] (f world) all))))
+  (str/replace (temperature/filled s) #"\{(\w+)\}" (fn [[all word]] (if-let [f (facts word)] (f world) all))))
 
 (declare topic)
 

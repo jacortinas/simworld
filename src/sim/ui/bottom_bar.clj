@@ -15,6 +15,7 @@
    [sim.ui.kit    :as kit]
    [sim.ui.layout :as layout]
    [sim.ui.says   :as says]
+   [sim.temperature :as temperature]
    [sim.weather   :as weather]
    [sim.world     :as world])
   (:import
@@ -117,7 +118,7 @@
         [said x0] (words [{:s (str (:colony-name world "")) :color :dim}
                           {:s (calendar/day-label world) :bold? true}
                           {:s (calendar/clock-label world)}
-                          {:s (str (conditions world) "  " (Math/round (weather/degrees world)) "°C") :color :dim}]
+                          {:s (str (conditions world) "  " (temperature/text (weather/degrees world))) :color :dim}]
                          (+ (long x) 8) (- tx 8) by 32)
         from      (kit/grid x0)
         sky       (kit/grid (first (:rect (first said) [x0])))]       ; the last item comes first

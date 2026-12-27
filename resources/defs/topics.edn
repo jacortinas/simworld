@@ -14,10 +14,10 @@
   :breaking  {:title "Breaking down"
               :says "Somebody whose mood stays under their line walks off sooner or later, and does as they please for most of a day. See what weighs on them under Mood, the heaviest first."}
   :warmth    {:title "Warmth"
-              :says "A [campfire](build/campfire) warms a closed [room with a roof](shelter), a small one best. Every open door and every bare cell lets the cold in. Inside a mountain it stays mild."}
+              :says "A [campfire](build/campfire) warms a closed [room with a roof](shelter), a small one best. Every open door and every bare cell lets the cold in. Inside a mountain it stays mild, about {15°}. People are fine from {8.4°} to {26°}. Below {-1.6°} they freeze in the end, above {36°} they get heatstroke."}
   :shelter   {:title "Roofed room"
               :says "Close a room with [walls](build/wood-wall) and a [door](build/door), and a roof goes up by itself. It holds within 6 cells of a wall."}
   :fire      {:title "Fire"
-              :says "Sparks fly two tiles, never three, so a strip of two bare tiles stops them. Stone, water and burnt ground do not burn, and in a hard frost a small fire dies by itself. Under a roof it is another matter: a [burning room](burning-room)."}
+              :says "Sparks fly two tiles, never three, so a strip of two bare tiles stops them. Stone, water and burnt ground do not burn, and below {0°} a small fire dies by itself. Under a roof it is another matter: a [burning room](burning-room)."}
   :burning-room {:title "Burning room"
-              :says "Under a roof the heat stays in. From 176 degrees the air burns people, from 240 what is in there lights by itself, wooden walls too. An open door or a hole in the wall cools it. Two stacks on fire make half the heat of four, so keep stores small and apart."}}}
+              :says "Under a roof the heat stays in. From {176°} the air burns people, from {240°} what is in there lights by itself, wooden walls too. An open door or a hole in the wall cools it. Two stacks on fire make half the heat of four, so keep stores small and apart."}}}
