@@ -62,6 +62,7 @@
    :alert        [#{:severity :detect} "(detect world colonists) -> an alert or nil, see sim.alerts"]
    :detail-tab   [#{:label :rows} "A tab of the details pane: (rows world pawn) -> rows, see sim.detail. (shown? world pawn), if given, says whether they have it at all: not everybody is ours"]
 
+   :tile-note    [#{:note} "(note world cell) -> a short line about a cell that people can see, for the hover panel, or nil"]
    :main-tab     [#{:label :icon :open? :on-click} "A tab on the bottom bar"]
    :architect    [#{:label} "A category of the Architect menu"]
    :tool         [#{:in :label :icon :drag?} "A tool in category :in of the Architect menu, see sim.tools. A building needs none: its def says :architect"]

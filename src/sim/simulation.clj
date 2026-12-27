@@ -20,6 +20,7 @@
    [sim.log        :as log]
    [sim.mental     :as mental]
    [sim.mood       :as mood]
+   [sim.movement   :as movement]
    [sim.plug       :as plug]
    [sim.research   :as research]
    [sim.rest       :as rest]
@@ -181,8 +182,7 @@
 
 (defn footsteps-system
   "Normal: every 12th cell somebody walks makes a noise, and spoils the sleep of those near
-   enough to hear it. It does not wake them. Runs right after the jobs, so a walker whose
-   step has not gone on for a whole tick is one who entered a new cell this tick."
+   enough to hear it. It does not wake them."
   [world _due]
   (let [sleepers (delay (mapv :id (filter rest/asleep? (entity/pawns world))))]
     (store/reduce-column
@@ -190,16 +190,15 @@
      (fn [w id steps]
        (if-let [walker (when (zero? (rem (long steps) (long noisy-step)))
                          (entity/entity w id))]
-         (let [elapsed (:elapsed (:move walker))]
-           (if (and elapsed (< (double elapsed) 1.0))  ; what the last step left over, at most
-             (reduce (fn [w sleeper]
-                       (entity/update-entity w (:id sleeper) assoc
-                                             :disturbed-at (:clock w)
-                                             :thoughts (mood/add-thought (:thoughts sleeper)
-                                                                         :disturbed-sleep)))
-                     w
-                     (rest/disturbed-by w walker @sleepers))
-             w))
+         (if (movement/stepped? walker)
+           (reduce (fn [w sleeper]
+                     (entity/update-entity w (:id sleeper) assoc
+                                           :disturbed-at (:clock w)
+                                           :thoughts (mood/add-thought (:thoughts sleeper)
+                                                                       :disturbed-sleep)))
+                   w
+                   (rest/disturbed-by w walker @sleepers))
+           w)
          w))
      world)))
 

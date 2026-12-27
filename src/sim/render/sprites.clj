@@ -202,6 +202,19 @@
           (.draw batch region (float x) (float y) (float w) (float h)))
         (.setColor batch Color/WHITE)))))
 
+(defn draw-turned!
+  "Blit graphic `graphic-id` with its middle at `mark`'s :x and :y, in tiles from the map's top
+   left corner, `size` [w h] in tiles, turned :turn degrees to the left, :flip? mirrored, as
+   strong as :alpha. :which picks the cell, like a seed. Leaves the batch white."
+  [^SpriteBatch batch graphic-id {:keys [x y turn flip? which alpha]} [w h] tile-size height]
+  (when-let [region (some-> (defs/graphic graphic-id) (graphic-region {:seed which}))]
+    (let [ts (double tile-size) w (* ts (double w)) h (* ts (double h))
+          px (* ts (double x)) py (* ts (- (double height) (double y)))]
+      (.setColor batch (float 1.0) (float 1.0) (float 1.0) (float alpha))
+      (.draw batch ^TextureRegion region (float (- px (/ w 2))) (float (- py (/ h 2))) (float (/ w 2)) (float (/ h 2))
+             (float w) (float h) (float (if flip? -1.0 1.0)) (float 1.0) (float turn))
+      (.setColor batch Color/WHITE))))
+
 (defn draw-graphic-clipped!
   "Draw the `keep` fraction (0..1) of a one-tile graphic at [px py], retracting along
    `axis`: :x narrows its width, :y its height. A door sliding into the wall, with

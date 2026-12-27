@@ -6,4 +6,5 @@
    [sim.art.social]
    [sim.art.torches]
    [sim.art.caves]
+   [sim.art.dirt]
    ))

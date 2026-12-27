@@ -30,6 +30,13 @@
 
 (set! *warn-on-reflection* true)
 
+(defn stepped?
+  "Has `pawn` begun a step in this very tick, and so entered the cell they are in? Asked after
+   the jobs. A step begins with the part of a tick that the last one left over, and every tick
+   after that adds a whole one."
+  [{:keys [move carried-by]}]
+  (boolean (and move (nil? carried-by) (< (double (:elapsed move)) 1.0))))
+
 (def ^:const ^:private carrying-somebody 0.6)
 
 (defn- pace

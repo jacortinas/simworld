@@ -15,6 +15,7 @@
    [sim.torches]                         ; torches against the dark
    [sim.caves]                           ; caves, and the mushrooms that shine in them
    [sim.trails]                          ; grass worn down where people walk
+   [sim.dirt]                            ; what boots bring into the house
    ))
 
 (set! *warn-on-reflection* true)
