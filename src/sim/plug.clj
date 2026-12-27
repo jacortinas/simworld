@@ -67,7 +67,7 @@
    :tool         [#{:in :label :icon :drag?} "A tool in category :in of the Architect menu, see sim.tools. A building needs none: its def says :architect"]
    :image        [#{:draw} "The picture graphics/<id>.png, see sim.art.forge"]
    :minimap      [#{:color :px :tiles} "Dots on the minimap, at the cells (tiles world)"]
-   :layer        [#{:at :draw} "Something to draw, (draw frame), see sim.screens.play for :at and the frame. (click! x y), if given, is true if it took the click"]})
+   :layer        [#{:at :draw} "Something to draw, (draw frame), see sim.screens.play for :at and the frame. (click! x y), if given, is true if it took the click; (dispose!), if given, frees what it holds on the graphics card when the window closes"]})
 
 (defonce ^:private plugged (atom {}))   ; {point {:by-id {id entry} :in-order [entry ...]}}
 

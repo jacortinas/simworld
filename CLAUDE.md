@@ -1024,7 +1024,8 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/finds.clj`: what containers hold (`roll-goods`, `roll-sleepers`) and the
   listener of `:opened`. `src/sim/cargo.clj`: `roll`, goods for so much silver.
 - `src/sim/trails.clj`: `worn` (0 to 1 for a cell), `trails-system` (who begins a step wears the
-  cell; what has healed is forgotten once a day).
+  cell; what has healed is forgotten once a day). `render/layers/trails.clj` draws it: one quad
+  after the water, from one byte a cell (`wear`), looked at anew every 250 ticks.
 - `src/sim/text.clj`: PURE: `width` and `wrap`, a line measured by the default font without a window.
 - `src/sim/curve.clj`: `at`, a value on a line through `[from to]` points; for content curves.
 - `src/sim/letters.clj`: the letter feed: stored event notifications

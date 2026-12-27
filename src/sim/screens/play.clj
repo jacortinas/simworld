@@ -27,6 +27,7 @@
      :tile-size :bounds                  the cells in view
      :font :font-small :font-title
    :at says when, and under which camera:
+     :land    under the world cam, a part of the land itself: under the zones and all signs
      :ground  under the world cam, on the floor: over the terrain and zones, under everybody
      :air     under the world cam, over the bodies, but it gets dark with the world at night
      :marks   under the world cam, over all of that, the night as well: signs for the player
@@ -149,6 +150,7 @@
     (terrain-cache/draw world batch tile-size)
     ;; The baked water stands still: what moves on it is drawn here.
     (water-layer/draw world batch tile-size (:zoom cam) now-ms)
+    (draw-plugged! :land frame)
     ;; Stockpile-zone floor overlay + live drag preview: above terrain, below
     ;; flora/items/pawns so stored items show on top of the zone.
     (zones-layer/draw world batch tile-size pixel)

@@ -28,6 +28,7 @@
    [sim.screens.main-menu]              ; side-effect: register :main-menu defmethod
    [sim.screens.pause-menu]             ; side-effect: register :pause-menu defmethod
    [sim.screens.worldgen]               ; side-effect: register :worldgen defmethod
+   [sim.plug          :as plug]
    [sim.ui-state      :as ui]
    [sim.ui.hud        :as hud]
    [sim.world         :as world]
@@ -151,6 +152,7 @@
         (people/dispose!)
         (lighting-layer/dispose!)
         (water-layer/dispose!)
+        (doseq [{:keys [dispose!]} (plug/entries :layer)] (when dispose! (dispose!)))
         ;; sim.render.fonts owns all three fonts; disposing @font here too would
         ;; double-free the :body handle.
         (fonts/dispose!)
