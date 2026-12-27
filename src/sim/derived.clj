@@ -1,0 +1,270 @@
+(ns sim.derived
+  "Maps worked out from the world (who can walk where, what has been seen, what holds a roof):
+   kept while nothing they are made from changes, and MENDED in the few cells where something
+   did, for making one anew costs milliseconds on a large map.
+
+   Nobody says what changed, and nothing about it is saved. All that a map is made from is
+   immutable, so what it was made from last time is COMPARED with what it is made from now
+   (`changed`), and what the two share is skipped. So any two worlds can be compared, also an
+   older one with a newer, and a map cannot go stale.
+
+   The rules for a map that is `kept`:
+     - it is made from its inputs and from nothing else
+     - to mend is to COPY and change the copy: others still hold the old one
+     - what came out the same is handed on as the same object (`or-same`), for the maps above
+       it are kept by that
+   What a map is made from: a vector with one value for each cell, a boolean array of the same
+   kind, a number, or what is `standing`. If anything else is another object, or more than
+   `most` cells changed, the map is made in full.
+
+   Depends on nothing in sim, so that any map can use it."
+  (:import
+   (clojure.lang PersistentVector PersistentVector$Node)
+   (java.util ArrayList Arrays BitSet)))
+
+(set! *warn-on-reflection* true)
+
+(def ^:const ^:private most
+  "With more changed cells than this a map is made in full."
+  400)
+
+(def ^:const ^:private keep-last
+  "How many of each map are kept: the clock and the window ask about different worlds."
+  4)
+
+;; ---------------------------------------------------------------------------
+;; Cells
+;; ---------------------------------------------------------------------------
+
+(defn each-cell
+  "Calls (f i) for every index in `cells`, or for all `n` there are if that is nil."
+  [^BitSet cells ^long n f]
+  (if cells
+    (loop [i (.nextSetBit cells 0)]
+      (when (<= 0 i)
+        (f i)
+        (recur (.nextSetBit cells (inc i)))))
+    (dotimes [i n] (f i))))
+
+(defn beside
+  "Calls (f j) for every cell j that shares a side with cell `i` of a map `width` wide with `n`
+   cells."
+  [^long i ^long width ^long n f]
+  (let [x (rem i width)]
+    (when (pos? x)           (f (dec i)))
+    (when (< (inc x) width)  (f (inc i)))
+    (when (<= width i)       (f (- i width)))
+    (when (< (+ i width) n)  (f (+ i width)))))
+
+(defn or-same
+  "`old` if the boolean array `new` holds the same, else `new`."
+  ^booleans [^booleans old ^booleans new]
+  (if (and old (Arrays/equals old new)) old new))
+
+;; ---------------------------------------------------------------------------
+;; What stands on the map
+;; ---------------------------------------------------------------------------
+
+(defn standing-of
+  "What is `standing` when it is these `entities`, ascending by id: one entry for each cell of
+   the map that one of them covers, the index of the cell in :cells and the entity in :entities."
+  [{:keys [width height]} entities]
+  (let [width (long width) height (long height)
+        cells (ArrayList.)
+        found (ArrayList.)]
+    (run! (fn [e]
+            (when-let [pos (:pos e)]
+              (let [ox   (long (nth pos 0))
+                    oy   (long (nth pos 1))
+                    size (:size e)]
+                (dotimes [dy (long (if size (nth size 1) 1))]
+                  (dotimes [dx (long (if size (nth size 0) 1))]
+                    (let [x (+ ox dx) y (+ oy dy)]
+                      (when (and (< -1 x width) (< -1 y height))
+                        (.add cells (+ x (* y width)))
+                        (.add found e))))))))
+          entities)
+    {:width width :height height :cells (int-array cells) :entities (object-array found)}))
+
+(defn each-standing
+  "Calls (f i e) for every cell i in `cells` (nil: any) and everything standing there, e,
+   ascending by id."
+  [{at :cells :keys [entities]} ^BitSet cells f]
+  (let [^ints at at ^objects entities entities]
+    (dotimes [k (alength at)]
+      (let [i (aget at k)]
+        (when (or (nil? cells) (.get cells i))
+          (f i (aget entities k)))))))
+
+(defn- stands-the-same?
+  "Does no map care which of the two it is? A building's def and state say all there is to
+   know of it, a plant's def alone."
+  [a b]
+  (or (identical? a b)
+      (and (= (:pos a) (:pos b))
+           (= (:def a) (:def b))
+           (or (= :tree (:kind a) (:kind b))
+               (and (= (:state a) (:state b))
+                    (= (:size a) (:size b))
+                    (= (:blocks-path? a) (:blocks-path? b))
+                    (= (:portal? a) (:portal? b))
+                    (= (:open-ticks a) (:open-ticks b)))))))
+
+(defn- pair-up
+  "Walks the entries of two `standing`, side by side by id: (same k j) for one that stands the
+   same in both, by its place in each, and (gone k), (came j) for the others."
+  [a b same gone came]
+  (let [^objects as (:entities a) ^objects bs (:entities b)
+        na (alength as) nb (alength bs)]
+    (loop [k 0 j 0]
+      (cond
+        (== k na) (when (< j nb) (came j) (recur k (inc j)))
+        (== j nb) (do (gone k) (recur (inc k) j))
+        :else
+        (let [ea (aget as k) eb (aget bs j)]
+          (if (stands-the-same? ea eb)
+            (do (same k j) (recur (inc k) (inc j)))
+            (let [ia (long (:id ea)) ib (long (:id eb))]
+              (when (<= ia ib) (gone k))
+              (when (<= ib ia) (came j))
+              (recur (if (<= ia ib) (inc k) k) (if (<= ib ia) (inc j) j)))))))))
+
+;; ---------------------------------------------------------------------------
+;; What changed
+;; ---------------------------------------------------------------------------
+
+(defn- compare-nodes!
+  "Sets in `out` the places where two branches of persistent vectors differ. They are the same
+   shape, and whatever they share is not looked into."
+  [^BitSet out ^objects as ^objects bs shift base]
+  (let [shift (long shift) base (long base)]
+    (dotimes [k (alength as)]
+      (let [a (aget as k) b (aget bs k)]
+        (when-not (identical? a b)
+          (let [at (+ base (bit-shift-left k shift))]
+            (if (zero? shift)
+              (.set out (int at))
+              (compare-nodes! out (.array ^PersistentVector$Node a) (.array ^PersistentVector$Node b)
+                              (- shift 5) at))))))))
+
+(defn- compare-vectors! [^BitSet out ^PersistentVector a ^PersistentVector b]
+  (compare-nodes! out (.array ^PersistentVector$Node (.root a)) (.array ^PersistentVector$Node (.root b)) (.shift a) 0)
+  (compare-nodes! out (.tail a) (.tail b) 0 (- (count a) (alength (.tail a)))))
+
+(defn- compare-booleans! [^BitSet out ^booleans a ^booleans b]
+  (let [n (alength a)]
+    (loop [i 0]
+      (when (< i n)
+        (let [k (Arrays/mismatch a i n b i n)]
+          (when (<= 0 k)
+            (.set out (+ i k))
+            (recur (+ i k 1))))))))
+
+(defn- compare-standing! [^BitSet out a b]
+  (let [^ints as (:cells a) ^ints bs (:cells b)]
+    (pair-up a b
+             (fn [_ _])
+             (fn [k] (.set out (aget as (int k))))
+             (fn [j] (.set out (aget bs (int j)))))))
+
+(defn- same? [a b]
+  (or (identical? a b)
+      (and (instance? Long a) (.equals ^Long a b))))
+
+(def ^:private boolean-array-class (class (boolean-array 0)))
+
+(defn- alike-booleans? [a b]
+  (and (instance? boolean-array-class a) (instance? boolean-array-class b)
+       (= (alength ^booleans a) (alength ^booleans b))))
+
+(defn- alike-vectors? [a b]
+  (and (instance? PersistentVector a) (instance? PersistentVector b)
+       (= (count a) (count b))
+       (= (.shift ^PersistentVector a) (.shift ^PersistentVector b))))
+
+(defn- alike-standing? [a b]
+  (and (map? a) (map? b) (:entities a) (:entities b)
+       (= (:width a) (:width b)) (= (:height a) (:height b))))
+
+(defn changed
+  "The cells in which the inputs `was` differ from the inputs `now`, pair by pair. nil if there
+   is no telling, or too many."
+  ^BitSet [was now]
+  (let [out (BitSet.)]
+    (when (and (= (count was) (count now))
+               (every? true?
+                       (map (fn [a b]
+                              (cond
+                                (same? a b)           true
+                                (alike-vectors? a b)  (do (compare-vectors! out a b) true)
+                                (alike-booleans? a b) (do (compare-booleans! out a b) true)
+                                (alike-standing? a b) (do (compare-standing! out a b) true)
+                                :else                 false))
+                            was now))
+               (<= (.cardinality out) most))
+      out)))
+
+;; ---------------------------------------------------------------------------
+;; Keeping
+;; ---------------------------------------------------------------------------
+
+(defn- entry-for
+  "The one of `entries` that was made from `from`, or nil."
+  [entries from]
+  (let [n (count from)]
+    (loop [k 0]
+      (when (< k (count entries))
+        (let [entry (nth entries k)
+              was   (nth entry 0)]
+          (if (and (== n (count was))
+                   (loop [i 0]
+                     (cond (== i n)                             true
+                           (same? (nth was i) (nth from i)) (recur (inc i))
+                           :else                                false)))
+            entry
+            (recur (inc k))))))))
+
+(defn kept
+  "The map that is made from the inputs `from`, out of `cache`, an atom that starts as nil.
+   If none there was made from these: the latest one if nothing in them differs, else
+   (mend old cells was), with the latest one, the cells that changed and what it was made from,
+   or (build old) where there is no mending. `old` may be nil there, and is for whoever can use
+   some of it again. When two threads make the same map, both get the first."
+  ([cache from build] (kept cache from build nil))
+  ([cache from build mend]
+   (if-let [entry (entry-for @cache from)]
+     (nth entry 1)
+     (let [[was old]     (first @cache)
+           ^BitSet cells (when (and was mend) (changed was from))
+           made          (cond (nil? cells)     (build old)
+                               (.isEmpty cells) old
+                               :else            (mend old cells was))]
+       (nth (entry-for (swap! cache (fn [entries]
+                                      (if (entry-for entries from)
+                                        entries
+                                        (into [[from made]] (take (dec keep-last)) entries))))
+                       from)
+            1)))))
+
+(defonce ^:private standing-caches {:building (atom nil) :tree (atom nil)})
+
+(defn standing
+  "What stands on the map of `world`, of `kind` :building or :tree. The same object as before
+   if what came, went or changed is of no matter to any map: a plant that grew, a door that
+   opened. So for which materials lie at a site and the like, ask the world."
+  [world kind]
+  (let [{:keys [width height] :as grid} (:grid world)
+        ids (get-in world [:kinds kind])]
+    (kept (standing-caches kind) [ids width height]
+          (fn [old]
+            (let [now (standing-of grid (eduction (keep (:entities world {})) ids))]
+              (if-not (alike-standing? old now)
+                now
+                (let [differ?           (volatile! false)
+                      differs           (fn [_] (vreset! differ? true))
+                      ^objects entities (:entities now)]
+                  ;; one that stands as it did stays the same object: the next to compare is quick
+                  (pair-up old now
+                           (fn [k j] (aset entities (int j) (aget ^objects (:entities old) (int k))))
+                           differs differs)
+                  (if @differ? now old))))))))
