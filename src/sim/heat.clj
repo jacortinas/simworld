@@ -178,11 +178,26 @@
       (aset out i (int (held (+ (aget out i) (thousandths degrees))))))
     (assoc world :heat (field/field width height out))))
 
+(defn- rise!
+  "Hot air rises: under the open sky, of what `out` is far warmer than `outside`, a share is gone
+   with every step. So a fire in the open can be stood beside, and one under a roof cannot."
+  [^ints out ^ints up ^long outside]
+  (let [{:keys [from share]} (defs/entry :heat :rising)
+        sky   (long (:sky (defs/entry :heat :shares)))
+        from  (+ outside (thousandths from))
+        share (double share)]
+    (dotimes [i (alength out)]
+      (let [over (- (aget out i) from)]
+        (when (and (pos? over) (= sky (aget up i)))
+          (aset out i (int (- (aget out i) (long (* share over))))))))))
+
 (defn step
   "The field of `world` one step later."
   [world]
   (let [{:keys [width height] :as now} (of-world world)
-        out (field/flow now (with-doors-open (shares world) world) (thousandths (weather/degrees world)))]
+        outside (thousandths (weather/degrees world))
+        out     (field/flow now (with-doors-open (shares world) world) outside)]
+    (rise! out (:up (shares world)) outside)
     (warm! out now (sources world))
     (field/field width height out)))
 

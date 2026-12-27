@@ -129,12 +129,9 @@
                              (light 1.0 [2 8] [3 10] [3 12])
                              (after 3)))
         over? (fn [bare] (boolean (some (fn [[x _]] (<= (+ 4 bare) x)) (keys (:fires (strip bare))))))]
-    (with-redefs [fire/heat-lights (fn ^double [_ _] 0.0)]
-      (is (over? 0))
-      (is (over? 1))
-      (is (not (over? 2))))
-    (testing "but the heat of a whole wall of burning wood reaches further"
-      (is (over? 2)))))
+    (is (over? 0))
+    (is (over? 1))
+    (is (not (over? 2)) "not even with a whole wall of wood on fire")))
 
 (deftest nothing-burns-on-water-under-a-roof-or-in-stone
   (is (not-any? #(fire/burns? (plot 11 :water 14) %) (cells [0 0] 11)))
