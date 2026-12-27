@@ -42,6 +42,7 @@
    :tick/normal  [#{:run} "(run world nil) -> world, on every tick. Throttle it with schedule/due?"]
    :tick/rare    [#{:run} "(run world due) -> world, over the things of :ticker-type :rare whose turn it is"]
    :tick/long    [#{:run} "The same for :ticker-type :long"]
+   :step         [#{:run} "(run world walkers) -> world, on every tick, once everybody has gone where they go in it: walkers are the pawns who have begun a step, as they are then, by id. Looked for once, for all who care"]
    :event        [#{:on :hear} "(hear world event) -> world, for every event of type :on"]
    :incident     [#{:happen} "(happen world) -> world: the storyteller's incident :id, whose content is an :incident def. (room? world), if given, says whether it can happen now"]
 

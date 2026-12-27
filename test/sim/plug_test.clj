@@ -58,6 +58,7 @@
 (def ^:private raiders
   [[:state        {:id :pretend/raids :fresh (constantly {:ticks 0 :deaths []})}]
    [:tick/normal  {:id :pretend/count :run (fn [w _] (update-in w [:pretend/raids :ticks] inc))}]
+   [:step         {:id :pretend/spoor :run (fn [w walkers] (update-in w [:pretend/raids :steps] (fnil into []) (map :name walkers)))}]
    [:event        {:id :pretend/gloat :on :pawn-died :hear gloat}]
    [:incident     {:id :pretend/raid :happen raid}]
    [:think/reflex {:id :pretend/prowl :minds #{:pretend/raider}
@@ -121,6 +122,12 @@
         (is (= {:ticks 0 :deaths []} (:pretend/raids (save/load! "old"))))
         (save/save! w "new")
         (is (= 3 (get-in (save/load! "new") [:pretend/raids :ticks])) "but not in place of its own")))))
+
+(deftest it-hears-of-every-step
+  (let [w     (ticks (entity/add-entity (colony) (raider "Grub" [1 6])) 400)
+        steps (frequencies (get-in w [:pretend/raids :steps]))]
+    (is (= 5 (steps "Grub")) "from [1 6] to [6 6], each of them once")
+    (is (= (:steps (named w "Grub")) (steps "Grub")))))
 
 (deftest its-people-have-a-mind-of-their-own-and-are-not-ours
   (let [w    (ticks (events/enqueue (colony) (events/event :incident {:incident :pretend/raid})) 2)
