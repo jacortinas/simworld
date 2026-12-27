@@ -229,6 +229,11 @@ where we differ and why.
   `:chop?` mark and share the `:chop` job and work type (labelled "Plants"). One order is one
   picking; only clearing a site (`:clears?`) takes a bush away. `:standable?` ones do not
   stop anybody from standing, or a stack from lying, in them.
+- **Worn trails (`sim.trails`, content in `trails.edn`).** Grass wears down where people walk and
+  grows back when they stop, in at most 17 days. Strolls do not count (`job/stroll?`). OURS, RimWorld has none. ONLY TO LOOK AT, by
+  decision: no speed, no route, no plant depends on it, so that roads the player builds one day
+  keep their whole reward. `(:trails world)` is `{cell [steps tick]}`; fading is worked out when
+  read. Ground wears if its terrain def says `:wears`. Never write wear into the grid.
 - **Living Colonists: identity, stats, skills, mood, mental breaks.** Pawns are PEOPLE.
   `sim.pawngen` rolls a deterministic identity (name/gender/age/backstory/traits/
   skills+passions) from the defs. `sim.stats` derives numbers as pure `base + trait
@@ -1004,7 +1009,7 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/social.clj`: plugs relationships in: specs, gratitude, grief by opinion, founders,
   daily forgetting. `src/sim/social/opinion.clj`: PURE: `fit`, `remember`, `forget`, `reasons`,
   `opinion`, `standing`, `circle`, `thoughts`. `social/talk.clj`: `talk-system` (one round a
-  second, neighbours by 6-cell squares), `sees?`, `weight`, `talk`. `social/words.clj`: the
+  second, neighbours by 6-cell squares; who sees whom is `light/sees?`), `weight`, `talk`. `social/words.clj`: the
   sentence told of a talk, and the last 12 each colonist keeps. `social/brawl.clj`: `chance`,
   `start`, `foe`, the `:brawl` job, how it ends, the alert. `social/tab.clj`: PURE rows of the
   tab. `render/layers/speech.clj`: bubbles, dust and blows,
@@ -1018,6 +1023,9 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/places.clj`: PURE: `settle` (worldgen's pass), `put-ruin`, `put-vault`.
 - `src/sim/finds.clj`: what containers hold (`roll-goods`, `roll-sleepers`) and the
   listener of `:opened`. `src/sim/cargo.clj`: `roll`, goods for so much silver.
+- `src/sim/trails.clj`: `worn` (0 to 1 for a cell), `trails-system` (who begins a step wears the
+  cell; what has healed is forgotten once a day). `render/layers/trails.clj` draws it: one quad
+  after the water, from one byte a cell (`wear`), looked at anew every 250 ticks.
 - `src/sim/text.clj`: PURE: `width` and `wrap`, a line measured by the default font without a window.
 - `src/sim/curve.clj`: `at`, a value on a line through `[from to]` points; for content curves.
 - `src/sim/letters.clj`: the letter feed: stored event notifications

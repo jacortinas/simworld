@@ -16,13 +16,15 @@
 ;; meet, the HIGHER-priority one paints a soft fringe over the lower, erasing the
 ;; hard seam. ABSENT means "never blends, never receives", so built walls stay
 ;; crisp. Rock is drawn over the ground beside it (sim.render.rock).
+;; :wears is how much of the wear shows, 0 to 1, where people walk all the time
+;; (sim.trails). It is only drawn on what is green.
 ;; Retune any of it and (reload-defs!), which also re-bakes the terrain texture.
 ;; :clutter scatters tiny decals over the ground: :density is the EXPECTED number
 ;; per cell (a per-cell roll yields 0, 1 or 2), :graphics is the pool drawn from
 ;; uniformly, so repeating an id is how you weight it. Turn a field busy or bare
 ;; by editing :density alone.
 {:grass  {:char \. :path-cost 1 :passable? true  :fertility 1.0 :color [0.40 0.52 0.30] :graphic :grass
-          :mottle? true :blend-priority 30
+          :mottle? true :blend-priority 30 :wears 1.0
           :clutter {:density 0.30
                     :graphics [:clutter/tuft :clutter/tuft :clutter/tuft :clutter/tuft
                                :clutter/bloom-white :clutter/bloom-yellow :clutter/bloom-pink]}}

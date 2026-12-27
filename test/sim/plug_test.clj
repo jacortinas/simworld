@@ -254,6 +254,6 @@
     (is (= #{} (absent (ids :work/type) (mapcat (comp keys :work) (plug/entries :work/giver)))) "no work without any")
     (is (= (ids :incident) (defs/ids :incident)) "an incident is content and code, under one id")
     (is (= #{} (absent (map :in (tools/tools)) (ids :architect))))
-    (is (= #{} (absent (map :at (plug/entries :layer)) [:ground :air :marks :screen])))
+    (is (= #{} (absent (map :at (plug/entries :layer)) [:land :ground :air :marks :screen])))
     (is (= #{} (absent (map :severity (plug/entries :alert)) [:critical :warn :note])))
     (is (= #{} (absent (keep :tab (plug/entries :alert)) (ids :detail-tab))))))

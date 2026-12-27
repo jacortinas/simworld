@@ -55,6 +55,14 @@
     (is (not (talked? (reduce #(update %1 :grid tile/set-tile 8 %2 :stone)
                               (camp ana (pawn "Bo" [11 5])) (range 20)))))))
 
+(deftest nobody-talks-through-a-corner-where-two-walls-touch
+  (let [walls #(reduce entity/add-entity % [(entity/make-built :wall [6 5]) (entity/make-built :wall [5 6])])
+        one   (pawn "Ana" [5 5])
+        other (pawn "Bo" [6 6])]
+    (is (talked? (camp one other)))
+    (is (not (talked? (walls (camp one other)))))
+    (is (not (talked? (walls (camp other one)))) "and it is the same from both sides")))
+
 (deftest the-sleeping-the-downed-and-strangers-are-left-alone
   (let [ana    (pawn "Ana" [5 5])
         with   (fn [& more] (camp ana (apply pawn "Bo" [7 5] more)))]
