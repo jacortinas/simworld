@@ -5,6 +5,7 @@
    [clojure.test :refer [deftest is]]
    [sim.derived  :as derived]
    [sim.entity   :as entity]
+   [sim.fog      :as fog]
    [sim.pathgrid :as pathgrid]
    [sim.regions  :as regions]
    [sim.roof     :as roof]
@@ -18,7 +19,8 @@
 (def ^:private caches
   "All that the maps are kept in."
   (into (vec (vals @#'derived/standing-caches))
-        [@#'pathgrid/cache @#'pathgrid/walking-cache @#'regions/cache @#'rooms/cache @#'rooms/shelter-cache]))
+        [@#'pathgrid/cache @#'pathgrid/walking-cache @#'regions/cache @#'rooms/cache @#'rooms/shelter-cache
+         @#'fog/cache]))
 
 (def ^:private maps
   "name -> (fn [world]) -> the map as plain data, or arrays."
@@ -26,7 +28,8 @@
    :walking  pathgrid/for-walking
    :regions  #(regions/of-pathgrid (pathgrid/for-world %))
    :rooms    #(dissoc (rooms/for-world %) :region-index)
-   :shelter  #'rooms/sheltered})
+   :shelter  #'rooms/sheltered
+   :fog      (comp fog/seen :grid)})
 
 (defn- plain
   "`x` with every array in it as a vector, so that = tells whether two are the same."
