@@ -37,9 +37,13 @@
   (when-let [^Texture corner (sprites/corner)]
     (.setColor batch (.-r ^Color box-color) (.-g ^Color box-color) (.-b ^Color box-color)
                (float (* (double contact/box-strength) (double strength))))
-    (doseq [box boxes
-            [x y w h u0 v0 u1 v1] (contact/patches box tile-size)]
-      (.draw batch corner (float x) (float y) (float w) (float h) (float u0) (float v0) (float u1) (float v1)))
+    (let [p (double-array contact/patch-numbers)]
+      (doseq [box boxes]
+        (contact/put-patches! p box tile-size)
+        (dotimes [i 9]
+          (let [k (* 8 i)]
+            (.draw batch corner (float (aget p k)) (float (aget p (+ k 1))) (float (aget p (+ k 2))) (float (aget p (+ k 3)))
+                   (float (aget p (+ k 4))) (float (aget p (+ k 5))) (float (aget p (+ k 6))) (float (aget p (+ k 7))))))))
     (.setColor batch Color/WHITE)))
 
 (defn- box-of

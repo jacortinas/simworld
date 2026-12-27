@@ -156,6 +156,7 @@
    have no trees in them far away."
   [world {:keys [radius] [lx ly] :at}]
   (let [lx (double lx) ly (double ly) r (double radius)
+        hides? (gloom/hides? world)
         out (volatile! [])]
     (blocks/each-on (blocks/of world) :trees
                     (mapv #(long (Math/floor %)) [(- lx r) (- ly r) (+ lx r) (+ ly r)])
@@ -164,7 +165,7 @@
                         (when (and (< (Math/abs (- x lx)) r) (< (Math/abs (- y ly)) r)
                                    (< 0.25 (double (:growth e 1.0)))
                                    (not (:standable? (defs/thing def)))
-                                   (not (gloom/out-of-sight? world e)))
+                                   (not (hides? e)))
                           (vswap! out conj [x y trunk])))))
     @out))
 

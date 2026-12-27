@@ -67,15 +67,16 @@
   (let [cam (ui/camera)]
     (when (visible-at-zoom? (:zoom cam))
       (let [[vw vh] (size/window)
-            gh (:height (:grid world))]
+            gh     (:height (:grid world))
+            hides? (gloom/hides? world)]
         (doseq [p (concat (entity/pawns world) (letters/waiting world))
-                :when (and (:pos p) (not (:carried-by p)) (not (health/dead? p))
-                           (not (gloom/out-of-sight? world p)))]
+                :when (and (:pos p) (not (:carried-by p)))]
           (let [[wx wy] (label-anchor p tile-size gh)
                 [sx sy] (world->screen cam vw vh wx wy)]
             ;; cull with a margin so a label straddling the edge still draws
             (when (and (< -60.0 (double sx) (+ (double vw) 60.0))
-                       (< -20.0 (double sy) (+ (double vh) 20.0)))
+                       (< -20.0 (double sy) (+ (double vh) 20.0))
+                       (not (health/dead? p)) (not (hides? p)))
               (let [[sx sy] (size/over-map [sx sy])
                     nm (str (:name p "colonist"))
                     tw (text/width nm 14 false)]

@@ -43,7 +43,8 @@
 (deftest dot-flip-matches-the-render-transform
   (testing "tile [2 3] on a 10-high grid at 32px centers at (80, 208), the
             same Y-flip every world layer applies"
-    (is (= [80.0 208.0] (minimap/tile-center-px [2 3] 32 10)))))
+    (let [[x0 kx y0 ky] (minimap/cells-on [0 0 320 320] 10 10)]
+      (is (= [80.0 208.0] [(+ x0 (* 2 kx)) (- y0 (* 3 ky))])))))
 
 ;; --- viewport clamp --------------------------------------------------------
 

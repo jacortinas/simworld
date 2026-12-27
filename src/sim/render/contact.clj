@@ -174,17 +174,39 @@
       [x y (+ x w) (+ y (* 0.5 h))]
       [(+ x (* 0.12 w)) y (+ x (* 0.88 w)) (+ y (* 0.5 (double foot-depth) (double tile-size)))])))
 
-(defn patches
-  "The shadow round a box [x0 y0 x1 y1] on the ground, in world pixels: nine
-   [x y w h u0 v0 u1 v1], the picture of `softness` in every corner, turned to it, and its edge
+(def ^:const patch-numbers "How many numbers put-patches! writes." 72)
+
+(defn put-patches!
+  "Write the shadow round a box [x0 y0 x1 y1] on the ground, in world pixels, to `out`: nine times
+   x y w h u0 v0 u1 v1, the picture of `softness` in every corner, turned to it, and its edge
    drawn out in between. A box too small for the whole picture gets less of its inside."
-  [[x0 y0 x1 y1] tile-size]
+  [^doubles out [x0 y0 x1 y1] tile-size]
   (let [r     (* (double tile-size) (double box-reach))
-        ;; along one axis: [from to texture-from texture-to]
-        along (fn [a b] (let [a (double a) b (double b)
-                              in  (min r (* 0.5 (- b a)))
-                              far (+ 0.5 (* 0.5 (/ in r)))]
-                          [[(- a r) (+ a in) 0.0 far] [(+ a in) (- b in) far far] [(- b in) (+ b r) far 0.0]]))]
-    (for [[ya yb va vb] (along y0 y1)
-          [xa xb ua ub] (along x0 x1)]
-      [xa ya (- (double xb) (double xa)) (- (double yb) (double ya)) ua va ub vb])))
+        line  (double-array 24)
+        ;; along one axis three times: from, to, texture-from, texture-to
+        along (fn [^long at a b]
+                (let [a (double a) b (double b)
+                      in  (min r (* 0.5 (- b a)))
+                      far (+ 0.5 (* 0.5 (/ in r)))]
+                  (aset line at (- a r))         (aset line (+ at 1) (+ a in)) (aset line (+ at 3) far)
+                  (aset line (+ at 4) (+ a in))  (aset line (+ at 5) (- b in)) (aset line (+ at 6) far) (aset line (+ at 7) far)
+                  (aset line (+ at 8) (- b in))  (aset line (+ at 9) (+ b r))  (aset line (+ at 10) far)))]
+    (along 0 x0 x1)
+    (along 12 y0 y1)
+    (dotimes [row 3]
+      (dotimes [col 3]
+        (let [k (* 8 (+ col (* 3 row))) x (* 4 col) y (+ 12 (* 4 row))]
+          (aset out k       (aget line x))
+          (aset out (+ k 1) (aget line y))
+          (aset out (+ k 2) (- (aget line (+ x 1)) (aget line x)))
+          (aset out (+ k 3) (- (aget line (+ y 1)) (aget line y)))
+          (aset out (+ k 4) (aget line (+ x 2)))
+          (aset out (+ k 5) (aget line (+ y 2)))
+          (aset out (+ k 6) (aget line (+ x 3)))
+          (aset out (+ k 7) (aget line (+ y 3))))))
+    out))
+
+(defn patches
+  "The same as nine [x y w h u0 v0 u1 v1]."
+  [box tile-size]
+  (mapv vec (partition 8 (put-patches! (double-array patch-numbers) box tile-size))))

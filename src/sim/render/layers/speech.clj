@@ -11,7 +11,9 @@
    [sim.entity         :as entity]
    [sim.plug           :as plug]
    [sim.render.body    :as body]
+   [sim.render.cull    :as cull]
    [sim.render.sprites :as sprites]
+   [sim.render.zsort   :as zsort]
    [sim.social.brawl   :as brawl]
    [sim.social.opinion :as opinion]
    [sim.ui-state       :as ui])
@@ -137,12 +139,13 @@
 
 (defn- draw-signs
   "Bubbles over whoever is talking, and every brawl. Over the night, which would hide them."
-  [{:keys [world] :as frame}]
+  [{:keys [world bounds] :as frame}]
   (let [height (:height (:grid world))
-        zoom   (:zoom (ui/camera) 1.0)]
+        zoom   (:zoom (ui/camera) 1.0)
+        near   (zsort/expand-bounds bounds 5)]     ; a bubble hangs over the head, and leans
     (doseq [brawl (brawl/brawls world)] (draw-brawl! frame brawl height))
     (doseq [pawn (entity/pawns world)
-            :when (:pos pawn)
+            :when (and (:pos pawn) (cull/in-bounds? near (:pos pawn)))
             :let  [said (said-now world pawn)]
             :when said]
       (draw-bubble! frame pawn said height zoom))))
