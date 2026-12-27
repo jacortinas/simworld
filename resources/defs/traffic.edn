@@ -1,0 +1,7 @@
+;; Where the colony's people walk (sim.traffic). OURS, RimWorld has none.
+;; Pure content: edit + (reload-defs!).
+{:rule
+ {:traffic-half-life {:value 5}       ; days in which half of what was counted stops counting
+  :traffic-busy      {:value 100}}}   ; steps a day within 8 cells of a place, by which somebody
+                                      ; is sure to see what lies there within a day. Whoever
+                                      ; walks past makes up to 17 of them
