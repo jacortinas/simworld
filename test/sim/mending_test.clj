@@ -123,7 +123,9 @@
         _   (java.util.Collections/shuffle es r)
         off (.nextInt r 3)]
     (-> world
-        (assoc :entities (into {} (map-indexed (fn [k e] [(+ off k) (assoc e :id (+ off k))])) es))
+        (assoc :entities (into {} (map-indexed (fn [k e] [(+ off k) (assoc e :id (+ off k))])) es)
+               ;; or the next to come would take the id of something that is there
+               :next-entity-id (+ off (.size es)))
         entity/reindex-kinds)))
 
 (deftest every-mended-map-is-what-it-would-be-if-it-were-made-anew
