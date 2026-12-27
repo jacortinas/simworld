@@ -35,6 +35,7 @@
    [sim.render.daynight   :as daynight]
    [sim.render.light-tiles :as light-tiles]
    [sim.render.lighting   :as lighting]
+   [sim.render.quads      :as quads]
    [sim.render.rock       :as rock]
    [sim.render.roof-shade :as roof-shade]
    [sim.render.sight      :as sight])
@@ -227,16 +228,13 @@
         }"))
 
 (def ^:private body-vertex
-  "attribute vec4 a_position; attribute vec4 a_color; attribute vec2 a_texCoord0;
-   uniform mat4 u_projTrans; varying vec4 v_color; varying vec2 v_uv;
-   void main() { v_color = a_color; v_color.a = v_color.a * (255.0 / 254.0); v_uv = a_texCoord0;
-                 gl_Position = u_projTrans * a_position; }")
+  (str quads/corner "void main() { pass(); }"))
 
 (def ^:private body-fragment
-  (str dim-and-light
-       "varying vec4 v_color; varying vec2 v_uv; uniform sampler2D u_texture; uniform float u_blocks;
+  (str quads/paint dim-and-light
+       "uniform float u_blocks;
         void main() { // half a halving sharper, as the pictures of blocks have been made small once
-                      vec4 c = v_color * (u_blocks > 0.5 ? texture2D(u_texture, v_uv, -0.5) : texture2D(u_texture, v_uv));
+                      vec4 c = v_color * paint(u_blocks > 0.5 ? -0.5 : 0.0);
                       vec3 keep; vec3 add; dimAndLight(keep, add);
                       gl_FragColor = vec4(c.rgb * keep + (u_blocks > 0.5 ? add * c.a : add), c.a); }"))
 

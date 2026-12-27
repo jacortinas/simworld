@@ -39,6 +39,7 @@
    [sim.render.layers.water :as water-layer]
    [sim.render.frames    :as frames]
    [sim.render.pace      :as pace]
+   [sim.render.quads     :as quads]
    [sim.render.people    :as people]
    [sim.render.far       :as far]
    [sim.render.sharp     :as sharp]
@@ -127,7 +128,7 @@
       (create []
         ;; All GL-resource creation MUST happen here: at this point libGDX
         ;; has bound the OpenGL context to this thread.
-        (reset! batch (SpriteBatch.))
+        (reset! batch (quads/batch))
         (reset! pixel (make-pixel))
         (settings/load!)
         (measure-window!)
