@@ -239,7 +239,8 @@ where we differ and why.
   behind the door and along the ways people really take. `(:dirt world)` is
   `{cell {:at tick :by {[dx dy] units}}}`: by the step it came with, which is what prints are
   drawn from. RimWorld's amounts and its score for a room (-5 a unit over the cells); OURS: averages
-  for its dice, and any indoor ground takes it, as nobody can lay a floor yet. The hover panel says
+  for its dice, and any indoor ground takes it, as nobody can lay a floor yet. `sim.render.dirt/marks` says which
+  mark lies where; the pictures and the layer are stand-ins. The hover panel says
   how dirty a room is (point `:tile-note`). NOT built: cleaning, minding it, trash, blood.
   Who has just begun a step: `movement/stepped?`, for all who care.
 - **Living Colonists: identity, stats, skills, mood, mental breaks.** Pawns are PEOPLE.
@@ -1035,7 +1036,9 @@ old compiled loop body until `start!` respawns it.
   cell; what has healed is forgotten once a day). `render/layers/trails.clj` draws it: one quad
   after the water, from one byte a cell (`wear`), looked at anew every 250 ticks.
 - `src/sim/dirt.clj`: `ways` and `units` (what lies on a cell), `cleanliness`, `describe`,
-  `doorsteps`, `dirt-system`.
+  `doorsteps`, `dirt-system`. `src/sim/render/dirt.clj`: PURE: `marks` (all on one cell, from its
+  ways), `floor` (all cells, looking only at what changed). `render/layers/dirt.clj` draws them,
+  `art/dirt.clj` is their pictures.
 - `src/sim/text.clj`: PURE: `width` and `wrap`, a line measured by the default font without a window.
 - `src/sim/curve.clj`: `at`, a value on a line through `[from to]` points; for content curves.
 - `src/sim/letters.clj`: the letter feed: stored event notifications

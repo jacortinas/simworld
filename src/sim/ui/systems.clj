@@ -7,4 +7,5 @@
    [sim.render.layers.speech]
    [sim.render.layers.torch]
    [sim.render.layers.trails]
+   [sim.render.layers.dirt]
    ))

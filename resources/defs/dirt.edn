@@ -5,4 +5,12 @@
  {:dirt-taken     {:value 0.10}    ; of what boots can still take up, on every step over earth
   :dirt-left      {:value 0.05}    ; of what is on them, on every step indoors
   :dirt-most      {:value 5}       ; units on one cell
-  :dirt-half-life {:value 10}}}    ; days; RimWorld's is gone all at once after 45 to 50, by when 4% of ours is left
+  :dirt-half-life {:value 10}}     ; days; RimWorld's is gone all at once after 45 to 50, by when 4% of ours is left
+
+ ;; Large pictures shown small: people look at a floor from close by.
+ :graphic
+ {:dirt/print {:image "graphics/dirt-print.png" :grid [6 1] :pick :seed :draw-size [0.21 0.28]}
+  :dirt/wash  {:image "graphics/dirt-wash.png"  :grid [6 1] :pick :seed :draw-size [0.95 0.95]}
+  :dirt/scuff {:image "graphics/dirt-scuff.png" :grid [4 1] :pick :seed :draw-size [0.20 0.40]}
+  :dirt/clods {:image "graphics/dirt-clods.png" :grid [6 1] :pick :seed :draw-size [0.40 0.40]}
+  :dirt/grit  {:image "graphics/dirt-grit.png"  :grid [6 1] :pick :seed :draw-size [0.60 0.60]}}}

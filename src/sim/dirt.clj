@@ -17,9 +17,10 @@
 
    State, plain and saved: (:dirt world), {cell {:at tick :by {[dx dy] units}}}, as it was at
    that tick. :by is the step it was walked in with, for whoever draws the prints
-   (sim.render.dirt). It fades by halves, worked out when somebody asks. And :dirt on a pawn,
-   what is on their boots, 0 to 1. How fast it all goes is in dirt.edn, which ground makes boots
-   dirty is :dirties? in terrain.edn."
+   (sim.render.dirt) and for whoever wants to know where people walk indoors. It fades by
+   halves, worked out when somebody asks. And :dirt on a pawn, what is on their boots, 0 to 1.
+   How fast it all goes is in dirt.edn, which ground makes boots dirty is :dirties? in
+   terrain.edn."
   (:require
    [sim.calendar :as calendar]
    [sim.defs     :as defs]
