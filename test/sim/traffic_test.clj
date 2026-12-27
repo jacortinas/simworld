@@ -36,6 +36,12 @@
 
 (defn- about? [a b] (<= (abs (- (double a) (double b))) (* 0.03 (max 1.0 (abs (double b))))))
 
+(defn- slow-visits
+  "Every step within 8 cells of [x y], added up one cell at a time."
+  [w [x y]]
+  (reduce + 0.0 (for [cy (range (- (long y) 8) (+ (long y) 9)), cx (range (- (long x) 8) (+ (long x) 9))]
+                  (traffic/steps w [cx cy]))))
+
 ;; --- the count -------------------------------------------------------------
 
 (deftest a-walk-counts-once-on-every-cell
@@ -145,11 +151,12 @@
     (is (< 25 (count (filter pos? all))))
     (doseq [c all-cells]
       (is (about? (at all c) (traffic/steps w c)) c)
-      (is (about? (at work c) (traffic/steps w c :work)) c))))
+      (is (about? (at work c) (traffic/steps w c :work)) c)
+      (is (about? (traffic/visits w c) (slow-visits w c)) c))))
 
 (deftest it-is-far-from-where-people-are-sleep-and-go-by
   (let [w    (lived 2)
-        busy (filter #(and (pathgrid/standable? w %) (<= 100.0 (traffic/visits w %))) all-cells)
+        busy (filter #(and (pathgrid/standable? w %) (<= 100.0 (slow-visits w %))) all-cells)
         beds (filter #(= :bed (:def %)) (entity/buildings w))
         far  (traffic/far w)]
     (is (< 20 (count busy) 600))
@@ -163,7 +170,7 @@
           far (traffic/far w)
           in? (fn [[least most] n] (<= (double (or least 0)) (double n) (double (or most 1e12))))]
       (is (= (filter #(and (pathgrid/standable? w %) (< (double (at far %)) 1e12)
-                           (in? walk (at far %)) (in? visits (traffic/visits w %)))
+                           (in? walk (at far %)) (in? visits (slow-visits w %)))
                      all-cells)
              (traffic/spots w {:walk walk :visits visits}))
           [seed walk visits]))))
@@ -173,7 +180,7 @@
         seen (traffic/within-sight w)
         far  (traffic/far w)]
     (is (seq seen))
-    (is (every? #(<= 100.0 (traffic/visits w %)) seen))
+    (is (every? #(<= 100.0 (slow-visits w %)) seen))
     (doseq [least [50 100 150]
             :let  [cells (traffic/out-of-reach w least)]]
       (is (seq cells))

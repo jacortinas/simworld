@@ -13,7 +13,7 @@
    Row y is folded at tick y of each day, so that no tick has the whole map to do.
 
    QUESTIONS are pure functions of the world:
-     steps, visits       how busy a cell is, and what is round it. Cheap, for one cell
+     steps, visits       how busy a cell is, and what is round it
      heat                the same for the whole map
      far                 how long it is on foot from where we live and work to every cell
      spots               the cells so and so far from us, and so and so busy
@@ -127,14 +127,6 @@
           (+ (double (nth today i)) (* (fading clock y) (double (nth past i)))))
        0.0))))
 
-(defn visits
-  "Steps a day within `near` cells of `cell`, over a square. Under one, nobody comes there; from
-   :traffic-busy on somebody does every day."
-  ^double [world [x y]]
-  (let [n (long near) x (long x) y (long y)]
-    (reduce + 0.0 (for [cy (range (- y n) (+ y n 1)), cx (range (- x n) (+ x n 1))]
-                    (steps world [cx cy])))))
-
 (defonce ^:private memos (atom {}))      ; {what {:made-from [object ...] :value}}
 
 (defn- remember
@@ -205,6 +197,13 @@
     ;; what is taken away is not quite what was put in
     (max 0.0 (+ (- (aget sums (+ right bottom)) (aget sums (+ left bottom)) (aget sums (+ right top)))
                 (aget sums (+ left top))))))
+
+(defn visits
+  "Steps a day within `near` cells of `cell`, over a square. Under one, nobody comes there; from
+   :traffic-busy on somebody does every day."
+  ^double [world [x y]]
+  (let [{:keys [width sums]} (heat world)]
+    (around sums width (tile/idx width x y))))
 
 ;; ---------------------------------------------------------------------------
 ;; How far
