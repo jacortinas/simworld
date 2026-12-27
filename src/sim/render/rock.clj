@@ -111,6 +111,14 @@
 (def fog-rgb
   "Buried rock: dark enough to say unexplored, light enough to read as solid mass."
   [34 32 34])
+(def ^:private afar-rgb
+  "The same from afar. A third of what is seen can be buried rock then, and if it were as dark as close
+   up, the whole map would seem to get darker on the way out."
+  [76 73 79])
+(defn unseen-rgb
+  "The color of what nobody has seen, 0 to 255 each, from `afar`, 0 to 1 (sim.render.detail)."
+  [afar]
+  (mapv #(+ (double %1) (* (double afar) (- (double %2) (double %1)))) fog-rgb afar-rgb))
 (def ^:private ^"[D" rock-c  (double-array [114 109 110]))
 (def ^:private ^"[D" face-c  (double-array [38 32 42]))
 (def ^:private ^"[D" fog-c   (double-array fog-rgb))

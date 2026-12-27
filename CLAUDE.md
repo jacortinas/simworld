@@ -1206,7 +1206,8 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/sprites.clj`: every graphic image, cut into cells and packed into an
   atlas with repeated edges (no seams between joined walls); `draw-graphic!` is the
   one blit, taking a map of what the caller knows (`:seed :links :count :now-ms ...`)
-- `src/sim/render/detail.clj`: PURE: `levels`, by the pixels a tile covers; `now`, those of this frame.
+- `src/sim/render/detail.clj`: PURE: `levels`, by the pixels a tile covers (`:afar` makes what nobody has seen paler from far
+  off, `rock/unseen-rgb`, or the whole map seems to get darker on the way out); `now`, those of this frame.
 - `src/sim/render/blocks.clj`: PURE: what lies and stands where, by blocks of 16 cells, brought up to each
   new world by `differs`: `each-on` (a shelf, in some cells), `everywhere`. A block that is the same
   object holds the same things. Whoever draws asks this and never walks over all entities.

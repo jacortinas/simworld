@@ -28,10 +28,11 @@
    takes only some of that away: how much of a blurred wall lies on a pixel can be told from
    the four cells nearest to it, so the shader asks for those and there is nothing to bake.
 
-   OUTSIDE OF THE MAP there is nothing: one color, that of rock nobody has seen, by day and
-   night. For the ground beside it that is a wall like any other."
+   OUTSIDE OF THE MAP there is nothing: one color, that of rock nobody has seen, darker by
+   night like all the rest, and paler from afar. For the ground beside it that is a wall like any other."
   (:require
    [sim.render.contact    :as contact]
+   [sim.render.detail     :as detail]
    [sim.render.light-tiles :as light-tiles]
    [sim.render.lighting   :as lighting]
    [sim.render.quads      :as quads]
@@ -383,7 +384,7 @@
     (when-not (roof-shade/same? (:made-from old) now)
       (let [{:keys [width height shade gloom cells]} (lighting/dim-map world)
             {w :width h :height} (:grid world)
-            [r g b] rock/fog-rgb
+            [r g b] (rock/unseen-rgb 1.0)      ; the little map is always far away
             rock    (bit-or (bit-shift-left (long r) 24) (bit-shift-left (long g) 16) (bit-shift-left (long b) 8))
             none    (byte-array (* (long w) (long h)))]
         (reset! dim {:made-from now
@@ -574,7 +575,8 @@
   "Give `s`, a shader with dimAndLight in it, what it needs, with the light of `buffer`."
   [^ShaderProgram s ^FrameBuffer buffer]
   (let [{[pw ph] :size [sx sy] :scale [fx fy] :from [r g b a] :night} @frame
-        [kr kg kb] (map #(/ (double %) 255.0) rock/fog-rgb)]
+        [kr kg kb] (map (fn [rock night] (+ (* (/ (double rock) 255.0) (- 1.0 (double a))) (* (double night) (double a))))
+                        (rock/unseen-rgb (:afar @detail/now)) [r g b])]                      ; it gets dark there too
     (.bind s)
     (.setUniformf s "u_size" (float pw) (float ph))
     (.setUniformf s "u_dimScale" (float sx) (float sy))
