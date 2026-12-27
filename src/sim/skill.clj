@@ -52,13 +52,21 @@
       (* 1000.0 (inc level))
       (min 30000.0 (+ 10000.0 (* 2000.0 (- level 9)))))))
 
+(defonce ^:private governed (atom nil))    ; {:skills their defs :by-work {work type -> skill}}
+
 (defn governing
   "The skill (id) whose :governs set contains `work-type`, nil when ungoverned
-   (hauling trains nothing). A linear scan of the ~10 skill defs: trivially cheap
-   per work tick, and never stale under (reload-defs!)."
+   (hauling trains nothing). Asked for everybody at work in every tick, so :governs is turned
+   round once, and again when the skills are loaded anew (reload-defs!)."
   [work-type]
-  (some (fn [id] (when (contains? (:governs (defs/skill id)) work-type) id))
-        (defs/ids :skill)))
+  (let [skills  (defs/all :skill)
+        c       @governed
+        by-work (if (and c (identical? skills (:skills c)))
+                  (:by-work c)
+                  (let [m (into {} (for [[id {:keys [governs]}] skills, work governs] [work id]))]
+                    (reset! governed {:skills skills :by-work m})
+                    m))]
+    (get by-work work-type)))
 
 (def ^:const ^:private slowest
   "Nobody works slower than this, however unskilled or hurt."

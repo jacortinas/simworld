@@ -863,7 +863,7 @@ old compiled loop body until `start!` respawns it.
   `sim.pathgrid` PathGrid and nils `:path` when a wall has appeared, so the existing `(nil? path)` branch replans for FREE.
   Passability is the derived PathGrid (terrain + building blockers) that
   `find-path` and `sim.regions` both read. Do NOT add recompute-every-
-  tick (A* is now the array-backed `java.util.PriorityQueue` implementation in
+  tick (A* is now the array-backed implementation in
   `sim.pathfinding`, fast, ~2-12× the old map-based scan, but a full replan
   every tick is still wasteful). **Stages 1-2 of the reachability work are DONE:**
   `sim.regions` labels passable cells into connected components and `find-path`
@@ -939,7 +939,8 @@ old compiled loop body until `start!` respawns it.
   entity/pathfinding/pathgrid.
 - `src/sim/pathfinding.clj`: 8-directional A*: `find-path` over `pathgrid/for-walking`;
   octile heuristic, no diagonal past a blocked cell or a door (`:no-cut`, one rule for A*,
-  regions and movement). Primitive-array state + a `java.util.PriorityQueue` open set
+  regions and movement). State in primitive arrays that each thread keeps from search to
+  search (`Buffers`; cells are marked by search number, nothing is cleared), a binary heap
   ordered by a total `(f, idx)` key. Returns nil at once via `sim.regions` when start and
   goal are in different components.
 - `src/sim/regions.clj`: PURE CHUNKED region graph (RimWorld's reachability
@@ -1125,7 +1126,8 @@ old compiled loop body until `start!` respawns it.
   `region->color` + untested GL fill
 - `src/sim/fog.clj`: PURE fog of war (`seen`, `fogged?`), one flood from the map centre,
   memoized by grid identity. Depends only on `sim.tile`.
-- `src/sim/flora.clj`: plants: `plant-at`, `soil`, `wild-plant` (what comes up on a cell),
+- `src/sim/flora.clj`: plants: `plant-at`, `climbed-cells`, `blocking-roofs` (what hangs only on
+  where they stand is kept until one comes or goes), `soil`, `wild-plant` (what comes up on a cell),
   `days-to-grow`, `held-up` (dark, cold), `mature?`, `ripe?`, `ripeness`, `stage`, `crop?`,
   `order`, `grow-system` and `frost-system` (rare band), `refill-system` (hourly).
 - `src/sim/worldgen.clj`: the pipeline: base, clearing, way-out (one can always walk from the
@@ -1194,7 +1196,8 @@ old compiled loop body until `start!` respawns it.
   pure geometry, chrome, buttons, tooltips) and the column/corner-band layout
   registry; every widget draws through them, no bespoke colors elsewhere.
 - `src/sim/alerts.clj` + `src/sim/ui/{alert_stack,colonist_bar,environment}.clj`:
-  pure alert detectors + the C-phase widgets (GL edges on the panel vocabulary).
+  pure alert detectors, run once for each world however many widgets ask, + the C-phase widgets
+  (GL edges on the panel vocabulary).
 - `src/sim/render/fonts.clj`: FreeType font lifecycle (BitmapFont fallback when
   `fonts/ui.ttf` is absent); `fonts/README.md` documents the drop-in.
 - `src/sim/render/particles.clj` + `layers/particles.clj`: pure ambient-particle

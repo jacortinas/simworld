@@ -26,7 +26,15 @@
     (is (= :construction (skill/governing :build)))
     (is (= :mining        (skill/governing :mine)))
     (is (= :plants        (skill/governing :chop)))
-    (is (nil? (skill/governing :haul)) "hauling trains no skill")))
+    (is (nil? (skill/governing :haul)) "hauling trains no skill"))
+  (testing "one skill at the most for each, or the answer would hang on their order"
+    (is (apply distinct? (mapcat :governs (vals (defs/all :skill))))))
+  (testing "and it follows the content when that is loaded anew"
+    (defs/load-sources! {:skill [{:cooking {:label "Cooking" :governs #{:build}}}]})
+    (is (= :cooking (skill/governing :build)))
+    (is (nil? (skill/governing :mine)))
+    (defs/load!)
+    (is (= :construction (skill/governing :build)))))
 
 ;; --- level-factor --------------------------------------------------------
 

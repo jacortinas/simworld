@@ -26,12 +26,13 @@
      read. Alerting it in both places would double-report the only lingering
      incident that exists.
 
-   They are shown by severity, and within one by :order. Cost is O(pawns) x 9 per frame with the
-   health fns' pristine fast paths; low-food is the one detector that walks all
-   items, and if item counts ever reach the thousands it memoizes on
-   (:kinds :item) identity the way sim.pathgrid memoizes on grid identity. Not
+   They are shown by severity, and within one by :order. Every detector goes through all the
+   colonists, so they are asked once for each world, however many widgets want to know.
+   low-food is the one that walks all items, and if item counts ever reach the thousands it
+   memoizes on (:kinds :item) identity the way sim.pathgrid memoizes on grid identity. Not
    before."
   (:require
+   [sim.defs   :as defs]
    [sim.entity :as entity]
    [sim.health :as health]
    [sim.job    :as job]
@@ -105,7 +106,7 @@
                    #(str "Starving to death: " (pawn-name %))
                    #(str % " colonists starving to death"))
         (aggregate pawns
-                   (fn [p] (boolean (some #(= :starving (:id %)) (mood/active-thoughts world p))))
+                   #(mood/feels? world % :starving)
                    #(str "Starving: " (pawn-name %))
                    #(str % " colonists starving")))))
 
@@ -113,7 +114,7 @@
   "Colonists about to drop, or who just did, defined by sim.mood's detector."
   [world pawns]
   (aggregate (living pawns)
-             (fn [p] (boolean (some #(= :exhausted (:id %)) (mood/active-thoughts world p))))
+             #(mood/feels? world % :exhausted)
              #(str "Exhausted: " (pawn-name %))
              #(str % " colonists exhausted")))
 
@@ -154,26 +155,31 @@
              #(str (pawn-name %) ": " (mental/break-label %))
              #(str % " colonists are breaking")))
 
+(defn- by-break-risk
+  "{:extreme [pawn ...] :major [...] :minor [...]}: the living whose mood is under their line."
+  [world pawns]
+  (dissoc (group-by #(mental/break-risk world %) (living pawns)) nil))
+
 (defn major-break-risk-alert
   "Somebody's mood is far under their line: a breakdown is a matter of hours. The label
    says how deep the worst of them is."
   [world pawns]
-  (let [risk  #(mental/break-risk world %)
-        pawns (living pawns)
-        level (if (some #(= :extreme (risk %)) pawns) "Extreme" "Major")]
-    (aggregate pawns
-               (comp #{:extreme :major} risk)
+  (let [{:keys [extreme major]} (by-break-risk world pawns)
+        level (if extreme "Extreme" "Major")]
+    (aggregate (sort-by :id (concat extreme major))
+               any?
                #(str level " break risk: " (pawn-name %))
                #(str level " break risk: " % " colonists"))))
 
 (defn minor-break-risk-alert
   "Somebody's mood is under their line. Quiet while the worse alert is up."
   [world pawns]
-  (when-not (major-break-risk-alert world pawns)
-    (aggregate (living pawns)
-               #(= :minor (mental/break-risk world %))
-               #(str "Minor break risk: " (pawn-name %))
-               #(str "Minor break risk: " % " colonists"))))
+  (let [{:keys [extreme major minor]} (by-break-risk world pawns)]
+    (when-not (or extreme major)
+      (aggregate minor
+                 any?
+                 #(str "Minor break risk: " (pawn-name %))
+                 #(str "Minor break risk: " % " colonists")))))
 
 (defn stored-food
   "The stacks of food lying in a stockpile. Food elsewhere on the map is not laid in: it
@@ -216,15 +222,30 @@
   "() -> the detectors, the most severe first."
   (plug/view :alert #(vec (sort-by (comp {:critical 0 :warn 1 :note 2} :severity) %))))
 
-(defn alerts
-  "Every firing alert for `world`, the most severe first. [] for a healthy
-   colony: quiet by default is the whole point of an alert stack. The list of colonists
-   is made ONCE and passed to every detector (this runs per frame)."
-  [world]
+(defn- detected
+  "What `detectors` find in `world`, in their order. The list of colonists is made ONCE and
+   passed to every one of them."
+  [world detectors]
   (let [colonists (vec (entity/colonists world))]
     (into []
           (keep (fn [{:keys [id severity tab pane detect]}]
                   (when-let [a (detect world colonists)]
                     (cond-> (assoc a :id id :severity severity :tab tab)
                       pane (assoc :pane pane)))))
-          (by-severity))))
+          detectors)))
+
+(defonce ^:private last-asked (atom nil))    ; {:from [world detectors content] :alerts}
+
+(defn alerts
+  "Every firing alert for `world`, the most severe first. [] for a healthy
+   colony: quiet by default is the whole point of an alert stack. Two widgets ask in every
+   frame, and a click asks again, so the answer is kept until the world is another one, or
+   what is plugged in, or the content: that may be loaded anew while the game is paused."
+  [world]
+  (let [from [world (by-severity) (defs/content)]
+        c    @last-asked]
+    (if (and c (every? true? (map identical? from (:from c))))
+      (:alerts c)
+      (let [found (detected world (by-severity))]
+        (reset! last-asked {:from from :alerts found})
+        found))))

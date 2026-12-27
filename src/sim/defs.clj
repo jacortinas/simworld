@@ -518,6 +518,12 @@
   [category]
   (set (keys (get @db category))))
 
+(defn content
+  "All there is, {category {id entry}}: the same object until content is loaded anew. So what
+   is worked out from defs may be kept for as long as this is."
+  []
+  @db)
+
 (defn entry
   "Def `k` of `category`, or nil."
   [category k]

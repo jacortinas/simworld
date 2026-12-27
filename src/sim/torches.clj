@@ -16,10 +16,12 @@
    [sim.curve    :as curve]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
+   [sim.fog      :as fog]
    [sim.health   :as health]
    [sim.light    :as light]
    [sim.plug     :as plug]
    [sim.rest     :as rest]
+   [sim.roof     :as roof]
    [sim.schedule :as schedule]))
 
 (set! *warn-on-reflection* true)
@@ -111,12 +113,21 @@
   "How light it is -> what is left of somebody's speed. RimWorld's."
   [[0.0 0.8] [light/dark-below 1.0]])
 
+(defn- light-enough?
+  "Is it plain that `pawn` is not in the dark: by daylight, or by the torch in their own hand?
+   False says nothing, only that somebody has to look at the lamps. A light where nobody has
+   seen the land does not count (sim.light), and a fall of rock can shut somebody in there."
+  [world {[x y] :pos :as pawn}]
+  (or (and (holds-torch? pawn) (not (fog/fogged? (:grid world) x y)))
+      (and (not (roof/roofed? world x y)) (<= light/dark-below (light/sky world)))))
+
 (defn- in-the-dark
-  "What the dark leaves of the speed of `pawn`."
-  ^double [world {:keys [pos]}]
-  (if pos
-    (double (curve/at speed-by-light (light/glow-at world pos)))
-    1.0))
+  "What the dark leaves of the speed of `pawn`. Asked for everybody who walks or works, in every
+   tick, so the lights are gone through only for those who may really be in the dark."
+  ^double [world {:keys [pos] :as pawn}]
+  (if (or (nil? pos) (light-enough? world pawn))
+    1.0
+    (double (curve/at speed-by-light (light/glow-at world pos)))))
 
 (defn- one-handed ^double [_world pawn]
   (if (holds-torch? pawn) (double (defs/rule :one-handed)) 1.0))
