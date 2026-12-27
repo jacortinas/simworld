@@ -239,7 +239,10 @@
     (is (not-every? found? (lands meadow)) "nobody has walked anywhere yet: it comes down as it always did")
     (testing "and the old rules hold"
       (is (every? (fn [[_ y :as cell]] (and (found? cell) (< (long y) 30))) (lands pond)) "never in water")
-      (is (every? (fn [[x _ :as cell]] (and (found? cell) (<= 18 (long x)))) (lands house)) "not on a roof"))))
+      (is (every? (fn [[x _ :as cell]] (and (found? cell) (<= 18 (long x)))) (lands house)) "not on a roof"))
+    (testing "and nothing lands behind a ridge that nobody gets over"
+      (is (every? (fn [[_ y]] (< (long y) 32))
+                  (lands (fill walked :stone (for [x (range 80) y [32 33]] [x y]))))))))
 
 ;; --- the cold --------------------------------------------------------------
 

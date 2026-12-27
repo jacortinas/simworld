@@ -38,6 +38,7 @@
    [sim.job      :as job]
    [sim.pathgrid :as pathgrid]
    [sim.plug     :as plug]
+   [sim.regions  :as regions]
    [sim.tile     :as tile]))
 
 (set! *warn-on-reflection* true)
@@ -214,17 +215,29 @@
 (defn- beds [world]
   (into [] (comp (filter #(and (= :bed (:def %)) (entity/built? %))) (map :pos)) (entity/buildings world)))
 
+(defn- one-of-each
+  "Of `cells` one for each part of the map that one can walk about in without leaving it."
+  [world cells]
+  (reduce (fn [out cell] (if (some #(regions/reachable? world % cell) out) out (conj out cell))) [] cells))
+
 (defn haunts
-  "The cells where our people are, where they sleep, and those they go by every day."
+  "The cells where our people are, where they sleep, and those in busy places that somebody steps
+   on every day; as far as any of them can get there now. It has to be the very cells they step
+   on: the visits are counted in a square, and that reaches through walls and mountains."
   [world]
-  (let [{:keys [width sums]} (heat world)
+  (let [{:keys [width all sums]} (heat world)
         width (long width)
         busy  (double (defs/rule :traffic-busy))
-        ^booleans stand (:stand (pathgrid/for-walking world))]
-    (-> (into (beds world) (keep :pos) (entity/colonists world))
-        (into (comp (filter (fn [i] (and (aget stand (int i)) (<= busy (around sums width i)))))
+        ^doubles  all   all
+        ^booleans stand (:stand (pathgrid/for-walking world))
+        people (into [] (keep :pos) (entity/colonists world))
+        ways-in (one-of-each world people)]
+    (-> people
+        (into (beds world))
+        (into (comp (filter (fn [i] (and (<= 1.0 (aget all (int i))) (aget stand (int i)) (<= busy (around sums width i)))))
                     (map #(cell-of % width)))
-              (range (alength stand))))))
+              (range (alength stand)))
+        (->> (filterv (fn [cell] (some #(regions/reachable? world % cell) ways-in)))))))
 
 (defn far
   "Ticks on foot from the nearest of our `haunts` to every cell, in tile order; infinite where
@@ -262,9 +275,11 @@
           (range (alength ticks)))))
 
 (defn within-sight
-  "Where something that is meant for us is found within the day: `spots` that people go by."
+  "Where something that is meant for us is found within the day: `spots` that people go by, and
+   not only on the other side of a wall or a ridge."
   [world]
-  (spots world {:visits [(defs/rule :traffic-busy) nil]}))
+  (spots world {:visits [(defs/rule :traffic-busy) nil]
+                :walk   [nil (defs/rule :traffic-aside)]}))
 
 (defn out-of-reach
   "Where a danger can begin that leaves us time: `spots` that are `least` ticks or more on foot

@@ -4,10 +4,12 @@
   (:require
    [clojure.test    :refer [deftest is testing]]
    [sim.calendar    :as calendar]
+   [sim.distance    :as distance]
    [sim.entity      :as entity]
    [sim.events      :as events]
    [sim.job         :as job]
    [sim.pathgrid    :as pathgrid]
+   [sim.regions     :as regions]
    [sim.save        :as save]
    [sim.simulation  :as simulation]
    [sim.tile        :as tile]
@@ -156,11 +158,13 @@
 
 (deftest it-is-far-from-where-people-are-sleep-and-go-by
   (let [w    (lived 2)
-        busy (filter #(and (pathgrid/standable? w %) (<= 100.0 (slow-visits w %))) all-cells)
-        beds (filter #(= :bed (:def %)) (entity/buildings w))
+        ours (map :pos (entity/colonists w))
+        busy (filter #(and (pathgrid/standable? w %) (<= 1.0 (traffic/steps w %)) (<= 100.0 (slow-visits w %))) all-cells)
+        beds (map :pos (filter #(= :bed (:def %)) (entity/buildings w)))
         far  (traffic/far w)]
-    (is (< 20 (count busy) 600))
-    (is (= (into (set busy) (map :pos) (concat (entity/colonists w) beds)) (set (traffic/haunts w))))
+    (is (< 10 (count busy) 600))
+    (is (= (set (filter (fn [c] (some #(regions/reachable? w % c) ours)) (concat busy beds ours)))
+           (set (traffic/haunts w))))
     (is (every? #(zero? (double (at far %))) (traffic/haunts w)))
     (is (some #(< 0.0 (double (at far %)) 1e9) all-cells))))
 
@@ -188,6 +192,66 @@
       (is (not-any? (set (map :pos (entity/colonists w))) cells)))
     (is (empty? (traffic/out-of-reach w 1e6)) "no map is as large as that")
     (is (empty? (traffic/within-sight (meadow))) "and nobody can say where nobody has walked")))
+
+;; "Near" is counted in a square that knows nothing of walls. What is on the other side of one
+;; may be near and yet out of reach, or a long way round.
+
+(defn- beside-a-path
+  "A meadow on which Ana walks up and down row 8 all day, with rock on `cells`."
+  [cells]
+  (-> (update (assoc (meadow) :clock 4000) :grid #(reduce (fn [g [x y]] (tile/set-tile g x y :stone)) % cells))
+      (entity/add-entity (entity/make-pawn "Ana" [10 8]))
+      (as-> w (reduce #(tread %1 %2 30) w (for [x (range 3 25)] [x 8])))))
+
+(defn- walk
+  "Ticks on foot from Ana's row to every cell, worked out from the row alone."
+  [w]
+  (distance/from w (for [x (range 3 25)] [x 8])))
+
+(deftest a-closed-ridge-beside-a-path-is-the-end-of-it
+  (let [w      (beside-a-path (for [x (range 40) y [11 12]] [x y]))
+        near?  (fn [[_ y]] (< (long y) 11))]
+    (is (<= 100.0 (traffic/visits w [10 14])) "there are many steps near by")
+    (doseq [[what cells] {:present (traffic/within-sight w), :danger (traffic/out-of-reach w 100)
+                          :any (traffic/spots w {}), :haunts (traffic/haunts w)}]
+      (is (seq cells) what)
+      (is (every? near? cells) what))
+    (is (infinite? (double (at (traffic/far w) [10 14]))))))
+
+(deftest a-ridge-with-a-gap-far-away-is-a-long-way-round
+  (let [w   (beside-a-path (for [x (range 39) y [11 12]] [x y]))
+        far (traffic/far w)
+        c   [10 14]]
+    (is (< 200.0 (double (at (walk w) c))))
+    (is (= (at (walk w) c) (at far c)) "no shorter than it is on foot")
+    (is (not-any? #{c} (traffic/within-sight w)) "too far for a present")
+    (is (some #{[10 10]} (traffic/within-sight w)) "but not on this side")
+    (is (some #{c} (traffic/out-of-reach w 200)) "and far enough for a danger")))
+
+(deftest one-stroll-to-the-other-side-does-not-make-it-near
+  (let [w (-> (beside-a-path (for [x (range 39) y [11 12]] [x y]))
+              (tread [10 14] 1 :job (job/stroll [1 1]))
+              (quiet (* 2 day))
+              (as-> w (reduce #(tread %1 %2 30) w (for [x (range 3 25)] [x 8]))))]
+    (is (< 0.0 (traffic/steps w [10 14]) 1.0))
+    (is (< 200.0 (double (at (traffic/far w) [10 14]))))))
+
+(deftest somebody-walled-in-finds-only-what-is-in-there-with-them
+  (let [walls (for [x (range 5 16) y (range 4 13) :when (or (#{5 15} x) (#{4 12} y))] [x y])
+        ;; there was a way out when she walked in and out, and a bed is out there still
+        w     (reduce entity/add-entity (entity/add-entity (beside-a-path []) (entity/make-built :bed [30 20]))
+                      (map #(entity/make-built :wall %) walls))
+        in?   (fn [[x y]] (and (< 5 (long x) 15) (< 4 (long y) 12)))]
+    (is (<= 100.0 (traffic/visits w [20 8])))
+    (doseq [cells [(traffic/within-sight w) (traffic/haunts w) (traffic/spots w {})]]
+      (is (seq cells))
+      (is (every? in? cells)))
+    (testing "and with a door in the wall it is all one again"
+      (let [w (-> (entity/remove-entity w (:id (first (filter #(= [15 8] (:pos %)) (entity/buildings w)))))
+                  (entity/add-entity (entity/make-built :door [15 8])))]
+        (is (some in? (traffic/within-sight w)))
+        (is (some (complement in?) (traffic/within-sight w)))
+        (is (some #{[30 20]} (traffic/haunts w)))))))
 
 (deftest the-busiest-cells-a-little-apart-from-each-other
   (let [w      (lived 6)

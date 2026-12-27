@@ -251,7 +251,9 @@ where we differ and why.
   pass a hundred times a day, so that somebody is there within the day in 82 to 87 cases of 100
   (17 before), and anywhere open where nobody has walked yet. For dangers there is
   `traffic/out-of-reach` (so many ticks on foot from anywhere we live or work); nobody asks it
-  yet, as there is no combat. Worn trails must NOT read this map: they are only to look at.
+  yet, as there is no combat. NEAR IS NOT REACHABLE: visits are counted in a square, which knows
+  nothing of walls, so every place named is also measured on foot, from cells people really step on
+  and can still get to. Worn trails must NOT read this map: they are only to look at.
 - **Who has begun a step** is looked up once a tick (`movement/walkers`) and handed to all who
   plugged in at `:step`: trails, dirt, traffic, footsteps. Never look for it again in a system.
 - **Living Colonists: identity, stats, skills, mood, mental breaks.** Pawns are PEOPLE.
@@ -1052,7 +1054,8 @@ old compiled loop body until `start!` respawns it.
   ways), `floor` (all cells, looking only at what changed). `render/layers/dirt.clj` draws them,
   `art/dirt.clj` is their pictures.
 - `src/sim/traffic.clj`: `count-steps`, and PURE questions: `steps`, `visits` (steps a day within 8
-  cells), `heat` (both for the whole map), `haunts`, `far` (ticks on foot from those), `spots` (by
+  cells), `heat` (both for the whole map), `haunts` (beds, people, and the busy cells they
+  step on), `far` (ticks on foot from those), `spots` (by
   a range of walk and of visits), `within-sight`, `out-of-reach`, `crossings`, `ways`. Its memos hang
   on the identity of what they were made from, never on time, or an overlay could change the
   story. `render/layers/traffic.clj`: the overlay: PURE `level` (by doublings), `picture` (one pixel
