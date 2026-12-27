@@ -54,13 +54,23 @@
     (is (= [[(:at over)]] (map :targets (letters/letters w))))
     (is (< 85 (count cells) 130) "one every 280 ticks")
     (is (every? (fn [[cx cy]] (<= (Math/hypot (- cx x) (- cy y)) (:radius over))) cells))
-    (is (zero? (weather/falling (assoc w :clock 2000))))))
+    (is (zero? (weather/falling (assoc w :clock 2000))))
+    (testing "to its very end, while something else is setting in"
+      (let [far  (fn [w from] (keep (fn [t] (:at (first (:events (lightning/lightning-system (assoc w :clock t) nil))))) (range from (+ from 2000))))
+            over {:at [80 60] :radius 20}
+            in?  (fn [[cx cy]] (<= (Math/hypot (- cx 80) (- cy 60)) 20))
+            w    (weather/put-on (under (place 3) :flashstorm over) :clear nil)
+            all  (mapcat #(far (assoc w :rng-seed %) 0) (range 20))]
+        (is (< 40 (count all)))
+        (is (every? in? all))
+        (let [both (mapcat #(far (assoc (weather/put-on (under (place 3) :rainy-storm) :flashstorm {:over over}) :rng-seed %) 0) (range 20))]
+          (is (some (complement in?) both) "and an old storm all over the map is not drawn in"))))))
 
 (deftest a-strike-is-kept-for-as-long-as-it-can-be-seen
   (let [at (fn [w tick cell] (events/handle (assoc w :clock tick) (events/event :struck {:at cell})))
-        w  (-> (place 1) (at 10 [60 60]) (at 50 [70 70]))]
-    (is (= [{:at [60 60] :tick 10} {:at [70 70] :tick 50}] (:lightning w)) "whoever announced it")
-    (is (= [[70 70] [80 80]] (map :at (:lightning (at w 120 [80 80])))))))
+        w  (-> (place 1) (at 10 [60 60]) (at 30 [70 70]))]
+    (is (= [{:at [60 60] :tick 10} {:at [70 70] :tick 30}] (:lightning w)) "whoever announced it")
+    (is (= [[70 70] [80 80]] (map :at (:lightning (at w 45 [80 80])))))))
 
 (deftest a-map-without-open-ground-is-safe
   (let [w (under (roofed (place 1) 160) :dry-storm)]

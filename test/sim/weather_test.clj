@@ -44,6 +44,8 @@
 
 (defn- near? [a b] (< (abs (- (double a) (double b))) 1e-6))
 
+(defn- called [world] (:label (weather/shown world)))
+
 (defmacro ^:private with-ash [& body]
   `(try (defs/add-content! "defs/ash.edn") ~@body (finally (defs/remove-content! "defs/ash.edn"))))
 
@@ -92,14 +94,20 @@
         at (fn [ticks] (assoc w :clock (+ 1000 (long ticks))))]
     (is (= [0.0 0.5 1.0 1.0] (map #(weather/falling (at %)) [0 1000 2000 9000])))
     (is (near? 0.9 (weather/blend (at 1000) #(:pace % 1.0))))
-    (is (= ["Clear" "Thunderstorm"] (map #(weather/label (at %)) [900 1100])))
+    (is (= ["Clear" "Thunderstorm"] (map #(called (at %)) [900 1100])))
     (testing "and snow is not water"
       (let [s (turned-to (place 1) :heavy-snow)]
         (is (= [0.0 1.2] [(weather/falling s) (weather/snowing s)]))))))
 
+(deftest what-had-hardly-begun-is-soon-forgotten
+  (let [w (weather/put-on (assoc (place 1) :clock 1000) :rain nil)
+        w (weather/put-on (assoc w :clock 1200) :flashstorm nil)]
+    (is (= :clear (:last (:weather w))))
+    (is (every? #(zero? (weather/falling (assoc w :clock %))) (range 1200 4000 50)) "and it does not pour all at once")))
+
 (deftest a-world-without-weather-is-calm
   (let [bare {:clock 7}]
-    (is (= [0.0 0.0 "Clear"] [(weather/falling bare) (weather/snowing bare) (weather/label bare)]))
+    (is (= [0.0 0.0 "Clear"] [(weather/falling bare) (weather/snowing bare) (called bare)]))
     (is (every? double? (weather/wind bare)))))
 
 ;; --- who has a say ---------------------------------------------------------------
@@ -121,8 +129,12 @@
   (let [w (events/handle (assoc (place 1) :clock 100) {:type :weather :kind :flashstorm :lasts 900 :over {:at [2 2] :radius 1}})]
     (is (= {:kind :flashstorm :last :clear :since 100 :lasts 900 :over {:at [2 2] :radius 1}} (:weather w)))
     (is (= #{:clear :fog} (set (keys (weather/odds w)))) "and dry weather comes after it")
-    (is (= "Flashstorm" (weather/label (assoc w :clock 400))) "it is there in no time")
+    (is (= "Flashstorm" (called (assoc w :clock 400))) "it is there in no time")
     (is (contains? #{:clear :fog} (:kind (:weather (last (days w 1))))) "and passes"))
+  (testing "and a kind that says :within finds a place for itself"
+    (let [{:keys [at radius]} (:over (:weather (events/handle (place 1) (events/event :weather {:kind :flashstorm}))))]
+      (is (= 2 (count at)))
+      (is (<= 45 radius 60))))
   (is (= (place 1) (events/handle (place 1) {:type :weather :kind :no-such-weather}))))
 
 ;; --- a kind nobody has heard of ----------------------------------------------------
@@ -132,7 +144,7 @@
     (let [worlds (days (place 1) 10)
           ash    #(weather/falls % :pretend/ash)]
       (is (< 0.69 (apply max (map ash worlds)) 0.71) "it comes, and falls")
-      (is (some #(= "Ashfall" (weather/label %)) worlds))
+      (is (some #(= "Ashfall" (called %)) worlds))
       (is (some zero? (map ash (drop-while #(zero? (ash %)) worlds))) "and it goes")
       (is (every? #(= [0.0 0.0] [(weather/falling %) (weather/snowing %)]) worlds) "it is neither rain nor snow"))))
 
@@ -158,4 +170,4 @@
       (save/save! w "wet")
       (is (= (:weather w) (:weather (save/load! "wet"))))
       (save/save! (dissoc w :weather) "old")
-      (is (= "Clear" (weather/label (save/load! "old")))))))
+      (is (= "Clear" (called (save/load! "old")))))))

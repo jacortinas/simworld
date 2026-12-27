@@ -47,19 +47,25 @@
          (map first)
          (some #(when (and % (near? over %) (open-ground? world %)) %)))))
 
-(defn lightning-system
-  "Normal band: does it strike in this tick?"
-  [world _due]
-  (let [a-day (weather/blend world #(:strikes % 0))]
-    (if (and (pos? a-day)
-             (< (double (first (rng/next-double (rng/derive-seed (:rng-seed world 0) (:clock world 0) 0xF1A5))))
-                (/ a-day (double calendar/ticks-per-day))))
-      (if-let [cell (open-cell world 0xB017 (:over (:weather world)))]
-        (events/enqueue world (events/event :struck {:at cell}))
-        world)
-      world)))
+(defn- strikes?
+  "Does it strike in this tick, at `a-day` strikes a day? `n` tells two storms apart."
+  [world a-day n]
+  (and (pos? (double a-day))
+       (< (double (first (rng/next-double (rng/derive-seed (:rng-seed world 0) (:clock world 0) 0xF1A5 n))))
+          (/ (double a-day) (double calendar/ticks-per-day)))))
 
-(def ^:const ^:private remembered "Ticks for which a strike is kept." 90)
+(defn lightning-system
+  "Normal band. While one storm turns into another, each strikes where it is."
+  [world _due]
+  (reduce (fn [w [n {:keys [id share over]}]]
+            (let [a-day (* (double share) (double (:strikes (defs/entry :weather id) 0)))]
+              (if-let [cell (when (strikes? w a-day n) (open-cell w (+ 0xB017 (long n)) over))]
+                (events/enqueue w (events/event :struck {:at cell}))
+                w)))
+          world
+          (map-indexed vector (weather/parts world))))
+
+(def ^:const ^:private remembered "Ticks for which a strike is kept: a second, and it is seen for less." 30)
 
 (defn- remember [world {:keys [at]}]
   (let [clock (long (:clock world 0))]
@@ -69,17 +75,8 @@
 (defn- come-over
   "A flashstorm comes up over one part of the map."
   [world]
-  (let [{:keys [weather lasts]} (defs/incident :flashstorm)
-        [least most]            (:within (defs/entry :weather weather))
-        seed                    (rng/derive-seed (:rng-seed world 0) (:clock world 0) 0xF1A6)
-        [r s]                   (rng/next-int seed (inc (- (long most) (long least))))
-        [n _]                   (rng/next-int s (inc (- (long (second lasts)) (long (first lasts)))))]
-    (if-let [cell (open-cell world 0xF1A7 nil)]
-      (-> world
-          (weather/put-on weather {:lasts (+ (long (first lasts)) (long n))
-                                   :over  {:at cell :radius (+ (long least) (long r))}})
-          (letters/post {:def :flashstorm :targets [cell]}))
-      world)))
+  (let [world (weather/put-on world (:weather (defs/incident :flashstorm)) nil)]
+    (letters/post world {:def :flashstorm :targets [(:at (:over (:weather world)))]})))
 
 ;; ---------------------------------------------------------------------------
 

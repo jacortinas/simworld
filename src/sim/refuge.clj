@@ -19,6 +19,7 @@
    [sim.derived    :as derived]
    [sim.entity     :as entity]
    [sim.exposure   :as exposure]
+   [sim.fog        :as fog]
    [sim.gloom      :as gloom]
    [sim.health     :as health]
    [sim.heat       :as heat]
@@ -219,15 +220,19 @@
 (defonce ^:private roofed (atom nil))
 
 (defn- under-roofs
-  "The cells with a roof over them that somebody could stand on, in tile order."
+  "The cells with a roof over them that somebody could stand on, as far as anybody knows them, in tile order."
   [world]
-  (let [{:keys [width tiles]} (:grid world)
-        roofs (:cells (:roof-grid world))]
-    (derived/kept roofed [roofs (pathgrid/for-walking world)]
-                  (fn [_] (into [] (comp (filter #(nth roofs % nil))
-                                         (map (fn [i] [(rem (long i) (long width)) (quot (long i) (long width))]))
-                                         (filter #(pathgrid/standable? world %)))
-                                (range (count tiles)))))))
+  (let [{:keys [grid roof-grid gloom]} world
+        roofs (:cells roof-grid)
+        ways  (pathgrid/for-walking world)]
+    (derived/kept roofed [roofs ways (:seen gloom) (gloom/levels world) (fog/fogged-cells grid)]
+                  (fn [_]
+                    (let [^booleans stand (:stand ways)
+                          hidden? (gloom/hider world)
+                          width   (long (:width grid))]
+                      (into [] (comp (filter #(and (aget stand (int %)) (nth roofs % nil) (not (hidden? %))))
+                                     (map (fn [i] [(rem (long i) width) (quot (long i) width)])))
+                            (range (alength stand))))))))
 
 (def ^:const ^:private a-walk "Cells from here to the fire that are not too far for a chat." 40)
 
@@ -245,7 +250,7 @@
              (take 40)
              (filter #(and (<= (think/manhattan pos %) (long a-walk))
                            (or (not chilly) (zero? (off world %)))
-                           (or (not wet?) (roof/roofed? world (first %) (second %)))
+                           (or chilly (not wet?) (roof/roofed? world (first %) (second %)))
                            (open-to? world pawn ctx %)))
              first
              (#(some-> % job/stroll)))))))

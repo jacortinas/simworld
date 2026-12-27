@@ -33,4 +33,4 @@
                   :lasts [45000 105000] :end-letter :heat-wave-over
                   :warmer 17 :not-during #{:cold-snap}}
  :flashstorm     {:label "Flashstorm" :weight 0.4 :min-refire 450000
-                  :lasts [2250 3000] :weather :flashstorm}}
+                  :weather :flashstorm}}

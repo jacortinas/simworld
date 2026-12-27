@@ -38,14 +38,14 @@
   (let [clock  (long (:clock world 0))
         labels (keep #(when (< clock (long (or (:until %) 0))) (:label (defs/incident (:def %))))
                      (:active-incidents world))
-        {:keys [label usual?]} (defs/entry :weather (weather/shown world))]
+        {:keys [label usual?]} (weather/shown world)]
     (str/join ", " (if (and usual? (seq labels)) labels (cons label labels)))))
 
 (defn- what-weather
   "What the weather does."
   []
   (let [world @world/world
-        {:keys [label says]} (defs/entry :weather (weather/shown world))]
+        {:keys [label says]} (weather/shown world)]
     (says/explained world label says)))
 
 (def ^:const ^:private second-ms 1000)
@@ -114,18 +114,18 @@
         by        (+ (long y) 4)
         [parts x] (buttons (:open ui) by)
         tx        (- (long w) (long layout/edge) (long time-w))
-        sky       (str (conditions world) "  " (Math/round (weather/degrees world)) "°C")
         [said x0] (words [{:s (str (:colony-name world "")) :color :dim}
                           {:s (calendar/day-label world) :bold? true}
                           {:s (calendar/clock-label world)}
-                          {:s sky :color :dim}]
+                          {:s (str (conditions world) "  " (Math/round (weather/degrees world)) "°C") :color :dim}]
                          (+ (long x) 8) (- tx 8) by 32)
-        sky-x     (max (kit/grid x0) (kit/grid (- tx 8 (long (kit/width-of sky 16 false)) 8)))]
+        from      (kit/grid x0)
+        sky       (kit/grid (first (:rect (first said) [x0])))]       ; the last item comes first
     (kit/pane :bar rect {:frame {:fill :sunk :line :edge :sides #{:top} :out? false :bleed? true}}
               (concat parts
                       said
-                      (let [px (kit/grid x0)] [(kit/press [px by (- (long sky-x) (long px)) 32] nil {:tip how-fast})
-                                                         (kit/press [sky-x by (- tx (long sky-x) 8) 32] nil {:tip what-weather})])
+                      [(kit/press [from by (- sky from) 32] nil {:tip how-fast})
+                       (kit/press [sky by (- tx sky 8) 32] nil {:tip what-weather})]
                       (kit/choice [tx by time-w 32] (time-options))))))
 
 (plug/add! :pane {:id :bar :order 70 :pane pane

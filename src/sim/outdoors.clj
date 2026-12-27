@@ -17,7 +17,7 @@
 
 (set! *warn-on-reflection* true)
 
-(defn out?
+(defn- out?
   "Is `pawn` under the open sky?"
   [world {[x y :as pos] :pos}]
   (and (some? pos) (not (roof/roofed? world x y))))

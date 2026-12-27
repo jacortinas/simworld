@@ -117,6 +117,16 @@
               where (take 20 (iterate #(run % 100) w))]
           (is (every? inside? (mapcat #(map :pos (entity/pawns %)) where)))
           (is (< 2 (count (into #{} (map #(:pos (who % "Ana"))) where))) "not always on the same spot"))))
+  (testing "and rain does not drive them from a fire in the open, where it is cold"
+    (at -1
+        (fn []
+          (let [w     (add (heated (add (meadow) (entity/make-built :campfire [15 12]))) (pawn "Ana" [15 14]))
+                spots (set (refuge/havens w))
+                warm  (fn [kind]
+                        (let [w (assoc w :weather {:kind kind :last kind :since 0 :lasts 900000})]
+                          (filter spots (keep (fn [t] (:target (think/deliberate (assoc w :clock (+ 7500 (long t))) (who w "Ana")))) (range 40)))))]
+            (is (< 10 (count (warm :clear))))
+            (is (= (warm :clear) (warm :rain)))))))
   (testing "on a mild day they walk about as ever"
     (at 14 #(is (empty? (refuge/havens (house (meadow))))))))
 

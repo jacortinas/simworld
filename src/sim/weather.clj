@@ -24,7 +24,8 @@
    World state, plain and saved: (:weather world),
      {:kind :last    the weather, and the one it came after
       :since :lasts  the tick it began at, and for how many
-      :over          {:at cell :radius cells}, if it is over one part of the map}
+      :over          {:at cell :radius cells}, if it is over one part of the map
+      :last-over}    the same of the one before
 
    What it does to people is sim.outdoors; lightning is sim.lightning, snow on the ground
    sim.snow."
@@ -35,7 +36,8 @@
    [sim.defs           :as defs]
    [sim.plug           :as plug]
    [sim.rng            :as rng]
-   [sim.schedule       :as schedule]))
+   [sim.schedule       :as schedule]
+   [sim.tile           :as tile]))
 
 (set! *warn-on-reflection* true)
 
@@ -127,16 +129,29 @@
   (let [sets-in (:sets-in (kind-def (:kind (:weather world))) (defs/rule :weather-sets-in))]
     (max 0.0 (min 1.0 (/ (double (age world)) (double sets-in))))))
 
+(defn parts
+  "The kinds there are now, one, or two while one turns into the other: [{:id :share :over} ...],
+   the new one last. The shares make 1."
+  [world]
+  (let [{:keys [kind last over last-over]} (:weather world)
+        share (if (= kind last) 1.0 (here world))]
+    (cond->> [{:id kind :share share :over over}]
+      (< share 1.0) (cons {:id last :share (- 1.0 share) :over last-over}))))
+
+(defn- chiefly
+  "The one of the `parts` that there is more of."
+  [world]
+  (apply max-key :share (parts world)))
+
 (defn blend
   "What `(of kind)`, a number, comes to while one kind of weather turns into the next. `of` is
    handed the def, nil in a world without weather."
   ^double [world of]
-  (let [{:keys [kind last]} (:weather world)
-        now (double (of (kind-def kind)))]
-    (if (= kind last)
-      now
-      (let [before (double (of (kind-def last)))]
-        (+ before (* (here world) (- now before)))))))
+  (let [[a b] (parts world)
+        from  (double (of (kind-def (:id a))))]
+    (if b
+      (+ from (* (double (:share b)) (- (double (of (kind-def (:id b)))) from)))
+      from)))
 
 (defn falls
   "How hard `what`, a key of :falling in weather.edn, comes down now, 0.0 to about 1.2."
@@ -149,11 +164,10 @@
 (defn coming-down
   "All that comes down now, {what how-hard}, by the keys of :falling; nil if nothing does."
   [world]
-  (let [{:keys [kind last]} (:weather world)]
-    (not-empty (into {} (for [what  (mapcat #(keys (:falls (kind-def %))) (distinct [last kind]))
-                              :let  [hard (falls world what)]
-                              :when (pos? hard)]
-                          [what hard])))))
+  (not-empty (into {} (for [what  (mapcat #(keys (:falls (kind-def (:id %)))) (parts world))
+                            :let  [hard (falls world what)]
+                            :when (pos? hard)]
+                        [what hard]))))
 
 (defn unpleasant
   "The memories, ids of thoughts, that what comes down now leaves people with; nil if none. The first
@@ -165,12 +179,9 @@
          thought)))
 
 (defn shown
-  "The id of the kind to call the weather by: the new one once it is halfway there."
+  "The def of the kind to call the weather by: the new one once it is halfway there."
   [world]
-  (let [{:keys [kind last]} (:weather world)]
-    (or (if (< (here world) 0.5) last kind) (usual))))
-
-(defn label "The weather in a word or two." [world] (:label (kind-def (shown world))))
+  (kind-def (or (:id (chiefly world)) (usual))))
 
 ;; ---------------------------------------------------------------------------
 ;; The wind
@@ -231,18 +242,32 @@
              (let [most (reduce max 0.0 (map #(favor world %) (keys (odds world))))]
                (< (* (long hurry) (favor world kind)) (double most)))))))
 
+(defn- somewhere
+  "One part of the map, by lot, {:at :radius}, with open ground in its middle if there is much of that."
+  [{:keys [grid] :as world} [least most]]
+  (let [{:keys [width height]} grid
+        [r s] (rng/next-int (seed-for world 0xF1A6) (inc (- (long most) (long least))))
+        spots (->> (iterate (fn [[_ s]] (let [[x s] (rng/next-int s width) [y s] (rng/next-int s height)] [[x y] s])) [nil s])
+                   (map first) (rest) (take 50))]
+    {:at     (or (some (fn [[x y :as spot]] (when (tile/passable? (tile/tile-at grid x y)) spot)) spots) (first spots))
+     :radius (+ (long least) (long r))}))
+
 (defn put-on
-  "`world` with the weather turning to `kind`, for :lasts ticks and :over one part of the map if that is
-   said."
+  "`world` with the weather turning to `kind`. `opts` can say for how many ticks, :lasts, and :over which
+   part of the map; if not, that is drawn by what its def says. It comes after whatever there
+   is most of now."
   [world kind {:keys [lasts over]}]
-  (if-let [{[least most] :lasts} (kind-def kind)]
-    (let [[r _] (rng/next-double (seed-for world 0x1A575))]
+  (if-let [{[least most] :lasts within :within} (kind-def kind)]
+    (let [[r _]     (rng/next-double (seed-for world 0x1A575))
+          {:keys [id] last-over :over} (chiefly world)
+          over      (or over (when within (somewhere world within)))]
       (assoc world :weather
              (cond-> {:kind  kind
-                      :last  (:kind (:weather world) kind)
+                      :last  (or id kind)
                       :since (clock world)
                       :lasts (long (or lasts (+ (long least) (* (double r) (- (long most) (long least))))))}
-               over (assoc :over over))))
+               over      (assoc :over over)
+               last-over (assoc :last-over last-over))))
     world))
 
 (def ^:const ^:private every "Ticks from one look at whether it changes to the next." 100)
@@ -274,7 +299,7 @@
                      (map (fn [[what times]] (if (contains? falls what) (double times) 1.0))))
                * 1.0 (going-on world))))
 
-(plug/add! :state {:id :weather :fresh #(do {:kind (usual) :last (usual) :since (clock %) :lasts 5000})})
+(plug/add! :state {:id :weather :fresh (fn [world] {:kind (usual) :last (usual) :since (clock world) :lasts 5000})})
 (plug/add-all! :weather-odds [{:id :fits :factor fits-the-hour}
                               {:id :brought :factor brought}])
 (plug/add! :event {:id :weather :on :weather :hear (fn [world {:keys [kind] :as event}] (put-on world kind event))})
