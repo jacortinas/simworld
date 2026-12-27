@@ -45,6 +45,8 @@
    (com.badlogic.gdx.graphics.glutils FrameBuffer ShaderProgram)
    (com.badlogic.gdx.math Matrix4)
    (java.nio ByteBuffer)
+   (java.util.function IntConsumer)
+   (java.util.stream IntStream)
    (org.lwjgl.opengl GL20C)))
 
 (set! *warn-on-reflection* true)
@@ -376,14 +378,34 @@
         (identical? row (:row old)) (assoc now :nearest (:nearest old))
         :else (assoc now :nearest (sight/nearest row radius))))
 
+(def ^:const ^:private at-once "So many lights are looked after together by one thread." 8)
+
+(defn- each-light
+  "[(f light) ...] of all `lights`. Many are shared out: this thread takes its part, and whoever is
+   free takes some of the rest, so that it never waits for a thread that has not begun."
+  [f lights]
+  (let [n (count lights)]
+    (if (<= n (* 2 (long at-once)))
+      (mapv f lights)
+      (let [out  (object-array n)
+            each (long at-once)]
+        (-> (IntStream/range 0 (int (quot (+ n (dec each)) each)))
+            (.parallel)
+            (.forEach (reify IntConsumer
+                        (accept [_ k]
+                          (loop [i (* each (long k))]
+                            (when (and (< i n) (< i (* each (inc (long k)))))
+                              (aset out i (f (nth lights i)))
+                              (recur (inc i))))))))
+        (vec out)))))
+
 (defn- send-rows!
   "Have the rows of `lights` on the graphics card, in that order."
   [{:keys [^Pixmap pixmap ^Texture rows-texture]} world cells bodies lights]
   (let [old   (:by-id @rows)
         each  (fn [l] (let [was (get old (:id l))]
                       [(:id l) (with-nearest was (row-of was world cells bodies l) l)]))
-        ;; when several come into sight at once, all to be made anew, each has its own thread
-        by-id (into {} (if (< 1 (count (remove #(contains? old (:id %)) lights))) (pmap each lights) (map each lights)))
+        by-id (into {} (each-light each lights))
         now   (mapv #(:row (by-id (:id %))) lights)
         sent  (:sent @rows)]
     (when-not (and (<= (count now) (count sent)) (every? true? (map identical? now sent)))
