@@ -146,11 +146,15 @@
 (s/def ::degrees   number?)
 (s/def ::until     number?)
 (s/def ::heat      (s/keys :req-un [::degrees ::until]))
+(s/def ::holds     (s/and number? pos?))
+;; --- fuel (sim.fuel): what it burns, how much of it it :holds, and goes through :per-day; the :graphic is
+;; what it looks like once it has gone out.
+(s/def ::fuel      (s/keys :req-un [::material ::holds ::per-day] :opt-un [::graphic]))
 (s/def ::cave      (s/keys :req-un [::share ::group ::radius]))   ; a plant of caves (sim.caves)
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
                              :opt-un [::label ::about ::architect ::from-start? ::found-only? ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
-                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::heat ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
+                                      ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::heat ::fuel ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
                                       ::holds-roof? ::blocks-roof? ::blocks-sowing?
                                       ::sow-work ::sow-min-skill ::frost-kills
                                       ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::cave ::yield ::harvest-from ::regrows-from ::delicate? ::work-to-chop ::standable?]))

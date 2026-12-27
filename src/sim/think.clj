@@ -189,11 +189,11 @@
                 (update :deliveries note-delivery pawn))
       goal (update :new-goals conj goal))))
 
-(defn- manhattan ^long [[ax ay] [bx by]]
+(defn manhattan ^long [[ax ay] [bx by]]
   (+ (Math/abs (- (long ax) (long bx)))
      (Math/abs (- (long ay) (long by)))))
 
-(defn- cheapest
+(defn cheapest
   "The one of `things` with the lowest (cost thing), a whole number, of those that are `ok?`;
    the first of equals. `ok?` is asked only about one that would win, so it may be dear."
   [things cost ok?]

@@ -146,13 +146,15 @@
  ;; People go round it rather than through it, but it seals nobody in. :gather-spot? is
  ;; where those with nothing to do drift to. It is built the ordinary way: a blueprint a
  ;; colonist hauls wood to and constructs.
- :campfire {:kind :building :ticker-type :long :material :wood :from-start? true
+ :campfire {:kind :building :ticker-type :rare :material :wood :from-start? true
             :about "Warmth and light, and where people gather when there is nothing to do. It warms a closed room under a roof best."
             :architect {:in :structure :order 40}
             :graphic :campfire :path-cost 21 :gather-spot? true
             :cost {:wood 20} :work-to-build 59 :refund 0
             :light {:radius 10 :color [1.0 0.58 0.26] :intensity 0.55 :flame? true :smoke? true}
-            :heat {:degrees 7.0 :until 28}}       ; RimWorld's 21 a second
+            :heat {:degrees 7.0 :until 28}        ; RimWorld's 21 a second
+            ;; built with all it holds: the 20 of its :cost
+            :fuel {:material :wood :holds 20 :per-day 10 :graphic :campfire-out}}
  :door     {:kind :building :ticker-type :long :material :wood :from-start? true
             :about "A way in that holds up a roof and keeps rooms apart."
             :architect {:in :structure :order 30 :by :span}

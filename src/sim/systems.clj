@@ -19,6 +19,7 @@
    [sim.traffic]                         ; where people walk, for whoever asks
    [sim.stock]                           ; what we have, and what we had a day ago
    [sim.heat]                            ; how warm it is, cell by cell
+   [sim.fuel]                            ; fires that burn wood, and keeping them fed
    ))
 
 (set! *warn-on-reflection* true)
