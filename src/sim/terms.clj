@@ -85,6 +85,15 @@
   [world]
   (assoc (:terms world) :storyteller (get-in world [:storyteller :def])))
 
+(defn played-by
+  "`world` with `choice` for its terms. For a game that has not begun; in one that has, somebody else
+   takes over with some ceremony (sim.storyteller/change)."
+  [world choice]
+  (let [{:keys [storyteller] :as choice} (sound choice)]
+    (-> world
+        (assoc :terms (dissoc choice :storyteller))
+        (assoc-in [:storyteller :def] storyteller))))
+
 (defn in-force
   "The option that holds for rule `id` of the house: the player's own, or what the storyteller makes
    of it, or the usual one."

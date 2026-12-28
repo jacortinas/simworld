@@ -14,6 +14,8 @@
   (:require
    [sim.clock    :as clock]
    [sim.pathgrid :as pathgrid]
+   [sim.settings :as settings]
+   [sim.terms    :as terms]
    [sim.ui-state :as ui]
    [sim.world    :as world]
    [sim.worldgen :as worldgen])
@@ -139,7 +141,7 @@
 ;; ---------------------------------------------------------------------------
 
 (defn enter-worldgen!
-  "Kick off async worldgen on a background future. The future writes phase
+  "Kick off async worldgen on a background future, for a game by the terms the player chose last. The future writes phase
    updates and a final result/error into the app atom via next-app-state;
    the :worldgen screen polls them each frame. Idempotent while already
    running — the re-entry guard lives inside next-app-state; this fn only
@@ -159,7 +161,8 @@
                 opts   {:seed seed
                         :on-phase (fn [phase]
                                     (swap! app next-app-state :phase phase))}
-                world' (worldgen/generate (world/initial-world {}) opts)]
+                world' (-> (worldgen/generate (world/initial-world {}) opts)
+                           (terms/played-by (settings/chosen-of :terms)))]
             (swap! app next-app-state :worldgen-done world'))
           (catch Throwable t
             (binding [*out* *err*]

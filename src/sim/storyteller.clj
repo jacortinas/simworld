@@ -530,6 +530,41 @@
               (own-beats w)))
     world))
 
+;; ---------------------------------------------------------------------------
+;; Somebody else takes over.
+;; ---------------------------------------------------------------------------
+
+(defn- headcount
+  "How many of us there are, in words for a letter."
+  [world]
+  (let [n (count (entity/colonists world))]
+    (case n 0 "nobody" 1 "1 person" (str n " people"))))
+
+(defn- introduced
+  "`world` with a letter of who told the story until now, `before`, and who does from now on."
+  [world before]
+  (let [{:keys [label arrives]} (teller world)
+        said (keep identity [(:leaves (defs/storyteller before)) arrives])]
+    (letters/post world {:def     :new-storyteller
+                         :subject label
+                         :params  {:said (letters/fill (str/join "\n\n" said) {:people (headcount world)})
+                                   :name label}})))
+
+(defn change
+  "The game goes on by `choice` (sim.terms). What has happened stays as it is: who came and when, what is
+   still under way and in what size, who waits for an answer. If somebody else tells the story from now
+   on, their clocks start now, and a letter says so."
+  [world choice]
+  (let [before (get-in world [:storyteller :def])
+        world  (terms/played-by world choice)
+        clock  (long (:clock world 0))]
+    (if (= before (get-in world [:storyteller :def]))
+      world
+      (-> world
+          (assoc-in [:storyteller :since] clock)
+          (introduced before)
+          (log/append {:type :storyteller/changed :from before :to (get-in world [:storyteller :def])})))))
+
 (defn- remember-loss
   "One of ours has died."
   [world {:keys [faction]}]

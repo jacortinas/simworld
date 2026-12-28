@@ -19,6 +19,7 @@
    [sim.letters  :as letters]
    [sim.plug     :as plug]
    [sim.research :as research]
+   [sim.settings :as settings]
    [sim.storyteller :as storyteller]
    [sim.think    :as think]
    [sim.tile     :as tile]
@@ -524,6 +525,13 @@
   "The person asking in letter `id` is turned away."
   [id]
   (answer-letter! storyteller/turn-away id))
+
+(defn change-terms!
+  "This game goes on by `choice` (sim.terms), and the next one is offered the same."
+  [choice]
+  (swap! world/world storyteller/change choice)
+  (settings/choose! :terms choice)
+  nil)
 
 (defn toggle-research!
   "Research `node` from now on, or stop if it is already the one being researched."

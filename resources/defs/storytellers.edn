@@ -18,7 +18,7 @@
 ;; the weight a newcomer still has among the rest when nobody is wanted, 0.05 if not said.
 ;;
 ;; What the player reads: :label, :who they are, the :rule they bend, and what stands in the letter
-;; when one of them :arrives or :leaves in the middle of a game ({people} is how many live there).
+;; when one of them :arrives or :leaves in the middle of a game ({people} is "3 people").
 ;; It must be true under any rules of the house.
 {;; RimWorld's Cassandra: a certain incident on day 4.4, then a mean time between the harmless ones, and
  ;; from day 11 on 4.6 days of trouble and then rest, by turns. OURS: her cycle brings raids, his
@@ -28,7 +28,7 @@
  {:label "The Clerk" :order 10 :usual? true
   :who   "Keeps the books on you. Trouble mounts up, comes to a head, and then there is a pause to count what is left."
   :rule  "Bends no rule. There is no trouble before the fifth day."
-  :arrives "The Clerk has opened a new book on you. {people} in it so far. It is ruled for more, and it has a column for the dead."
+  :arrives "The Clerk has opened a new book on you. It has {people} in it so far, room for more, and a column for the dead."
   :leaves  "The Clerk has closed the book. What was still owed has been struck out. What was paid is not refunded."
   :clocks [{:kind :once :at 132000}
            {:kind :mean-time :of :calm :from 150000 :mtb 246000}
@@ -44,7 +44,7 @@
  {:label "The Drunk" :order 20
   :who   "Throws dice, and has forgotten the last throw. Nothing for weeks, or everything before supper."
   :rule  "A danger can come at half its size, or half as large again. After 13 days without one, the next is certain."
-  :arrives "A drunk has sat down with you, uninvited, and pulled out a pair of dice. One of them is chipped. There are {people} of you, which is somehow the funniest thing yet."
+  :arrives "The Drunk has sat down with you, uninvited, and pulled out a pair of dice. One of them is chipped. The stake is {people}."
   :leaves  "The Drunk has got up and gone, in the middle of a throw. Nobody looked at how it fell."
   :clocks [{:kind :mean-time :from 30000 :mtb 96000 :drought 390000 :size [0.5 1.5]}]
   :taste    {:flashstorm 2.5}

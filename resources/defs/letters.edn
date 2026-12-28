@@ -15,6 +15,8 @@
                   :body "{name} has walked in at the edge of the map and is one of the colony now: another pair of hands, another mouth to feed."}
  :resource-drop  {:label "Cargo pods" :envelope :good
                   :body "Cargo pods have come down from orbit and burst open. What was in them is yours: haul it to a stockpile."}
+ :new-storyteller {:label "New storyteller" :short "{subject} takes over" :envelope :neutral
+                  :body "{said}\n\n{name} tells the story from now on. There will be no danger in the first two days. What has already begun goes on."}
  :cold-snap      {:label "Cold snap" :envelope :threat :pauses? true
                   :body "It is getting colder by the hour, down to {worst} before dawn, and it will stay cold for days. Whoever has no warm place to sleep will freeze to death.\n\nA campfire warms a closed room with a roof, a small one best. It burns 10 wood a day, so lay in enough of that too.\n\nCrops die at about {-2.5°}, and it will be that cold within a few hours. What is two thirds grown can still be harvested before that, with the Harvest order, though it gives less."}
  :cold-spell     {:label "Cold snap" :envelope :threat
