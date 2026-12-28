@@ -131,6 +131,7 @@
                       (panel/name-plate! batch (.-text p) [(.-x p) (.-y p) (.-w p) names/plate-h] names/beside
                                          {:fill (if chosen? :pick :veil)
                                           :ink  (cond chosen? :onpick (entity/ours? (.-who p)) :ink :else :stranger)
+                                          :under? (some? (:drafted (.-who p)))
                                           :much m}))))]
     (reset! state {:shown shown :much much :ms wall-ms :trouble troubled})
     ;; whoever goes lies under those that stay, and who came first lies on top

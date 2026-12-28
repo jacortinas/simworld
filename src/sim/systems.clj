@@ -32,6 +32,7 @@
    [sim.blaze]                           ; what the player hears of it
    [sim.burning]                         ; what that does to people
    [sim.fire]                            ; what burns, and what that does
+   [sim.draft]                           ; people who stand where they are put
    [sim.repair]                          ; builders mend what is damaged
    [sim.record.system]                   ; who did what, and because of what
    ))

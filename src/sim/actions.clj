@@ -80,6 +80,8 @@
       (entity/drop-carried id)
       (entity/update-entity id assoc :job nil :strolled? false :idle-until (+ (long (:clock world 0)) (long breath)))))
 
+(defn- idle? [{:keys [job]}] (or (nil? job) (:idle? job) (job/done? job)))
+
 (defn refuses
   "Why `pawn` takes no orders, or nil."
   [world pawn]
@@ -102,7 +104,7 @@
   [{:id :stop :sign :stop :label "Stop" :key "X" :order 20
     :tip    "Let go of the job, and put down what is carried for it."
     :for    one-of-ours?
-    :cannot (fn [w e] (or (refuses w e) (when (or (nil? (:job e)) (job/done? (:job e))) "Nothing to stop.")))
+    :cannot (fn [w e] (or (refuses w e) (when (idle? e) "Nothing to stop.")))
     :do     (each stop)}
    {:id :look :sign :look :label "Look" :key "L" :order 30
     :tip  "Take the camera there."

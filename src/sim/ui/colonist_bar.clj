@@ -78,6 +78,8 @@
               (concat [(kit/face [(+ x 4) (+ y 4) 28 28] pawn)
                        (when tone (kit/box [(+ x 20) (+ y 20) 12 12] {:fill :sunk}))
                        (when tone (kit/sign [(+ x 20) (+ y 20) 12 12] sign tone 12))
+                       (when (:drafted pawn) (kit/box [(+ x 4) (+ y 4) 12 12] {:fill :sunk}))
+                       (when (:drafted pawn) (kit/sign [(+ x 4) (+ y 4) 12 12] :guard :ink 12))
                        (kit/text [(+ x 40) (+ y 4) (- (long chip-w) 44) 28] (people/first-name pawn) {:size 14 :bold? true})]
                       (kit/bar [(+ x 4) (+ y 34) (- (long chip-w) 8) 4] (mood/mood world pawn) (or tone :calm))
                       [(kit/press rect #(click! id tile-size)
