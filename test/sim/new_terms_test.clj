@@ -81,7 +81,7 @@
         [letter :as all] (letters/letters w)
         text (letters/body letter)]
     (is (= 1 (count all)))
-    (is (= "The Grandmother takes over" (first (letters/titles letter))))
+    (is (= "New storyteller: The Grandmother" (first (letters/titles letter))))
     (is (str/includes? text (:leaves (defs/storyteller :clerk))))
     (is (str/includes? text "She counted 3 people."))
     (is (not (str/includes? text "{")) "every blank is filled")

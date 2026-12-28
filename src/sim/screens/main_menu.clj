@@ -1,11 +1,12 @@
 (ns sim.screens.main-menu
-  "The :main-menu screen: a new colony, how the interface looks, or the way out."
+  "The :main-menu screen: a new colony, whose terms one chooses first, how the interface looks, or the way out."
   (:require
    [sim.app          :as app]
    [sim.plug         :as plug]
    [sim.screens      :as screens]
    [sim.ui-state     :as ui]
-   [sim.ui.menu-pane :as menu-pane]))
+   [sim.ui.menu-pane :as menu-pane]
+   [sim.ui.terms-pane :as terms-pane]))
 
 (set! *warn-on-reflection* true)
 
@@ -13,7 +14,7 @@
   {:id :main-menu :order 100 :on #{:main-menu}
    :pane (fn [{:keys [room]}]
            (menu-pane/menu :main-menu room :night "sim"
-                           [{:label "New colony" :do #(app/enter-worldgen!)}
+                           [{:label "New colony" :do #(terms-pane/open!)}
                             {:label "Interface"  :do #(ui/open-menu-page! :interface)}
                             {:label "Quit"       :do #(app/quit-game!)}]))})
 

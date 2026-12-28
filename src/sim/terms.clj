@@ -52,6 +52,7 @@
   [category]
   (sort-by (juxt :order :id) (map (fn [[id entry]] (assoc entry :id id)) (defs/all category))))
 
+(defn tellers "Who can tell the story."                                [] (in-order :storyteller))
 (defn levels "The levels of difficulty, from easy to hard."            [] (in-order :difficulty))
 (defn rules  "The rules of the house."                                 [] (in-order :house-rule))
 (defn shown  "The terms of a difficulty that the player is told of." [] (filter :shown (in-order :term)))

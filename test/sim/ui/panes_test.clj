@@ -15,6 +15,8 @@
    [sim.ui.scene       :as scene]
    [sim.ui.side-list   :as side-list]
    [sim.ui.size-pane   :as size-pane]
+   [sim.terms          :as terms]
+   [sim.ui.terms-pane  :as terms-pane]
    [sim.screens.worldgen :as making]
    [sim.zone           :as zone]))
 
@@ -76,6 +78,10 @@
           :let [frame {:room room :world @world :tile-size 32 :wall-ms 0}]]
     (doseq [panes [(scene/look (assoc frame :screen :main-menu :ui {}))
                    (scene/look (assoc frame :screen :pause-menu :ui {}))
+                   (scene/look (assoc frame :screen :main-menu :ui {:menu-page :terms :terms (terms/usual)}))
+                   [(terms-pane/page room (terms/usual) nil)]
+                   [(terms-pane/page room (assoc (terms/usual) :storyteller :grandmother :difficulty :cruel) (terms/usual))]
+                   [(terms-pane/page room {:storyteller :grandmother :difficulty :hard :house {:skills :fade}} (terms/usual))]
                    [(size-pane/page room [rw rh] :auto 100)]
                    [(size-pane/page room [4000 3000] 200 200)]
                    [(size-pane/question room 12)]

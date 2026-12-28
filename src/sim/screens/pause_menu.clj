@@ -6,16 +6,18 @@
    [sim.plug         :as plug]
    [sim.screens      :as screens]
    [sim.ui-state     :as ui]
-   [sim.ui.menu-pane :as menu-pane]))
+   [sim.ui.menu-pane :as menu-pane]
+   [sim.ui.terms-pane :as terms-pane]))
 
 (set! *warn-on-reflection* true)
 
 (plug/add! :pane
   {:id :pause-menu :order 100 :on #{:pause-menu}
-   :pane (fn [{:keys [room ui]}]
+   :pane (fn [{:keys [room ui world]}]
            (when-not (:menu-page ui)
              (menu-pane/menu :pause-menu room :veil "Menu"
                              [{:label "Go on"             :do #(app/resume-from-pause-menu!)}
+                              {:label "Storyteller and rules" :do #(terms-pane/open! world)}
                               {:label "Interface"         :do #(ui/open-menu-page! :interface)}
                               {:label "Quit to main menu" :do #(app/quit-to-menu!)}
                               {:label "Quit"              :do #(app/quit-game!)}])))})
