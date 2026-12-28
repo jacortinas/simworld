@@ -1,7 +1,6 @@
 # sim, RimWorld-style colony simulation
 
-Clojure 1.12 on JVM. Desktop-only. The project lives in `sim/` with `sim.*`
-namespaces (the directory rename happened early, never use `colony.*`).
+Clojure 1.12 on JVM. Desktop-only. The code is in `src/sim`, the namespaces are `sim.*`.
 
 ## Core rules follow RimWorld
 
@@ -683,8 +682,7 @@ where we differ and why.
   ASCENDING BY ID: deterministic per-kind iteration with no per-call sort, the
   precondition for parallel job execution (every worker must see entities in the
   same order). `all-entities` stays `vals`-order (its consumers sort if they need
-  to). Still provisional: the entity-id counter is a process-global atom; it folds
-  into the world with the eventual column-store (decide the id scheme once there).
+  to). The counter for ids is in the world, as `:next-entity-id`.
 - **Job-as-data with multimethod dispatch.** `(defmulti job/advance ...)`,
   dispatch on `(:type job)`. New job types are pure `defmethod` adds,
   zero touches elsewhere, with what it claims as a method of `reservation/reserved-targets`.
@@ -1404,15 +1402,6 @@ old compiled loop body until `start!` respawns it.
 
 ## Planning docs convention
 
-All planning docs are personal and gitignored under `.context/`: design
-**specs** in `.context/specs/`, implementation **plans** in `.context/plans/`.
-None of it is tracked in the repo. The tracked `docs/` holds only durable
-reference material (`rimworld-engine-internals.md`, `screens-design.md`,
-`debug-layer-design.md`, `original-deep-research.md`), never specs or plans.
-
-## Output style preference
-
-The user is on mobile and prefers learning-mode responses with `★ Insight`
-blocks for 2–3 educational points specific to the work just done. Lean on
-the architectural "why", they're learning Clojure mid-stream and value
-understanding tradeoffs over watching me code.
+Design specs and implementation plans are kept outside of the repo and are never tracked. The
+tracked `docs/` holds only reference material: `rimworld-engine-internals.md`, `screens-design.md`,
+`debug-layer-design.md`, `original-deep-research.md`.

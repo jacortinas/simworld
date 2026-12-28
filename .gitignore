@@ -30,3 +30,6 @@ Thumbs.db
 # Personal planning scratch: design specs (.context/specs/) and implementation
 # plans (.context/plans/) live here, never tracked. Reference material stays in docs/.
 .context/
+
+# Personal instructions for a coding assistant
+CLAUDE.local.md

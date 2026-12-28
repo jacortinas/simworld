@@ -1,6 +1,7 @@
 # Screen state machine — design sketch
 
-Status: **design only, not built.** This is where a start menu (new / load
+Status: **built** (`sim.app`, `sim.screens.*`), with more screens than the sketch names. This is
+how it was thought out before that. It describes where a start menu (new / load
 colony) slots in later, on top of the existing `sim.clock` + `sim.render.gdx`.
 
 ## The problem it solves
