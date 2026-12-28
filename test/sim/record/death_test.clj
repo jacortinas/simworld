@@ -91,7 +91,16 @@
           "Bo was close by, unable to stand. Cy was close by, asleep."
           "Cy and Dee were friends of Ana. 3 are left."
           (advice :colonist-overheated)]
-         (paragraphs (in-the-weather :heat-wave :heatstroke 60)))))
+         (paragraphs (in-the-weather :heat-wave :heatstroke 60))))
+  (testing "in a burning house"
+    (let [house   (record/begin (assoc (everywhere (camp (pawn "Ana Holt" 5)) 700) :clock 40000) {:kind :blaze})
+          house   (record/noted (change house 1 assoc :conditions {:heatstroke 0.7})
+                                {:kind :hot-air :who 1 :because [(record/now house [:blaze])]})
+          too-hot (fn [w] (reduce #(exposure/exposure-system (assoc %1 :clock (+ (:clock w) %2)) nil) w (range 125)))
+          causes  (fn [w] (let [w (too-hot w)] (map :kind (record/causes w (:id (the w :laid-low)) 9))))]
+      (is (= [:hot-air :blaze] (causes house)))
+      (is (= [] (causes (update house :clock + 5000)))
+          "not what burnt them long ago"))))
 
 (deftest of-hunger
   (let [starve (fn [w x] (reduce #(health/health-system (assoc %1 :clock (+ 63000 (long %2))) nil)

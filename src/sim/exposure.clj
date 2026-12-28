@@ -86,11 +86,15 @@
   (<= (- (Math/abs (discomfort degrees)) (Math/abs (discomfort (weather/degrees world))))
       (double (:safe (rules)))))
 
-(defn- weather
-  "The snap or the wave that is to blame for what one suffers on this `side`, :cold or :heat, where it is
-   `degrees` warm, or nil."
-  [world side degrees]
-  (when (outside-too? world degrees) (record/now world [(:comes-with (side (rules)))])))
+(defn- to-blame
+  "The fact that `pawn` suffers from on this `side`, :cold or :heat, where it is `degrees` warm: the snap or
+   the wave, or else the air that burnt them within the hour; or nil."
+  [world {:keys [id]} side degrees]
+  (if (outside-too? world degrees)
+    (record/now world [(:comes-with (side (rules)))])
+    (when-let [air (and (= :heat side) (record/latest world :hot-air id))]
+      (when (<= (- (long (:clock world)) (long (record/since (record/by-id world air)))) (quot (long calendar/ticks-per-day) 24))
+        air))))
 
 (defn- written
   "`world` with it in the record that `pawn` can no longer stand for the cold or the heat, where it is
@@ -106,7 +110,7 @@
                   (and low? (< x (double on-their-feet))) (record/over w key)
                   (or low? (< x (double lies)))           w
                   :else (record/begin w {:kind :laid-low :who id :of condition :cell (:pos pawn)
-                                         :because [(weather w side degrees)]}))))
+                                         :because [(to-blame w pawn side degrees)]}))))
             world
             [:cold :heat])))
 
@@ -130,7 +134,7 @@
 
 (defn thoughts
   "How they feel about how warm it is."
-  [world {:keys [pos]}]
+  [world {:keys [pos] :as pawn}]
   (when pos
     (let [degrees (heat/degrees world pos)
           d       (discomfort degrees)]
@@ -138,7 +142,7 @@
         (let [{:keys [step says] stages :thoughts} (rules)
               side (if (neg? d) :cold :heat)
               n    (min (dec (count (side stages))) (long (/ (Math/abs d) (double step))))]
-          [(assoc (nth (side stages) n) :says (side says) :from (fn [w _] (weather w side degrees)))])))))
+          [(assoc (nth (side stages) n) :says (side says) :from (fn [w _] (to-blame w pawn side degrees)))])))))
 
 (defs/add-category! :exposure map?)
 (defs/add-content! "defs/exposure.edn")
