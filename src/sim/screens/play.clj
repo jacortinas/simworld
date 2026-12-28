@@ -33,6 +33,7 @@
    [sim.plug                            :as plug]
    [sim.screens                         :as screens]
    [sim.ui-state                        :as ui]
+   [sim.ui.action-row                   :as action-row]
    [sim.ui.pawn-labels                  :as pawn-labels]
    [sim.ui.scene                        :as scene]
    [sim.ui.side-list                    :as side-list]
@@ -256,4 +257,5 @@
     :on-toggle-pause    (fn [] (clock/toggle-pause!))
     ;; Choosing a speed lets time go on; set-speed! by itself leaves a pause alone.
     :on-set-speed       (fn [n] (clock/set-speed! n) (clock/resume!))
+    :on-letter          (fn [k] (when-not (scene/modal?) (when (action-row/press-key! k tile-size) (scene/stale!) true)))
     :on-open-pause-menu (fn [] (app/enter-pause-menu!))}))

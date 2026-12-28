@@ -19,6 +19,7 @@
      wheel        → scrolls the pane under the mouse, zooms over the map
      space        → toggle pause
      1 / 2 / 3    → set sim speed (slow / medium / fast)
+     a letter     → the button with that key, beside what is chosen (sim.ui.action-row)
      N            → go to the next of all that needs the player
      Esc          → one step back to the default view; else open the pause menu
      mouse-move   → record hovered tile (sim.ui-state/set-hover!), none over a pane
@@ -93,13 +94,14 @@
      :on-next-need         -> (fn []) invoked on the N key
      :on-toggle-pause      -> (fn []) invoked on the space key
      :on-set-speed         -> (fn [mult]) invoked on the 1/2/3 keys
+     :on-letter            -> (fn [letter] -> consumed?), any other key that is a letter, \"R\"
      :on-open-pause-menu   -> (fn []) invoked on Escape when there is nothing to step back from
      :now-ms               -> (fn []) the time of the player
 
    They are injected (rather than required) so this namespace stays decoupled from the
    clock, the panes, and the game loop: easy to test with stub fns. Each may be left out."
   [{:keys [camera-fn tile-size world-fn on-pane? on-pane-click on-pane-drag on-release on-pane-wheel
-           on-next-need on-toggle-pause on-set-speed on-open-pause-menu now-ms]
+           on-next-need on-toggle-pause on-set-speed on-letter on-open-pause-menu now-ms]
     :or {now-ms #(System/currentTimeMillis)}}]
   (let [;; {:button b :x sx :y sy}; with the left button on the map and no tool in hand also :press, the
         ;; point where it went down, and :from, the same in pixels
@@ -178,7 +180,8 @@
                                       (ui/back-out @ui/ui-state) (ui/back-out!)
                                       :else                   (when on-open-pause-menu (on-open-pause-menu)))
                                     true)
-              false))))
+              (boolean (when (and on-letter (<= Input$Keys/A kc Input$Keys/Z))
+                         (on-letter (Input$Keys/toString kc))))))))
 
       (touchDown [screen-x screen-y _pointer button]
         (cond

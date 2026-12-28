@@ -27,6 +27,7 @@
    [sim.ui.colonist-pane]
    [sim.ui.zone-pane]
    [sim.ui.chosen-pane]
+   [sim.ui.action-row]
    [sim.ui.crash-notice]
    [sim.ui.letter-pane]
    [sim.ui.size-pane]

@@ -9,6 +9,7 @@
   (:require
    [sim.world    :as world]
    [sim.ui-state :as ui]
+   [sim.actions  :as actions]
    [sim.choosing :as choosing]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
@@ -18,6 +19,7 @@
    [sim.inspect  :as inspect]
    [sim.job      :as job]
    [sim.letters  :as letters]
+   [sim.orders   :as orders]
    [sim.plug     :as plug]
    [sim.research :as research]
    [sim.settings :as settings]
@@ -170,8 +172,8 @@
   "RimWorld right-click. With a tool armed it only disarms the tool. With PEOPLE
    of ours chosen it is an order to each of them: the first of those plugged in at the point :command that
    the tile can be meant for, and in the end to go there. When none can, nothing happens and
-   they stay chosen. Somebody in a state they cannot help (think/state-of: down, or
-   breaking down) takes no orders. With neither, there is nobody to order, so it steps back
+   they stay chosen. Somebody in a state they cannot help, down or breaking down, takes no orders
+   (think/obeys?). With neither, there is nobody to order, so it steps back
    toward the default view (ui/back-out!): deselect the stranger, tree, item or zone, then
    close the build menu."
   [tx ty]
@@ -181,9 +183,16 @@
       (swap! world/world
              (fn [w]
                (reduce (fn [w {:keys [id] :as pawn}]
-                         (if (think/state-of w pawn) w (order-to w id [tx ty])))
+                         (if (think/obeys? w pawn) (order-to w id [tx ty]) w))
                        w (choosing/entities w ids))))
       (ui/back-out!)))
+  nil)
+
+(defn act!
+  "Do action `id` (point :action) with the chosen."
+  [id]
+  (let [ids (ui/chosen)]
+    (swap! world/world actions/act id ids))
   nil)
 
 (defn- deselect-gone-zone!
@@ -322,22 +331,9 @@
                w))))
   nil)
 
-(defn- take-down
-  "World `w` with building `b` ordered gone. A BLUEPRINT vanishes at once and all that was
-   brought to it lies there, one stack per material. A finished building is only marked: a
-   colonist takes it apart (sim.job :deconstruct), and opens it first if it is sealed."
-  [w b]
-  (if (entity/blueprint? b)
-    (reduce-kv (fn [w material n]
-                 (entity/place w (entity/make-item material (:pos b) n) (:pos b)))
-               (entity/remove-entity w (:id b))
-               (:delivered b {}))
-    (entity/update-entity w (:id b) merge
-                          (cond-> {:deconstruct? true} (entity/sealed? b) (assoc :open? true)))))
-
 (defn take-down-span
   "Pure: world `wd` with every building intersecting the dragged line (start..current)
-   ordered down, see take-down. building-at is footprint-aware, so a multi-cell building is
+   ordered down, see orders/take-down. building-at is footprint-aware, so a multi-cell building is
    found from any cell the line touches. One nobody can see is left alone, or a drag across
    the mountain would find it."
   [wd start current]
@@ -345,10 +341,9 @@
         ox (long ox) oy (long oy)
         cells (for [dy (range h) dx (range w)] [(+ ox (long dx)) (+ oy (long dy))])]
     (reduce (fn [wd' [x y]]
-              (let [b (building-at wd' x y)]
-                (if (and b (not (gloom/out-of-sight? wd' b)))
-                  (take-down wd' b)
-                  wd')))
+              (if-let [b (building-at wd' x y)]
+                (orders/take-down wd' b)
+                wd'))
             wd
             cells)))
 
@@ -360,7 +355,7 @@
   nil)
 
 (defn deconstruct-building!
-  "Order down the building at tile [tx ty], if any (wall or door alike). See take-down."
+  "Order down the building at tile [tx ty], if any (wall or door alike). See orders/take-down."
   [tx ty]
   (deconstruct-span! [tx ty] [tx ty]))
 
@@ -370,24 +365,18 @@
   [tx ty]
   (swap! world/world
          (fn [w]
-           (let [b (building-at w tx ty)]
-             (if (:deconstruct? b)
-               (entity/update-entity w (:id b) dissoc :deconstruct? :open?)
-               w))))
+           (if-let [b (building-at w tx ty)] (orders/leave-standing w b) w)))
   nil)
 
 (defn mark-containers
   "Pure: set (`on?` true) or clear the :open? mark on every sealed container that the
-   rectangle spanned by `start`..`current` touches. One that is left shut is not taken down
-   either: it would have to be opened first."
+   rectangle spanned by `start`..`current` touches, see orders/open-up."
   [w start current on?]
   (let [cells (zone/cells-in-rect start current)]
     (reduce (fn [w b]
-              (cond
-                (not (and (entity/sealed? b) (some cells (entity/footprint b)))) w
-                (gloom/out-of-sight? w b) w     ; or a drag across the mountain would find it
-                on?   (entity/update-entity w (:id b) assoc :open? true)
-                :else (entity/update-entity w (:id b) dissoc :open? :deconstruct?)))
+              (if (and (entity/sealed? b) (some cells (entity/footprint b)))
+                (orders/open-up w b on?)
+                w))
             w
             (entity/buildings w))))
 
@@ -407,18 +396,13 @@
 (defn mark-plants
   "Pure: set (`on?` true) or clear (`on?` false) the :chop? mark on every plant in the
    rectangle spanned by `start`..`current` that `order` is for (flora/order: :chop fells
-   trees, :harvest picks bushes); one too young to give anything is passed over. A marked
-   plant is what give-chop offers; the mark is plain plant state, so it saves for free, and
-   goes when the work is done."
+   trees, :harvest picks bushes), see orders/plant."
   [w order start current on?]
   (let [cells (zone/cells-in-rect start current)]
     (reduce (fn [w t]
-              (cond
-                (not (and (cells (:pos t)) (= order (flora/order t)))) w
-                (gloom/out-of-sight? w t) w
-                (not on?)       (entity/update-entity w (:id t) dissoc :chop?)
-                (flora/ripe? t) (entity/update-entity w (:id t) assoc :chop? true)
-                :else           w))
+              (if (and (cells (:pos t)) (= order (flora/order t)))
+                (orders/plant w t on?)
+                w))
             w
             (entity/trees w))))
 

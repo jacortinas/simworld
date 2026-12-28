@@ -5,8 +5,10 @@
   (:require
    [clojure.string     :as str]
    [clojure.test       :refer [deftest is testing]]
+   [sim.actions        :as actions]
    [sim.entity         :as entity]
    [sim.letters        :as letters]
+   [sim.plug           :as plug]
    [sim.research       :as research]
    [sim.ui.colony      :as colony]
    [sim.ui.crash-notice :as crash-notice]
@@ -47,6 +49,8 @@
       ["three people" {:chosen (vec (take 3 ids))}]
       ["all people" {:chosen (mapv :id (entity/colonists w))}]
       ["strangers" {:chosen (mapv :id (remove entity/ours? (entity/pawns w)))}]
+      ["a tree" {:chosen [(:id (first (entity/trees w)))]}]
+      ["one plan" {:chosen [(:id (first (entity/buildings w)))]}]
       ["buildings" {:chosen (mapv :id (entity/buildings w))}]
       ["more than one can choose" {:chosen (vec (take 200 (map :id (entity/items w)))) :left-out 7}]])))
 
@@ -102,6 +106,19 @@
             :let [panes (scene/look (colony/frame room w {}))]]
       (is (= [] (measure/faults room panes {:may-cut? (constantly true)})))
       (is (some? (colony/pane (colony/frame room w {}) [:chip :more])) "the rest is counted"))))
+
+(deftest the-actions-go-up-when-there-are-many
+  (try
+    (doseq [i (range 9)]
+      (plug/add! :action {:id [::more i] :sign :ok :label "Something" :for (constantly true) :do (fn [w _] w)}))
+    (let [ids (mapv :id (entity/colonists @world))]
+      (doseq [[room percent] measure/rooms, chosen [(subvec ids 0 1) (subvec ids 0 3) ids]
+              :let [panes (scene/look (colony/frame room @world {:chosen chosen}))
+                    rows  (filter #(and (vector? (:id %)) (= :actions (first (:id %)))) panes)]]
+        (is (= [] (measure/at-real-pixels percent #(measure/faults room panes {:may-cut? may-cut?}))) (str room))
+        (is (= (count (actions/row @world chosen)) (count (filter #(= :press (:part %)) (mapcat :parts rows)))))
+        (is (apply > (map #(second (:rect %)) (cons {:rect [0 10000]} rows))) "each one over the last")))
+    (finally (doseq [i (range 9)] (plug/remove! :action [::more i])))))
 
 (deftest forty-are-as-easy-to-read-as-three
   (let [w (colony/busy 40)]

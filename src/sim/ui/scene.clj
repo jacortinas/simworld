@@ -266,6 +266,11 @@
   (let [{:keys [panes shown]} @state]
     (boolean (or (under shown point) (under panes point) (some :modal? panes)))))
 
+(defn modal?
+  "Is there something that must be answered first?"
+  []
+  (boolean (some :modal? (:panes @state))))
+
 (defn click!
   "The mouse went down at `point`, `button` :left or :right. True if that was for the
    interface."

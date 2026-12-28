@@ -139,6 +139,14 @@
         (.touchUp p 300 200 0 Input$Buttons/LEFT)
         (is (= [3] (ui/chosen)) "nothing has changed")))))
 
+(deftest letters-are-for-the-buttons
+  (let [got (atom [])]
+    (with-mouse {:on-letter #(do (swap! got conj %) (= "R" %))}
+      (fn [^InputProcessor p]
+        (is (= [true false] [(.keyDown p Input$Keys/R) (.keyDown p Input$Keys/Q)]))
+        (is (not (.keyDown p Input$Keys/F8)))
+        (is (= ["R" "Q"] @got))))))
+
 (deftest a-second-click-takes-all-alike
   (meadow!)
   (let [now (atom 1000)]
