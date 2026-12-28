@@ -104,7 +104,7 @@
 (plug/add! :doing {:id :drafted :says "Drafted"})
 (plug/add! :action
            {:id :draft :order 10 :sign :guard :label "Draft" :key "R"
-            :tip    "Stand here, go where you are sent, and do nothing else: no work, no food, no sleep."
+            :tip    "Stand here, go where you are sent, and do [nothing else](drafted)."
             :for    actions/one-of-ours?
             :on?    (fn [_ pawn] (some? (:drafted pawn)))
             :cannot (fn [world pawn]

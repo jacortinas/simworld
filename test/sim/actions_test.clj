@@ -6,6 +6,7 @@
    [clojure.test      :refer [deftest is testing use-fixtures]]
    [sim.actions       :as actions]
    [sim.command       :as command]
+   [sim.defs          :as defs]
    [sim.entity        :as entity]
    [sim.job           :as job]
    [sim.plug          :as plug]
@@ -121,3 +122,9 @@
     (doseq [[kind es] (group-by :kind (vals (:entities w)))
             :let [there (filter (fn [{:keys [for]}] (some #(for w %) es)) (plug/entries :action))]]
       (is (= [] (for [[k n] (frequencies (keep :key there)) :when (< 1 n)] [kind k]))))))
+
+(deftest what-a-button-explains-leads-somewhere
+  (doseq [{:keys [id tip]} (plug/entries :action)
+          text (cons tip (map :says (vals (select-keys (defs/all :topic) [:orders :drafted]))))
+          [_ link] (re-seq #"\]\(([^)]+)\)" (str text))]
+    (is (contains? (defs/all :topic) (keyword link)) (str id " leads to " link))))
