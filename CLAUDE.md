@@ -468,6 +468,17 @@ where we differ and why.
   OURS, not RimWorld's: unkind words are commoner (a colony of six would see no brawl in
   weeks), a brawl ends before a blow that could kill, and the fit shows in the opinion.
   NOT built: love, family, prisoners.
+- **The record (`sim.record`, content in `facts.edn`): who did what, and BECAUSE OF WHAT.** `(:record world)`,
+  plain saved data: facts with :who, :to whom, when, and `:because`, the ids of older facts. NO RULE OF THE GAME ASKS IT:
+  with and without it a seed plays the same game (`sim.record.written-test` holds that). Whoever KNOWS something writes it
+  there and then, by `note` (once, or counted), `begin` and `over` (what goes on), and `add` (more of a fact that is
+  there); what nobody knows for certain is left out, and nobody guesses later. Only what concerns one of ours.
+  CAUSES ARE HANDED ON: a wound has `:from`, a grief memory too, a blow says its `:because`, a thought at `:mood` may say
+  `:from`. So "crushed" leads to the roof, the wall, and whoever took it away (`sim.record.hands`).
+  THE PLAYER SEES IT in the Life tab, and in the letters of a death and a breakdown, which say what happened to this
+  person, by whose hand, who was close by, how far the fire or the food was, and who will miss them.
+  A new kind of fact is an entry in `facts.edn` (`:line` in a life, `:told` as a cause, `:says` in a letter) and the line
+  of code that writes it. 40 facts a person are kept and 60 of the colony, those that weigh most, and all causes of those (`tidied`, once a day).
 - **Travelers (`sim.travelers`, content in `travelers.edn`).** Three peoples (`:faction` defs)
   cross the map or come to sit for some hours. A group is a PARTY (`sim.party`), saved in
   `(:travelers world)`, with ONE plan for all of them and a stage (`:coming :staying :leaving`);
@@ -541,7 +552,7 @@ where we differ and why.
   data). `sim.letters` has ONE writer (`post`: id mint, tick stamp, log entry) plus
   `dismiss`/`by-id` and use-time def reads (`title`/`body`/`envelope` from `letters.edn`; `:short`
   is the title for a narrow line; `:params` are filled in first, then temperatures; dangling def -> neutral envelope, empty body). Producers ride
-  existing seams: the storyteller's incidents (a wanderer waits INSIDE the letter as `:joiner`,
+  existing seams (a letter with a `:fact` is told from the record, `sim.record.words/said`): the storyteller's incidents (a wanderer waits INSIDE the letter as `:joiner`,
   until `:expires`), the `:pawn-died` listener (the event carries `:name` because the pawn entity
   is gone by then), and `mental/start-break`. One that asks something is under Needs you, the
   others under News; a right click puts news away. The open letter (`sim.ui.letter-pane`) is
@@ -1173,6 +1184,11 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/text.clj`: PURE: `width`, `wrap`, `cut`, `about` (15k), `signed`: text measured in units without a
   window; `go-by!` takes the widths of the letters really made.
 - `src/sim/curve.clj`: `at`, a value on a line through `[from to]` points; for content curves.
+- `src/sim/record.clj`: PURE: `note`, `begin`, `over`, `add`; `of`, `causes`, `now`, `latest`, `tidied`. Requires only
+  `sim.defs`. `record/system.clj`: what the record hears of by events, friends and rivals (once a day), the tidying.
+  `record/words.clj`: PURE: everything said of it: `life`, `came-of`, `said` (a new kind of letter is a method of
+  `paragraphs`). `record/hands.clj`: who took away what held a roof. `record/death.clj`: what stood round a death.
+  Tests share `test/sim/record/camp.clj`.
 - `src/sim/letters.clj`: the letter feed: stored event notifications
   (`:letters`, saved), `post` (the one writer) / `dismiss` / `by-id` / `halts?` +
   def-resolving `title`/`titles`/`body`/`envelope` (letters.edn).
