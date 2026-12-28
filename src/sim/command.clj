@@ -9,6 +9,7 @@
   (:require
    [sim.world    :as world]
    [sim.ui-state :as ui]
+   [sim.choosing :as choosing]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
    [sim.farming  :as farming]
@@ -102,6 +103,25 @@
        (if (= :zone kind) (ui/select-zone! id) (ui/select! id))))
    nil))
 
+(defn- toggle-chosen!
+  "Of those that lie `there`, the topmost first, one comes to the chosen or goes: see choosing/toggled."
+  [there]
+  (let [ids  (ui/chosen)
+        ids' (choosing/toggled @world/world ids there)]
+    (when (not= ids ids') (ui/choose! ids')))
+  nil)
+
+(defn add-to-chosen!
+  "Entity `id` comes to the chosen, or goes if it is one of them."
+  [id]
+  (toggle-chosen! (choosing/entities @world/world [id])))
+
+(defn shift-click!
+  "A left click with Shift held: what is under the mouse comes to the chosen, or goes. Where there is
+   nothing, nothing happens. The arguments are those of left-click!."
+  [tx ty point slack]
+  (toggle-chosen! (inspect/selectable-at @world/world [tx ty] point slack)))
+
 (defn- open-there
   "The world after `pawn` was told to open the sealed container on `cell`, or nil if there is
    none, or no way to it. It is marked as well, so that it gets opened even if they are called
@@ -132,22 +152,22 @@
         w)))
 
 (defn right-click!
-  "RimWorld right-click. With a tool armed it only disarms the tool. With a PAWN
-   of ours selected it is an order: the first of those plugged in at the point :command that
+  "RimWorld right-click. With a tool armed it only disarms the tool. With PEOPLE
+   of ours chosen it is an order to each of them: the first of those plugged in at the point :command that
    the tile can be meant for, and in the end to go there. When none can, nothing happens and
-   the pawn stays selected. Somebody in a state they cannot help (think/state-of: down, or
+   they stay chosen. Somebody in a state they cannot help (think/state-of: down, or
    breaking down) takes no orders. With neither, there is nobody to order, so it steps back
    toward the default view (ui/back-out!): deselect the stranger, tree, item or zone, then
    close the build menu."
   [tx ty]
-  (let [w    @world/world
-        sel  (ui/selected)
-        ent  (entity/entity w sel)]
-    (if (and (= :select (ui/mode))
-             (= :pawn (:kind ent))
-             (entity/ours? ent))
-      (when-not (think/state-of w ent)
-        (swap! world/world order-to sel [tx ty]))
+  (let [w   @world/world
+        ids (ui/chosen)]
+    (if (and (= :select (ui/mode)) (= :ours (choosing/kind w ids)))
+      (swap! world/world
+             (fn [w]
+               (reduce (fn [w {:keys [id] :as pawn}]
+                         (if (think/state-of w pawn) w (order-to w id [tx ty])))
+                       w (choosing/entities w ids))))
       (ui/back-out!)))
   nil)
 

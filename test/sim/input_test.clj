@@ -43,13 +43,15 @@
   (reset! world/world (entity/reindex-kinds
                        {:clock 0 :grid (tile/make-grid 5 5 :grass) :log []
                         :entities {1 {:id 1 :kind :pawn :pos [3 3]}}}))
-  (swap! ui/ui-state assoc :open-letter nil :mode :select :selected nil :camera {:x 0.0 :y 0.0 :zoom 1.0})
+  (swap! ui/ui-state assoc :open-letter nil :mode :select :chosen [] :camera {:x 0.0 :y 0.0 :zoom 1.0})
   (let [press! (fn [point]
                  (ui/select! nil)
                  (with-mouse-at point
                    (fn [^InputProcessor p]
                      (.mouseMoved p 0 0)
-                     (.touchDown p 0 0 0 Input$Buttons/LEFT)))
+                     (.touchDown p 0 0 0 Input$Buttons/LEFT)
+                     (is (nil? (ui/selected)) "the press alone chooses nothing")
+                     (.touchUp p 0 0 0 Input$Buttons/LEFT)))
                  [(ui/selected) (ui/hover) (ui/hover-point)])]
     (is (= [1 [3 3] [3.5 3.5]] (press! [3.5 3.5])))
     (is (= [1 [3 2] [3.5 2.95]] (press! [3.5 2.95])) "the head, in the tile above")
@@ -61,7 +63,7 @@
 (deftest what-the-mouse-does-over-a-pane-stays-there
   (reset! world/world {:clock 0 :grid (tile/make-grid 5 5 :grass) :log []
                        :entities {1 {:id 1 :kind :pawn :pos [3 3]}}})
-  (reset! ui/ui-state {:mode :select :selected 1 :hover [1 1] :camera {:x 0.0 :y 0.0 :zoom 1.0}})
+  (reset! ui/ui-state {:mode :select :chosen [1] :hover [1 1] :camera {:x 0.0 :y 0.0 :zoom 1.0}})
   (let [calls (atom [])]
     (with-mouse-at [1.5 1.5] (on-a-pane calls)
       (fn [^InputProcessor p]
@@ -85,9 +87,9 @@
 
 (deftest escape-goes-back-one-step-at-a-time
   (let [asked (atom 0) esc! #(press-key! Input$Keys/ESCAPE {:on-open-pause-menu (fn [] (swap! asked inc))})
-        state #((juxt :open-letter :mode :open :selected) @ui/ui-state)]
-    (reset! ui/ui-state {:open-letter 9 :mode :chop :open :build :selected 1})
-    (is (= [[9 :chop :build 1] [nil :chop :build 1] [nil :select :build 1] [nil :select nil 1] [nil :select nil nil]]
+        state #((juxt :open-letter :mode :open :chosen) @ui/ui-state)]
+    (reset! ui/ui-state {:open-letter 9 :mode :chop :open :build :chosen [1]})
+    (is (= [[9 :chop :build [1]] [nil :chop :build [1]] [nil :select :build [1]] [nil :select nil [1]] [nil :select nil []]]
            (into [(state)] (repeatedly 4 #(do (esc!) (state))))))
     (is (= 0 @asked))
     (esc!)
@@ -101,7 +103,7 @@
 (deftest a-right-press-disarms-the-tool-then-deselects
   (reset! world/world {:clock 0 :grid (tile/make-grid 5 5 :grass) :log []
                        :entities {1 {:id 1 :kind :tree :pos [3 3]}}})
-  (reset! ui/ui-state {:mode :chop :selected 1})
+  (reset! ui/ui-state {:mode :chop :chosen [1]})
   (let [press! #(with-mouse-at [1.5 1.5] (fn [^InputProcessor p] (.touchDown p 0 0 0 Input$Buttons/RIGHT)))]
     (press!)
     (is (= [:select 1] [(ui/mode) (ui/selected)]))

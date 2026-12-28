@@ -6,8 +6,9 @@
    middle, the map with its list down the right side, one bar along the bottom, and ONE place
    for whatever is open, at the bottom left over the bar. The middle of the map stays free."
   (:require
-   [sim.ui.kit :as kit]
-   [sim.zone   :as zone]))
+   [sim.ui-state :as ui]
+   [sim.ui.kit   :as kit]
+   [sim.zone     :as zone]))
 
 (set! *warn-on-reflection* true)
 
@@ -26,10 +27,10 @@
 (defn showing
   "What is open at the bottom left in this frame: what the player opened, else what goes with the
    selection, :colonist or :zone; nil if there is nothing."
-  [{:keys [world ui]}]
-  (or (:open ui)
-      (when (= :pawn (:kind (get (:entities world) (:selected ui)))) :colonist)
-      (when (some->> (:selected-zone ui) (zone/zone world)) :zone)))
+  [{:keys [world] view :ui}]
+  (or (:open view)
+      (when (= :pawn (:kind (get (:entities world) (ui/the-one view)))) :colonist)
+      (when (some->> (:selected-zone view) (zone/zone world)) :zone)))
 
 (defn- size-of [id short?]
   [(pane-w id 480) (if (and short? (= :colonist id)) short-h kit/pane-h)])

@@ -10,7 +10,7 @@
 ;; leak across tests (and so we exercise the 'key absent' starting state).
 (use-fixtures :each
   (fn [run]
-    (reset! ui/ui-state {:camera {:x 0.0 :y 0.0 :zoom 1.0} :selected nil})
+    (reset! ui/ui-state {:camera {:x 0.0 :y 0.0 :zoom 1.0} :chosen []})
     (run)))
 
 (deftest debug-defaults-off

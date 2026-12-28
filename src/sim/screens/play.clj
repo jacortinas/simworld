@@ -37,6 +37,7 @@
    [sim.ui.scene                        :as scene]
    [sim.ui.side-list                    :as side-list]
    [sim.ui.systems]
+   [sim.world                           :as world]
    [sim.gloom                           :as gloom]
    [sim.render.ahead                    :as ahead]
    [sim.render.bodies                   :as bodies]
@@ -115,6 +116,7 @@
            tile-size
            world
            still?]}]
+  (ui/forget-gone! (:entities @world/world))   ; the one there is, not the one that is drawn
   (let [cam    (ui/camera)
         ;; Every picture that moves goes by the world's own time, so a paused world
         ;; stands still, and so do the same pictures on buttons.

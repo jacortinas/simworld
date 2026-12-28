@@ -116,10 +116,10 @@
   (let [wall-ms (System/currentTimeMillis)
         {:keys [shown much ms] :as was} @state
         [_ trouble :as troubled] (troubled was)
-        chosen  (ui/selected)
+        picked  (set (ui/chosen))
         pointed (pointed-at world (crowd/all (crowd/of world)) (ui/hover-point) (ui/click-slack tile-size))
         plates  (plates world (ui/camera) (size/window) tile-size
-                        (fn [id] (cond (= id chosen)  :chosen
+                        (fn [id] (cond (picked id)    :chosen
                                        (= id pointed) :pointed
                                        (trouble id)   :troubled)))
         named   (names/choose plates shown)

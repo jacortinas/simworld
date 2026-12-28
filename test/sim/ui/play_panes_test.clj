@@ -126,17 +126,17 @@
 (deftest the-pane-of-a-colonist-goes-with-the-selection
   (let [w  (colony/busy 2)
         id (:id (first (entity/colonists w)))]
-    (is (str/includes? (colony/words (pane w {:selected id} :colonist)) "Mira"))
+    (is (str/includes? (colony/words (pane w {:chosen [id]} :colonist)) "Mira"))
     (is (nil? (pane w {} :colonist)))
-    (is (nil? (pane w {:selected id :open :work} :colonist)) "there is one place for both")
+    (is (nil? (pane w {:chosen [id] :open :work} :colonist)) "there is one place for both")
     (playing w (fn []
-                 (colony/click! (pane w {:selected id :short? true} :colonist) "Health")
+                 (colony/click! (pane w {:chosen [id] :short? true} :colonist) "Health")
                  (is (= :health (ui/detail-tab)) "a tab makes the short one long again")))))
 
 (deftest strangers-show-no-needs
   (let [w (colony/busy 1)
         them (:id (first (remove entity/ours? (entity/pawns w))))
-        said (colony/words (pane w {:selected them} :colonist))]
+        said (colony/words (pane w {:chosen [them]} :colonist))]
     (is (str/includes? said "Caspian"))
     (is (not (str/includes? said "Rest")))))
 

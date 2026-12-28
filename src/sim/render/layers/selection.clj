@@ -1,5 +1,5 @@
 (ns sim.render.layers.selection
-  "World-space selection marker: a box outline around the selected entity, for
+  "World-space selection marker: a box outline around each one that is chosen, of
    ANY selectable kind. Replaces the pawn-tint stopgap that lived in
    sim.render.layers.pawns.
 
@@ -65,15 +65,14 @@
         [px (- (double py) (* (dec (long h)) ts)) (* (long w) ts) (* (long h) ts)]))))
 
 (defn draw
-  "Draw the box around the selected entity. No-op when nothing is selected, the
-   id is stale, or the entity has no :pos (e.g. a carried item). It glides with a moving
-   pawn."
+  "Draw a box around each of the chosen, but for those who are gone or have no :pos (e.g. a
+   carried item). It glides with a moving pawn."
   [world ^SpriteBatch batch tile-size ^Texture pixel]
-  (when-let [sel (ui/selected)]
-    (when-let [ent (entity/entity world sel)]
-      (when (:pos ent)      ; a carried item has none; somebody carried does
-        (let [[fx fy fw fh] (frame world ent tile-size)]
-          (.setColor batch box-color)
-          (doseq [[x y rw rh] (selection-box-rects [fx fy] fw fh)]
-            (.draw batch pixel (float x) (float y) (float rw) (float rh)))
-          (.setColor batch Color/WHITE))))))
+  (doseq [id   (ui/chosen)
+          :let [ent (entity/entity world id)]
+          :when (:pos ent)]      ; a carried item has none; somebody carried does
+    (let [[fx fy fw fh] (frame world ent tile-size)]
+      (.setColor batch box-color)
+      (doseq [[x y rw rh] (selection-box-rects [fx fy] fw fh)]
+        (.draw batch pixel (float x) (float y) (float rw) (float rh)))))
+  (.setColor batch Color/WHITE))

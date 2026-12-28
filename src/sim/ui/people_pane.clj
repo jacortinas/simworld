@@ -33,7 +33,7 @@
             (kit/bar [(+ x 40) (+ y 12) (- (long w) 40) 8] (/ (double n) 100.0) (or tone :calm))))))
 
 (defn- line [{:keys [ui tile-size]} {:keys [id pawn doing health best level] :as r} [x y w] cols]
-  (let [y (long y) rect [x y w line-h] chosen? (= id (:selected ui))
+  (let [y (long y) rect [x y w line-h] chosen? (some #{id} (:chosen ui))
         at (into {} (map (fn [[id _ x w]] [id [x w]])) cols)
         text (fn [col s opts] (let [[cx cw] (at col)] (kit/text [cx y cw line-h] s opts)))]
     (concat

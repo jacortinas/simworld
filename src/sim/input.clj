@@ -8,10 +8,11 @@
    see sim.render.gdx.
 
    RimWorld mapping:
-     left-click   → the panes first; if there is none, select who or what is
-                    under the mouse (people by their drawn body), or use the tool in hand
-     right-click  → the panes first; else disarm the active tool; else order the selected
-                    pawn; else step back to the default view (sim.command/right-click!)
+     left-click   → the panes first; if there is none, use the tool in hand; else choose who or
+                    what is under the mouse (people by their drawn body), when the button is up
+                    again. With Shift they come to those who are chosen, or go
+     right-click  → the panes first; else disarm the active tool; else order the chosen
+                    people; else step back to the default view (sim.command/right-click!)
      middle-drag  → pan
      wheel        → scrolls the pane under the mouse, zooms over the map
      space        → toggle pause
@@ -27,11 +28,12 @@
    safe with no extra coordination."
   (:require
    [sim.command  :as command]
+   [sim.keys     :as keys]
    [sim.tools    :as tools]
    [sim.ui-state :as ui]
    [sim.ui.size  :as size])
   (:import
-   (com.badlogic.gdx Gdx InputAdapter Input$Buttons Input$Keys)
+   (com.badlogic.gdx InputAdapter Input$Buttons Input$Keys)
    (com.badlogic.gdx.graphics OrthographicCamera)
    (com.badlogic.gdx.math Vector3)))
 
@@ -43,13 +45,6 @@
    (sim.ui.build-pane). The map and the lookup in keyDown are the seam for giving one a
    key later (one entry, no new branch)."
   {})
-
-(defn- shift-down?
-  "Is either Shift key currently held? Polled from live libGDX input — used to
-   pick the erase variant of a zoning drag at the moment it begins."
-  []
-  (or (.isKeyPressed Gdx/input (int Input$Keys/SHIFT_LEFT))
-      (.isKeyPressed Gdx/input (int Input$Keys/SHIFT_RIGHT))))
 
 (defn- screen->point
   "Unproject a screen click through the world camera to a point [x y] in tiles, y down.
@@ -163,9 +158,10 @@
                   (if (:drag? t)
                     ;; Shift held at drag-start makes this an ERASE drag; the flag
                     ;; sticks for the whole drag (drives preview color + commit).
-                    (ui/set-drag! {:start [tx ty] :current [tx ty] :erase? (shift-down?)})
-                    ((:on-click t) tx ty (shift-down?)))
-                  (command/left-click! tx ty point (ui/click-slack tile-size)))
+                    (ui/set-drag! {:start [tx ty] :current [tx ty] :erase? (keys/shift?)})
+                    ((:on-click t) tx ty (keys/shift?)))
+                  ;; what this is, a click or more, shows only when the button is up again
+                  (swap! drag assoc :press point))
 
                 Input$Buttons/RIGHT
                 (command/right-click! tx ty)
@@ -199,16 +195,23 @@
         true)
 
       (touchUp [_screen-x _screen-y _pointer _button]
-        (let [{:keys [button pane?]} @drag
+        (let [{:keys [button pane? press]} @drag
               t (tools/tool (ui/mode))]
           (reset! drag nil)
           (when on-release (on-release))
-          (if (and button (not pane?)
-                   (= (int button) Input$Buttons/LEFT)
-                   (:drag? t)
-                   (ui/drag))
+          (cond
+            press
+            (let [[tx ty] (point->tile press)]
+              ((if (keys/shift?) command/shift-click! command/left-click!) tx ty press (ui/click-slack tile-size))
+              true)
+
+            (and button (not pane?)
+                 (= (int button) Input$Buttons/LEFT)
+                 (:drag? t)
+                 (ui/drag))
             (let [{:keys [start current erase?]} (ui/drag)]
               ((:on-commit t) start current erase?)
               (ui/clear-drag!)
               true)
-            false))))))
+
+            :else false))))))
