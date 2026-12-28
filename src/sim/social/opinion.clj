@@ -16,6 +16,7 @@
    [sim.curve    :as curve]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
+   [sim.record   :as record]
    [sim.rng      :as rng]))
 
 (set! *warn-on-reflection* true)
@@ -227,19 +228,21 @@
 ;; ---------------------------------------------------------------------------
 
 (defn- moving
-  "Everything `pawn` remembers that still touches their mood: [{:def :kind :tick :worth :name}]."
+  "Everything `pawn` remembers that still touches their mood: [{:def :kind :tick :worth :of :name}], :of being
+   the id of whoever it is about."
   [clock pawn]
-  (for [[_ {:keys [name felt]}] (:about (:social pawn))
+  (for [[id {:keys [name felt]}] (:about (:social pawn))
         [kind marks] felt
         :let [{:keys [mood mood-days] :as def} (defs/entry :feeling kind)]
         :when mood
         [tick worth] marks
         :when (< (days-since clock tick) (double mood-days))]
-    {:def def :kind kind :tick tick :worth worth :name name}))
+    {:def def :kind kind :tick tick :worth worth :of id :name name}))
 
 (defn thoughts
   "What others have done to `pawn`'s mood, for the point :mood. Several insults are one
-   thought, and it names whoever it was if it was only one."
+   thought, and it names whoever it was if it was only one. One about what became of them, a :fact
+   of theirs, comes from that."
   [world pawn]
   (let [moving (moving (:clock world 0) pawn)]
     (when (seq moving)
@@ -252,4 +255,6 @@
         {:id     (keyword "social" (name kind))
          :label  (.replace ^String (:mood-label def) "{name}"
                            (if (next who) "a few people" (str (first who))))
-         :offset (added-up (map #(* (double (:mood def)) (double (:worth %))) all))}))))
+         :offset (added-up (map #(* (double (:mood def)) (double (:worth %))) all))
+         :from   (when-let [kind (:fact def)]
+                   (fn [w _] (record/latest w kind (:of (first all)))))}))))

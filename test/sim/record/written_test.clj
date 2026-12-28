@@ -2,6 +2,7 @@
   "Who writes what: each kind of fact out of the game itself, with its people and what it came
    from."
   (:require
+   [clojure.string     :as str]
    [clojure.test       :refer [deftest is testing use-fixtures]]
    [sim.defs           :as defs]
    [sim.burning        :as burning]
@@ -9,12 +10,18 @@
    [sim.exposure       :as exposure]
    [sim.fire           :as fire]
    [sim.health         :as health]
+   [sim.letters        :as letters]
+   [sim.mental         :as mental]
+   [sim.mood           :as mood]
+   [sim.plug           :as plug]
    [sim.record         :as record]
    [sim.record.camp    :refer [camp everywhere hear pawn the ticks written]]
+   [sim.record.words   :as words]
    [sim.research       :as research]
    [sim.schedule       :as schedule]
    [sim.simulation     :as simulation]
    [sim.social.brawl   :as brawl]
+   [sim.social.opinion :as opinion]
    [sim.storyteller    :as storyteller]
    [sim.trigger        :as trigger]
    [sim.zone           :as zone]))
@@ -215,3 +222,70 @@
                       (zone/add-stockpile [5 5] [6 6]) (assoc :fires {[9 5] 1.0}) (record/begin {:kind :blaze})))]
     (is (= [nil [(:id (the away :hot-air))]] [(:because (the away :hot-air)) (:because (the away :hurt))]))
     (is (= [(:id (the home :blaze))] (:because (the home :hot-air))))))
+
+;; --- what goes on in their heads ------------------------------------------------------------
+
+(defn- broken "`w` after Ana, 1, has broken down." [w]
+  (mental/start-break w (entity/entity w 1) (first mental/breaks)))
+
+(deftest a-breakdown-has-its-reasons
+  (let [[w fight] (record/note (camp (pawn "Ana" 5 :traits [:pessimist]) (pawn "Bo" 6)) {:kind :brawl :who 2 :to 1})
+        w     (health/apply-damage w 1 {:kind :bruise :amount 20.0 :by 2 :because [fight]} 3 #(= "Torso" (:label %)))
+        w     (entity/update-entity w 1 update :thoughts mood/add-thought :slept-on-ground)
+        w     (broken w)
+        fact  (the w :breakdown)
+        [l]   (letters/letters w)]
+    (is (= ["Serious pain" "Slept on the ground"] (:reasons fact)) "not that it is how they are")
+    (is (= [(:id (the w :hurt))] (:because fact)))
+    (is (= (str "Ana has broken down and takes no orders.\n\n"
+                "What weighs on them most: serious pain and slept on the ground. The wounds were from a brawl: Bo had gone for Ana on day 1.\n\n"
+                "It will pass by itself, in a day at most. Keep them out of trouble until then.")
+           (words/said w l)))
+    (is (= ["What weighed on them most: serious pain and slept on the ground." "The wounds were from a brawl: Bo had gone for Ana on day 1."]
+           (:lines (:explain (first (words/life w 1))))))
+    (testing "and none is made up"
+      (let [w (broken (camp (pawn "Ana" 5)))]
+        (is (= [] (:reasons (the w :breakdown))))
+        (is (= 2 (count (str/split (words/said w (first (letters/letters w))) #"\n\n"))))
+        (is (nil? (:explain (first (words/life w 1)))))))))
+
+(deftest what-weighs-on-somebody-leads-to-where-it-came-from
+  (let [because (fn [w] (map :kind (mapcat #(map (partial record/by-id w) (:because %)) [(the (broken w) :breakdown)])))
+        ana     (camp (pawn "Ana" 5) (pawn "Bo" 6))]
+    (is (= [:hungry] (because (-> ana (record/begin {:kind :hungry :who 1}) (entity/update-entity 1 assoc-in [:needs :food] 0.0)))))
+    (is (= [:cold-snap] (because (-> (hear ana :incident {:incident :cold-snap}) (assoc-in [:active-incidents 0 :since] -90000) (everywhere -20)))))
+    (is (= [] (because (-> (hear ana :incident {:incident :cold-snap}) (assoc-in [:active-incidents 0 :since] -90000) (everywhere -80))))
+        "that cold it is not outside")
+    (testing "grief leads to the death, also that for a friend"
+      (let [w (-> (entity/update-entity ana 1 opinion/remember 1000 (entity/entity ana 2) :rescued-me 9.0)
+                  (health/kill (entity/entity ana 2)) (ticks 1))]
+        (is (= [:death] (because w)))
+        (is (= ["Misses Bo" "Saw a colonist die"] (:reasons (the (broken w) :breakdown))))))))
+
+;; --- how they stand to each other -----------------------------------------------------------
+
+(defn- plugged "`w` at `clock`, after the record has had its turn." [w clock]
+  ((:run (plug/entry :tick/normal :record)) (assoc w :clock clock) nil))
+
+(defn- think "What the one with the id `a` holds for or against `b` is `kind` and nothing else." [w a b kind worth]
+  (-> (assoc-in w [:entities a :social :about b] nil)
+      (entity/update-entity a opinion/remember (:clock w) (entity/entity w b) kind worth)))
+
+(deftest friends-and-rivals-are-news-once
+  (let [day     (fn [w] (reduce #(plugged %1 %2) w (range (inc (:clock w)) (+ (:clock w) 30001))))
+        start   (assoc-in (camp (pawn "Ana" 5) (pawn "Bo" 6)) [:social :founders] #{})
+        like    (fn [w worth] (-> w (think 1 2 :rescued-me worth) (think 2 1 :rescued-me worth)))
+        told    (fn [w] (concat (written w :friends) (written w :rivals)))
+        first-look (day (like start 9.0))
+        cool    (day (like first-look 0.0))
+        again   (day (like cool 9.0))]
+    (is (= [] (told first-look)) "nobody knows since when it has been so")
+    (is (= {:is :friends} (get-in first-look [:record :stood [1 2]])))
+    (is (= [{:who 1 :to 2}] (told again)) "once for the two of them")
+    (testing "it is no news again before a while has passed"
+      (is (= [{:who 1 :to 2}] (told (day (like (day (like again 0.0)) 9.0)))))
+      (is (= 2 (count (told (day (like (update (day (like again 0.0)) :clock + 450000) 9.0)))))))
+    (testing "one is a rival all alone, and that is another news"
+      (is (= [{:who 1 :to 2} {:who 2 :to 1}] (told (day (think again 2 1 :struck-me 9.0))))))
+    (testing "and of the dead nothing is kept"
+      (is (= {} (get-in (day (entity/remove-entity again 2)) [:record :stood]))))))

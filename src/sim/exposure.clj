@@ -86,21 +86,27 @@
   (<= (- (Math/abs (discomfort degrees)) (Math/abs (discomfort (weather/degrees world))))
       (double (:safe (rules)))))
 
+(defn- weather
+  "The snap or the wave that is to blame for what one suffers on this `side`, :cold or :heat, where it is
+   `degrees` warm, or nil."
+  [world side degrees]
+  (when (outside-too? world degrees) (record/now world [(:comes-with (side (rules)))])))
+
 (defn- written
   "`world` with it in the record that `pawn` can no longer stand for the cold or the heat, where it is
    `degrees` warm, or that they are over it."
   [world {:keys [id] :as pawn} degrees]
   (let [{[on-their-feet lies] :lays-low :as rules} (rules)]
     (reduce (fn [w side]
-              (let [{:keys [condition comes-with]} (side rules)
+              (let [condition (:condition (side rules))
                     x    (health/condition pawn condition)
                     key  [:laid-low id condition]
                     low? (record/now w key)]
                 (cond
                   (and low? (< x (double on-their-feet))) (record/over w key)
                   (or low? (< x (double lies)))           w
-                  :else (record/begin w (cond-> {:kind :laid-low :who id :of condition :cell (:pos pawn)}
-                                          (outside-too? w degrees) (assoc :because [(record/now w [comes-with])]))))))
+                  :else (record/begin w {:kind :laid-low :who id :of condition :cell (:pos pawn)
+                                         :because [(weather w side degrees)]}))))
             world
             [:cold :heat])))
 
@@ -126,12 +132,13 @@
   "How they feel about how warm it is."
   [world {:keys [pos]}]
   (when pos
-    (let [d (discomfort (heat/degrees world pos))]
+    (let [degrees (heat/degrees world pos)
+          d       (discomfort degrees)]
       (when-not (zero? d)
         (let [{:keys [step says] stages :thoughts} (rules)
               side (if (neg? d) :cold :heat)
               n    (min (dec (count (side stages))) (long (/ (Math/abs d) (double step))))]
-          [(assoc (nth (side stages) n) :says (side says))])))))
+          [(assoc (nth (side stages) n) :says (side says) :from (fn [w _] (weather w side degrees)))])))))
 
 (defs/add-category! :exposure map?)
 (defs/add-content! "defs/exposure.edn")

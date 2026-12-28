@@ -68,7 +68,7 @@
 
    :command      [#{:obey} "What a right-click on a cell means for the selected colonist: (obey world pawn cell) -> the world with the order given, or nil if it is not for that cell"]
 
-   :mood         [#{:thoughts} "(thoughts world pawn) -> [{:id :label :offset} ...], what weighs on somebody or cheers them right now. What lasts is a memory instead (mood/add-thought)"]
+   :mood         [#{:thoughts} "(thoughts world pawn) -> [{:id :label :offset} ...], what weighs on somebody or cheers them right now; :from can be the id of the fact in the record that it comes from, or (from world pawn) that finds it when somebody asks. What lasts is a memory instead (mood/add-thought)"]
    :alert        [#{:severity :detect} "(detect world colonists) -> an alert or nil, see sim.alerts"]
    :doing        [#{:says} "What somebody with a job of type :id is doing, or who is in the state :id: a few words like \"Hauling wood\", or (says world pawn job) that gives them"]
    :under-way    [#{:look} "(look world) -> [{:key :label :sign :value :progress :lines :go} ...], work that takes a while, for the list at the right, see sim.under-way"]

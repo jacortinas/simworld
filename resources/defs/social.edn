@@ -124,6 +124,7 @@
  ;;   :adds-up  instead: it is one number, more by :each every time but never over :up-to, and
  ;;             less by :loses a day
  ;;   :mood     what it does to one's mood, for :mood-days; :mood-label says so, about {name}.
+ ;;   :fact     the kind of fact in the record that it comes from, one of theirs
  ;;             Many of them count like opinions do, but each death :by-itself
  :feeling
  {:small-talk       {:label "small talk" :adds-up {:each 0.66 :up-to 10.0 :loses 1.0}}
@@ -144,9 +145,9 @@
   ;; OURS: 15, not 25, which would make friends of all of them before anybody has said a word.
   :came-together    {:label "the first days" :opinion 15 :days 20 :most 1}
   :mourned          {:label "mourned" :mood -0.10 :mood-days 20 :most 1 :by-itself true
-                     :mood-label "Misses {name}"}
+                     :mood-label "Misses {name}" :fact :death}
   :good-riddance    {:label "not missed" :mood 0.10 :mood-days 10 :most 1 :by-itself true
-                     :mood-label "Rid of {name}, at last"}}
+                     :mood-label "Rid of {name}, at last" :fact :death}}
 
  ;; What one thinks of somebody for being the way they are: of whoever has a trait in :of, and
  ;; only by those with one in :by, if it says so.

@@ -479,21 +479,21 @@
          :name (str "Corpse of " (:name pawn "colonist"))
          :look (look/of pawn)))
 
-(defn- worst-wounds
-  "The three worst wounds of `pawn`, only those that can bleed if that is what `bled?` them to death."
-  [pawn bled?]
-  (->> (:health pawn)
-       (filter #(or (not bled?) (pos? (double (:bleed-per-day (defs/hediff (:def %)) 0.0)))))
-       (sort-by (comp - double :severity))
-       (take 3)))
+(defn worst-first
+  "The wounds of `pawn`, the worst first."
+  [pawn]
+  (sort-by (comp - double :severity) (:health pawn)))
+
+(defn- can-bleed? [{:keys [def]}] (pos? (double (:bleed-per-day (defs/hediff def) 0.0))))
 
 (defn- written-death
   "[world id]: that `pawn` died, of what, and what that came from. `cause` is a fatal state of the whole
-   body, if it was that. The `blow` is what killed them on the spot; one that kills whatever they
+   body, if it was that, and otherwise it was their three worst wounds, of which some have to bleed for
+   somebody to bleed to death. The `blow` is what killed them on the spot; one that kills whatever they
    still had left has nothing to do with their wounds."
   [world {:keys [id pos] :as pawn} cause {:keys [kind because] :as blow}]
   (let [bled?     (<= (blood pawn) 0.0)
-        of-wounds (when (or (nil? blow) (dead? pawn)) (keep :from (worst-wounds pawn bled?)))]
+        of-wounds (when (or (nil? blow) (dead? pawn)) (keep :from (take 3 (filter (if bled? can-bleed? any?) (worst-first pawn)))))]
     (record/note world {:kind    :death :who id :cell pos
                         :of      (or cause (when bled? :bled) kind :wounds)
                         :because (case cause

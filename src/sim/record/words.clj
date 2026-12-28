@@ -52,9 +52,12 @@
   (let [other (:died (defs/entry :fact :death))]
     (or (:deadly (defs/hediff of)) (other of) (:wounds other))))
 
+(defn- uncapitalized [s] (str (str/lower-case (subs s 0 1)) (subs s 1)))
+
 (def ^:private in-words
   "How a detail is written, by its key; any other stands as it is."
-  {:of    #(:too (defs/hediff %) "weak")
+  {:reasons #(text/in-words (map uncapitalized %))
+   :of    #(:too (defs/hediff %) "weak")
    :roof  {#{:thin} "A roof" #{:thick} "The mountain" #{:thin :thick} "Roof and rock"}
    :part  #(str/lower-case (:label (get-in (defs/body :humanlike) [:parts %]) (name %)))
    :node  #(:label (defs/research %) (name %))
@@ -128,7 +131,7 @@
   [world about {:keys [id kind at times until] :as fact}]
   (concat
    (when-let [more (:more (defs/entry :fact kind))]
-     [(filled world about fact more)])
+     (when-not (= [] (:reasons fact)) [(filled world about fact more)]))
    (when times
      [(str times " times, " (if (= (day at) (day (record/since fact))) "all on that day." (str "the first on " (on-day at) ".")))])
    (when until
@@ -192,6 +195,11 @@
                            (sentence :death k {:far (on-foot steps)
                                                :open (if (or roofed? (= :food k)) "" (sentence :death :in-the-open))}))])))))
 
+(defn- unknown-causes
+  "What the fact `id` came from, as sentences, but for what everybody knows of."
+  [world about id]
+  (came-of world about id {:but #(:known? (defs/entry :fact (:kind %)))}))
+
 (defn- first-of-its-kind?
   "Has nobody died of the same before the death `fact`?"
   [world {:keys [id kind of]}]
@@ -209,7 +217,7 @@
         there (update-vals (group-by val near) #(map key %))
         place (fn [ks] (mapcat #(of-the-place fact %) (filter (set asks) ks)))]
     [(cons (str (get-in (record/all world) [:people who]) " " (died of) ".") (place [:degrees]))
-     (came-of world who id {:but #(:known? (defs/entry :fact (:kind %)))})
+     (unknown-causes world who id)
      (concat (place [:fire :food])
              (for [k [:down :asleep :awake]] (of-people world :death k (there k)))
              (when (and left (pos? (long left)) (empty? near)) [(sentence :death :alone)]))
@@ -217,6 +225,12 @@
       (of-people world :death :hated hated {:who (name-of world who)})
       (when left (if (zero? (long left)) (sentence :death :nobody-left) (sentence :death :left {:n left} left)))]
      (when (first-of-its-kind? world fact) [(:advice (defs/letter (:def letter)))])]))
+
+(defmethod paragraphs :breakdown [world _letter {:keys [id who reasons] :as fact}]
+  (let [say #(filled world who fact (sentence :breakdown %))]
+    [[(say :no-orders)]
+     (cons (when (seq reasons) (say :reasons)) (unknown-causes world who id))
+     [(say :passes)]]))
 
 (defn said
   "What `letter` says: what is known of the fact that it is about, or else what its def says."

@@ -5,7 +5,7 @@
 ;;   :goes-on?  it lasts until it is over, and there is one at a time for the same :one-for
 ;;   :line      what the Life tab says of it, by the part somebody has in it: {:who s :to s}. It has
 ;;              to fit in one line there, which a test measures
-;;   :more      what the explanation of that line says first
+;;   :more      what the explanation of that line says first, if all that it asks for is known
 ;;   :in        what stands for {from} in the line of whatever came of it, "in the brawl with {other}"
 ;;   :hurts?    that somebody was hurt by it goes without saying: it is no line of its own
 ;;   :told      the sentence that is said of it where something else came of it, the same way
@@ -19,6 +19,7 @@
 ;; Pure content: edit + (reload-defs!).
 {:rule
  {:alike-within        {:value 30000}    ; ticks since the last one: after that a new fact begins
+  :news-again-after    {:value 450000}   ; ticks until it is news again that the same two are friends
   :facts-each          {:value 40}       ; how many of the heaviest each person keeps
   :facts-of-the-colony {:value 60}}      ; and the colony, of those with nobody in them
 
@@ -47,6 +48,16 @@
                 :in "in the brawl with {other}"
                 :told "The wounds were from a brawl: {who} had gone for {to} on {day}."}
   :caught-fire {:weight 45 :hurts? true :line {:who "Caught fire."} :told "{who} had caught fire on {day}."}
+  :breakdown   {:weight 50 :line {:who "Broke down."} :more "What weighed on them most: {reasons}."
+                :told "{who} had broken down on {day}."
+                :says {:no-orders "{who} has broken down and takes no orders."
+                       :reasons   "What weighs on them most: {reasons}."
+                       :passes    "It will pass by itself, in a day at most. Keep them out of trouble until then."}}
+
+  ;; how they stand to each other, looked at once a day. Friends are both, a rival it takes only one for
+  :friends     {:weight 40 :line {:who "Became friends with {to}." :to "Became friends with {who}."}}
+  :rivals      {:weight 40 :line {:who "Came to dislike {to}." :to "{who} came to dislike them."}}
+
   :hot-air     {:weight 30 :hurts? true :one-for [:who] :line {:who "Burnt by hot air{n}."}
                 :told "The air there was hot enough to burn."}
   :hurt        {:weight 20 :one-for [:who :of :by] :line {:who "Hurt{from}."}}

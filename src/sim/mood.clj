@@ -19,6 +19,7 @@
   (:require [sim.defs   :as defs]
             [sim.health :as health]
             [sim.plug   :as plug]
+            [sim.record :as record]
             [sim.skill  :as skill]
             [sim.terms  :as terms]))
 
@@ -59,22 +60,28 @@
   [pawn n]
   (and (health/starving? pawn) (= (long n) (health/malnutrition-stage pawn))))
 
+(defn- worst-wound "The fact that `pawn`'s worst wound is from." [_world pawn]
+  (:from (first (health/worst-first pawn))))
+
+(defn- no-food "The fact that `pawn` has been without food for so long." [world pawn]
+  (record/now world [:hungry (:id pawn)]))
+
 (def ^:private of-the-body
   "Situational thoughts, each {:id :label :offset :when (fn [world pawn] -> bool)}. Bands of one need are exclusive,
    so only one of them fires. :says is what the player is told about it, with links as in
-   topics.edn. People go to eat at 30% food and to bed before 28% rest, so a
-   colony with enough of both never sees those."
+   topics.edn, and :from finds the fact in the record that it comes from (`because-of`). People go
+   to eat at 30% food and to bed before 28% rest, so a colony with enough of both never sees those."
   [;; one id, whatever the stage: sim.alerts goes by it
    {:id :starving :label "Dying of hunger" :offset -0.44 :says "There is no [food](food) they can get to."
-    :when (fn [_w p] (starving? p 4))}
+    :from no-food :when (fn [_w p] (starving? p 4))}
    {:id :starving :label "Wasting away" :offset -0.38 :says "There is no [food](food) they can get to."
-    :when (fn [_w p] (starving? p 3))}
+    :from no-food :when (fn [_w p] (starving? p 3))}
    {:id :starving :label "Weak from hunger" :offset -0.32 :says "There is no [food](food) they can get to."
-    :when (fn [_w p] (starving? p 2))}
+    :from no-food :when (fn [_w p] (starving? p 2))}
    {:id :starving :label "Starving badly" :offset -0.26 :says "There is no [food](food) they can get to."
-    :when (fn [_w p] (starving? p 1))}
+    :from no-food :when (fn [_w p] (starving? p 1))}
    {:id :starving :label "Starving" :offset -0.20 :says "There is no [food](food) they can get to."
-    :when (fn [_w p] (starving? p 0))}
+    :from no-food :when (fn [_w p] (starving? p 0))}
    {:id :ravenous :label "Ravenously hungry" :offset -0.12 :says "They go to eat under 30. Is there [food](food)?"
     :when (fn [_w p] (< 0.0 (need p :food) 0.12))}
    {:id :hungry   :label "Hungry" :offset -0.06
@@ -92,16 +99,16 @@
    ;; the healthy majority.
    {:id :mind-shattering-pain :label "Mind-shattering pain" :offset -0.20
     :says "From their wounds. [Treatment](treatment) helps them close."
-    :when (fn [_w p] (<= 0.8 (health/pain p)))}
+    :from worst-wound :when (fn [_w p] (<= 0.8 (health/pain p)))}
    {:id :intense-pain :label "Intense pain" :offset -0.15
     :says "From their wounds. [Treatment](treatment) helps them close."
-    :when (fn [_w p] (let [x (health/pain p)] (and (<= 0.4 x) (< x 0.8))))}
+    :from worst-wound :when (fn [_w p] (let [x (health/pain p)] (and (<= 0.4 x) (< x 0.8))))}
    {:id :serious-pain :label "Serious pain" :offset -0.10
     :says "From their wounds. [Treatment](treatment) helps them close."
-    :when (fn [_w p] (let [x (health/pain p)] (and (<= 0.15 x) (< x 0.4))))}
+    :from worst-wound :when (fn [_w p] (let [x (health/pain p)] (and (<= 0.15 x) (< x 0.4))))}
    {:id :minor-pain   :label "Minor pain" :offset -0.05
     :says "From their wounds. [Treatment](treatment) helps them close."
-    :when (fn [_w p] (< 0.0 (health/pain p) 0.15))}
+    :from worst-wound :when (fn [_w p] (< 0.0 (health/pain p) 0.15))}
    {:id :loved-work :label "Doing work they love" :offset 0.14
     :says "Only while they are at it. See [who does what](work)."
     :when (fn [_w p] (= :major (passion-at-work p)))}
@@ -110,7 +117,7 @@
     :when (fn [_w p] (= :minor (passion-at-work p)))}
    ;; What a poor colony expects of life. RimWorld lowers this as the colony gets rich,
    ;; which needs a measure of wealth.
-   {:id :expectations :label "Extremely low expectations" :offset 0.30
+   {:id :expectations :label "Extremely low expectations" :offset 0.30 :always? true
     :says "A poor colony, and nobody expects more of it."
     :when (constantly true)}])
 
@@ -165,7 +172,7 @@
 (defn memory-thoughts
   "The pawn's memories resolved against thoughts.edn, one {:def :label :offset} per kind:
    several of a kind are one line (\"Colonist died x2\") with their joint offset; :left is how many
-   ticks the last of them has still to go. An
+   ticks the last of them has still to go, :from the facts they are of. An
    unknown def is dropped (graceful). Pure; the pane of a colonist and the mood both read it."
   [pawn]
   (let [copies (frequencies (map :def (:thoughts pawn)))]
@@ -175,6 +182,7 @@
                 {:def    id
                  :label  (cond-> (:label d) (< 1 n) (str " x" n))
                  :says   (:says d)
+                 :from   (keep #(when (= id (:def %)) (:from %)) (:thoughts pawn))
                  :left   (when-let [lasts (:duration d)]
                            (- (long lasts) (long (reduce min (keep #(when (= id (:def %)) (:age %)) (:thoughts pawn))))))
                  :offset (* (double (:mood-offset d 0.0)) (stacked n (:stack-falloff d 0.75)))})))
@@ -223,18 +231,31 @@
 
 (defn reasons
   "All that `target` is made of, [{:label :offset :says :left} ...]: what weighs on `pawn` first, the
-   heaviest of it at the top, then what cheers them. It adds up, but for the ends of the scale."
+   heaviest of it at the top, then what cheers them. It adds up, but for the ends of the scale. What
+   is there whatever happens to them is :always?."
   [world pawn]
   (->> (concat (active-thoughts world pawn)
                (memory-thoughts pawn)
                (keep #(let [{:keys [label mood-offset]} (defs/trait %)]
-                        (when mood-offset {:label label :offset mood-offset :says "It is how they are."}))
+                        (when mood-offset {:label label :offset mood-offset :always? true :says "It is how they are."}))
                      (sort (:traits pawn)))
-               [{:label "To begin with" :offset mood-base :says "Everybody starts from here."}
-                {:label "Difficulty" :offset (by-the-terms world pawn) :says "It was chosen, and can be chosen again in the menu."}])
+               [{:label "To begin with" :offset mood-base :always? true :says "Everybody starts from here."}
+                {:label "Difficulty" :offset (by-the-terms world pawn) :always? true :says "It was chosen, and can be chosen again in the menu."}])
        (remove #(zero? (double (:offset %))))
        (sort-by (fn [{:keys [offset label]}]
                   (let [o (double offset)] [(if (neg? o) 0 1) (- (Math/abs o)) label])))))
+
+(defn burdens
+  "What weighs most on `pawn` of all that has happened to them, three of the `reasons` at most."
+  [world pawn]
+  (into [] (comp (take-while #(neg? (double (:offset %)))) (remove :always?) (take 3)) (reasons world pawn)))
+
+(defn because-of
+  "The ids of the facts that `reason`, one of the `reasons` why `pawn` feels as they do, comes from."
+  [world pawn {:keys [from]}]
+  (cond (fn? from)         (remove nil? [(from world pawn)])
+        (sequential? from) from
+        from               [from]))
 
 ;; Per rare tick, ten of which make an hour: spirits rise 12 points an hour and sink 8.
 (def ^:const ^:private rise 0.012)

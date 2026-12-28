@@ -22,6 +22,7 @@
    :lost-part (for [part (keys (:parts (defs/body :humanlike)))] {:part part})
    :words   [{:says "Ana called Bo ballast."}]
    :hurt    [{:of :cut} {:of :cut :by 2} {:of :bruise :because [2]}]
+   :breakdown [{:reasons []} {:reasons ["Slept on the ground" "Misses Ana"]}]
    :learned (for [node (defs/ids :research)] {:node node})})
 
 (defn- facts-of-each-kind

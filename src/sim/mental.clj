@@ -21,6 +21,7 @@
    [sim.log      :as log]
    [sim.mood     :as mood]
    [sim.health   :as health]
+   [sim.record   :as record]
    [sim.rest     :as rest]
    [sim.rng      :as rng]
    [sim.schedule :as schedule]
@@ -127,17 +128,20 @@
 (defn start-break
   "Pure: put `pawn` into mental break `break`. Drops any carried item where it
    stands (a clean interrupt: a haul/deliver in flight is abandoned, not orphaned),
-   clears the job, sets :mental-state, and logs the start. The cleared job releases
-   any reservation automatically (reservations are derived)."
+   clears the job, sets :mental-state, writes down what weighed most on them, and logs the start.
+   The cleared job releases any reservation automatically (reservations are derived)."
   [world pawn break]
-  (let [pid (:id pawn)]
+  (let [pid          (:id pawn)
+        burdens      (mood/burdens world pawn)
+        [world fact] (record/note world {:kind    :breakdown :who pid :reasons (mapv :label burdens)
+                                         :because (mapcat #(mood/because-of world pawn %) burdens)})]
     (-> world
         (entity/drop-carried pid)
         (entity/update-entity pid assoc
                               :mental-state {:id (:id break) :age 0}
                               :job nil
                               :idle-until nil)
-        (letters/post {:def :mental-break :subject (:name pawn) :targets [pid]})
+        (letters/post {:def :mental-break :subject (:name pawn) :targets [pid] :fact fact})
         (log/append {:type :mental/break-start :pawn pid :break (:id break)}))))
 
 (defn- end-break
