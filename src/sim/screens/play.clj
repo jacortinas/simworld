@@ -35,6 +35,7 @@
    [sim.ui-state                        :as ui]
    [sim.ui.action-row                   :as action-row]
    [sim.ui.pawn-labels                  :as pawn-labels]
+   [sim.ui.order-labels                 :as order-labels]
    [sim.ui.scene                        :as scene]
    [sim.ui.side-list                    :as side-list]
    [sim.ui.systems]
@@ -230,6 +231,7 @@
     ;; Names first: they are found from the camera anew in every frame, but drawn under the UI
     ;; cam, so they are sharp at any zoom, and every pane lies over them.
     (pawn-labels/draw batch world tile-size)
+    (order-labels/draw batch world tile-size)
     (debug-hitboxes-layer/draw-labels batch world tile-size)
     (frames/draw batch)
     (if still?

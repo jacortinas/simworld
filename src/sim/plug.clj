@@ -66,7 +66,7 @@
    :underfoot    [#{:ticks} "What lies on the ground and is slow to walk in: (ticks world cell) -> the ticks it adds to a step there. The dearest of all that is in a cell counts, never the sum"]
    :stat         [#{:stats :factor} "What makes somebody faster or slower where they are: (factor world pawn) -> a number that the stats in the set :stats are multiplied by"]
 
-   :command      [#{:obey} "What a right-click on a cell means for the selected colonist: (obey world pawn cell) -> the world with the order given, or nil if it is not for that cell"]
+   :command      [#{:obey} "What a right-click on a cell means for the selected colonist: (obey world pawn cell) -> the world with the order given, or nil if it is not for that cell. :for-one? true if it is work for one: the nearest who can gets it. :spread? true if each of several is to get a cell of their own (sim.formation)"]
 
    :action       [#{:sign :label :for :do} "A button for what is chosen, see sim.actions: (for world e), is it for this one, which has to be quick; (do world ids) -> world, for all who can. :key, a letter; :tip; (cannot world e), why not, in words, or nil. For what can be switched (on? world e), and (off world ids) -> world. (look world ids), if given, is the id of what the camera is taken to"]
 

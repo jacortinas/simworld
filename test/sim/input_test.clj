@@ -2,7 +2,7 @@
   "The input proxy, driven through the real InputProcessor with the camera math stubbed
    out (it needs a live window)."
   (:require
-   [clojure.test :refer [deftest is use-fixtures]]
+   [clojure.test :refer [deftest is testing use-fixtures]]
    [sim.entity   :as entity]
    [sim.input    :as input]
    [sim.keys     :as keys]
@@ -87,7 +87,7 @@
 (defn- meadow! []
   (reset! world/world (entity/reindex-kinds
                        {:clock 0 :grid (tile/make-grid 20 20 :grass) :log []
-                        :entities {1 {:id 1 :kind :pawn :pos [3 3]} 2 {:id 2 :kind :pawn :pos [6 3]}
+                        :entities {1 {:id 1 :kind :pawn :move-ticks 6.5 :pos [3 3]} 2 {:id 2 :kind :pawn :move-ticks 6.5 :pos [6 3]}
                                    3 {:id 3 :kind :tree :def :tree :pos [3 9]} 4 {:id 4 :kind :tree :def :tree :pos [9 9]}}}))
   (ui/start-over! 0 0)
   (swap! ui/ui-state assoc-in [:camera :zoom] 1.0))
@@ -138,6 +138,29 @@
         (.touchDragged p 300 200 0)
         (.touchUp p 300 200 0 Input$Buttons/LEFT)
         (is (= [3] (ui/chosen)) "nothing has changed")))))
+
+(deftest a-right-drag-lines-them-up
+  (meadow!)
+  (ui/choose! [1 2])
+  (let [targets #(mapv (fn [id] (:target (get-in @world/world [:entities id :job]))) [1 2])]
+    (with-mouse {}
+      (fn [^InputProcessor p]
+        (testing "called off, nobody goes"
+          (doseq [call-off! [#(.keyDown p Input$Keys/ESCAPE) #(.touchDown p 64 64 0 Input$Buttons/LEFT)]]
+            (.touchDown p 80 400 0 Input$Buttons/RIGHT)
+            (.touchDragged p 400 400 0)
+            (is (= {:from [2.5 12.5] :to [12.5 12.5]} (ui/line)))
+            (is (nil? (ui/box)))
+            (call-off!)
+            (is (nil? (ui/line)))
+            (.touchUp p 400 400 0 Input$Buttons/RIGHT)
+            (is (= [[nil nil] [1 2]] [(targets) (ui/chosen)]))))
+        (drag! p Input$Buttons/RIGHT [2.5 12.5] [12.5 12.5])
+        (is (= [[2 12] [12 12]] (targets)))
+        (is (nil? (ui/line)))
+        (drag! p Input$Buttons/RIGHT [5.5 6.5] [5.55 6.5])
+        (is (= #{[5 6] [5 5]} (set (targets))) "hardly moved is a click, and they gather")
+        (is (= [1 2] (ui/chosen)))))))
 
 (deftest letters-are-for-the-buttons
   (let [got (atom [])]

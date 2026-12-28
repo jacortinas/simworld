@@ -13,6 +13,7 @@
    [sim.render.layers.fire]
    [sim.render.layers.snow]
    [sim.render.layers.sky]
+   [sim.render.layers.line-up]
    [sim.ui.cell-note]
    [sim.ui.stock-pane]
    [sim.ui.colonist-bar]

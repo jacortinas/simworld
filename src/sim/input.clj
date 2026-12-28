@@ -14,7 +14,9 @@
                     right after it takes all that are like it in view
      left-drag    → a box: choose all of the best kind in it (sim.choosing), with Shift more
      right-click  → the panes first; else disarm the active tool; else order the chosen
-                    people; else step back to the default view (sim.command/right-click!)
+                    people, when the button is up again; else step back to the default view
+                    (sim.command/right-click!)
+     right-drag   → a line along which the chosen people are to stand (sim.formation)
      middle-drag  → pan
      wheel        → scrolls the pane under the mouse, zooms over the map
      space        → toggle pause
@@ -104,14 +106,15 @@
            on-next-need on-toggle-pause on-set-speed on-letter on-open-pause-menu now-ms]
     :or {now-ms #(System/currentTimeMillis)}}]
   (let [;; {:button b :x sx :y sy}; with the left button on the map and no tool in hand also :press, the
-        ;; point where it went down, and :from, the same in pixels
+        ;; point where it went down, and :from, the same in pixels. With the right one and people to be
+        ;; sent :press and :from too, and :order? true
         drag       (atom nil)
         last-click (atom nil)       ; {:ms :at [sx sy]}
         point-at   (fn [sx sy] (screen->point (camera-fn) tile-size (:height (:grid (world-fn))) sx sy))
         moved?     (fn [[x y] sx sy]
                      (far-enough? (- (long sx) (long x)) (- (long sy) (long y))
                                   (/ (double tile-size) (double (:zoom (ui/camera)))) (:scale @size/now)))
-        give-up!   (fn [] (ui/set-box! nil) (swap! drag dissoc :press))
+        give-up!   (fn [] (ui/set-box! nil) (ui/set-line! nil) (swap! drag dissoc :press))
         click!     (fn [point [sx sy :as at]]
                      (let [[tx ty] (point->tile point)
                            slack   (ui/click-slack tile-size)
@@ -174,7 +177,7 @@
               ;; Escape goes back one step at a time: a new size on trial, a letter, then
               ;; sim.ui-state/back-out; only with nothing of that open the pause menu.
               Input$Keys/ESCAPE (do (cond
-                                      (ui/box)                (give-up!)
+                                      (or (ui/box) (ui/line)) (give-up!)
                                       @size/trial             (size/back!)
                                       (ui/open-letter)        (ui/set-open-letter! nil)
                                       (ui/back-out @ui/ui-state) (ui/back-out!)
@@ -203,7 +206,7 @@
                 ;; Left press: if a placement tool owns this mode, a drag tool
                 ;; begins a rectangle and a click tool fires immediately; with no
                 ;; tool active it is the default select command. Right press backs
-                ;; out of any active tool, else orders the selected pawn.
+                ;; out of any active tool; as an order it waits, like a choice, for the button to go up.
                 Input$Buttons/LEFT
                 (if-let [t (tools/tool (ui/mode))]
                   (if (:drag? t)
@@ -215,17 +218,19 @@
                   (swap! drag assoc :press point :from [screen-x screen-y]))
 
                 Input$Buttons/RIGHT
-                (command/right-click! tx ty)
+                (if (command/orders?)
+                  (swap! drag assoc :press point :from [screen-x screen-y] :order? true)
+                  (command/right-click! tx ty))
 
                 nil))))
         true)
 
       (touchDragged [screen-x screen-y _pointer]
-        (when-let [{:keys [button x y pane? press from]} @drag]
+        (when-let [{:keys [button x y pane? press from order?]} @drag]
           (cond
             ;; the box is held on to by the map: it stays where it began if the camera moves
-            press (when (or (ui/box) (moved? from screen-x screen-y))
-                    (ui/set-box! {:from press :to (point-at screen-x screen-y)}))
+            press (when (or (ui/box) (ui/line) (moved? from screen-x screen-y))
+                    ((if order? ui/set-line! ui/set-box!) {:from press :to (point-at screen-x screen-y)}))
 
             pane? (when (and on-pane-drag (= (int button) Input$Buttons/LEFT))
                     (on-pane-drag (size/at-px screen-x screen-y)))
@@ -250,12 +255,20 @@
         true)
 
       (touchUp [_screen-x _screen-y _pointer _button]
-        (let [{:keys [button pane? press from]} @drag
+        (let [{:keys [button pane? press from order?]} @drag
               {to :to :as box} (ui/box)
+              line (ui/line)
               t (tools/tool (ui/mode))]
           (reset! drag nil)
           (when on-release (on-release))
           (cond
+            (and press order?)
+            (do (ui/set-line! nil)
+                (if line
+                  (command/line-up! press (:to line))
+                  (let [[tx ty] (point->tile press)] (command/right-click! tx ty)))
+                true)
+
             press
             (do (ui/set-box! nil)
                 (if box (command/take-box! press to (keys/shift?)) (click! press from))

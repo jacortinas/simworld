@@ -15,6 +15,7 @@
    [sim.entity   :as entity]
    [sim.farming  :as farming]
    [sim.flora    :as flora]
+   [sim.formation :as formation]
    [sim.gloom    :as gloom]
    [sim.inspect  :as inspect]
    [sim.job      :as job]
@@ -136,22 +137,76 @@
             (job/assign id open job/forced-by-player))))))
 
 (defn- go-there
-  "The world after `pawn` was told to go to the cell, or nil if nobody can stand there."
-  [w {:keys [id]} [x y :as cell]]
-  (let [grid (:grid w)]
-    (when (and (in-bounds? grid x y) (tile/passable? (tile/tile-at grid x y)))
-      (job/assign w id (job/go-to cell) job/forced-by-player))))
+  "The world after `pawn` was told to go to the cell."
+  [w {:keys [id]} cell]
+  (job/assign w id (job/go-to cell) job/forced-by-player))
 
 (plug/add-all! :command
-  [{:id :open :obey open-there}
-   {:id :go   :obey go-there :order think/last-resort}])
+  [{:id :open :obey open-there :for-one? true}
+   {:id :go   :obey go-there :spread? true :order think/last-resort}])
 
-(defn- order-to
-  "World after pawn `id` was told to see to `cell`: the first order that it can mean."
-  [w id cell]
-  (let [pawn (entity/entity w id)]
-    (or (some (fn [{:keys [obey]}] (obey w pawn cell)) (plug/entries :command))
-        w)))
+(defn- those-who-obey [w ids]
+  (filterv #(and (:pos %) (think/obeys? w %)) (choosing/entities w ids)))
+
+(defn- to-each
+  "[world' left]: `w` after each of the `people`, or only the first who can if it is `for-one?`, was given the
+   order `obey`, each for the cell that `cells` has for them. `left` are those it is not for."
+  [w people obey cells for-one?]
+  (reduce (fn [[w left done?] {:keys [id] :as pawn}]
+            (let [cell (cells id)
+                  w'   (when (and cell (not (and for-one? done?))) (obey w (entity/entity w id) cell))]
+              (if w' [w' left true] [w (conj left pawn) done?])))
+          [w [] false] people))
+
+(defn- order-all
+  "`w` after the people with these ids were told to see to `cell`: the first order that it can mean for each
+   of them. The same `w` if there is nobody who can."
+  [w ids cell]
+  (let [near (sort-by (juxt #(think/manhattan (:pos %) cell) :id) (those-who-obey w ids))]
+    (first
+     (reduce (fn [[w left] {:keys [obey spread? for-one?]}]
+               (if (empty? left)
+                 [w left]
+                 (let [told  (remove (into #{} (map :id) left) (map :id near))
+                       taken (into #{} (map #(formation/bound-for (entity/entity w %))) told)
+                       cells (if spread? (formation/gather w left cell taken) (constantly cell))]
+                   (to-each w left obey cells for-one?))))
+             [w near] (plug/entries :command)))))
+
+(defn- say-why-not!
+  "Tell the player at the mouse, over `point`, why none of `ids` goes."
+  [w ids point]
+  (ui/say! (if (empty? (those-who-obey w ids))
+             (some #(actions/refuses w %) (choosing/entities w ids))
+             "Nobody can get there.")
+           point))
+
+(defn- order!
+  "Give the chosen an order: (give world ids) -> world, the same one if nobody can."
+  [give point]
+  (let [ids      (ui/chosen)
+        [was is] (swap-vals! world/world give ids)]
+    (when (identical? was is) (say-why-not! was ids point))
+    nil))
+
+(defn orders?
+  "Is the right button for sending people somewhere: are any of ours chosen, and no tool in hand?"
+  []
+  (and (= :select (ui/mode)) (= :ours (choosing/kind @world/world (ui/chosen)))))
+
+(defn lined-up
+  "PURE: {id cell}: where those of `ids` who take orders go when they are to stand along the line between two
+   points."
+  [w ids from to]
+  (let [people (those-who-obey w ids)]
+    (formation/spread w people (formation/line from to (count people)))))
+
+(defn line-up!
+  "Send the chosen to stand along the line between two points, in cells."
+  [from to]
+  (order! (fn [w ids]
+            (reduce-kv (fn [w id cell] (go-there w {:id id} cell)) w (into (sorted-map) (lined-up w ids from to))))
+          to))
 
 (defn take-box!
   "Choose what is in the box between two points, in cells with fractions: see choosing/boxed. An empty one
@@ -171,21 +226,15 @@
 (defn right-click!
   "RimWorld right-click. With a tool armed it only disarms the tool. With PEOPLE
    of ours chosen it is an order to each of them: the first of those plugged in at the point :command that
-   the tile can be meant for, and in the end to go there. When none can, nothing happens and
-   they stay chosen. Somebody in a state they cannot help, down or breaking down, takes no orders
-   (think/obeys?). With neither, there is nobody to order, so it steps back
+   the tile can be meant for, and in the end to go there, each to a cell of their own (sim.formation).
+   When none can, a word at the mouse says why and they stay chosen. Somebody in a state they cannot
+   help, down or breaking down, takes no orders (think/obeys?). With neither, there is nobody to order, so it steps back
    toward the default view (ui/back-out!): deselect the stranger, tree, item or zone, then
    close the build menu."
   [tx ty]
-  (let [w   @world/world
-        ids (ui/chosen)]
-    (if (and (= :select (ui/mode)) (= :ours (choosing/kind w ids)))
-      (swap! world/world
-             (fn [w]
-               (reduce (fn [w {:keys [id] :as pawn}]
-                         (if (think/obeys? w pawn) (order-to w id [tx ty]) w))
-                       w (choosing/entities w ids))))
-      (ui/back-out!)))
+  (if (orders?)
+    (order! #(order-all %1 %2 [tx ty]) [(+ 0.5 (double tx)) (+ 0.5 (double ty))])
+    (ui/back-out!))
   nil)
 
 (defn act!

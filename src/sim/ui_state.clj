@@ -33,6 +33,8 @@
    :chosen          []          ; the ids of who or what is chosen; the first one leads
    :left-out        0           ; how many more a box would have taken than there may be
    :box             nil         ; the box being drawn, {:from [x y] :to [x y]} in cells with fractions
+   :line            nil         ; the line along which they are to stand, likewise, while it is drawn
+   :word            nil         ; what was last said at the mouse, {:says :at [x y]}
    :hover           nil
    :debug?          false
    :debug-regions?  false
@@ -257,11 +259,30 @@
 
 (defn set-box! [box] (swap! ui-state assoc :box box))
 
+(defn line
+  "The line being drawn along which the chosen are to stand, {:from [x y] :to [x y]}, or nil."
+  []
+  (:line @ui-state))
+
+(defn set-line! [line] (swap! ui-state assoc :line line))
+
+(defn say!
+  "Say something short to the player at the point [x y] of the map, in cells. sim.ui.order-labels shows it
+   for a while."
+  [says at]
+  (swap! ui-state assoc :word {:says says :at at})
+  nil)
+
+(defn word
+  "What was last said, {:says :at}, or nil. Another object each time, even if it says the same."
+  []
+  (:word @ui-state))
+
 (defn standing
   "The view without what changes with every move of the mouse or the camera: what the panes are
    made from."
   []
-  (dissoc @ui-state :camera :hover :hover-point :drag :box))
+  (dissoc @ui-state :camera :hover :hover-point :drag :box :line :word))
 
 ;; --- the one pane at the bottom left ----------------------------------------
 

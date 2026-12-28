@@ -72,7 +72,7 @@
       (let [pawn    (entity/make-pawn "Ana" [6 7])
             order   (fn [w] (let [w (entity/add-entity w pawn)
                                   id (:id (first (entity/pawns w)))]
-                              (#'command/order-to w id [7 7])))
+                              (#'command/order-all w [id] [7 7])))
             ordered (fn [w] [(marks w) (get-in (first (entity/pawns w)) [:job :type])])]
         (is (= [0 :go-to] (ordered (order w))))
         (is (= [1 :open] (ordered (order seen))))))))
