@@ -116,9 +116,9 @@
         said  (fn [n]
                 (let [[w f] (record/note (apply colony names) {:kind :death :who 6 :of :bled :near {1 :awake} :liked (range 1 (inc n))})]
                   (words/said w {:def :colonist-died :fact f})))]
-    (is (str/ends-with? (said 1) "\n\nAnn was a friend."))
-    (is (str/ends-with? (said 4) "\n\nAnn, Bo, Cy and Dee were friends."))
-    (is (str/ends-with? (said 5) "\n\nAnn, Bo, Cy and 2 more were friends."))))
+    (is (str/ends-with? (said 1) "\n\nAnn was a friend of Flo."))
+    (is (str/ends-with? (said 4) "\n\nAnn, Bo, Cy and Dee were friends of Flo."))
+    (is (str/ends-with? (said 5) "\n\nAnn, Bo, Cy and 2 more were friends of Flo."))))
 
 (deftest a-letter-without-a-fact-says-what-its-def-says
   (is (= "A colonist has died." (words/said (colony "Ann") {:def :colonist-died}) (words/said (colony "Ann") {:def :colonist-died :fact 99})) "one that is forgotten, too"))

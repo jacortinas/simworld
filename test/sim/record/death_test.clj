@@ -62,7 +62,7 @@
         fact (the w :death)]
     (is (= ["Ana Holt froze to death. It was -4°F there."
             "The nearest fire was 7 steps away, out in the open. Bo was close by, unable to stand. Cy was close by, asleep."
-            "Cy and Dee were friends. 3 are left."
+            "Cy and Dee were friends of Ana. 3 are left."
             (advice :colonist-froze)]
            (paragraphs w)))
     (testing "what stood round it is kept, for nobody can ask later"
@@ -89,7 +89,7 @@
 (deftest of-heat
   (is (= ["Ana Holt died of the heat. It was 140°F there."
           "Bo was close by, unable to stand. Cy was close by, asleep."
-          "Cy and Dee were friends. 3 are left."
+          "Cy and Dee were friends of Ana. 3 are left."
           (advice :colonist-overheated)]
          (paragraphs (in-the-weather :heat-wave :heatstroke 60)))))
 
@@ -143,15 +143,15 @@
   {:health (for [[part most] [[:head 24.0] [:jaw 14.0]]] {:def :bruise :part part :severity most :age 0 :tended? true})})
 
 (deftest under-a-roof
-  (is (= ["Ana Holt bled to death." "A roof had come down there on day 1. Bo had taken away what held it up."]
+  (is (= ["Ana Holt bled to death." "A roof had come down on day 1. Bo had taken away what held it up."]
          (take 2 (paragraphs (fall 2 :thin {:blood 0.001})))))
   (is (= ["Ana Holt was crushed."
-          "A roof had come down there on day 1. Ana had taken away what held it up."
+          "A roof had come down on day 1. Ana had taken away what held it up."
           "Bo was close by, awake."
           "One is left."]
          (paragraphs (fall 1 :thin hit-on-the-head))))
   (is (= ["Ana Holt was crushed."
-          "The mountain had come down there on day 1. Bo had taken away what held it up."
+          "The mountain had come down on day 1. Bo had taken away what held it up."
           "Bo was close by, awake."
           "One is left."]
          (paragraphs (fall 2 :thick {})))))

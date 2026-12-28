@@ -52,11 +52,16 @@
 (deftest causes-are-those-there-are-and-each-once
   (let [[w a] (record/note (colony 2) {:kind :pods})
         [w b] (record/note w {:kind :guests :because [a nil 77]})
-        [w c] (record/note w {:kind :pods :because [b a a]})]
+        [w c] (record/note w {:kind :pods :because [b a a]})
+        [w d] (record/note w {:kind :pods :because [a]})
+        [w e] (record/note w {:kind :guests :because [d b]})
+        back  (fn [id steps] (map :id (record/causes w id steps)))]
     (is (= [a] (:because (record/by-id w b))) "nothing that is not there")
     (is (= [a b] (:because (record/by-id w c))))
-    (is (= [[a b]] (map #(map :id %) (record/causes w c))) "each where it is nearest")
-    (is (= [] (record/causes w 77)))))
+    (is (= [a b] (back c 9)) "each once")
+    (is (= [b a d] (back e 9)) "and each followed by what it came from itself")
+    (is (= [b d] (back e 1)))
+    (is (= [] (back 77 9)))))
 
 (deftest what-goes-on-begins-once-and-ends-once
   (with-redefs [defs/entry (let [entry defs/entry]

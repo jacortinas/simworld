@@ -111,11 +111,11 @@
   (first (drop-while #(empty? (facts % :cave-in)) (take 4000 (iterate simulation/tick w)))))
 
 (defn- why
-  "The one cave-in in `w`, and [kind who] of all that it came from, step by step."
+  "The one cave-in in `w`, and [kind who] of all that it came from."
   [w]
   (let [[fall & more] (facts w :cave-in)]
     (is (and fall (nil? more)))
-    [fall (map #(map (juxt :kind :who) %) (record/causes w (:id fall)))]))
+    [fall (map (juxt :kind :who) (record/causes w (:id fall) 9))]))
 
 (defn- takes-down [w id cell stand]
   (let [b (first (filter #(= cell (:pos %)) (entity/buildings w)))]
@@ -127,7 +127,7 @@
         w     (until-it-falls (takes-down start 1 [10 10] [9 10]))
         [fall because] (why w)]
     (is (= {:cell [12 11] :roof #{:thin}} (select-keys fall [:cell :roof])))
-    (is (= [[[:dug-away 1]]] because))
+    (is (= [[:dug-away 1]] because))
     (is (= [10 10] (:cell (first (facts w :dug-away)))))
     (is (= [[(:id fall)]] (map :because (facts w :hurt))) "and that is where the wound is from")
     (testing "one that came down long before has nothing to do with it"
@@ -146,12 +146,12 @@
               (job/assign 1 (assoc (job/mine [10 10] [9 10]) :priority :forced :source :player))
               until-it-falls)
         [fall because] (why w)]
-    (is (= [#{:thick} [[[:dug-away 1]]]] [(:roof fall) because]))))
+    (is (= [#{:thick} [[:dug-away 1]]] [(:roof fall) because]))))
 
 (deftest a-wall-that-burnt-away
   (let [w     (-> (plain (person "Ana" [2 2]) (under "Bo") (wall [10 10])) (roofed :thin room))
         falls #(second (why (until-it-falls (damage/harm % 3 99999))))]
-    (is (= [[[:burnt-away nil]] [[:blaze nil]]] (falls (-> w (assoc :fires {[9 10] 1.0}) (record/begin {:kind :blaze})))))
+    (is (= [[:burnt-away nil] [:blaze nil]] (falls (-> w (assoc :fires {[9 10] 1.0}) (record/begin {:kind :blaze})))))
     (is (= [] (falls w)) "with no fire near what is ours nobody knows")
     (testing "one that was never ours may have fallen to anything"
       (is (= [] (falls (-> (plain (person "Ana" [2 2]) (under "Bo") (entity/make-built :old-wall [10 10]) (wall [20 20]))
@@ -161,7 +161,7 @@
   (let [w     (-> (plain (person "Ana" [2 2]) (under "Bo") (wall [9 11])) (roofed :thick room))
         w     (assoc (roofed w :thin [[10 10] [10 11] [10 12]]) :clock 1)
         w     (until-it-falls (reduce td/apply-op w (for [y [10 11 12]] (td/unroof-op [10 y] 1))))]
-    (is (= [[[:dug-away 1]]] (second (why w))) "the mountain hung on it")
+    (is (= [[:dug-away 1]] (second (why w))) "the mountain hung on it")
     (testing "by cargo, it is nobody's doing"
       (let [w (roofed (plain (under "Bo")) :thin room)]
         (is (= {[:roof 10 10] :nobody} (:gone (:record (@#'storyteller/land-stack w :wood [10 10] 5)))))
@@ -172,7 +172,7 @@
               (roofed :thin room)
               (assoc :triggers [{:script :roof-gives-way :place [10 10 4 3] :area [10 10 4 3] :targets [[11 11]]}])
               (trigger/trigger-system nil))]
-    (is (= [[[:walked-in 1]]] (second (why w))))
+    (is (= [[:walked-in 1]] (second (why w))))
     (is (= [:walked-in :cave-in :hurt] (map :kind (vals (:facts (:record w))))))))
 
 (deftest a-fall-that-hits-nothing-is-no-fact

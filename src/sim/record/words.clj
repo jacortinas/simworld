@@ -120,9 +120,9 @@
 (def ^:const ^:private steps-back "How far an explanation goes down the chain of causes." 4)
 
 (defn came-of
-  "What the fact `id` came from, a sentence for each that has one, the nearest first."
+  "What the fact `id` came from, a sentence for each that has one."
   [world about id & [{:keys [but]}]]
-  (->> (record/causes world id) (take steps-back) (mapcat identity)
+  (->> (record/causes world id steps-back)
        (remove (or but (constantly false)))
        (keep #(told world about %)) distinct))
 
@@ -221,7 +221,7 @@
      (concat (place [:fire :food])
              (for [k [:down :asleep :awake]] (of-people world :death k (there k)))
              (when (and left (pos? (long left)) (empty? near)) [(sentence :death :alone)]))
-     [(of-people world :death :liked liked)
+     [(of-people world :death :liked liked {:who (name-of world who)})
       (of-people world :death :hated hated {:who (name-of world who)})
       (when left (if (zero? (long left)) (sentence :death :nobody-left) (sentence :death :left {:n left} left)))]
      (when (first-of-its-kind? world fact) [(:advice (defs/letter (:def letter)))])]))

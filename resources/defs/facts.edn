@@ -79,7 +79,7 @@
                        :asleep      ["{names} was close by, asleep." "{names} were close by, asleep."]
                        :awake       ["{names} was close by, awake." "{names} were close by, awake."]
                        :alone       "Nobody was close by."
-                       :liked       ["{names} was a friend." "{names} were friends."]
+                       :liked       ["{names} was a friend of {who}." "{names} were friends of {who}."]
                        :hated       "{names} could not stand {who}."
                        :nobody-left "Nobody is left."
                        :left        ["One is left." "{n} are left."]}}
@@ -90,7 +90,7 @@
   :burnt-away  {:weight 5 :told "What held it up had burnt away."}
   :walked-in   {:weight 25 :line {:who "Walked into a falling house."}
                 :told "{who} had walked into a house that was about to fall in."}
-  :cave-in     {:weight 45 :in "by a falling roof" :told "{roof} had come down there on {day}."}
+  :cave-in     {:weight 45 :in "by a falling roof" :told "{roof} had come down on {day}."}
 
   ;; what befalls all of them. The first two are called what the incident is
   :cold-snap   {:weight 30 :goes-on? true :known? true :told "The cold snap had begun on {day}."}
