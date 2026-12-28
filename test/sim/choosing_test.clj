@@ -60,7 +60,7 @@
   (reset! world/world camp)
   (ui/start-over! 0 0)
   (let [[ada jo] people
-        shift! (fn [[x y]] (command/shift-click! x y [(+ x 0.5) (+ y 0.5)] 0.0))]
+        shift! (fn [[x y]] (command/shift-click! (command/there x y [(+ x 0.5) (+ y 0.5)] 0.0)))]
     (command/left-click! 10 10)
     (shift! [12 10])
     (is (= [ada jo] (ui/chosen)))
@@ -140,3 +140,11 @@
 (deftest nobody-out-of-sight-is-taken
   (with-redefs [sim.gloom/hides? (fn [_] #(= (first people) (:id %)))]
     (is (= (subvec people 1 3) (box [9 9] [21 21])))))
+
+(deftest two-hundred-and-no-more
+  (reset! world/world camp)
+  (let [[ada jo] people
+        full     (vec (cons ada (range 9000 9199)))
+        there    (choosing/entities @world/world [jo])]
+    (is (= full (choosing/toggled @world/world full there)))
+    (is (= (rest full) (choosing/toggled @world/world full (choosing/entities @world/world [ada]))) "but one can go")))

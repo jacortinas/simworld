@@ -185,6 +185,70 @@
           (click! 500)
           (is (= [3] (ui/chosen)) "and this one came too late"))))))
 
+(deftest a-click-is-for-whoever-was-there-when-it-began
+  (meadow!)
+  (with-mouse {:now-ms (let [now (atom 0)] #(swap! now + 5000))}
+    (fn [^InputProcessor p]
+      (doseq [[shift? before after] [[false [] [1]] [true [2] [2 1]]]]
+        (with-redefs [keys/shift? (constantly shift?)]
+          (swap! world/world assoc-in [:entities 1 :pos] [3 3])
+          (ui/choose! before)
+          (.touchDown p 112 112 0 Input$Buttons/LEFT)
+          (swap! world/world assoc-in [:entities 1 :pos] [12 12])       ; they walk on while the button is down
+          (.touchUp p 112 112 0 Input$Buttons/LEFT)
+          (is (= after (ui/chosen)))))
+      (testing "unless they are gone altogether"
+        (swap! world/world assoc-in [:entities 1 :pos] [3 3])
+        (.touchDown p 112 112 0 Input$Buttons/LEFT)
+        (swap! world/world entity/remove-entity 1)
+        (.touchUp p 112 112 0 Input$Buttons/LEFT)
+        (is (= [] (ui/chosen)))))))
+
+(deftest a-second-click-is-for-the-one-that-was-chosen-there
+  (meadow!)
+  (swap! world/world assoc-in [:entities 1 :pos] [3 9])      ; under the first tree
+  (let [now (atom 1000)]
+    (with-mouse {:now-ms #(deref now)}
+      (fn [^InputProcessor p]
+        (doseq [[before all] [[[1] [1 2]] [[3] [3 4]] [[] [1 2]]]]
+          (swap! now + 5000)
+          (ui/choose! before)
+          (dotimes [_ 2] (swap! now + 100) (drag! p Input$Buttons/LEFT [3.5 9.5]))
+          (is (= all (ui/chosen)) (str "chosen before: " before)))
+        (testing "in a zone too"
+          (swap! world/world assoc :zones [{:id 1 :kind :stockpile :cells #{[6 3]}}])
+          (swap! now + 5000)
+          (ui/choose! [2])
+          (dotimes [_ 2] (swap! now + 100) (drag! p Input$Buttons/LEFT [6.5 3.5]))
+          (is (= [2 1] (ui/chosen))))))))
+
+(deftest a-line-for-people-who-are-not-chosen-any-more
+  (doseq [[what meanwhile!] {"a tree instead" #(ui/choose! [3])
+                             "dead"           #(do (swap! world/world entity/remove-entity 1) (ui/forget-gone! (:entities @world/world)))}
+          spots [[[2.5 12.5] [12.5 12.5]] [[2.5 12.5]]]]
+    (meadow!)
+    (ui/choose! [1])
+    (with-mouse {}
+      (fn [^InputProcessor p]
+        (let [[[x y] & more] (map (fn [[tx ty]] [(int (* 32 tx)) (int (* 32 ty))]) spots)]
+          (.touchDown p x y 0 Input$Buttons/RIGHT)
+          (doseq [[x y] more] (.touchDragged p x y 0))
+          (meanwhile!)
+          (let [w @world/world chosen (ui/chosen)]
+            (.touchUp p x y 0 Input$Buttons/RIGHT)
+            (is (identical? w @world/world) what)
+            (is (= [chosen nil nil] [(ui/chosen) (ui/line) (ui/word)]) what)))))))
+
+(deftest a-button-let-go-over-the-menu-is-forgotten
+  (meadow!)
+  (with-mouse {:on-open-pause-menu (fn [])}
+    (fn [^InputProcessor p]
+      (.touchDown p 400 400 0 Input$Buttons/LEFT)
+      (.keyDown p Input$Keys/ESCAPE)                         ; the menu has the release
+      (ui/choose! [1])
+      (drag! p Input$Buttons/RIGHT [5.5 6.5])
+      (is (= [5 6] (:target (get-in @world/world [:entities 1 :job]))) "the next press counts"))))
+
 (deftest the-wheel-zooms-where-there-is-no-pane
   (swap! ui/ui-state assoc :camera {:x 0.0 :y 0.0 :zoom 1.0})
   (with-mouse-at [1.5 1.5] {:on-pane-wheel (constantly nil)} (fn [^InputProcessor p] (.scrolled p 0.0 1.0)))

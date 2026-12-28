@@ -106,32 +106,30 @@
            on-next-need on-toggle-pause on-set-speed on-letter on-open-pause-menu now-ms]
     :or {now-ms #(System/currentTimeMillis)}}]
   (let [;; {:button b :x sx :y sy}; with the left button on the map and no tool in hand also :press, the
-        ;; point where it went down, and :from, the same in pixels. With the right one and people to be
-        ;; sent :press and :from too, and :order? true
+        ;; point where it went down, :from, the same in pixels, and :there, what lay under the mouse then.
+        ;; With the right one and people to be sent :press and :from too, and :order? true
         drag       (atom nil)
-        last-click (atom nil)       ; {:ms :at [sx sy]}
+        last-click (atom nil)       ; {:ms :at [sx sy] :id whom-or-what-it-was-on}
         point-at   (fn [sx sy] (screen->point (camera-fn) tile-size (:height (:grid (world-fn))) sx sy))
         moved?     (fn [[x y] sx sy]
                      (far-enough? (- (long sx) (long x)) (- (long sy) (long y))
                                   (/ (double tile-size) (double (:zoom (ui/camera)))) (:scale @size/now)))
         give-up!   (fn [] (ui/set-box! nil) (ui/set-line! nil) (swap! drag dissoc :press))
-        click!     (fn [point [sx sy :as at]]
-                     (let [[tx ty] (point->tile point)
-                           slack   (ui/click-slack tile-size)
-                           now     (long (now-ms))
-                           {:keys [ms] was :at} @last-click]
+        click!     (fn [there [sx sy :as at]]
+                     (let [now (long (now-ms))
+                           {:keys [ms id] was :at} @last-click]
                        (cond
                          (keys/shift?)
-                         (command/shift-click! tx ty point slack)
+                         (command/shift-click! there)
 
-                         (and was (<= 0 (- now (long ms)) (long double-click-ms)) (not (moved? was sx sy)) (ui/selected))
+                         ;; by the first click alone: whoever walks is not there any more for the second
+                         (and id (<= 0 (- now (long ms)) (long double-click-ms)) (not (moved? was sx sy)))
                          (let [[w h] (size/window)]
                            (reset! last-click nil)
-                           (command/double-click! (point-at 0 0) (point-at w h)))
+                           (command/double-click! id (point-at 0 0) (point-at w h)))
 
                          :else
-                         (do (reset! last-click {:ms now :at at})
-                             (command/left-click! tx ty point slack)))))]
+                         (reset! last-click {:ms now :at at :id (command/choose-next! there)}))))]
     (proxy [InputAdapter] []
       (scrolled [_amount-x amount-y]
         (when-not (and on-pane-wheel (on-pane-wheel (size/mouse) amount-y))
@@ -181,7 +179,9 @@
                                       @size/trial             (size/back!)
                                       (ui/open-letter)        (ui/set-open-letter! nil)
                                       (ui/back-out @ui/ui-state) (ui/back-out!)
-                                      :else                   (when on-open-pause-menu (on-open-pause-menu)))
+                                      ;; a button that is down now goes up over the menu, unheard here
+                                      :else                   (do (reset! drag nil)
+                                                                  (when on-open-pause-menu (on-open-pause-menu))))
                                     true)
               (boolean (when (and on-letter (<= Input$Keys/A kc Input$Keys/Z))
                          (on-letter (Input$Keys/toString kc))))))))
@@ -215,7 +215,8 @@
                     (ui/set-drag! {:start [tx ty] :current [tx ty] :erase? (keys/shift?)})
                     ((:on-click t) tx ty (keys/shift?)))
                   ;; what this is, a click or more, shows only when the button is up again
-                  (swap! drag assoc :press point :from [screen-x screen-y]))
+                  (swap! drag assoc :press point :from [screen-x screen-y]
+                         :there (command/there tx ty point (ui/click-slack tile-size))))
 
                 Input$Buttons/RIGHT
                 (if (command/orders?)
@@ -255,7 +256,7 @@
         true)
 
       (touchUp [_screen-x _screen-y _pointer _button]
-        (let [{:keys [button pane? press from order?]} @drag
+        (let [{:keys [button pane? press from there order?]} @drag
               {to :to :as box} (ui/box)
               line (ui/line)
               t (tools/tool (ui/mode))]
@@ -264,14 +265,15 @@
           (cond
             (and press order?)
             (do (ui/set-line! nil)
-                (if line
-                  (command/line-up! press (:to line))
-                  (let [[tx ty] (point->tile press)] (command/right-click! tx ty)))
+                (cond
+                  (not (command/orders?)) nil       ; something else has been chosen meanwhile, or they are dead
+                  line  (command/line-up! press (:to line))
+                  :else (let [[tx ty] (point->tile press)] (command/right-click! tx ty)))
                 true)
 
             press
             (do (ui/set-box! nil)
-                (if box (command/take-box! press to (keys/shift?)) (click! press from))
+                (if box (command/take-box! press to (keys/shift?)) (click! there from))
                 true)
 
             (and button (not pane?)

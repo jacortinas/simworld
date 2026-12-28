@@ -36,20 +36,23 @@
   [world ids]
   (some-> (first (entities world ids)) kind-of))
 
+(def ^:const most "How many can be chosen at once." 200)
+
 (defn toggled
   "`ids` after a click with Shift on what lies under the mouse, `there`, the topmost first: the first of the
-   kind that is chosen comes to them, or goes if it is one of them."
+   kind that is chosen comes to them, or goes if it is one of them. None comes if there are as many as can be."
   [world ids there]
   (let [k (kind world ids)]
     (if-let [{:keys [id]} (first (if k (filter #(= k (kind-of %)) there) there))]
-      (if (some #{id} ids) (filterv #(not= id %) ids) (conj (vec ids) id))
+      (cond
+        (some #{id} ids)                    (filterv #(not= id %) ids)
+        (< (count ids) (long most))         (conj (vec ids) id)
+        :else                               ids)
       ids)))
 
 ;; ---------------------------------------------------------------------------
 ;; Many at once.
 ;; ---------------------------------------------------------------------------
-
-(def ^:const most "How many can be chosen at once." 200)
 
 (defn- area
   "[left top right bottom] of `e` in cells, y down: the body of a person as drawn, the cells of all else."

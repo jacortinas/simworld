@@ -80,30 +80,47 @@
       [[(min sx cx) sy] [(inc dx) 1]]      ; horizontal line at row sy
       [[sx (min sy cy)] [1 (inc dy)]])))   ; vertical line at column sx
 
+(defn there
+  "What a click at `point` in the tile [tx ty] is meant for: {:ids :zone :letter}. :ids are the entities
+   under the mouse, people by their drawn body and the rest by tile (inspect/selectable-at), :zone the one
+   the tile lies in. Somebody who is waiting for an answer is not of the colony yet: a click on them is
+   for their :letter. `slack` is how close a miss still counts, in tiles. It is asked when the button goes
+   down: until it is up again, whoever was under the mouse may have walked on."
+  [tx ty point slack]
+  (let [w     @world/world
+        found (inspect/selectable-at w [tx ty] point slack)]
+    {:ids    (mapv :id found)
+     :zone   (:id (zone/zone-at w [tx ty]))
+     :letter (when-not (= :pawn (:kind (first found)))
+               (:id (inspect/asker-at w point slack)))}))
+
+(defn choose-next!
+  "RimWorld left-click on what was `there`: cycle the selection through it, the zone last. Repeated clicks
+   on one spot advance and wrap; where the current selection isn't present it starts at the first; an empty
+   spot clears. Returns the id of the entity that this click was on, for a second one that follows at once:
+   the one that was chosen, if it is there, else the one that is now. Nil if there is none."
+  [{:keys [ids zone letter]}]
+  (let [w         @world/world
+        was       (ui/selected)
+        all       (cond-> (mapv (fn [e] [:entity (:id e)]) (choosing/entities w ids))
+                    (some #(= zone (:id %)) (zone/zones w)) (conj [:zone zone]))
+        now       (if-let [z (ui/selected-zone)] [:zone z] [:entity was])
+        idx       (.indexOf ^java.util.List all now)          ; -1 when absent / nil
+        [kind id] (cond
+                    (empty? all) nil
+                    (neg? idx)   (first all)             ; new tile or nothing selected yet
+                    :else        (nth all (mod (inc idx) (count all))))]
+    (if letter
+      (do (ui/set-open-letter! letter) nil)
+      (do (if (= :zone kind) (ui/select-zone! id) (ui/select! id))
+          (if (and was (some #{was} ids)) was (ui/selected))))))
+
 (defn left-click!
-  "RimWorld left-click: cycle the selection through what is under the mouse, people by their
-   drawn body and the rest by tile (inspect/selectable-at), and last the zone the tile lies
-   in. Repeated clicks on one spot advance and wrap; where the current selection isn't
-   present it starts at the first; an empty spot clears. `point` is where in the tile the
-   click fell, by default the middle, and `slack` how close a miss still counts, in tiles.
-   Somebody who is waiting for an answer is not of the colony yet: a click on them opens
-   their letter."
+  "A click on tile [tx ty], pressed and let go at once: see `there` and `choose-next!`. `point` is by default
+   the middle of the tile."
   ([tx ty] (left-click! tx ty [(+ 0.5 (double tx)) (+ 0.5 (double ty))] 0.0))
   ([tx ty point slack]
-   (let [w    @world/world
-         zone (zone/zone-at w [tx ty])
-         all  (cond-> (mapv (fn [e] [:entity (:id e)]) (inspect/selectable-at w [tx ty] point slack))
-                zone (conj [:zone (:id zone)]))
-         now  (if-let [z (ui/selected-zone)] [:zone z] [:entity (ui/selected)])
-         idx  (.indexOf ^java.util.List all now)          ; -1 when absent / nil
-         [kind id] (cond
-                     (empty? all) nil
-                     (neg? idx)   (first all)             ; new tile or nothing selected yet
-                     :else        (nth all (mod (inc idx) (count all))))]
-     (if-let [letter (when-not (= :pawn (:kind (first (inspect/selectable-at w [tx ty] point slack))))
-                       (inspect/asker-at w point slack))]
-       (ui/set-open-letter! (:id letter))
-       (if (= :zone kind) (ui/select-zone! id) (ui/select! id))))
+   (choose-next! (there tx ty point slack))
    nil))
 
 (defn- toggle-chosen!
@@ -120,10 +137,10 @@
   (toggle-chosen! (choosing/entities @world/world [id])))
 
 (defn shift-click!
-  "A left click with Shift held: what is under the mouse comes to the chosen, or goes. Where there is
-   nothing, nothing happens. The arguments are those of left-click!."
-  [tx ty point slack]
-  (toggle-chosen! (inspect/selectable-at @world/world [tx ty] point slack)))
+  "A left click with Shift held on what was `there`: it comes to the chosen, or goes. Where there is
+   nothing, nothing happens."
+  [{:keys [ids]}]
+  (toggle-chosen! (choosing/entities @world/world ids)))
 
 (defn- open-there
   "The world after `pawn` was told to open the sealed container on `cell`, or nil if there is
@@ -145,8 +162,10 @@
   [{:id :open :obey open-there :for-one? true}
    {:id :go   :obey go-there :spread? true :order think/last-resort}])
 
-(defn- those-who-obey [w ids]
-  (filterv #(and (:pos %) (think/obeys? w %)) (choosing/entities w ids)))
+(defn- those-who-obey
+  "Those of ours among `ids` who take orders now."
+  [w ids]
+  (filterv #(and (= :ours (choosing/kind-of %)) (:pos %) (think/obeys? w %)) (choosing/entities w ids)))
 
 (defn- to-each
   "[world' left]: `w` after each of the `people`, or only the first who can if it is `for-one?`, was given the
@@ -176,16 +195,16 @@
 (defn- say-why-not!
   "Tell the player at the mouse, over `point`, why none of `ids` goes."
   [w ids point]
-  (ui/say! (if (empty? (those-who-obey w ids))
-             (some #(actions/refuses w %) (choosing/entities w ids))
-             "Nobody can get there.")
-           point))
+  (when-let [why (if (empty? (those-who-obey w ids))
+                   (some #(actions/refuses w %) (choosing/entities w ids))
+                   "Nobody can get there.")]
+    (ui/say! why point)))
 
 (defn- order!
   "Give the chosen an order: (give world ids) -> world, the same one if nobody can."
   [give point]
   (let [ids      (ui/chosen)
-        [was is] (swap-vals! world/world give ids)]
+        [was is] (world/in-turn! give ids)]
     (when (identical? was is) (say-why-not! was ids point))
     nil))
 
@@ -202,11 +221,13 @@
     (formation/spread w people (formation/line from to (count people)))))
 
 (defn line-up!
-  "Send the chosen to stand along the line between two points, in cells."
+  "Send the chosen to stand along the line between two points, in cells. Nothing, if they are not people of
+   ours any more: they may have died while the line was drawn, or something else was chosen."
   [from to]
-  (order! (fn [w ids]
-            (reduce-kv (fn [w id cell] (go-there w {:id id} cell)) w (into (sorted-map) (lined-up w ids from to))))
-          to))
+  (when (orders?)
+    (order! (fn [w ids]
+              (reduce-kv (fn [w id cell] (go-there w {:id id} cell)) w (into (sorted-map) (lined-up w ids from to))))
+            to)))
 
 (defn take-box!
   "Choose what is in the box between two points, in cells with fractions: see choosing/boxed. An empty one
@@ -217,9 +238,9 @@
   nil)
 
 (defn double-click!
-  "Choose all that are like the one that is chosen and in view, that is between two points."
-  [from to]
-  (when-let [[ids left-out] (some->> (ui/selected) (#(choosing/alike @world/world % from to)))]
+  "Choose all that are like entity `id` and in view, that is between two points."
+  [id from to]
+  (when-let [[ids left-out] (choosing/alike @world/world id from to)]
     (ui/choose! ids left-out))
   nil)
 

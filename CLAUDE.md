@@ -137,7 +137,7 @@ where we differ and why.
   active tool, else orders the chosen people, else steps back
   one level toward the default view (`ui/back-out`: tool, open pane, selection). Double-clicking a colonist chip centers the camera
   on them at `ui/standard-zoom` (where the game starts). Clicks on the map and orders wait for the button
-  to go UP, as they may become a box or a line. Mouse-move records the
+  to go UP, as they may become a box or a line, but what a click is meant for is settled when it goes DOWN. Mouse-move records the
   hovered tile and the point in it (`ui/set-hover!`) for the note, none over a pane, middle-drag pans, WASD/arrows pan (polled per frame), the wheel
   zooms over the map and scrolls over a pane, `N` steps through what needs the player,
   backtick (`) toggles the debug overlay. `sim.command` is the one namespace
@@ -189,8 +189,8 @@ where we differ and why.
   `drop-op`): it joins stacks and spills to the nearest cells with room. A pawn carries 75
   units times the use of their hands. `:haul` claims the item AND the destination cell.
 - **Zones + placement mode.** `:zones` is saved world state: `:kind :stockpile` (goods are
-  brought there) or `:growing`. Painted by left-DRAG with a tool of the build menu's Zones tab
-  (`Z` for stockpiles), erased with SHIFT, `Esc`/right-click puts the tool away. A stroke
+  brought there) or `:growing`. Painted by left-DRAG with a tool of the build menu's Zones tab,
+  erased with SHIFT, `Esc`/right-click puts the tool away. A stroke
   extends the selected zone if it touches that, and starts a new one if not. Every zone hangs
   together: one cut in two becomes two. A thing that `:blocks-path?` takes its cells out of
   any zone when it is ordered (`command/add-blueprint`), and none is painted under one. A click selects a zone after whatever stands on the cell
@@ -603,7 +603,8 @@ where we differ and why.
   Points and deeds are written with the `:tally-world` op: adding commutes, so many
   pawns may add in one tick with no reservation.
 
-- **One world atom.** `defonce`'d in `sim.world`. Survives REPL reload,
+- **One world atom.** `defonce`'d in `sim.world`. A change that takes a while (a tick, an order to many) goes through
+  `world/in-turn!`, or the clock wins against it again and again and the window stands still. Survives REPL reload,
   recompile code, world state persists. The whole REPL-driven workflow
   hinges on this.
 - **Pure tick function.** `(sim.simulation/tick world) → world'`. The
@@ -742,7 +743,7 @@ where we differ and why.
   (`:select` or the id of the tool in hand) gates input, dispatched
   through `sim.tools`;
   `sim.input` no longer hand-branches each mode. In zoning mode a left-DRAG
-  paints a rectangle (`Z` enters, `Esc`/right-click cancels), and SHIFT+left-DRAG
+  paints a rectangle (`Esc`/right-click cancels), and SHIFT+left-DRAG
   ERASES cells (`zone/remove-cells`, dropping emptied zones; preview turns red).
   The erase-ness is decided by whether Shift is held at drag-START and stored as
   `:erase?` in the drag, so it's stable for the whole gesture (RimWorld's

@@ -124,8 +124,28 @@
                        (as-> w (apply fire w (repeatedly 10 #(vector (n 40) (n 40))))))
             sent   (people w)
             point  #(vector (* 40 (.nextDouble r)) (* 40 (.nextDouble r)))]
+        (when-let [free (some #(when (pathgrid/standable? w (:pos %)) (:pos %)) sent)]
+          (is (some #{free} (vals (formation/gather w sent free))) "where one stands already, one can be sent"))
         (let [cell [(n 40) (n 40)]] (is (sound? w sent (formation/gather w sent cell) cell)))
         (is (sound? w sent (formation/spread w sent (formation/line (point) (point) (count sent)))))))))
+
+(deftest a-long-order-is-worked-out-once
+  (reset! world/world (field [5 5] [6 5]))
+  (let [tries (atom 0) on? (atom true) begun (promise)
+        clock (future (while @on? (world/in-turn! #(do (Thread/sleep 1) (update % :clock inc))) (deliver begun true)))]
+    @begun
+    (try
+      (dotimes [_ 5]
+        (reset! tries 0)
+        (world/in-turn! #(do (swap! tries inc) (Thread/sleep 20) %))
+        (is (= 1 @tries) "though the clock ticks on beside it"))
+      (finally (reset! on? false) @clock))))
+
+(deftest only-ours-can-be-told
+  (let [w  (-> (field [5 5]) (entity/add-entity (entity/make-built :campfire [9 9]))
+               (entity/add-entity (assoc (entity/make-pawn "Guest" [12 12]) :faction :kilners)))
+        us (map :id (entity/colonists w))]
+    (is (= (set us) (set (keys (command/lined-up w (keys (:entities w)) [15.5 15.5] [20.5 15.5])))))))
 
 (deftest a-line-is-even
   (is (= [[2 3] [6 3] [10 3]] (formation/line [2.5 3.5] [10.5 3.5] 3)))
