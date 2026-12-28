@@ -79,6 +79,10 @@
         (is (str/includes? (words gran) "With the Grandmother: nobody forgets"))
         (is (str/includes? (words (assoc-in gran [:house :skills] :fade)) "This goes before the rule of the Grandmother."))
         (is (not (str/includes? (words (assoc-in gran [:house :skills] :never-fade)) "goes before")))))
+    (testing "and the dangers of each strip by name, for whoever asks"
+      (let [says (for [{:keys [part say]} (colony/all-parts (terms-pane/page room (terms/usual) nil)) :when (and (= :explain part) (fn? say))] (:lines (say)))]
+        (is (= 3 (count says)))
+        (is (every? #(re-matches #"Day \d+: (Cold snap|Heat wave|Flashstorm)(, \d[.,]\d days)?" %) (apply concat (apply concat says))))))
     (testing "and a storyteller who is only content"
       (defs/add-content! "defs/lighthouse.edn")
       (try (is (str/includes? (words (terms/usual)) "The Lighthouse"))

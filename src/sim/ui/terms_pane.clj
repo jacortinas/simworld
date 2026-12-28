@@ -67,7 +67,7 @@
 (defn- told
   "What the strip of `events` says when one asks."
   [events]
-  {:title "Sixty days, for one colony"
+  {:title "Sixty days of one colony. Yours will go differently."
    :lines (or (seq (for [{:keys [id day days] :as event} events
                          :when (#{:great :lesser} (:sort event))]
                      [(str "Day " (inc (long day)) ": " (:label (defs/incident id))
