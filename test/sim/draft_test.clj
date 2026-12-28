@@ -150,3 +150,14 @@
       (let [w' (save/load! "drafted")]
         (is (= (ana w) (ana w')))
         (is (= (:entities (ticks w 1000)) (:entities (ticks w' 1000))))))))
+
+(deftest the-alert-says-that-they-do-not-lie-down
+  (let [cut   {:def :cut :part :left-leg :severity 6.0 :age 0 :tended? false}
+        says  (fn [w] (:says (first (filter #(#{:needs-tending :bleeding} (:id %)) (alerts/alerts w)))))
+        w     (camp (who "Ana" [10 10] :health [cut]) (who "Ben" [12 10] :health [cut]) (who "Cy" [14 10]))
+        about "drafted](drafted)"]
+    (is (some? (says w)))
+    (is (not (str/includes? (says w) about)))
+    (is (not (str/includes? (says (press w "Cy")) about)) "Cy has no wound")
+    (is (str/ends-with? (says (press w "Ana")) "Ana is [drafted](drafted) and does not lie down for a doctor."))
+    (is (str/ends-with? (says (press w "Ana" "Ben")) "2 of them are [drafted](drafted) and do not lie down for a doctor."))))
