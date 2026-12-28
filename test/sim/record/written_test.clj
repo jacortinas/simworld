@@ -289,3 +289,30 @@
       (is (= [{:who 1 :to 2} {:who 2 :to 1}] (told (day (think again 2 1 :struck-me 9.0))))))
     (testing "and of the dead nothing is kept"
       (is (= {} (get-in (day (entity/remove-entity again 2)) [:record :stood]))))))
+
+;; --- the game does not know of it -------------------------------------------------------------
+
+(defn- without-record "`w` without anything that only the record has put there." [w]
+  (let [unmarked (fn [e] (reduce (fn [e k] (cond-> e (k e) (update k (partial mapv #(dissoc % :from))))) e [:health :thoughts]))]
+    (-> (dissoc w :record :log)
+        (update :research dissoc :by)
+        (update :events (partial mapv #(cond-> (dissoc % :fact) (:person %) (update :person unmarked))))
+        (update :letters (partial mapv #(dissoc % :fact)))
+        (update-in [:social :brawls] (partial mapv #(dissoc % :fact)))
+        (update :entities update-vals unmarked))))
+
+(deftest the-same-game-is-played-without-it
+  (let [walls (for [x [12 13 14 15 16] y [3 7]] (entity/make-built :wood-wall [x y]))
+        start (-> (apply camp (concat [(pawn "Ana" 5) (pawn "Bo" 6) (pawn "Cy" 13) (pawn "Dee" 14 :needs {:food 0.1 :rest 0.1})
+                                       (entity/make-item :food [8 5] 9) (entity/make-item :wood [9 5] 60) (entity/make-built :campfire [20 5])] walls))
+                  (assoc :fires {[12 4] 1.0})
+                  (hear :incident {:incident :cold-snap}))
+        start (brawl/start start (entity/entity start 1) (entity/entity start 2) "Ana called Bo ballast.")
+        start (-> (health/apply-damage start 4 {:kind :cut :amount 12.0} 3) (entity/update-entity 4 assoc :blood 0.004)
+                  (entity/update-entity 3 assoc :malnutrition 0.3 :needs {:food 0.0 :rest 1.0}))
+        with  (ticks start 6000)
+        plain (with-redefs [record/note (fn [w _] [w nil])] (ticks start 6000))]
+    (is (= #{} (reduce disj #{:founded :cold-snap :blaze :words :brawl :hurt :death :hungry} (map :kind (vals (:facts (:record with))))))
+        "there was something to write")
+    (is (= (:facts (:record start)) (:facts (:record plain))))
+    (is (= (without-record with) (without-record plain)))))
