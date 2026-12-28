@@ -2,7 +2,9 @@
   "The terms of a game: who has the last word on them, that the usual ones change nothing, and that
    every one that can be set is really gone by somewhere."
   (:require
+   [clojure.java.io :as io]
    [clojure.set     :as set]
+   [clojure.string  :as str]
    [clojure.test    :refer [deftest is testing use-fixtures]]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
@@ -64,6 +66,14 @@
     (is (= [1.0 nil] [(terms/value (dissoc w :terms :storyteller) :threats) (terms/value w :no-such-term)]))))
 
 ;; --- where they are gone by -----------------------------------------------------------
+
+(deftest nothing-is-set-that-nobody-goes-by
+  (let [asked (set (for [f     (file-seq (io/file "src"))
+                         :when (str/ends-with? (str f) ".clj")
+                         [_ id] (re-seq #"\(terms/value world (:[a-z-]+)\)" (slurp f))]
+                     (keyword (subs id 1))))]
+    (is (= (set (defs/ids :term)) (disj asked :id)) "every term is asked for, and there is no other")
+    (is (every? asked (mapcat (comp keys :sets) (concat (terms/levels) (mapcat :options (terms/rules))))))))
 
 (defn- after-work
   "What lies about once somebody has done `job`, one tick short of its end, in `world`."

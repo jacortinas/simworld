@@ -168,7 +168,7 @@ where we differ and why.
   zone is painted or its crop chosen), and nothing is sown under a roof (no lamps yet).
   32 cells of rice feed one colonist; a field sown on day 2 is harvested on day 6.
   COLD goes by the temperature outside (`sim.weather`): 14 on an ordinary day, 7 more or less by
-  the hour; at the worst of a cold snap -5 in the afternoon and -19 before dawn. Growth stops from 6 down to 0,
+  the hour; at the worst of an ordinary cold snap -5 in the afternoon and -19 before dawn. Growth stops from 6 down to 0,
   nothing is sown at 0 or below, and each crop dies somewhere between -1 and -4, as real ones do (OURS; RimWorld's from -10 down): 2 to 4 hours after the letter
   (`flora/frost-system`, one letter per snap): a full snap takes the field.
 - **Items lie one stack to a cell**, at most `:stack-limit` units (75 wood or stone, 10
@@ -276,7 +276,8 @@ where we differ and why.
   offsets`, times the body part capacity that carries them.
   SKILLS (`sim.skill`, all numbers in `skills.edn`): each has a speed line (1.0 at level 8,
   Medicine 10), how much of it hangs on hands and eyes, and xp per tick of work. Past
-  4,000 xp in a day a colonist learns a fifth, and skills fade from level 10 up.
+  4,000 xp in a day a colonist learns a fifth, and skills fade from level 10 up, unless the terms
+  of the game say otherwise.
   MOOD is two numbers: `mood/target` (pure: base 0.32 + situational thoughts + memories +
   traits) and the stored `:mood`, which drifts toward it over hours. SITUATIONAL thoughts
   are code detectors over current state; MEMORIES are stored (`:thoughts [{:def :age}]`),
@@ -329,8 +330,8 @@ where we differ and why.
   WHERE THEY GO (`sim.refuge`): from 20% (RimWorld: 35%) they drop what they do and go to the best warm
   place, stay until they are over it, leave a freezing bed for a warm floor (`:unfit-bed`), and spend
   idle time by a fire. Warm places are looked for once per heat step for all (`refuge/havens`).
-  A cold snap (often the first event, day 4.4) KILLS a colony without a warm room within 2 to 3 days, so its
-  letter stops the game. One campfire in a closed 7x5 room holds 23 degrees at -19 and all live.
+  A cold snap KILLS a colony without a warm room within 2 days (in the open, by level: gentle and mild all live, lenient
+  1.9 days, fair 1.4, hard 1.1, cruel 0.9), so its letter stops the game. With one fire in the house all live at every level. One campfire in a closed 7x5 room holds 23 degrees at -19 and all live.
   Seen with `F7`, in the note of a cell, on the bottom bar, in the Health tab, and by alerts.
   HOT AIR RISES (`:rising`, OURS): under the open sky half of what is more than 20 degrees over the
   outside goes with every step, so a grass fire warms nobody's winter; a roofed room is an oven.
@@ -423,18 +424,37 @@ where we differ and why.
   wants the bed first. A sleeping doctor is not woken for it, as in RimWorld: the player
   sends them. Somebody carried keeps a `:pos` beside `:carried-by`, unlike an item. NOT
   built: medicine, infection, scars, peg legs.
-- **Storyteller spine (the event director).** `sim.storyteller` decides WHEN a beat fires
-  (`storytellers.edn`: one certain event on day 4.4, then seeded mean-time-between rolls
-  every 600 ticks) and WHAT (seeded weights in `incidents.edn`; newcomers as often as the
-  colony's size asks for, through `sim.curve`), then ENQUEUES `{:type :incident ...}`;
-  what happens is plugged in at `:incident` under the same id, so decision and effect are separately
-  testable. World state: `:storyteller` + `:active-incidents [{:def :since :until}]`.
+- **Storyteller spine (the event director).** `sim.storyteller` looks every 600 ticks whether
+  something is due and draws WHAT (seeded weights in `incidents.edn`; newcomers as often as the
+  colony's size asks for, through `sim.curve`), then ENQUEUES `{:type :incident :incident id :times factor}`;
+  what happens is plugged in at `:incident` under the same id, `(happen world size)`, so decision and effect are
+  separately testable. World state: `:storyteller` + `:active-incidents [{:def :since :until :hard}]`.
   Incidents: `:wanderer-joins` (someone ASKS by letter: `welcome` / `turn-away`, or it
   lapses), `:resource-drop` (cargo pods worth 150 to 600 silver, in stacks, near one open
-  spot that people pass, if traffic knows one), `:cold-snap` (1.5 to 3.5 days; `sim.weather` puts it in degrees), `:heat-wave`, `:flashstorm`. Every roll derives from `(:rng-seed, clock, salt)`, so same-seed
+  spot that people pass, if traffic knows one), `:cold-snap` (`sim.weather` puts it in degrees), `:heat-wave`,
+  `:flashstorm`. Every roll derives from `(:rng-seed, clock, salt)`, so same-seed
   runs replay the same story. A dangling def degrades to a quiet sandbox.
   An incident with `:own-rate {:from :mtb-ticks}` instead of a `:weight` is rolled for by itself:
   a new system adds its beats without making the others rarer.
+  A STORYTELLER IS CONTENT (`storytellers.edn`): CLOCKS, a TASTE and one BENT RULE; no code names one, and
+  `test/defs/lighthouse.edn` is one in EDN alone. A new KIND of clock is a method of `sim.rhythm/beat`. In 60 days:
+  the Clerk (Cassandra) 5.8 dangers, trouble and rest by turns; the Drunk (Randy) 8.7, at half to one and a half
+  times their size, never more than 13 days apart; the Grandmother (the mod Alfred Ancient, on Phoebe's clock) 3,
+  about five people, skills never fade.
+  OURS, not RimWorld's: no danger in anybody's first two days; a death is followed by a rest from all dangers, where RimWorld
+  makes raids smaller; the Clerk rests 7 days, not 6, and the cycle brings weather, as there are no raids yet.
+- **The terms of a game (`sim.terms`, content in `terms.edn` and `difficulty.edn`).** Whoever goes by a number that
+  the player may turn asks `(terms/value world :harvest)` and never learns who settled it: the difficulty (RimWorld's
+  six levels and values), the storyteller (`:bends`), or a rule of the house, which has the last word. NO `if` NAMES A
+  STORYTELLER OR A LEVEL. A new level or rule is EDN; a new term is an entry and the line that asks for it, and
+  `sim.terms-test` wants every one used. At 100% all is as without. Worldgen asks for none, so a seed is one map for everybody.
+  HOW BAD A DANGER IS (`sim.danger`): incidents with `:danger :great` or `:lesser` have a SIZE, the difficulty's
+  `:threats` times what the storyteller makes of this one; `:by-size` turns that into hours and degrees. Raiders are
+  meant to take theirs from there too. OURS: RimWorld's weather is the same at every level.
+  ANY OF IT CAN CHANGE in the middle of a game (`command/change-terms!`, `storyteller/change`): what happened stays, what
+  was planned was only ever worked out from the clocks and goes, what has begun keeps its size, one letter.
+  THE PAGE (`sim.ui.terms-pane`) is the same before a game and in one: a draft until it is confirmed. Its strips of sixty days
+  are the real director at work on a small colony (`sim.sixty-days`), so they cannot say anything else than the game does.
 - **Relationships (`sim.social`, content in `social.edn`).** Colonists within 6 cells and in
   sight talk about ten times a day each, which stops nobody from anything. Which kind of talk
   it is hangs on how the two fit (`opinion/fit`) and on what the speaker thinks of the other.
@@ -495,7 +515,7 @@ where we differ and why.
   y down from the top, everything on a grid of 4, which is whole pixels at every size. 75 to 200%
   in steps of 25, or Auto (the largest that leaves 1600x900). What leaves less than 960x600 is not
   offered. A new size is on trial and goes back by itself; `Ctrl+0` goes to Auto. Kept in
-  `settings.edn` beside the saves (`sim.settings`), never in the world. The map and its camera know
+  `settings.edn` beside the saves (`sim.settings`), never in the world, like the terms chosen last. The map and its camera know
   nothing of it.
   TEXT is 14, 16 or 20 units, regular or bold, made at the size in pixels it is drawn at
   (`sim.render.fonts`, `fonts/README.md`). `sim.text` measures it without a window, from
@@ -520,7 +540,7 @@ where we differ and why.
   until it is put away, so letters are world state (`:letters` + `:next-letter-id`, plain saved
   data). `sim.letters` has ONE writer (`post`: id mint, tick stamp, log entry) plus
   `dismiss`/`by-id` and use-time def reads (`title`/`body`/`envelope` from `letters.edn`; `:short`
-  is the title for a narrow line; dangling def -> neutral envelope, empty body). Producers ride
+  is the title for a narrow line; `:params` are filled in first, then temperatures; dangling def -> neutral envelope, empty body). Producers ride
   existing seams: the storyteller's incidents (a wanderer waits INSIDE the letter as `:joiner`,
   until `:expires`), the `:pawn-died` listener (the event carries `:name` because the pawn entity
   is gone by then), and `mental/start-break`. One that asks something is under Needs you, the
@@ -1109,8 +1129,12 @@ old compiled loop body until `start!` respawns it.
   `:pawn-died` event), `tend-quality`/`tend-worst`, `lying?`, `health-system` (normal band, rare-due,
   impaired-only). Content: `bodies.edn` (flat coverage table) + `hediffs.edn`.
   Below sim.mood/sim.stats in the require graph (they read it, not vice versa).
-- `src/sim/storyteller.clj`: the event director: `due?`, `newcomer-chance`,
-  `pick-incident`, `storyteller-system`, what the core's incidents do,
+- `src/sim/terms.clj`: PURE: `value` (what everybody asks), `choice`, `usual`, `sound`, `played-by` (a game not
+  begun), `in-force` (which option of a rule holds), `settled`, and `tellers`/`levels`/`rules`/`shown` for the page.
+- `src/sim/danger.clj`: PURE: `grade`, `size`, `by-size`. `src/sim/rhythm.clj`: PURE: the kinds of clock, `beat` and `due`.
+  `src/sim/sixty_days.clj`: PURE: `with`, what sixty days bring under a choice, kept for each.
+- `src/sim/storyteller.clj`: the event director: `beats`, `spared?`, `newcomer-chance`,
+  `pick-incident`, `storyteller-system`, `change`, what the core's incidents do,
   `ask-to-join`/`welcome`/`turn-away` (the letter of somebody who waits for a yes, at the
   map's edge or `:at` a cell, maybe `:hurt?`), `active?` (is an incident lingering).
 - `src/sim/social.clj`: plugs relationships in: specs, gratitude, grief by opinion, founders,
@@ -1158,7 +1182,7 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/people.clj`: PURE: the People table: its tabs, columns and order.
 - `src/sim/doing.clj`: PURE: what somebody is doing in a few words; the point `:doing`, by job type or state.
 - `src/sim/under_way.clj`: PURE: work that takes a while and how far it is; the point `:under-way`.
-- `src/sim/settings.clj`: what the player chose for themselves, in `settings.edn`.
+- `src/sim/settings.clj`: what the player chose for themselves, in `settings.edn`: size, temperatures, the terms played last.
 - `src/sim/temperature.clj`: how a temperature is WRITTEN: Fahrenheit, or Celsius if the player chose that (Menu, Interface).
   The world, all content and the REPL are in Celsius. Never write a degree sign by hand: `temperature/text`, and in a text
   that is content `{-2.5°}`, in Celsius, which `says` and `letters/body` fill in.
@@ -1187,7 +1211,7 @@ old compiled loop body until `start!` respawns it.
   panes lie, PURE), `signs`, `says` and `go` (explanations and links). Then one file per pane:
   `bottom_bar`, `stock_pane`, `colonist_bar`, `minimap`, `overlay_row`, `side_list`, `cell_note`,
   `build_pane`, `people_pane`, `work_pane`, `research_pane`, `colonist_pane`, `zone_pane`,
-  `letter_pane`, `crash_notice`, `size_pane`, `menu_pane`.
+  `letter_pane`, `crash_notice`, `size_pane`, `terms_pane`, `menu_pane`.
 - `test/sim/ui/measure.clj`: `faults`: every pane in every room and size: nothing outside, nothing
   covered, no text cut or on other text, whole pixels. `test/sim/ui/panes_test.clj` asks it for all
   panes and proves with a planted fault that it would find one; `colony.clj` is a small colony
