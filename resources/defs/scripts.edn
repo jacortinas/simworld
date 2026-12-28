@@ -31,7 +31,7 @@
  ;; A house that has not fallen yet: one area around it warns, and the one inside does it.
  :roof-creaks      {:fires :entered :fact {:kind :found :what "a house about to fall in"} :gone-when :roofless
                     :does [{:do :letter :letter :roof-creaks}]}
- :roof-gives-way   {:fires :entered :gone-when :roofless :under-roof? true
+ :roof-gives-way   {:fires :entered :fact {:kind :walked-in} :gone-when :roofless :under-roof? true
                     :does [{:do :cave-in :letter :old-roof-fell}]}
  ;; The vault: a warning to whoever comes near while it is shut, and what is in it.
  :vault-near       {:fires :entered :fact {:kind :found :what "something in the rock"} :gone-when :seen

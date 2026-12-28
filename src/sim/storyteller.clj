@@ -60,6 +60,7 @@
    [sim.pawngen :as pawngen]
    [sim.plug    :as plug]
    [sim.record  :as record]
+   [sim.record.hands :as hands]
    [sim.regions :as regions]
    [sim.research :as research]
    [sim.rhythm  :as rhythm]
@@ -418,7 +419,7 @@
   "`n` units of `item` come down on `cell`, through the roof if there is one."
   [world item [x y :as cell] n]
   (cond-> (entity/add-entity world (entity/make-item item cell n))
-    (roof/roofed? world x y) (roof/set-roof-in x y nil)))
+    (roof/roofed? world x y) (-> (roof/set-roof-in x y nil) (hands/took [:roof x y] :nobody))))
 
 (defn- fire-resource-drop
   "Cargo pods: stacks of one material come down around a seeded spot under the open sky, if

@@ -39,6 +39,8 @@
                   so the roof-plan memo rebuilds; does NOT touch the pathgrid)
      :unroof      take a cell's roof down, and what it alone was holding
                   -> roof-support/take-down
+     :holder-gone what held a roof on a cell was taken away by this pawn. Like :unroof it is for
+                  the record, should one come down for it -> record.hands/took
      :disj-world  drop a value from a world-level set -> update-in disj (clears a
                   mined cell from :mine-cells)
      :dissoc-world drop a key from a world-level map  -> update-in dissoc (and the
@@ -64,6 +66,7 @@
    [sim.events :as events]
    [sim.log    :as log]
    [sim.mood   :as mood]
+   [sim.record.hands :as hands]
    [sim.roof   :as roof]
    [sim.roof-support :as roof-support]
    [sim.tile   :as tile]))
@@ -102,7 +105,8 @@
 (defn pour-op        [cells amounts] {:op :pour :cells cells :amounts amounts})
 (defn event-op       [event]        {:op :event :event event})
 (defn set-roof-op    [cell v]       {:op :set-roof    :cell cell :roof v})
-(defn unroof-op      [cell]         {:op :unroof      :cell cell})
+(defn unroof-op      [cell by]      {:op :unroof      :cell cell :by by})
+(defn holder-gone-op [cell by]      {:op :holder-gone :cell cell :by by})
 
 (def empty-delta {:ops [] :log []})
 
@@ -144,7 +148,8 @@
     :place       (entity/place world item cell)
     :set-terrain (update world :grid tile/set-tile (first cell) (second cell) terrain)
     :set-roof    (update world :roof-grid roof/set-roof (first cell) (second cell) roof)
-    :unroof      (roof-support/take-down world cell)
+    :unroof      (hands/took (roof-support/take-down world cell) (into [:roof] cell) by)
+    :holder-gone (hands/took world (into [:holder] cell) by)
     :disj-world  (update-in world path (fnil disj #{}) value)
     :dissoc-world (update-in world path dissoc value)
     :tally-world (update-in world path (fnil + 0) by)

@@ -21,6 +21,7 @@
    [sim.log           :as log]
    [sim.mood          :as mood]
    [sim.record        :as record]
+   [sim.record.hands  :as hands]
    [sim.research      :as research]
    [sim.roof          :as roof]
    [sim.roof-collapse :as roof-collapse]))
@@ -112,8 +113,8 @@
 ;; --- what ------------------------------------------------------------------
 
 (defmulti act
-  "World after one `action` of a script. `trigger` is the one that fired, `pawn-id` whoever
-   set it off, nil when nobody did."
+  "World after one `action` of a script. `trigger` is the one that fired, with the id of the :fact
+   that this was, if it is one; `pawn-id` is whoever set it off, nil when nobody did."
   (fn [_world action _trigger _pawn-id] (:do action)))
 
 (defmethod act :default [world action _ _]
@@ -134,8 +135,8 @@
 (defmethod act :bring [world _ {:keys [bring]} _]
   (reduce entity/add-entity world bring))
 
-(defmethod act :cave-in [world {:keys [letter]} {:keys [place]} _]
-  (roof-collapse/cave-in world
+(defmethod act :cave-in [world {:keys [letter]} {:keys [place fact]} _]
+  (roof-collapse/cave-in (hands/took world :set-off {:fact fact})
                          (sort (filter (fn [[x y]] (roof/roofed? world x y)) (cells place)))
                          letter))
 
@@ -143,11 +144,10 @@
   "Somebody, or nobody, has set off `trigger`: it is written down, if the script says as what, and all
    that it :does is done."
   [world {:keys [script] :as trigger} pawn-id]
-  (let [{:keys [fact does]} (defs/script script)]
-    (reduce #(act %1 %2 trigger pawn-id)
-            (-> (cond-> world
-                  (and fact pawn-id) (record/noted (assoc fact :who pawn-id)))
-                (log/append {:type :trigger/fired :script script :pawn pawn-id}))
+  (let [{:keys [fact does]} (defs/script script)
+        [world id] (if (and fact pawn-id) (record/note world (assoc fact :who pawn-id)) [world nil])]
+    (reduce #(act %1 %2 (assoc trigger :fact id) pawn-id)
+            (log/append world {:type :trigger/fired :script script :pawn pawn-id})
             does)))
 
 ;; --- the system ------------------------------------------------------------

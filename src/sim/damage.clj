@@ -12,9 +12,10 @@
    What is only planned, or in somebody's hands, is out of harm's way. RimWorld's carried things
    and half-built frames are not, but nobody plays for that."
   (:require
-   [sim.defs   :as defs]
-   [sim.entity :as entity]
-   [sim.events :as events]))
+   [sim.defs         :as defs]
+   [sim.entity       :as entity]
+   [sim.events       :as events]
+   [sim.record.hands :as hands]))
 
 (set! *warn-on-reflection* true)
 
@@ -29,6 +30,14 @@
   ^double [e]
   (/ (double (:damage e 0.0)) (double (:holds-out (defs/thing (:def e)) 1.0))))
 
+(defn- roof-loses
+  "`world` in which `e` holds no roof any more, if it did. What was not ours may have been brought down
+   by anything."
+  [world {:keys [pos def]}]
+  (let [{:keys [holds-roof? found-only?]} (defs/thing def)]
+    (cond-> world
+      holds-roof? (hands/took (into [:holder] pos) (if found-only? :nobody :destroyed)))))
+
 (defn harm
   "The world after entity `id` has suffered `amount`; less than nothing mends it."
   [world id amount]
@@ -38,6 +47,7 @@
     (cond
       (nil? most)              world
       (>= total (double most)) (-> (entity/remove-entity world id)
+                                   (roof-loses e)
                                    (events/enqueue (events/event :destroyed {:thing e})))
       (pos? total)             (entity/update-entity world id assoc :damage total)
       :else                    (entity/update-entity world id dissoc :damage))))

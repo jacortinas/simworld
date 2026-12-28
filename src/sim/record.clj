@@ -5,7 +5,8 @@
       :facts  {17 {:id 17 :kind :brawl :at 161200 :who 1653 :to 1652 :because [16]}}   ; sorted by id
       :now    {[:cold-snap] 21}                 ; what is going on, by its key
       :open   {[:tended 1651 1653] 19}          ; where the next one alike is counted, by its key
-      :people {1653 \"Mateo Drake\"}}             ; names, for they may be gone
+      :people {1653 \"Mateo Drake\"}              ; names, for they may be gone
+      :gone   {[:holder 10 10] 1653}}           ; what roofs have lost, and to whom (sim.record.hands)
 
    A FACT has an :id, a :kind (facts.edn), the tick :at which it was, and what there is of :who, :to
    whom (both the id of a person), the :cell and :because, the ids of the facts it came from. Any
@@ -42,7 +43,7 @@
 (defs/add-content! "defs/facts.edn")
 
 (def blank "The record of a colony that has just begun."
-  {:next 1 :facts (sorted-map) :now {} :open {} :people {}})
+  {:next 1 :facts (sorted-map) :now {} :open {} :people {} :gone {}})
 
 ;; ---------------------------------------------------------------------------
 ;; Reading

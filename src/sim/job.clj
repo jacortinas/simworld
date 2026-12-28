@@ -983,7 +983,8 @@
            (let [luck (roll world pawn (:id b))
                  back (update-vals cost #(whole (* (double refund) (double %)) luck))]
              (td/cat-delta
-              {:ops (into [(td/remove-op (:id b))] (place-ops back (:pos b)))
+              {:ops (cond-> (into [(td/remove-op (:id b))] (place-ops back (:pos b)))
+                      (:holds-roof? (defs/thing (:def b))) (conj (td/holder-gone-op (:pos b) pid)))
                :log [{:type     :job/deconstructed
                       :pawn     pid
                       :building (:def b)
@@ -1160,6 +1161,7 @@
              (td/delta [(td/tally-world-op [:mine-progress cell] speed)])
              (td/cat-delta
               {:ops (into [(td/set-terrain-op cell mine-floor)
+                           (td/holder-gone-op cell pid)
                            (td/disj-world-op [:mine-cells] cell)
                            (td/dissoc-world-op [:mine-progress] cell)
                            (research/deed-op :rock-mined pid)]
@@ -1233,7 +1235,7 @@
           (if (< done roof-work-ticks)
             (td/delta [(td/assoc-in-op pid [:job :roof-progress] done)])
             (td/cat-delta
-             {:ops [(td/unroof-op cell)]
+             {:ops [(td/unroof-op cell pid)]
               :log [{:type :job/unroofed :pawn pid :cell cell}]}
              (mark-state-delta pawn :complete))))))))
 

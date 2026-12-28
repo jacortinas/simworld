@@ -44,6 +44,7 @@
 (def ^:private in-words
   "How a detail is written, by its key; any other stands as it is."
   {:of    #(:too (defs/hediff %) "weak")
+   :roof  {#{:thin} "A roof" #{:thick} "The mountain" #{:thin :thick} "Roof and rock"}
    :part  #(str/lower-case (:label (get-in (defs/body :humanlike) [:parts %]) (name %)))
    :node  #(:label (defs/research %) (name %))
    :thing #(let [label (str/lower-case (defs/thing-label %))]

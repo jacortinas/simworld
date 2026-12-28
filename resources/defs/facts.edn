@@ -49,6 +49,14 @@
   :hurt        {:weight 20 :one-for [:who :of :by] :line {:who "Hurt{from}."}}
   :lost-part   {:weight 70 :line {:who "Lost their {part}."}}
 
+  ;; roofs (sim.record.hands says whose doing it was)
+  :dug-away    {:weight 25 :line {:who "Took away what held a roof."}
+                :told "{who} had taken away what held it up."}
+  :burnt-away  {:weight 5 :told "What held it up had burnt away."}
+  :walked-in   {:weight 25 :line {:who "Walked into a falling house."}
+                :told "{who} had walked into a house that was about to fall in."}
+  :cave-in     {:weight 45 :in "by a falling roof" :told "{roof} had come down there on {day}."}
+
   ;; what befalls all of them. The first two are called what the incident is
   :cold-snap   {:weight 30 :goes-on? true :told "The cold snap had begun on {day}."}
   :heat-wave   {:weight 30 :goes-on? true :told "The heat wave had begun on {day}."}
