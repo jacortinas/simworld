@@ -6,7 +6,7 @@ You decide what gets built, who does what, and whom to let in.
 
 ![Three colonists by a campfire at night, beside a lake](docs/pictures/night-by-the-lake.jpg)
 
-This is a hobby project in the middle of being built. It can be played, it changes every week, and
+This is a fun open source project in the middle of being built. It can be played, it changes every week, and
 saved games may stop working from one day to the next.
 
 ## What there is
@@ -96,8 +96,8 @@ too. [`docs`](docs) has older background reading.
 
 The rules start from those of [RimWorld](https://rimworldgame.com), and the code says where they
 differ. This project is not affiliated with Ludeon Studios or endorsed by them, and contains none of
-RimWorld's code or art. If you like this kind of game, buy
-theirs: it is wonderful.
+RimWorld's code or art. If you like this kind of game, buy theirs: it is wonderful.
 
-The interface is set in PT Sans, under the [SIL Open Font License](fonts/OFL.txt). See
-[CREDITS](CREDITS.md). There is no license for the rest yet, so all rights are reserved.
+Code and pictures are under the [MIT License](LICENSE): use them, change them, build your own game
+with them. Only the font is somebody else's: PT Sans, under the
+[SIL Open Font License](fonts/OFL.txt). See [CREDITS](CREDITS.md).
