@@ -337,10 +337,12 @@
   ([kind ticks] (:weather (swap! world/world weather/put-on kind {:lasts ticks}))))
 
 (defn incident!
-  "Let incident `id` of incidents.edn happen now: :heat-wave, :cold-snap, :flashstorm ..."
-  [id]
-  (swap! world/world events/enqueue (events/event :incident {:incident id}))
-  id)
+  "Let incident `id` of incidents.edn happen now: :heat-wave, :cold-snap, :flashstorm ... A danger comes
+   `times` the size it has at this difficulty."
+  ([id] (incident! id 1.0))
+  ([id times]
+   (swap! world/world events/enqueue (events/event :incident {:incident id :times times}))
+   id))
 
 (defn pour!
   "Pour elements on the cell under the mouse and those within `radius` of it: {:flame 1.0} lights it,

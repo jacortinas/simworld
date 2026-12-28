@@ -11,7 +11,7 @@
 
    HOW WARM it is outside: 14 degrees in the middle of an ordinary day, and 7 more or less by the
    hour, as in RimWorld. An incident whose def says :warmer adds that, with its sign, as long as
-   it lasts: cold snaps, whose nights kill crops, and heat waves. How warm it is anywhere else
+   it lasts, times how :hard this one is: cold snaps, whose nights kill crops, and heat waves. How warm it is anywhere else
    is worked out from this cell by cell (sim.heat).
 
    THE WIND has a strength, RimWorld's, and OURS a direction too, for what drifts with it. It is
@@ -25,7 +25,8 @@
      {:kind :last    the weather, and the one it came after
       :since :lasts  the tick it began at, and for how many
       :over          {:at cell :radius cells}, if it is over one part of the map
-      :last-over}    the same of the one before
+      :hard          how many times as often as usual lightning strikes in it, if not once
+      :last-over :last-hard}    the same of the one before
 
    What it does to people is sim.outdoors; lightning is sim.lightning, snow on the ground
    sim.snow."
@@ -95,11 +96,17 @@
 (defn degrees
   "The temperature under the open sky, in degrees Celsius."
   ^double [world]
-  (transduce (map #(* (double (:warmer (defs/incident (:def %)) 0.0)) (depth world %)))
+  (transduce (map #(* (double (:warmer (defs/incident (:def %)) 0.0)) (double (:hard % 1.0)) (depth world %)))
              +
              (+ (double mild)
                 (* (double swing) (Math/cos (* 2.0 Math/PI (+ 0.32 (calendar/day-fraction world))))))
              (going-on world)))
+
+(defn worst
+  "The temperature at the worst hour of an incident that makes it `warmer` by so many degrees, less
+   than none if colder."
+  ^double [warmer]
+  (+ (double mild) (* (double swing) (Math/signum (double warmer))) (double warmer)))
 
 (def ^:const ^:private warm-enough
   "From this many degrees on, plants grow as fast as they can; from 0 down, not at all."
@@ -130,13 +137,13 @@
     (max 0.0 (min 1.0 (/ (double (age world)) (double sets-in))))))
 
 (defn parts
-  "The kinds there are now, one, or two while one turns into the other: [{:id :share :over} ...],
-   the new one last. The shares make 1."
+  "The kinds there are now, one, or two while one turns into the other: [{:id :share :over :hard}
+   ...], the new one last. The shares make 1."
   [world]
-  (let [{:keys [kind last over last-over]} (:weather world)
+  (let [{:keys [kind last over last-over hard last-hard]} (:weather world)
         share (if (= kind last) 1.0 (here world))]
-    (cond->> [{:id kind :share share :over over}]
-      (< share 1.0) (cons {:id last :share (- 1.0 share) :over last-over}))))
+    (cond->> [{:id kind :share share :over over :hard hard}]
+      (< share 1.0) (cons {:id last :share (- 1.0 share) :over last-over :hard last-hard}))))
 
 (defn- chiefly
   "The one of the `parts` that there is more of."
@@ -254,12 +261,12 @@
 
 (defn put-on
   "`world` with the weather turning to `kind`. `opts` can say for how many ticks, :lasts, and :over which
-   part of the map; if not, that is drawn by what its def says. It comes after whatever there
+   part of the map; if not, that is drawn by what its def says. It can say how :hard it is. It comes after whatever there
    is most of now."
-  [world kind {:keys [lasts over]}]
+  [world kind {:keys [lasts over hard]}]
   (if-let [{[least most] :lasts within :within} (kind-def kind)]
     (let [[r _]     (rng/next-double (seed-for world 0x1A575))
-          {:keys [id] last-over :over} (chiefly world)
+          {:keys [id] last-over :over last-hard :hard} (chiefly world)
           over      (or over (when within (somewhere world within)))]
       (assoc world :weather
              (cond-> {:kind  kind
@@ -267,7 +274,9 @@
                       :since (clock world)
                       :lasts (long (or lasts (+ (long least) (* (double r) (- (long most) (long least))))))}
                over      (assoc :over over)
-               last-over (assoc :last-over last-over))))
+               hard      (assoc :hard hard)
+               last-over (assoc :last-over last-over)
+               last-hard (assoc :last-hard last-hard))))
     world))
 
 (def ^:const ^:private every "Ticks from one look at whether it changes to the next." 100)

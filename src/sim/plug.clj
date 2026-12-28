@@ -44,7 +44,7 @@
    :tick/long    [#{:run} "The same for :ticker-type :long"]
    :step         [#{:run} "(run world walkers) -> world, on every tick, once everybody has gone where they go in it: walkers are the pawns who have begun a step, as they are then, by id. Looked for once, for all who care"]
    :event        [#{:on :hear} "(hear world event) -> world, for every event of type :on"]
-   :incident     [#{:happen} "(happen world) -> world: the storyteller's incident :id, whose content is an :incident def. (room? world), if given, says whether it can happen now"]
+   :incident     [#{:happen} "(happen world size) -> world: the storyteller's incident :id, whose content is an :incident def. The size of a danger is a factor, 1 being the ordinary one (sim.danger); of anything else it is 1. (room? world), if given, says whether it can happen now"]
    :place        [#{:for :cells} "Where on the map is a good place for what comes from outside and is meant as :for, a :present or a :danger: (cells world) -> cells, in tile order, none if it cannot say. Who asks has the last word on which will do"]
 
    :think/state  [#{:when :give} "What has somebody wholly in its grip: if (when world pawn), then (give world pawn ctx), a job or nil, and nothing else, and no orders are taken. :minds as for a reflex"]

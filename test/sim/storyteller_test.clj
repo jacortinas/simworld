@@ -79,7 +79,7 @@
         comet?   (fn [[_ incident]] (= :pretend/comet incident))]
     (try
       (defs/add-content! "defs/comet.edn")
-      (plug/add! :incident {:id :pretend/comet :happen identity})
+      (plug/add! :incident {:id :pretend/comet :happen (fn [w _size] w)})
       (let [after  (mapv #(timeline % 60) colonies)
             comets (mapv #(map first (filter comet? %)) after)
             apart  (mapcat #(map - (rest %) %) comets)]

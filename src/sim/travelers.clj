@@ -132,12 +132,12 @@
                                     :count (count ids) :people plural :about about}})
         (log/append {:type :travelers/came :party id :faction people :members ids :at at}))))
 
-(defn- pass [world]
+(defn- pass [world _size]
   (if-let [[from plan] (plans/pass world)]
     (set-out world :travelers-pass from plan :travelers-pass)
     world))
 
-(defn- visit [world]
+(defn- visit [world _size]
   (if-let [[from plan] (plans/visit world)]
     (set-out world :visitors from plan (if (:fire plan) :visitors-to-the-fire :visitors))
     world))

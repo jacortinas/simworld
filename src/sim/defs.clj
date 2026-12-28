@@ -290,13 +290,18 @@
 (s/def ::max-stacks    pos-int?)
 (s/def ::lasts         (s/tuple pos-int? pos-int?))
 (s/def ::end-letter    keyword?)
+(s/def ::danger        #{:great :lesser})
+(s/def ::by-size       (s/map-of keyword? ::curve))
+(s/def ::mildly        (s/keys :req-un [:sim.defs.mildly/below :sim.defs.mildly/letter]))
+(s/def :sim.defs.mildly/below  (s/and number? pos?))
+(s/def :sim.defs.mildly/letter keyword?)
 (s/def ::not-during    (s/coll-of keyword? :kind set?))
 (s/def :sim.defs.own-rate/from nat-int?)
 (s/def ::own-rate      (s/keys :req-un [:sim.defs.own-rate/from ::mtb-ticks]))
 (s/def ::incident-entry
   (s/and (s/keys :req-un [::label]
                  :opt-un [::weight ::own-rate ::newcomer? ::min-refire ::answer-within ::contents ::budget ::stack
-                          ::max-stacks ::lasts ::end-letter ::not-during])
+                          ::max-stacks ::lasts ::end-letter ::not-during ::danger ::by-size ::mildly])
          #(not= (contains? % :weight) (contains? % :own-rate))))   ; in the common draw, or by a clock of its own
 
 ;; --- scripts: what an area on the map sets off (sim.trigger). Which actions there are is

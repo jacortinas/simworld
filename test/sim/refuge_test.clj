@@ -4,6 +4,7 @@
   (:require
    [clojure.test    :refer [deftest is testing]]
    [sim.alerts      :as alerts]
+   [sim.curve       :as curve]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
    [sim.health      :as health]
@@ -168,6 +169,25 @@
     (is (= (map :pos (entity/pawns (last hours)))
            (map :pos (entity/pawns (last (snap-of (first hours))))))
         "and the same story is the same again")))
+
+(defn- hours-at
+  "The same with the longest snap as the difficulty `level` makes it."
+  [level w]
+  (let [{:keys [hard lasts]} (get-in (defs/incident :cold-snap) [:by-size])
+        size  (get-in (defs/entry :difficulty level) [:sets :threats])]
+    (->> (assoc w :active-incidents [{:def :cold-snap :since 7500 :hard (curve/at hard size)
+                                      :until (+ 7500 (long (* 105000 (curve/at lasts size))))}])
+         (iterate #(run % 1250))
+         (take 114))))
+
+(deftest the-difficulty-decides-who-lives-through-it
+  (testing "at the easiest level, whoever has nothing at all"
+    (let [hours (hours-at :gentle (-> (meadow) four larder))]
+      (is (= 4 (count (entity/pawns (last hours)))))
+      (is (< (worst-of hours) 0.3))))
+  (testing "at the hardest, whoever has a house and a fire, and only they"
+    (is (= 4 (count (entity/pawns (last (hours-at :cruel (-> (meadow) house four larder (add (entity/make-item :wood [12 12] 75)))))))))
+    (is (empty? (entity/pawns (last (hours-at :cruel (-> (meadow) four larder))))))))
 
 (deftest one-in-the-open-does-not
   (let [hours (snap-of (-> (meadow) four larder))]

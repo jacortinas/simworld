@@ -57,7 +57,7 @@
 (defn- raider [name pos]
   (assoc (entity/make-pawn name pos) :faction :pretend/raiders :mind :pretend/raider))
 
-(defn- raid [world]
+(defn- raid [world _size]
   (let [world' (entity/add-entity world (raider "Grub" [1 1]))]
     (letters/post world' {:def :pretend/raid :targets [(:next-entity-id world)]})))
 

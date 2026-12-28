@@ -14,9 +14,9 @@
      :torch-fell {:at}                        somebody went down with a burning torch in hand (sim.torches)
      :tale       {:pawn :hear :says}          somebody told a story to those with the ids :hear (sim.travelers)
      :blow       {:pawn :foe}                 a brawler struck their foe (sim.social.brawl)
-     :incident   {:incident}                  the storyteller's next beat
+     :incident   {:incident :times}           the storyteller's next beat; a danger at so many :times its size
      :struck     {:at}                        lightning struck a cell (sim.lightning)
-     :weather    {:kind :lasts :over}         let there be this weather now; :lasts and :over if wanted (sim.weather)
+     :weather    {:kind :lasts :over :hard}   let there be this weather now; all but :kind if wanted (sim.weather)
 
    Most gameplay should be expressible as 'tick reads world + events, produces
    new world + new events'."

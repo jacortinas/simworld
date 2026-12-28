@@ -127,9 +127,10 @@
       true                (conj base))))
 
 (defn body
-  "Dialog body text for `letter`, its :params and {temperatures°} filled in; \"\" for an unknown def."
+  "Dialog body text for `letter`, its :params filled in, and then the {temperatures°}, so that a param
+   can be one; \"\" for an unknown def."
   ^String [letter]
-  (fill (temperature/filled (:body (defs/letter (:def letter)) "")) (:params letter {})))
+  (temperature/filled (fill (:body (defs/letter (:def letter)) "") (:params letter {}))))
 
 (defn envelope
   "Envelope kind for `letter`: :good, :neutral or :threat; :neutral for an

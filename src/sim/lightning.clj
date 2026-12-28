@@ -10,6 +10,7 @@
    World state, saved: (:lightning world), [{:at cell :tick tick} ...]."
   (:require
    [sim.calendar :as calendar]
+   [sim.danger   :as danger]
    [sim.defs     :as defs]
    [sim.events   :as events]
    [sim.fog      :as fog]
@@ -57,8 +58,8 @@
 (defn lightning-system
   "Normal band. While one storm turns into another, each strikes where it is."
   [world _due]
-  (reduce (fn [w [n {:keys [id share over]}]]
-            (let [a-day (* (double share) (double (:strikes (defs/entry :weather id) 0)))]
+  (reduce (fn [w [n {:keys [id share over hard]}]]
+            (let [a-day (* (double share) (double (or hard 1.0)) (double (:strikes (defs/entry :weather id) 0)))]
               (if-let [cell (when (strikes? w a-day n) (open-cell w (+ 0xB017 (long n)) over))]
                 (events/enqueue w (events/event :struck {:at cell}))
                 w)))
@@ -73,9 +74,12 @@
             (fn [strikes] (conj (filterv #(< (- clock (long (:tick %))) (long remembered)) strikes) {:at at :tick clock})))))
 
 (defn- come-over
-  "A flashstorm comes up over one part of the map."
-  [world]
-  (let [world (weather/put-on world (:weather (defs/incident :flashstorm)) nil)]
+  "A flashstorm comes up over one part of the map. The greater its `size`, the longer it stays and the
+   more often it strikes."
+  [world size]
+  (let [times #(danger/by-size :flashstorm % size)
+        world (-> (weather/put-on world (:weather (defs/incident :flashstorm)) {:hard (times :hard)})
+                  (update-in [:weather :lasts] #(long (* (double %) (double (times :lasts))))))]
     (letters/post world {:def :flashstorm :targets [(:at (:over (:weather world)))]})))
 
 ;; ---------------------------------------------------------------------------

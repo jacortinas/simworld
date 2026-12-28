@@ -23,7 +23,7 @@
      :resource-drop   cargo pods: stacks of one material come down around a spot under
                       the open sky, where people will find them (point :place).
      :cold-snap       lingers in :active-incidents; while it lasts, it is far colder outside
-     :heat-wave       (sim.weather), or hotter.
+     :heat-wave       (sim.weather), or hotter. How long and how :hard is settled as it begins.
 
    Determinism: every roll derives from (:rng-seed world) + clock + a salt via
    rng/derive-seed, so a same-seed run replays the same incident timeline.
@@ -32,13 +32,14 @@
                         :last-joined tick          ; when somebody last joined
                         :fired       {incident tick}
                         :recent      [incident ...]}  ; the last five drawn, newest first
-     :active-incidents [{:def :since :until} ...]
+     :active-incidents [{:def :since :until :hard} ...]
    The system is normal-band + self-throttled (the roof-collapse pattern), one cheap
    mod check per tick."
   (:require
    [clojure.string :as str]
    [sim.cargo   :as cargo]
    [sim.curve   :as curve]
+   [sim.danger  :as danger]
    [sim.defs    :as defs]
    [sim.entity  :as entity]
    [sim.events  :as events]
@@ -54,7 +55,8 @@
    [sim.research :as research]
    [sim.rng     :as rng]
    [sim.roof    :as roof]
-   [sim.tile    :as tile]))
+   [sim.tile    :as tile]
+   [sim.weather :as weather]))
 
 (set! *warn-on-reflection* true)
 
@@ -252,7 +254,7 @@
         (draw world ids))))
 
 ;; ---------------------------------------------------------------------------
-;; What happens. Each is (world) -> world; a world with no valid site logs
+;; What happens. Each is (world size) -> world; a world with no valid site logs
 ;; :incident/fizzled rather than forcing one.
 ;; ---------------------------------------------------------------------------
 
@@ -291,7 +293,7 @@
 
 (defn- fire-wanderer
   "Somebody who has come to the edge of the map asks to join."
-  [world]
+  [world _size]
   (ask-to-join world (first (pawngen/pawn (seed-for world fire-salt) nil)) {:def :wanderer-joins}))
 
 (defn- where-they-lay
@@ -367,7 +369,7 @@
 (defn- fire-resource-drop
   "Cargo pods: stacks of one material come down around a seeded spot under the open sky, if
    possible one that is good for a present; or, where there is no such spot, through a roof."
-  [world]
+  [world _size]
   (let [cells     (drop-cells world)
         open      (remove (fn [[x y]] (roof/roofed? world x y)) cells)
         [spot s0] (rng/pick (seed-for world fire-salt)
@@ -386,29 +388,33 @@
 
 (defn- linger
   "Incident `id` begins and goes on until a seeded tick, as an entry of :active-incidents, with the
-   letter of its name."
-  [world id]
+   letter of its name, or its :mildly one if it is not that bad. The `size` says how long and how hard,
+   now, so whatever is settled later does not change it."
+  [world id size]
   (let [clock           (long (:clock world 0))
-        [least longest] (:lasts (defs/incident id))
+        {[least longest] :lasts :keys [warmer mildly]} (defs/incident id)
         [n _]           (rng/next-int (seed-for world fire-salt)
                                       (inc (- (long longest) (long least))))
-        until           (+ clock (long least) (long n))]
+        hard            (danger/by-size id :hard size)
+        until           (+ clock (long (* (danger/by-size id :lasts size) (+ (long least) (long n)))))
+        letter          (if (and mildly (< hard (double (:below mildly)))) (:letter mildly) id)]
     (-> world
-        (update :active-incidents (fnil conj []) {:def id :since clock :until until})
-        (letters/post {:def id})
+        (update :active-incidents (fnil conj []) {:def id :since clock :until until :hard hard})
+        (letters/post (cond-> {:def letter}
+                        warmer (assoc :params {:worst (format "{%.1f°}" (weather/worst (* hard (double warmer))))})))
         (log/append {:type :incident/lingers :incident id :until until}))))
 
 (plug/add-all! :incident
   [{:id :wanderer-joins :happen fire-wanderer      :room? #(seq (entry-cells %))}
    {:id :resource-drop  :happen fire-resource-drop :room? #(seq (drop-cells %))}
-   {:id :cold-snap      :happen #(linger % :cold-snap)}
-   {:id :heat-wave      :happen #(linger % :heat-wave)}])
+   {:id :cold-snap      :happen #(linger %1 :cold-snap %2)}
+   {:id :heat-wave      :happen #(linger %1 :heat-wave %2)}])
 
 (defn- happen
-  "The incident of the event happens."
-  [world {:keys [incident]}]
+  "The incident of the event happens, a danger in the size it has here and now."
+  [world {:keys [incident times]}]
   (if-let [{:keys [happen]} (plug/entry :incident incident)]
-    (happen world)
+    (happen world (danger/size world incident (or times 1.0)))
     (log/append world {:type :incident/unknown :incident incident})))
 
 (plug/add! :event {:id :incidents :on :incident :hear happen})

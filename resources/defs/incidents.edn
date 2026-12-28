@@ -8,6 +8,13 @@
 ;;   :contents       what cargo pods can hold, with the worth of one unit in silver. A drop
 ;;                   is one of these: stacks of :stack units until a worth between the two of
 ;;                   :budget is used up, :max-stacks at most
+;;   :danger         :great if it can cost a life, :lesser if it costs work or goods; what has none is
+;;                   no danger. Only dangers have a size, a factor: what the difficulty makes of
+;;                   threats, times the storyteller's own (sim.danger)
+;;   :by-size        what that comes to: for each thing that can be more or less, a curve of [size
+;;                   times] points, with [1 1] in it. :hard goes for :warmer, or for how often
+;;                   lightning strikes, and :lasts for how long
+;;   :mildly         the letter to send instead when it is less :hard than :below
 ;;   :lasts          [shortest longest] of a LINGERING incident, tracked in the world's
 ;;                   :active-incidents; :end-letter tells that it is over
 ;;   :warmer         by how many degrees it is warmer outside while a lingering one lasts, and
@@ -27,10 +34,20 @@
                   :lasts [45000 105000] :end-letter :cold-snap-over
                   ;; -5 in the afternoon and -19 before dawn. RimWorld's takes 20 off, from a season
                   ;; that is colder to begin with. It has a winter to snow in, and we only this.
-                  :warmer -26.4 :brings {:snow 5} :not-during #{:heat-wave}}
+                  :warmer -26.4 :danger :great
+                  ;; RimWorld makes them no worse on harder levels, only its raids. OURS.
+                  :by-size {:hard  [[0.1 0.35] [0.3 0.6] [0.6 0.8] [1 1] [1.55 1.2] [2.2 1.4] [3.3 1.55]]
+                            :lasts [[0.1 0.7] [1 1] [2.2 1.3] [3.3 1.45]]}
+                  :mildly {:below 0.65 :letter :cold-spell}
+                  :brings {:snow 5} :not-during #{:heat-wave}}
  ;; 38 in the afternoon and 24 before dawn. RimWorld's comes only to where it is 20 to begin with.
  :heat-wave      {:label "Heat wave" :weight 1.0 :min-refire 900000
                   :lasts [45000 105000] :end-letter :heat-wave-over
-                  :warmer 17 :not-during #{:cold-snap}}
+                  :warmer 17 :danger :great
+                  :by-size {:hard  [[0.1 0.5] [0.3 0.65] [0.6 0.85] [1 1] [1.55 1.2] [2.2 1.35] [3.3 1.4]]
+                            :lasts [[0.1 0.7] [1 1] [2.2 1.25] [3.3 1.3]]}
+                  :not-during #{:cold-snap}}
  :flashstorm     {:label "Flashstorm" :weight 0.4 :min-refire 450000
-                  :weather :flashstorm}}
+                  :weather :flashstorm :danger :lesser
+                  :by-size {:hard  [[0.1 0.3] [0.3 0.5] [0.6 0.75] [1 1] [1.55 1.45] [2.2 2] [3.3 2.6]]
+                            :lasts [[0.1 0.7] [1 1] [2.2 1.3] [3.3 1.45]]}}}
