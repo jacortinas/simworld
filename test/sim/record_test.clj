@@ -43,6 +43,10 @@
     (is (= 1 (count (facts (once w (+ 30 day))))))
     (is (= 2 (count (facts (once w (+ 31 day))))) "more than a day after the last one it begins anew")))
 
+(deftest what-is-done-all-the-time-is-counted-for-longer
+  (let [twice (fn [kind] (count (facts (reduce #(record/noted (at %1 %2) {:kind kind :who 1}) (colony 1) [10 (* 5 day)]))))]
+    (is (= [2 1] (map twice [:fell-asleep :fed-fire])))))
+
 (deftest alike-means-from-the-same-as-well
   (let [[w a] (record/note (colony 2) {:kind :pods})
         [w b] (record/note w {:kind :pods})
@@ -136,7 +140,7 @@
   (testing "but nothing is counted on for ever"
     (let [w (record/noted (colony 1) {:kind :fed-fire :who 1})]
       (is (seq (:open (:record (record/tidied (at w day))))))
-      (is (empty? (:open (:record (record/tidied (at w (inc day))))))))))
+      (is (empty? (:open (:record (record/tidied (at w (* 11 day))))))))))
 
 (deftest it-is-saved-as-it-is
   (binding [save/*save-dir* (str (System/getProperty "java.io.tmpdir") "/sim-record-test")]

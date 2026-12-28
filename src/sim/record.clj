@@ -126,11 +126,12 @@
 
 (defn- counted-on
   "The id of the fact on which one more under `key` is counted at `clock`, or nil: there is none, or
-   the last one is more than a day ago."
-  [{:keys [facts open]} key clock]
+   the last one is too long ago, for most kinds more than a day."
+  [{:keys [facts open]} [kind :as key] clock]
   (let [id (get open key)]
     (when-let [old (get facts id)]
-      (when (<= (- (long clock) (since old)) (long (defs/rule :alike-within))) id))))
+      (when (<= (- (long clock) (since old)) (long (:alike-within (defs/entry :fact kind) (defs/rule :alike-within))))
+        id))))
 
 (defn note
   "[world id]: `world` with `fact` written down, a map of its :kind and what else there is to it, and

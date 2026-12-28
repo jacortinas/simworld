@@ -18,7 +18,7 @@
 ;; it, or nothing.
 ;; Pure content: edit + (reload-defs!).
 {:rule
- {:alike-within        {:value 30000}    ; ticks since the last one: after that a new fact begins
+ {:alike-within        {:value 30000}    ; ticks since the last one: after that a new fact begins, unless its kind says otherwise
   :news-again-after    {:value 450000}   ; ticks until it is news again that the same two are friends
   :facts-each          {:value 40}       ; how many of the heaviest each person keeps
   :facts-of-the-colony {:value 60}}      ; and the colony, of those with nobody in them
@@ -35,8 +35,8 @@
 
   :learned     {:weight 25 :line {:who "Worked out {node}."}}
   :opened      {:weight 20 :one-for [:who :thing] :line {:who "Opened {thing}."}}
-  :found       {:weight 20 :line {:who "Found {what}."}}
-  :fed-fire    {:weight 10 :one-for [:who] :line {:who "Fed the fire{n}."}}
+  :found       {:weight 20 :one-for [:who :what] :line {:who "Found {what}."}}
+  :fed-fire    {:weight 10 :one-for [:who] :alike-within 300000 :line {:who "Fed the fire{n}."}}
 
   :laid-low    {:weight 45 :goes-on? true :one-for [:who :of] :line {:who "Too {of} to stand."}}
   :hungry      {:weight 35 :goes-on? true :one-for [:who] :line {:who "Was weak with hunger."}
@@ -56,7 +56,7 @@
 
   ;; how they stand to each other, looked at once a day. Friends are both, a rival it takes only one for
   :friends     {:weight 40 :line {:who "Became friends with {to}." :to "Became friends with {who}."}}
-  :rivals      {:weight 40 :line {:who "Came to dislike {to}." :to "{who} came to dislike them."}}
+  :rivals      {:weight 40 :line {:who "Came to dislike {to}." :to "Disliked by {who}."}}
 
   :hot-air     {:weight 30 :hurts? true :one-for [:who] :line {:who "Burnt by hot air{n}."}
                 :told "The air there was hot enough to burn."}
