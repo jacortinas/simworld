@@ -1,0 +1,41 @@
+;; The terms a game is played on (sim.terms). They are asked for by whoever goes by them, and nobody
+;; who asks can tell who has set them: the difficulty (difficulty.edn), the storyteller
+;; (:bends in storytellers.edn) or the player with a rule of the house.
+;; Pure content: edit + (reload-defs!).
+{;; Every term there is.
+ ;;   :usual   what it is when nobody says otherwise
+ ;;   :label, :says, :shown   of those that a difficulty sets, for the player: :percent, or
+ ;;            :points, of a hundred, added to something
+ :term
+ {:threats  {:order 10 :usual 1.0 :shown :percent :label "Threats"
+             :says "How hard a cold snap, a heat wave or a storm is, and how long it lasts."}
+  :mercy    {:order 20 :usual 1.0 :shown :percent :label "Mercy"
+             :says "How long it stays quiet after a death. Some storytellers leave you longer than others, and some not at all."}
+  :mood     {:order 30 :usual 0.0 :shown :points :label "Mood"
+             :says "What everybody in the colony has on top, or lacks, from the first day to the last."}
+  :harvest  {:order 40 :usual 1.0 :shown :percent :label "Harvest"
+             :says "What anything that grows gives: fields, bushes, mushrooms, and the wood of a tree."}
+  :mining   {:order 50 :usual 1.0 :shown :percent :label "Mining"
+             :says "How much stone comes out of the rock."}
+  :research {:order 60 :usual 1.0 :shown :percent :label "Research"
+             :says "How much an hour at the bench is worth."}
+  ;; RimWorld's table. From level :from up a skill loses so much xp :per-day, and a level is lost
+  ;; when the xp is as far below zero as :level-lost-at; without that it stops at zero.
+  :fading   {:usual {:from 10
+                     :per-day [30 60 120 180 300 540 840 1200 1800 2400 3600]
+                     :level-lost-at -1000}}}
+
+ ;; What the player settles for themselves, whoever tells the story and however hard it is.
+ ;;   :usual     the option that holds when neither they nor the storyteller say otherwise
+ ;;   :options   in the order they are offered. One without :sets leaves it to the storyteller. :sets
+ ;;              is {term value}; of a term that is a map, only what is different
+ :house-rule
+ {:skills {:order 10 :label "Skills" :usual :fade
+           :options [{:id :as-told :label "As it is told"
+                      :says "The storyteller decides."}
+                     {:id :fade :label "Fade" :sets {:fading {}}
+                      :says "From level 10 up, what is not practiced is forgotten. At 20 a level is gone in a day."}
+                     {:id :keep-level :label "Keep their level" :sets {:fading {:level-lost-at nil}}
+                      :says "They get rusty, but a level once reached is never lost."}
+                     {:id :never-fade :label "Never fade" :sets {:fading {:per-day []}}
+                      :says "Nobody forgets anything they have learned."}]}}}

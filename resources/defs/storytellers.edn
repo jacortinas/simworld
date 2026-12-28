@@ -11,7 +11,7 @@
 ;; back in full after :settle-ticks. What it wants gives the share of events that bring a
 ;; newcomer. Both curves are [from to] points with straight lines between them.
 ;; Pure content: edit + (reload-defs!); a new personality is a new entry.
-{:cassandra {:label       "Cassandra Classic"
+{:cassandra {:label       "Cassandra Classic" :usual? true
              :first-event 132000                       ; day 4.4
              :grace-ticks 150000                       ; day 5
              :mtb-ticks   144000                       ; 4.8 days

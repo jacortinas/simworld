@@ -15,9 +15,13 @@
    [sim.entity     :as entity]
    [sim.job        :as job]
    [sim.simulation :as simulation]
+   [sim.terms      :as terms]
    [sim.tick-delta :as td]))
 
 (use-fixtures :each (fn [t] (defs/load!) (t)))
+
+(defn- fading "How skills fade under `option` of the house." [option]
+  (:fading (terms/settled (assoc-in (terms/usual) [:house :skills] option))))
 
 ;; --- governing ---------------------------------------------------------
 
@@ -141,7 +145,7 @@
           sated  {:mining {:level 9 :passion :minor :xp 0.0 :xp-today 4001.0}}]
       (is (== 0.14 (gain fresh)))
       (is (< (Math/abs (- 0.028 (double (gain sated)))) 1e-9))
-      (is (== 0.14 (gain (skill/fade sated 0.0 true)))))))
+      (is (== 0.14 (gain (skill/fade sated 0.0 true (fading :fade))))))))
 
 (deftest the-day-of-learning-starts-at-midnight
   (let [w     (-> (world/initial-world {})
@@ -154,16 +158,22 @@
     (is (<= (calendar/tick-of 1 0) (:clock w') (+ 125 (calendar/tick-of 1 0))))))
 
 (deftest a-high-skill-fades-while-unused
-  (let [day (fn [level xp]
-              (:mining (nth (iterate #(skill/fade % (/ 1.0 240) false)
+  (let [days (fn [option n level xp]
+              (:mining (nth (iterate #(skill/fade % (/ 1.0 240) false (fading option))
                                      {:mining {:level level :passion :none :xp xp}})
-                            240)))]
+                            (* n 240))))
+        day  (partial days :fade 1)]
     (is (== 500.0 (:xp (day 9 500.0))) "below level 10 nothing is forgotten")
     (is (< 469.9 (:xp (day 10 500.0)) 470.1))
     (testing "a day costs an idle master 3600, and 1000 below zero the level goes"
       (let [{:keys [level xp]} (day 20 0.0)]
         (is (= 19 level))
-        (is (< 26000.0 xp 28000.0))))))
+        (is (< 26000.0 xp 28000.0))))
+    (testing "the house may have it otherwise"
+      (is (= {:level 20 :passion :none :xp 500.0} (days :never-fade 60 20 500.0)) "nothing is ever forgotten")
+      (let [{:keys [level xp]} (days :keep-level 60 20 5000.0)]
+        (is (= [20 0.0] [level xp]) "the xp goes, and the level stays"))
+      (is (= -400.0 (:xp (days :keep-level 1 20 -400.0))) "what was lost before that is not given back"))))
 
 ;; --- integration: xp lands through a real :construct job tick --------------
 

@@ -4,7 +4,7 @@
    Two numbers. The TARGET is what a colonist's life is worth right now, pure and
    recomputed on read:
 
-       target = clamp01(base + situational thoughts + memories + traits)
+       target = clamp01(base + situational thoughts + memories + traits + the terms of the game)
 
    The MOOD is where they are on the way there: stored on the pawn as :mood, one step
    closer each rare tick (`drift`). So a shock takes hours to sink in and a feast does not
@@ -19,7 +19,8 @@
   (:require [sim.defs   :as defs]
             [sim.health :as health]
             [sim.plug   :as plug]
-            [sim.skill  :as skill]))
+            [sim.skill  :as skill]
+            [sim.terms  :as terms]))
 
 (set! *warn-on-reflection* true)
 
@@ -198,14 +199,19 @@
 
 ;; --- the two numbers ------------------------------------------------------
 
+(defn- by-the-terms
+  "What the terms of the game give everybody in the colony, or take from them (sim.terms)."
+  ^double [world pawn]
+  (if (:faction pawn) 0.0 (double (terms/value world :mood))))
+
 (defn target
-  "The mood `pawn` is heading for, 0..1: base + situational thoughts + memories + traits.
+  "The mood `pawn` is heading for, 0..1: base + situational thoughts + memories + traits + the terms.
    Pure, derived, never stored."
   ^double [world pawn]
   (let [offs (reduce (fn [^double a t] (+ a (double (:offset t))))
                      0.0
                      (active-thoughts world pawn))]
-    (-> (+ (double mood-base) offs (memory-offset pawn) (trait-shift pawn))
+    (-> (+ (double mood-base) offs (memory-offset pawn) (trait-shift pawn) (by-the-terms world pawn))
         (max 0.0)
         (min 1.0))))
 
@@ -223,7 +229,8 @@
                (keep #(let [{:keys [label mood-offset]} (defs/trait %)]
                         (when mood-offset {:label label :offset mood-offset :says "It is how they are."}))
                      (sort (:traits pawn)))
-               [{:label "To begin with" :offset mood-base :says "Everybody starts from here."}])
+               [{:label "To begin with" :offset mood-base :says "Everybody starts from here."}
+                {:label "Difficulty" :offset (by-the-terms world pawn) :says "It was chosen, and can be chosen again in the menu."}])
        (remove #(zero? (double (:offset %))))
        (sort-by (fn [{:keys [offset label]}]
                   (let [o (double offset)] [(if (neg? o) 0 1) (- (Math/abs o)) label])))))

@@ -6,8 +6,9 @@
    Working a governed job grants xp to its skill each work tick; xp crossing the
    level threshold raises the level (remainder carries); passion multiplies the
    gain. The level feeds work speed back through `work-speed`, so a career miner
-   visibly out-digs a novice and improves by doing. From level 10 up a skill fades
-   while it is not used. The levels, the xp and the speeds are RimWorld's.
+   visibly out-digs a novice and improves by doing. From level 10 up a skill fades,
+   if the terms of the game have it so (sim.terms). The levels, the xp and the speeds are
+   RimWorld's.
 
    Which skill a job trains is CONTENT: skills.edn's :governs (skill -> work
    types) inverted at read by `governing`, so job sites name only their work type
@@ -34,14 +35,6 @@
   4000.0)
 
 (def ^:const ^:private saturated 0.2)
-
-(def ^:private fade-per-day
-  "XP an unused skill loses per day, by level from 10 to 20."
-  [30 60 120 180 300 540 840 1200 1800 2400 3600])
-
-(def ^:const ^:private level-lost-at
-  "XP this far below zero costs the level."
-  -1000.0)
 
 (defn xp-to-level
   "XP needed to advance FROM `level` to the next: 1000 more each level up to 10, then
@@ -115,8 +108,7 @@
     1.0))
 
 (defn- learn
-  "Skill `entry` with `xp` more in it, or less when that is negative: a level up or down
-   when it crosses the line."
+  "Skill `entry` with `xp` more in it: a level up when it crosses the line."
   [{:keys [level] :as entry} xp]
   (let [level (long level)
         xp    (double xp)
@@ -124,9 +116,6 @@
         need  (xp-to-level level)
         entry (assoc entry :xp-today (+ (double (:xp-today entry 0.0)) xp))]
     (cond
-      (<= xp' (double level-lost-at))
-      (assoc entry :level (dec level) :xp (+ xp' (xp-to-level (dec level))))
-
       (>= level (long max-level)) (assoc entry :xp (min xp' (dec need)))
       (>= xp' need)               (assoc entry :level (inc level) :xp (- xp' need))
       :else                       (assoc entry :xp xp'))))
@@ -149,15 +138,28 @@
         :leveled? (> (long (:level entry')) (long level))
         :passion  passion}))))
 
+(defn- forget
+  "Skill `entry` with `xp` less in it. The level is lost with it once that is as far below zero as
+   `level-lost-at`; if there is no such line, the xp goes no lower than zero."
+  [{:keys [level] :as entry} xp level-lost-at]
+  (let [had   (double (:xp entry 0.0))
+        xp    (double xp)
+        left  (- had xp)
+        entry (assoc entry :xp-today (- (double (:xp-today entry 0.0)) xp))]
+    (cond
+      (nil? level-lost-at)              (assoc entry :xp (max left (min had 0.0)))
+      (<= left (double level-lost-at))  (assoc entry :level (dec (long level)) :xp (+ left (xp-to-level (dec (long level)))))
+      :else                             (assoc entry :xp left))))
+
 (defn fade
-  "Pure: `skills` after `days` (a fraction of one) more, whatever the pawn did with it:
-   each skill from level 10 up loses a little xp. At midnight (`new-day?`) every skill
-   learns at full speed again."
-  [skills days new-day?]
+  "Pure: `skills` after `days` (a fraction of one) more, whatever the pawn did with it, by the
+   rules of `fading` (terms.edn): each skill from level :from up loses a little xp, and in the
+   end the level. At midnight (`new-day?`) every skill learns at full speed again."
+  [skills days new-day? {:keys [from per-day level-lost-at]}]
   (reduce-kv (fn [m id entry]
-               (let [per-day (get fade-per-day (- (long (:level entry 0)) 10))
+               (let [a-day   (get per-day (- (long (:level entry 0)) (long from)))
                      entry'  (cond-> entry
-                               per-day                         (learn (- (* (double days) (double per-day))))
+                               a-day                           (forget (* (double days) (double a-day)) level-lost-at)
                                (and new-day? (:xp-today entry)) (dissoc :xp-today))]
                  (if (identical? entry entry') m (assoc m id entry'))))
              skills skills))

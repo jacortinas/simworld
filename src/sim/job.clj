@@ -37,6 +37,7 @@
    [sim.roof-plan   :as roof-plan]
    [sim.schedule    :as schedule]
    [sim.skill       :as skill]
+   [sim.terms       :as terms]
    [sim.tick-delta  :as td]
    [sim.tile        :as tile]))
 
@@ -514,23 +515,38 @@
   ^long [^double x ^double luck]
   (long (Math/floor (+ x luck))))
 
+(defn- some-of
+  "`share` of `yield`, material -> units, in whole ones and without those that come to none."
+  [yield share luck]
+  (into {}
+        (keep (fn [[material base]]
+                (let [n (whole (* (double base) (double share)) luck)]
+                  (when (pos? n) [material n]))))
+        yield))
+
 (defn- harvest
   "What `pawn` gets from `plant` this tick, material -> units: all of its :yield when full
    grown, down to half of it when only just ripe, and nothing before. Skilled hands get some
-   more, and clumsy ones can spoil all there is on a :delicate? one."
+   more, and clumsy ones can spoil all there is on a :delicate? one. All of it by the terms of the
+   game."
   [world pawn plant]
   (let [{:keys [yield delicate?]} (defs/thing (:def plant))
         skill (skill/success pawn :plants)
-        share (* (max 1.0 skill) (+ 0.5 (* 0.5 (flora/ripeness plant))))
+        share (* (max 1.0 skill) (+ 0.5 (* 0.5 (flora/ripeness plant)))
+                 (double (terms/value world :harvest)))
         luck  (double (roll world pawn (:id plant)))]
     (if (or (not (flora/ripe? plant))
             (and delicate? (<= skill (double (roll world pawn (:id plant) 1)))))
       {}
-      (into {}
-            (keep (fn [[material base]]
-                    (let [n (whole (* (double base) share) luck)]
-                      (when (pos? n) [material n]))))
-            yield))))
+      (some-of yield share luck))))
+
+(defn- dug-out
+  "What comes out of the rock at `cell` when `pawn` breaks it, material -> units: its `yield`, in one
+   cell out of so many (`chance`), by the terms of the game."
+  [world pawn [x y] yield chance]
+  (if (< (double (roll world pawn x y)) (double chance))
+    (some-of yield (terms/value world :mining) (roll world pawn x y 1))
+    {}))
 
 (defn- place-ops
   "Ops putting `units` (material -> how many) on the ground at `cell`."
@@ -1137,7 +1153,7 @@
         (let [{:keys [mine-work mine-floor yield drop-chance]
                :or   {mine-floor :rough-stone drop-chance 1.0}} (defs/terrain terr)
               speed (skill/work-speed world pawn :mine)
-              found (if (< (double (roll world pawn cx cy)) (double drop-chance)) (or yield {}) {})]
+              found (dug-out world pawn cell yield drop-chance)]
           (td/cat-delta
            (work-xp-delta pawn :mine)
            (if (< (+ (double (get-in world [:mine-progress cell] 0)) speed) (double mine-work))
@@ -1414,7 +1430,7 @@
         (let [ticks (inc (long (:ticks job 0)))]
           (td/cat-delta
            (work-xp-delta pawn :research)
-           (td/delta [(research/work-op node (skill/work-speed world pawn :research))
+           (td/delta [(research/work-op node (* (skill/work-speed world pawn :research) (double (terms/value world :research))))
                       (td/assoc-in-op pid [:job :ticks] ticks)])
            (if (< ticks (long research-session-ticks))
              td/empty-delta

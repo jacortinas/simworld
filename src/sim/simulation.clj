@@ -30,6 +30,7 @@
    [sim.storyteller :as storyteller]
    [sim.store      :as store]
    [sim.systems]                     ; everything that plugs in from a file of its own
+   [sim.terms      :as terms]
    [sim.think      :as think]
    [sim.tick-delta :as tick-delta]
    [sim.trigger    :as trigger]))
@@ -159,11 +160,12 @@
         days     (/ (double interval) (double calendar/ticks-per-day))
         midnight (long (calendar/tick-of 0 0))
         new-day? (< (mod (- clock midnight) (long calendar/ticks-per-day)) interval)
+        fading   (terms/value world :fading)
         faded    (store/reduce-column
                   world :pawn :skills
                   (fn [m id skills]
                     (if (schedule/due? clock interval id)
-                      (let [skills' (skill/fade skills days new-day?)]
+                      (let [skills' (skill/fade skills days new-day? fading)]
                         (if (identical? skills skills') m (assoc m id skills')))
                       m))
                   {})]
