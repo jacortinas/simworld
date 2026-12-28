@@ -15,6 +15,7 @@
    has been seen. So no mark says anything about what is inside a mountain."
   (:require
    [clojure.spec.alpha :as s]
+   [clojure.string  :as str]
    [sim.defs        :as defs]
    [sim.derived     :as derived]
    [sim.entity      :as entity]
@@ -38,11 +39,14 @@
 (s/def ::label string?)
 (s/def ::doing string?)
 (s/def ::about string?)
+(s/def ::in keyword?)
 (s/def ::order number?)
+(s/def ::icon keyword?)
+(s/def ::color (s/tuple number? number? number?))
 (s/def ::needs-roof? boolean?)
 (s/def ::makes (s/map-of keyword? keyword?))
 (s/def ::makes-any keyword?)
-(s/def ::kind (s/and (s/keys :req-un [::label ::doing ::about ::order]
+(s/def ::kind (s/and (s/keys :req-un [::label ::doing ::about ::in ::order ::icon ::color]
                              :opt-un [::needs-roof? ::makes ::makes-any])
                      #(or (:makes %) (:makes-any %))))
 
@@ -207,8 +211,27 @@
                                    (tile/passable? (tile/tile-at (:grid world) x y)) (conj cell)))]
                  (groundwork id cell stand))))))
 
+;; ---------------------------------------------------------------------------
+;; What the player is told
+;; ---------------------------------------------------------------------------
+
+(defn- note
+  "What there is to do on `cell`, and how far it is."
+  [world [x y :as cell]]
+  (let [part (fn [id terrain] (let [p (progress world id cell terrain)]
+                                (when (pos? p) (str ", " (Math/round (* 100.0 p)) "% done"))))]
+    (if-let [[id terrain] (get (open-orders world) cell)]
+      (str "Marked: " (str/lower-case (:label (kind id))) (part id terrain))
+      ;; begun, and the order taken back
+      (some (fn [[[id at]]]
+              (when (= at cell)
+                (when-let [terrain (becomes id (tile/tile-at (:grid world) x y))]
+                  (str (:label (kind id)) (part id terrain)))))
+            (:done (:groundwork world))))))
+
 (plug/add! :state        {:id :groundwork :fresh (constantly {:orders {} :done {}})})
 (plug/add! :tick/normal  {:id :groundwork :order 165 :run tidy})
 (plug/add! :work/giver   {:id :groundwork :work {:build 75} :give give-groundwork})
 (plug/add! :work/skilled {:id :groundwork :phase :lay :work :build})
+(plug/add! :tile-note    {:id :groundwork :order 30 :note note})
 (plug/add! :doing        {:id :groundwork :says (fn [_ _ job] (:doing (kind (:id job))))})

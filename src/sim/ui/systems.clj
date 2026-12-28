@@ -13,6 +13,8 @@
    [sim.render.layers.fire]
    [sim.render.layers.snow]
    [sim.render.layers.sky]
+   [sim.render.layers.groundwork]
+   [sim.ui.groundwork-tools]
    [sim.ui.cell-note]
    [sim.ui.stock-pane]
    [sim.ui.colonist-bar]

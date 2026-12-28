@@ -5,10 +5,12 @@
 ;; can walk on and that is no water. What is in neither stays as it is. How long it takes is said by
 ;; the ground that comes of it, :lay-work in its terrain, in ticks of an ordinary builder.
 ;; :needs-roof? true is for ground that is only laid under a roof, of any kind.
-;; :order is its place in the build menu, :about what it is good for.
+;; For the player: :in is the category of the build menu and :order its place there, :icon and :about what
+;; the button shows and says, :color how the marked cells look on the map.
 {:groundwork
  {:smooth
-  {:label "Smooth" :doing "Smoothing" :order 60
+  {:label "Smooth" :doing "Smoothing"
+   :in :orders :order 75 :icon :icon/mine :color [0.62 0.80 0.95]
    :about "Rock walls and floors, worked smooth and even. People walk faster there, and wake up happier."
    :makes {:stone :smooth-rock, :rough-stone :smooth-floor}}}
 

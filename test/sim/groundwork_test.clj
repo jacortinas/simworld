@@ -8,8 +8,9 @@
    [sim.entity       :as entity]
    [sim.gloom        :as gloom]
    [sim.groundwork   :as groundwork]
-   [sim.log          :as log]
+   [sim.inspect      :as inspect]
    [sim.movement     :as movement]
+   [sim.render.layers.groundwork :as layer]
    [sim.reservation  :as reservation]
    [sim.roof         :as roof]
    [sim.roof-support :as roof-support]
@@ -17,6 +18,8 @@
    [sim.simulation   :as simulation]
    [sim.think        :as think]
    [sim.tile         :as tile]
+   [sim.tools        :as tools]
+   [sim.ui.systems]
    [sim.world        :as world]))
 
 (def ^:private terrains {\# :stone, \. :rough-stone, \, :grass, \~ :water})
@@ -206,9 +209,37 @@
       (is (= {:orders {} :done {}} (:groundwork (save/load! slot))) "and a colony from before there was any of it")
       (finally (.delete (java.io.File. (str "saves/" slot ".npy")))))))
 
+(deftest the-note-says-what-is-to-be-done
+  (let [w     (groundwork/mark a-room :smooth [[1 3] [3 3]])
+        said  (fn [w cell] (filter #(re-find #"(?i)smooth" %) (inspect/describe-tile w cell)))
+        begun (assoc-in w [:groundwork :done [:smooth [3 3]]] 350.0)]
+    (is (= ["  Marked: smooth"] (said w [1 3])))
+    (is (= ["  Marked: smooth, 25% done"] (said begun [3 3])))
+    (is (= ["  Smooth, 25% done"] (said (groundwork/unmark begun [[3 3]]) [3 3])))
+    (is (= [] (said begun [5 3])))
+    (is (= "Smooth floor 100%" (first (inspect/describe-tile (update w :grid tile/set-tile 3 3 :smooth-floor) [3 3]))))))
+
+(deftest every-kind-has-its-tool-and-its-mark
+  (doseq [id (defs/ids :groundwork) :let [{:keys [in label about on-commit]} (tools/tool id)]]
+    (is (= [(:in (groundwork/kind id)) (:label (groundwork/kind id))] [in label]))
+    (is (string? about))
+    (is (fn? on-commit)))
+  (let [before @world/world]
+    (try
+      (reset! world/world a-room)
+      (let [{:keys [on-commit]} (tools/tool :smooth)]
+        (on-commit [0 0] [8 3] false)
+        (is (= 21 (count (marks @world/world))) "five of rock at the top, two at the sides of three rows, and the floor")
+        (is (= [[[0.62 0.80 0.95] 21]] (map (fn [[color cells]] [color (count cells)]) (layer/marked @world/world [0 0 8 8]))))
+        (is (= [[1 2] [1 3]] (second (first (layer/marked @world/world [0 2 1 8])))) "of those only what is in sight")
+        (on-commit [0 0] [8 8] true)
+        (is (empty? (marks @world/world))))
+      (finally (reset! world/world before)))))
+
 (deftest a-floor-is-content
   (testing "a kind of groundwork that nobody has heard of: planks, laid under a roof on anything one can walk on"
-    (let [floor {:groundwork {:planks {:label "Planks" :doing "Laying planks" :about "Wood." :order 1
+    (let [floor {:groundwork {:planks {:label "Planks" :doing "Laying planks" :about "Wood." :in :orders :order 1
+                                       :icon :icon/mine :color [0.8 0.6 0.4]
                                        :needs-roof? true :makes-any :planks}}
                  :terrain    {:planks {:passable? true :path-cost 0 :lay-work 50}}}
           file  (java.io.File/createTempFile "planks" ".edn")]

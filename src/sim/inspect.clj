@@ -82,7 +82,7 @@
   (let [terrain-key (tile/tile-at grid x y)
         ticks (double (:move-ticks (defs/thing :colonist)))
         more  (max (double (tile/path-cost terrain-key)) (movement/footing world cell))
-        nm    (str/capitalize (str/replace (name terrain-key) "-" " "))]
+        nm    (or (:label (tile/terrain-info terrain-key)) (str/capitalize (str/replace (name terrain-key) "-" " ")))]
     (if (tile/passable? terrain-key)
       (str nm " " (Math/round (/ (* 100.0 ticks) (+ ticks more))) "%")
       (str nm " (impassable)"))))
