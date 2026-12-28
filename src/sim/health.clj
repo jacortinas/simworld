@@ -5,7 +5,8 @@
 
    STATE is three plain pawn fields (they save for free):
      :health [{:def :cut :part :left-leg :severity 7.0 :age 250 :tended? false} ...]
-             (:age in ticks; a dressed wound also carries its :tend-quality 0..1)
+             (:age in ticks; a dressed wound also carries its :tend-quality 0..1, and one of
+             ours :from, the id of the fact in the record that says how they came by it)
      :blood  0..1 (absent = 1.0, the pristine fast path)
      :malnutrition  0..1 (absent = 0.0), how far hunger has wasted them. It is of the whole
              body, not a wound: no bandage helps, and no bed. Only food does.
@@ -455,14 +456,15 @@
       (double (dec left)))))
 
 (defn- add-wound
-  "`pawn` with what a blow of `kind` worth `amount` leaves on `part`. Every hit is its own
-   wound: hitting a bandaged leg again opens a second cut and leaves the bandage on. The one
-   that finishes the part takes its other wounds with it."
-  [pawn part kind amount]
+  "`pawn` with what a blow of `kind` worth `amount` leaves on `part`, :from the fact with that id.
+   Every hit is its own wound: hitting a bandaged leg again opens a second cut and leaves the
+   bandage on. The one that finishes the part takes its other wounds with it."
+  [pawn part {:keys [kind amount from]}]
   (let [{:keys [hp skin? vital?]} (get (parts) part)
         kind  (or (when skin? (:on-skin (defs/hediff kind))) kind)
         entry (fn [kind severity]
-                {:def kind :part part :severity (double severity) :age 0 :tended? false})
+                (cond-> {:def kind :part part :severity (double severity) :age 0 :tended? false}
+                  from (assoc :from from)))
         hurt  (cond-> pawn
                 (pos? (double amount)) (update :health (fnil conj []) (entry kind amount)))]
     (if (or vital? (pos? (hp-left hurt part)))
@@ -506,13 +508,20 @@
   (reduce (fn [^double a t] (* a (double (:damage-factor (defs/trait t) 1.0))))
           1.0 (:traits pawn)))
 
+(defn- lost
+  "Which of `these` parts `after` has lost that `before` still had."
+  [before after these]
+  (let [gone (fn [pawn] (into #{} (comp (filter missing?) (map :part)) (:health pawn)))]
+    (filter (reduce disj (gone after) (gone before)) these)))
+
 (defn apply-damage
-  "Damage entry point: `blow`, a map of its :kind and the :amount it is worth, to a seeded
-   coverage-weighted body part of pawn `pawn-id`, of the parts `aim` (a predicate on part
-   defs, e.g. :top?) allows. What hits an organ goes through the part around it, which takes as
-   much again. Kills on the spot if the pawn cannot live with it. `seed` comes from the caller's (rng-seed,
-   clock, ...) derivation so same-seed runs place the same wounds. No-op on a non-pawn or
-   missing id (a stale id degrades, never NPEs)."
+  "Damage entry point: `blow`, a map of its :kind and the :amount it is worth, and as far as the
+   caller knows it the id of whoever struck, :by, and those of the facts that it came from,
+   :because. It goes to a seeded coverage-weighted body part of pawn `pawn-id`, of the parts
+   `aim` (a predicate on part defs, e.g. :top?) allows. What hits an organ goes through the
+   part around it, which takes as much again. Kills on the spot if the pawn cannot live with it.
+   `seed` comes from the caller's (rng-seed, clock, ...) derivation so same-seed runs place the
+   same wounds. No-op on a non-pawn or missing id (a stale id degrades, never NPEs)."
   ([world pawn-id blow seed]
    (apply-damage world pawn-id blow seed (constantly true)))
   ([world pawn-id {:keys [kind amount] :as blow} seed aim]
@@ -523,9 +532,14 @@
        (let [[roll _] (rng/next-double seed)
              amount   (spared pawn part kind (* (double amount) (toughness pawn)) roll)
              around   (:inside (get (parts) part))
-             pawn'    (cond-> (add-wound pawn part kind amount)
-                        around (add-wound around kind amount))
-             world'   (-> world
+             [world from] (if (pos? amount)
+                            (record/note world (-> (select-keys blow [:by :because]) (assoc :kind :hurt :who pawn-id :of kind)))
+                            [world nil])
+             wound    {:kind kind :amount amount :from from}
+             pawn'    (cond-> (add-wound pawn part wound)
+                        around (add-wound around wound))
+             world'   (-> (reduce #(record/noted %1 {:kind :lost-part :who pawn-id :part %2 :because [from]})
+                                  world (lost pawn pawn' (remove nil? [part around])))
                           (entity/update-entity pawn-id assoc :health (:health pawn'))
                           (log/append {:type :health/injured :pawn pawn-id
                                        :hediff kind :part part :severity amount}))]

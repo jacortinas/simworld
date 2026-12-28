@@ -3,7 +3,8 @@
    the record holds no sentences, so what facts.edn says today is said of what happened long ago.
 
    A sentence of facts.edn has words in braces. {who} and {to} are the people, {other} is the one
-   of them it is not told of, {n} how often it was, and any other is a detail of the fact."
+   of them it is not told of, {n} how often it was, {day} when, {from} what it came from, and any
+   other is a detail of the fact."
   (:require
    [clojure.string :as str]
    [sim.calendar   :as calendar]
@@ -43,9 +44,21 @@
 (def ^:private in-words
   "How a detail is written, by its key; any other stands as it is."
   {:of    #(:too (defs/hediff %) "weak")
+   :part  #(str/lower-case (:label (get-in (defs/body :humanlike) [:parts %]) (name %)))
    :node  #(:label (defs/research %) (name %))
    :thing #(let [label (str/lower-case (defs/thing-label %))]
              (str (if (re-find #"^[aeiou]" label) "an " "a ") label))})
+
+(declare filled)
+
+(defn- from
+  "What `fact` came from, as the end of a sentence: \" in the brawl with Bo\", \" by Bo\", or nothing."
+  [world about {:keys [because by]}]
+  (let [in (some (fn [cause] (when-let [s (:in (defs/entry :fact (:kind cause)))] (filled world about cause s)))
+                 (map #(record/by-id world %) because))]
+    (cond in (str " " in)
+          by (str " by " (name-of world by))
+          :else "")))
 
 (defn- word
   "What the word `k` in braces stands for in a sentence about `fact`, told of the person `about`."
@@ -56,6 +69,7 @@
     :other (name-of world (if (= about who) to who))
     :n     (if times (str ", " times " times") "")
     :day   (on-day at)
+    :from  (from world about fact)
     (let [v (get fact k)]
       (str ((in-words k identity) v)))))
 
@@ -95,18 +109,27 @@
 
 (defn- explanation
   "What there is to say to the person `about` of `fact` besides its line, as sentences."
-  [world about {:keys [id at times until] :as fact}]
+  [world about {:keys [id kind at times until] :as fact}]
   (concat
+   (when-let [more (:more (defs/entry :fact kind))]
+     [(filled world about fact more)])
    (when times
      [(str times " times, " (if (= (day at) (day (record/since fact))) "all on that day." (str "the first on " (on-day at) ".")))])
    (when until
      [(str "It lasted " (calendar/span (- (long until) (long at))) ".")])
    (came-of world about id)))
 
+(defn- goes-without-saying?
+  "Does something that `fact` came from already say that they were hurt?"
+  [world {:keys [kind because]}]
+  (and (= :hurt kind)
+       (some #(:hurts? (defs/entry :fact (:kind (record/by-id world %)))) because)))
+
 (defn life
   "What the person `id` has lived through, the newest first, as rows of sim.detail."
   [world id]
   (for [fact (sort-by (juxt (comp - record/since) (comp - :id)) (record/of world id))
+        :when (not (goes-without-saying? world fact))
         :let [said (line world id fact)]
         :when said
         :let [more (explanation world id fact)]]

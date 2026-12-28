@@ -9,8 +9,8 @@
 
    A FACT has an :id, a :kind (facts.edn), the tick :at which it was, and what there is of :who, :to
    whom (both the id of a person), the :cell and :because, the ids of the facts it came from. Any
-   other key is a detail of that kind. One that was counted has :times and the tick of the :last,
-   one that went on for a while the tick :until which it did.
+   other key is a detail of that kind; :by is always a person too. One that was counted has :times
+   and the tick of the :last, one that went on for a while the tick :until which it did.
 
    THE RULES
      1. The world never lies. Only the code that knows something writes it down, and what nobody
@@ -69,6 +69,12 @@
   [world id]
   (filter #(or (= id (:who %)) (= id (:to %))) (vals (:facts (all world)))))
 
+(defn latest
+  "The id of the last fact of this `kind` that the person `id` did or suffered, their :who, or nil."
+  [world kind id]
+  (some (fn [[fact-id f]] (when (and (= kind (:kind f)) (= id (:who f))) fact-id))
+        (rseq (:facts (all world)))))
+
 (defn causes
   "What the fact `id` came from, step by step: [[its causes] [theirs] ...], each fact once, where it is
    nearest."
@@ -98,11 +104,11 @@
 
 (defn- known
   "`record` with the names of those in `fact`."
-  [record world {:keys [who to]}]
+  [record world {:keys [who to by]}]
   (reduce (fn [r id]
             (let [name (get-in world [:entities id :name])]
               (cond-> r (and name (not (contains? (:people r) id))) (assoc-in [:people id] name))))
-          record (remove nil? [who to])))
+          record (remove nil? [who to by])))
 
 (defn- resting-on
   "`fact` with those of its causes that there are, the oldest first."

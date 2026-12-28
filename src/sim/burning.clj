@@ -14,23 +14,25 @@
 
    (:burning pawn) is the size of the fire on them, 0.1 to 1.75; absent if there is none."
   (:require
-   [sim.curve      :as curve]
-   [sim.defs       :as defs]
-   [sim.elements   :as elements]
-   [sim.entity     :as entity]
-   [sim.exposure   :as exposure]
-   [sim.fire       :as fire]
-   [sim.health     :as health]
-   [sim.heat       :as heat]
-   [sim.job        :as job]
-   [sim.pathgrid   :as pathgrid]
-   [sim.plug       :as plug]
-   [sim.regions    :as regions]
-   [sim.rng        :as rng]
-   [sim.schedule   :as schedule]
-   [sim.think      :as think]
-   [sim.tick-delta :as td]
-   [sim.wet        :as wet]))
+   [sim.curve        :as curve]
+   [sim.defs         :as defs]
+   [sim.elements     :as elements]
+   [sim.entity       :as entity]
+   [sim.exposure     :as exposure]
+   [sim.fire         :as fire]
+   [sim.firefighting :as firefighting]
+   [sim.health       :as health]
+   [sim.heat         :as heat]
+   [sim.job          :as job]
+   [sim.pathgrid     :as pathgrid]
+   [sim.plug         :as plug]
+   [sim.record       :as record]
+   [sim.regions      :as regions]
+   [sim.rng          :as rng]
+   [sim.schedule     :as schedule]
+   [sim.think        :as think]
+   [sim.tick-delta   :as td]
+   [sim.wet          :as wet]))
 
 (set! *warn-on-reflection* true)
 
@@ -46,13 +48,22 @@
 
 (defn- catches ^double [pawn] (double (:catches (elements/reacts pawn) 0)))
 
+(defn- lit
+  "`world` with it in the record that `pawn` has caught fire. If the one on their cell is near what is
+   ours, that is where it came from, and it begins there with this if nobody has seen it yet."
+  [world {:keys [id pos]}]
+  (let [blaze? (some #{pos} (firefighting/to-fight world))
+        world  (cond-> world blaze? (record/begin {:kind :blaze :cell pos}))]
+    (record/noted world {:kind :caught-fire :who id :cell pos :because (when blaze? [(record/now world [:blaze])])})))
+
 (defn catch-fire
   "`world` with a fire of `size` on `pawn`, who drops what they have and are at. One who is down
    stays where they lie."
   [world {:keys [id] :as pawn} size]
   (if (or (:burning pawn) (:carried-by pawn) (zero? (catches pawn)))
     world
-    (-> (entity/drop-carried world id)
+    (-> (lit world pawn)
+        (entity/drop-carried id)
         (entity/update-entity id merge {:burning (double size)}
                               (when-not (health/downed? pawn) {:job nil :idle-until nil})))))
 
@@ -65,9 +76,9 @@
   (fire/grown burning (catches pawn) (heat/degrees world pos) (wet/share world pos)))
 
 (defn- burn
-  "A burn of so much on `pawn`, somewhere on the outside."
-  [world {:keys [id]} amount salt]
-  (health/apply-damage world id {:kind :burn :amount amount}
+  "A burn of so much on `pawn`, somewhere on the outside, that came from the fact with the id `cause`."
+  [world {:keys [id]} amount salt cause]
+  (health/apply-damage world id {:kind :burn :amount amount :because [cause]}
                        (rng/derive-seed (:rng-seed world 0) (:clock world 0) id (hash salt))
                        (complement :inside)))
 
@@ -76,7 +87,7 @@
    on."
   [world {:keys [id pos burning] :as pawn}]
   (let [world (-> (entity/update-entity world id with-fire (grown world pawn))
-                  (burn pawn (fire/harm burning) :flame))]
+                  (burn pawn (fire/harm burning) :flame (record/latest world :caught-fire id)))]
     (cond-> world
       (< 1.0 (double burning)) (elements/pour [pos] {:flame fire/smallest}))))
 
@@ -86,6 +97,13 @@
   (let [over (- (double degrees) (double (defs/rule :air-burns-from)))]
     (when (pos? over)
       (max 3.0 (* 0.06 (double (curve/at (:counts (:heat (exposure/rules))) over)))))))
+
+(defn- burn-by-air
+  "A burn of so much that the air gives `pawn`, from the fire near what is ours if they are there."
+  [world {:keys [id pos] :as pawn} amount]
+  (let [blaze      (when (firefighting/near-ours? world pos) (record/now world [:blaze]))
+        [world id] (record/note world {:kind :hot-air :who id :because [blaze]})]
+    (burn world pawn amount :air id)))
 
 (defn- suffer
   "What fire and burning air do to `pawn` in this tick."
@@ -100,7 +118,7 @@
                   (< (double reaches-people) here) (catch-fire world pawn (* 0.2 here))
                   :else                           world))]
     (cond-> world
-      (and air (entity/entity world id)) (burn pawn air :air))))
+      (and air (entity/entity world id)) (burn-by-air pawn air))))
 
 ;; ---------------------------------------------------------------------------
 ;; What they do about it

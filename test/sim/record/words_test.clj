@@ -19,6 +19,9 @@
   {:opened  [{:thing :old-crate} {:thing :casket}]
    :found   (for [{:keys [fact]} (vals (defs/all :script)) :when (= :found (:kind fact))] (dissoc fact :kind))
    :laid-low [{:of :hypothermia :until 22500} {:of :heatstroke :until 22500}]
+   :lost-part (for [part (keys (:parts (defs/body :humanlike)))] {:part part})
+   :words   [{:says "Ana called Bo ballast."}]
+   :hurt    [{:of :cut} {:of :cut :by 2} {:of :bruise :because [2]}]
    :learned (for [node (defs/ids :research)] {:node node})})
 
 (defn- facts-of-each-kind
@@ -36,7 +39,9 @@
     (take 2 (sort-by (comp - text/width) names))))
 
 (deftest every-kind-has-a-line-that-fits
-  (let [w (record/noted (apply colony longest) {:kind :tended :who 1 :to 2})]
+  (let [w (-> (apply colony longest)
+              (record/noted {:kind :tended :who 1 :to 2})
+              (record/noted {:kind :brawl :who 1 :to 2}))]
     (doseq [[kind {:keys [line goes-on?]}] (defs/all :fact)
             fact  (facts-of-each-kind kind)
             :let  [people (if (:to line) [1 2] [1])]
@@ -57,6 +62,26 @@
         (is (= "Bandaged Bo." (words/line w 1 (record/by-id w 1))))))
     (testing "and they keep them when they are gone"
       (is (= "Bandaged by Ann." (words/line (entity/remove-entity w 1) 2 (record/by-id w 1)))))))
+
+(deftest what-a-wound-is-from
+  (let [w     (colony "Ann" "Bo")
+        [w s] (record/note w {:kind :words :who 1 :to 2 :says "Ann called Bo ballast."})
+        [w b] (record/note w {:kind :brawl :who 2 :to 1 :because [s]})
+        [w h] (record/note w {:kind :hurt :who 1 :of :bruise :by 2 :because [b]})
+        w     (record/noted w {:kind :lost-part :who 1 :part :left-leg :because [h]})
+        [leg hurt fight said] (words/life w 1)
+        began "It had begun with this: Ann called Bo ballast."
+        brawl "The wounds were from a brawl: Bo had gone for Ann on day 1."]
+    (is (= ["Lost their left leg." "Hurt in the brawl with Bo." "Attacked by Bo." "Said too much to Bo."]
+           (map :label [leg hurt fight said])))
+    (is (= [[brawl began] [brawl began] [began] ["Ann called Bo ballast."]]
+           (map (comp :lines :explain) [leg hurt fight said])))
+    (testing "when nobody knows more than whose hand it was, or not even that"
+      (is (= ["Hurt by Bo." "Hurt."]
+             (for [by [2 nil]] (:label (first (words/life (record/noted w {:kind :hurt :who 1 :of :cut :by by}) 1)))))))
+    (testing "that fire hurts goes without saying"
+      (let [[w c] (record/note (colony "Ann") {:kind :caught-fire :who 1})]
+        (is (= ["Caught fire."] (map :label (words/life (record/noted w {:kind :hurt :who 1 :of :burn :because [c]}) 1))))))))
 
 (deftest a-life-is-told-from-its-end
   (let [on   (fn [w day fact] (record/noted (assoc w :clock (* 30000 day)) fact))

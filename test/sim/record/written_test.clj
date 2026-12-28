@@ -4,6 +4,7 @@
   (:require
    [clojure.test       :refer [deftest is testing use-fixtures]]
    [sim.defs           :as defs]
+   [sim.burning        :as burning]
    [sim.entity         :as entity]
    [sim.events         :as events]
    [sim.exposure       :as exposure]
@@ -14,9 +15,11 @@
    [sim.research       :as research]
    [sim.schedule       :as schedule]
    [sim.simulation     :as simulation]
+   [sim.social.brawl   :as brawl]
    [sim.storyteller    :as storyteller]
    [sim.trigger        :as trigger]
-   [sim.world          :as world]))
+   [sim.world          :as world]
+   [sim.zone           :as zone]))
 
 (use-fixtures :each (fn [t] (defs/load!) (t)))
 
@@ -177,3 +180,70 @@
     (testing "if somebody caught fire and it was out before anybody looked, it is over with the next look"
       (let [w (ticks (record/begin (camp (pawn "Ana" 5)) {:kind :blaze}) 80)]
         (is (some? (:until (the w :blaze))))))))
+
+;; --- wounds, and what they are from --------------------------------------------------------
+
+(deftest a-wound-knows-what-it-is-from
+  (let [[w a] (record/note (camp (pawn "Ana" 5) (pawn "Bo" 6)) {:kind :pods})
+        hit   (fn [w blow seed] (health/apply-damage w 1 blow seed #(= "Torso" (:label %))))
+        w     (reduce #(hit %1 {:kind :cut :amount 1.0 :because [a]} %2) w (range 3))
+        cut   (the w :hurt)]
+    (is (= {:who 1 :of :cut :times 3 :because [a]} (select-keys cut [:who :of :times :because])))
+    (is (= [(:id cut)] (distinct (map :from (:health (entity/entity w 1))))))
+    (testing "another kind, another cause and another hand are each a fact of their own"
+      (let [w (-> w (hit {:kind :bruise :amount 1.0 :because [a]} 4) (hit {:kind :cut :amount 1.0} 5)
+                  (hit {:kind :cut :amount 1.0 :by 2} 6))]
+        (is (= 4 (count (written w :hurt))))
+        (is (= [2] (keep :by (written w :hurt))))
+        (is (= (map :id (record/of w 1)) (distinct (map :from (:health (entity/entity w 1))))))))
+    (testing "a stranger's is nothing to us, until they are one of us"
+      (let [w (health/hurt-until-dying (camp (pawn "Cy" 5 :faction :kilners)) 1 7)]
+        (is (= [] (written w :hurt)))
+        (is (seq (:health (entity/entity w 1))))
+        (is (not-any? :from (:health (entity/entity w 1))))))))
+
+(deftest a-part-that-is-gone
+  (let [w    (health/apply-damage (camp (pawn "Ana" 5)) 1 {:kind :cut :amount 90.0} 3 #(= "Left leg" (:label %)))
+        fact (the w :lost-part)]
+    (is (= {:who 1 :part :left-leg :because [(:id (the w :hurt))]} (select-keys fact [:who :part :because])))
+    (is (= (:id (the w :hurt)) (:from (first (:health (entity/entity w 1))))))
+    (is (= 1 (count (written (health/apply-damage w 1 {:kind :cut :amount 3.0} 3 #(= "Torso" (:label %))) :lost-part))) "once")))
+
+(deftest a-brawl-and-what-it-left
+  (let [w     (camp (pawn "Ana" 5) (pawn "Bo" 6))
+        start (brawl/start w (entity/entity w 1) (entity/entity w 2) "Ana called Bo ballast.")
+        after (ticks start 1500)
+        [words fight] (map #(the after %) [:words :brawl])]
+    (is (= {:who 1 :to 2 :says "Ana called Bo ballast."} (select-keys words [:who :to :says])))
+    (is (= {:who 2 :to 1 :because [(:id words)]} (select-keys fight [:who :to :because])))
+    (is (empty? (brawl/brawls after)))
+    (let [hurt (written after :hurt)]
+      (is (seq hurt))
+      (is (every? #(= [(:id fight)] (:because %)) hurt))
+      (is (every? #(not= (:who %) (:by %)) hurt)))))
+
+(deftest whoever-catches-fire
+  (let [fires  {[12 5] 1.0}
+        home   (-> (camp (pawn "Ana" 12) (entity/make-built :wood-wall [14 5])) (assoc :fires fires))
+        alight (fn [w] (burning/catch-fire w (entity/entity w 1) 0.5))
+        burnt  (fn [w] (first (drop-while #(empty? (written % :hurt)) (take 200 (iterate simulation/tick w)))))
+        w      (alight home)]
+    (is (= [(record/now w [:blaze])] (:because (the w :caught-fire))))
+    (is (= [(:id (the w :caught-fire))] (:because (the (burnt w) :hurt))))
+    (is (some? (record/now w [:blaze])))
+    (testing "far from home it is no fire of the colony"
+      (let [w (burnt (alight (-> (camp (pawn "Ana" 12)) (assoc :fires fires))))]
+        (is (= [] (written w :blaze)))
+        (is (nil? (:because (the w :caught-fire))))
+        (is (= [(:id (the w :caught-fire))] (:because (the w :hurt))))))
+    (testing "and one who is alight already does not catch fire again"
+      (let [w (entity/update-entity home 1 assoc :burning 0.5)]
+        (is (= w (burning/catch-fire w (entity/entity w 1) 0.5)))))))
+
+(deftest whoever-the-air-burns
+  (let [hot  (fn [w] (first (drop-while #(empty? (written % :hurt)) (take 250 (iterate #(simulation/tick (everywhere % 300)) w)))))
+        away (hot (camp (pawn "Ana" 5)))
+        home (hot (-> (camp (pawn "Ana" 5) (entity/make-built :wood-wall [9 5]))
+                      (zone/add-stockpile [5 5] [6 6]) (assoc :fires {[9 5] 1.0}) (record/begin {:kind :blaze})))]
+    (is (= [nil [(:id (the away :hot-air))]] [(:because (the away :hot-air)) (:because (the away :hurt))]))
+    (is (= [(:id (the home :blaze))] (:because (the home :hot-air))))))

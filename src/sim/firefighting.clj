@@ -65,6 +65,11 @@
                         (java.util.Arrays/fill near (int i) (int (+ i (- to from))) true))
                       near)))))
 
+(defn near-ours?
+  "Is `cell` so near to what is ours that a fire there is one that matters?"
+  [world [x y]]
+  (aget (home-cells world) (tile/idx (:width (:grid world)) x y)))
+
 (defn to-fight
   "The cells on fire that somebody should do something about, in a steady order: near what is ours,
    and wherever one of us lies burning who cannot help themselves."

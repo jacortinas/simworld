@@ -4,9 +4,10 @@
    every other second, and it is over when one of them is beaten, or once both have had enough.
 
    Who fights whom is world state, one entry for the two of them, so that it always starts and
-   ends for both: (:brawls (:social world)) is [{:who [id id] :since tick :hit {id tick}}],
-   whoever began it first. It is a state they cannot help (:think/state), its job is to get to
-   the other and strike, and a blow is an event: what it does to the other is done here."
+   ends for both: (:brawls (:social world)) is [{:who [id id] :since tick :hit {id tick} :fact id}],
+   whoever began it first; :fact is what the record knows it as. It is a state they cannot help
+   (:think/state), its job is to get to the other and strike, and a blow is an event: what it
+   does to the other is done here."
   (:require
    [clojure.string     :as str]
    [sim.curve          :as curve]
@@ -20,6 +21,7 @@
    [sim.movement       :as movement]
    [sim.pathgrid       :as pathgrid]
    [sim.plug           :as plug]
+   [sim.record         :as record]
    [sim.rng            :as rng]
    [sim.skill          :as skill]
    [sim.social.opinion :as opinion]
@@ -106,9 +108,11 @@
         [an bn]     (words/called a b)
         drop-it-all (fn [w id]
                       (-> (entity/drop-carried w id)
-                          (entity/update-entity id assoc :job nil :idle-until nil)))]
+                          (entity/update-entity id assoc :job nil :idle-until nil)))
+        [world said]  (record/note world {:kind :words :who (:id a) :to (:id b) :says why})
+        [world brawl] (record/note world {:kind :brawl :who (:id b) :to (:id a) :because [said]})]
     (-> (reduce drop-it-all world ids)
-        (update-in [:social :brawls] (fnil conj []) {:who ids :since (:clock world 0)})
+        (update-in [:social :brawls] (fnil conj []) {:who ids :since (:clock world 0) :fact brawl})
         (words/note :brawl (:id b) (:id a) (str "That was one too many: " bn " went for " an "."))
         (letters/post {:def :brawl :subject (str bn " and " an) :targets ids
                        :params {:why why :a an :b bn}})
@@ -239,7 +243,7 @@
   [world a b]
   (let [ids    [(:id a) (:id b)]
         amount (* (double fist) (+ 0.8 (* 0.4 (roll world ids 31))))
-        world' (health/apply-damage world (:id b) {:kind :bruise :amount amount}
+        world' (health/apply-damage world (:id b) {:kind :bruise :amount amount :by (:id a) :because [(:fact (brawl-of world (:id b)))]}
                                     (apply rng/derive-seed (:rng-seed world 0) (:clock world) 32 ids)
                                     (complement :inside))]
     (if (entity/entity world' (:id b))
