@@ -121,7 +121,7 @@
 (def ^:const ^:private steps-back "How far an explanation goes down the chain of causes." 4)
 
 (defn came-of
-  "What the fact `id` came from, a sentence for each that has one, the latest cause first and each
+  "What the fact `id` came from, a sentence for each that has one, the cause written last first and each
    followed by what that came from. Where the next one begins it says so, for two roofs that came down
    on one day are two roofs."
   [world about id & [{:keys [but]}]]
@@ -134,7 +134,7 @@
                      :let [s (told world about fact)]
                      :when s]
                  [cause s])]
-    (map (fn [[before] [cause s]] (if (or (nil? before) (= before cause)) s (str "Before that: " s)))
+    (map (fn [[before] [cause s]] (if (or (nil? before) (= before cause)) s (str "Also: " s)))
          (cons nil said) said)))
 
 (defn- explanation

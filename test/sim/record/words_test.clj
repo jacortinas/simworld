@@ -122,7 +122,7 @@
                          (fn [[_ _ _ _ fall]] {:kind :hurt :who 1 :of :crush :because [fall]})
                          (fn [[_ _ early _ fall late]] {:kind :death :who 1 :of :crush :because [early fall late]})])]
     (is (= ["A roof had come down on day 1." "Bo had taken away what held it up."
-            "Before that: A roof had come down on day 1." "Ann had walked into a house that was about to fall in."]
+            "Also: A roof had come down on day 1." "Ann had walked into a house that was about to fall in."]
            (words/came-of w 1 (peek ids))))))
 
 (deftest of-many-people-only-some-are-named

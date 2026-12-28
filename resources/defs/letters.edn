@@ -40,7 +40,7 @@
                   :advice "Starving takes about three days without a meal, and for the last hours of it they are too weak to get up: then somebody has to bring them food."}
  :colonist-froze {:label "Colonist froze" :short "{subject} froze to death" :envelope :threat
                   :body "A colonist has frozen to death."
-                  :advice "Freezing takes a day or so where it is far below zero, and for the last hours of it they are too weak to get up. A closed room with a roof and a fire in it would have saved them."}
+                  :advice "Freezing takes a day or so where it is far below freezing, and for the last hours of it they are too weak to get up. A closed room with a roof and a fire in it would have saved them."}
  :colonist-overheated {:label "Heatstroke" :short "{subject} died of heat" :envelope :threat
                   :body "A colonist has died of heatstroke."
                   :advice "People need somewhere cooler to go, and somebody to carry them there once they are down."}
