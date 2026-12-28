@@ -33,9 +33,9 @@
 (def links
   "Neighbour -> bit of a joined cell's index. North is up the screen."
   {:n 1 :s 2 :e 4 :w 8})
-(defn- open? [i side] (zero? (bit-and (long i) (long (links side)))))
+(defn open? "Does nothing join the cell of index `i` on that side?" [i side] (zero? (bit-and (long i) (long (links side)))))
 
-(defn- wall!
+(defn wall!
   "A wall cell: a flat top, a darker front face where nothing stands to the south,
    and ink only along sides that do not join."
   [g i rgb courses!]

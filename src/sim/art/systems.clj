@@ -8,4 +8,5 @@
    [sim.art.fire]
    [sim.art.caves]
    [sim.art.dirt]
+   [sim.art.groundwork]
    ))

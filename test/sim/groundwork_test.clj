@@ -3,6 +3,7 @@
    says nothing of what nobody has seen, nor outlives what it was given for."
   (:require
    [clojure.test     :refer [deftest is testing]]
+   [sim.calendar     :as calendar]
    [sim.command      :as command]
    [sim.defs         :as defs]
    [sim.entity       :as entity]
@@ -12,6 +13,7 @@
    [sim.movement     :as movement]
    [sim.render.layers.groundwork :as layer]
    [sim.reservation  :as reservation]
+   [sim.rest         :as rest]
    [sim.roof         :as roof]
    [sim.roof-support :as roof-support]
    [sim.save         :as save]
@@ -235,6 +237,25 @@
         (on-commit [0 0] [8 8] true)
         (is (empty? (marks @world/world))))
       (finally (reset! world/world before)))))
+
+(deftest waking-in-a-smooth-room
+  (let [smoothed (fn [w] (reduce (fn [w [[x y] [_ made]]] (update w :grid tile/set-tile x y made))
+                                 w (groundwork/open-orders (groundwork/mark w :smooth (everywhere w)))))
+        shut  (reduce (fn [w c] (entity/add-entity w c)) a-room [(entity/make-built :bed [3 3])])
+        slept (fn [w]
+                (let [w  (-> w (assoc :clock (calendar/tick-of 1 22))
+                             (entity/add-entity (assoc-in (mason [3 3]) [:needs :rest] 0.1)))
+                      w' (until w #(let [p (first (entity/pawns %))] (and (> (:clock %) (+ (:clock w) 2000)) (not (rest/asleep? p)))) 15000)]
+                  (set (map :def (:thoughts (first (entity/pawns w')))))))
+        fine  (smoothed shut)]
+    (is (contains? (slept fine) :woke-in-smooth-room))
+    (is (= 0.03 (:mood-offset (defs/thought :woke-in-smooth-room))))
+    (testing "one rough cell and it is a room like any other"
+      (is (not (contains? (slept (update fine :grid tile/set-tile 1 1 :stone)) :woke-in-smooth-room)))
+      (is (not (contains? (slept (update fine :grid tile/set-tile 5 5 :rough-stone)) :woke-in-smooth-room)))
+      (is (not (contains? (slept shut) :woke-in-smooth-room))))
+    (testing "nor does it take a mountain for a room without any smooth wall"
+      (is (not (groundwork/finished? (world/initial-world {}) :smooth [5 5]))))))
 
 (deftest a-floor-is-content
   (testing "a kind of groundwork that nobody has heard of: planks, laid under a roof on anything one can walk on"

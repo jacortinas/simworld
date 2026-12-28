@@ -21,9 +21,11 @@
    [sim.entity      :as entity]
    [sim.gloom       :as gloom]
    [sim.job         :as job]
+   [sim.mood        :as mood]
    [sim.plug        :as plug]
    [sim.reservation :as reservation]
    [sim.roof        :as roof]
+   [sim.rooms       :as rooms]
    [sim.schedule    :as schedule]
    [sim.skill       :as skill]
    [sim.think       :as think]
@@ -46,8 +48,9 @@
 (s/def ::needs-roof? boolean?)
 (s/def ::makes (s/map-of keyword? keyword?))
 (s/def ::makes-any keyword?)
+(s/def ::waking keyword?)
 (s/def ::kind (s/and (s/keys :req-un [::label ::doing ::about ::in ::order ::icon ::color]
-                             :opt-un [::needs-roof? ::makes ::makes-any])
+                             :opt-un [::needs-roof? ::makes ::makes-any ::waking])
                      #(or (:makes %) (:makes-any %))))
 
 (defs/add-category! :groundwork ::kind)
@@ -212,6 +215,37 @@
                  (groundwork id cell stand))))))
 
 ;; ---------------------------------------------------------------------------
+;; Waking up in a room that is done
+;; ---------------------------------------------------------------------------
+
+(defn finished?
+  "Is [x y] in a room, one that is indoors, with a wall made by groundwork `id`, and with no rock and nothing
+   that `id` would make something of on its floor or round it?"
+  [world id [x y]]
+  (let [{:keys [grid]} world
+        {:keys [width height tiles]} grid
+        index (rooms/for-world world)
+        room  (rooms/room index (rooms/room-at index x y))]
+    (boolean
+     (when (and room (rooms/indoors? world x y))
+       (let [cells (java.util.BitSet.)]
+         (rooms/each-cell index room #(.set cells (int %)))
+         (let [ground (into #{} (map #(nth tiles %)) (.toArray (.stream ^java.util.BitSet (derived/round cells width height))))
+               walls  (set (remove tile/passable? (vals (:makes (kind id)))))]
+           (and (some walls ground)
+                (not-any? #(or (tile/opaque? %) (becomes id %)) ground))))))))
+
+(defn- remember-waking
+  "Whoever has slept in a finished room remembers it."
+  [world {:keys [pawn at]}]
+  (if-not (some-> (entity/entity world pawn) entity/ours?)
+    world
+    (transduce (comp (filter #(when (:waking (kind %)) (finished? world % at))) (map (comp :waking kind)))
+               (completing (fn [w thought] (entity/update-entity w pawn update :thoughts mood/add-thought thought)))
+               world
+               (sort (defs/ids :groundwork)))))
+
+;; ---------------------------------------------------------------------------
 ;; What the player is told
 ;; ---------------------------------------------------------------------------
 
@@ -231,6 +265,7 @@
 
 (plug/add! :state        {:id :groundwork :fresh (constantly {:orders {} :done {}})})
 (plug/add! :tick/normal  {:id :groundwork :order 165 :run tidy})
+(plug/add! :event        {:id :woke-in-finished-room :on :slept :hear remember-waking})
 (plug/add! :work/giver   {:id :groundwork :work {:build 75} :give give-groundwork})
 (plug/add! :work/skilled {:id :groundwork :phase :lay :work :build})
 (plug/add! :tile-note    {:id :groundwork :order 30 :note note})
