@@ -17,7 +17,9 @@
    [sim.health   :as health]
    [sim.heat     :as heat]
    [sim.plug     :as plug]
-   [sim.schedule :as schedule]))
+   [sim.record   :as record]
+   [sim.schedule :as schedule]
+   [sim.weather  :as weather]))
 
 (set! *warn-on-reflection* true)
 
@@ -77,6 +79,31 @@
               pawn
               [[:cold (neg? d)] [:heat (pos? d)]]))))
 
+(defn- outside-too?
+  "Is it the weather that is to blame where it is `degrees` warm? It is, if it is about as bad outside:
+   not in a burning room, whatever the weather."
+  [world degrees]
+  (<= (- (Math/abs (discomfort degrees)) (Math/abs (discomfort (weather/degrees world))))
+      (double (:safe (rules)))))
+
+(defn- written
+  "`world` with it in the record that `pawn` can no longer stand for the cold or the heat, where it is
+   `degrees` warm, or that they are over it."
+  [world {:keys [id] :as pawn} degrees]
+  (let [{[on-their-feet lies] :lays-low :as rules} (rules)]
+    (reduce (fn [w side]
+              (let [{:keys [condition comes-with]} (side rules)
+                    x    (health/condition pawn condition)
+                    key  [:laid-low id condition]
+                    low? (record/now w key)]
+                (cond
+                  (and low? (< x (double on-their-feet))) (record/over w key)
+                  (or low? (< x (double lies)))           w
+                  :else (record/begin w (cond-> {:kind :laid-low :who id :of condition :cell (:pos pawn)}
+                                          (outside-too? w degrees) (assoc :because [(record/now w [comes-with])]))))))
+            world
+            [:cold :heat])))
+
 (defn exposure-system
   "Normal band, each pawn on their rare tick. Whoever does not live through it is found by
    sim.health in the same tick."
@@ -86,8 +113,11 @@
     (reduce (fn [w id]
               (if (schedule/due? clock interval id)
                 (let [{:keys [pos] :as pawn} (entity/entity w id)
-                      after (if pos (suffer pawn (heat/degrees w pos)) pawn)]
-                  (if (identical? after pawn) w (assoc-in w [:entities id] after)))
+                      degrees (when pos (heat/degrees w pos))
+                      after   (if pos (suffer pawn degrees) pawn)]
+                  (if (identical? after pawn)
+                    w
+                    (written (assoc-in w [:entities id] after) after degrees)))
                 w))
             world
             (get-in world [:kinds :pawn]))))

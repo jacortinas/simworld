@@ -166,17 +166,17 @@
           world (:now (all world))))
 
 (defn begin
-  "[world id]: `fact` goes on from now, until it is `over`. There is one at a time for each key: if it
-   goes on already and comes from the same, nothing changes, and if it comes from something else, the
-   old one ends here."
+  "`fact` goes on from now, until it is `over`; `now` has its id. There is one at a time for each key: if
+   it goes on already and comes from the same, nothing changes, and if it comes from something else,
+   the old one ends here."
   [world fact]
   (let [key   (key-of fact)
         going (now world key)
         from  #(:because (resting-on (all world) %))]
     (if (and going (= (from fact) (from (by-id world going))))
-      [world going]
+      world
       (let [[world id] (note (over world key) fact)]
-        [(cond-> world id (assoc-in [:record :now key] id)) id]))))
+        (cond-> world id (assoc-in [:record :now key] id))))))
 
 ;; ---------------------------------------------------------------------------
 ;; How much is kept

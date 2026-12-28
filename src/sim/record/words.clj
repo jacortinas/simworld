@@ -34,6 +34,7 @@
     (get (derived/kept callings [people] (fn [_] (called people))) id "somebody")))
 
 (defn- day [tick] (calendar/day-label {:clock tick}))
+(defn- on-day [tick] (str/lower-case (day tick)))
 
 ;; ---------------------------------------------------------------------------
 ;; Sentences
@@ -41,18 +42,20 @@
 
 (def ^:private in-words
   "How a detail is written, by its key; any other stands as it is."
-  {:node  #(:label (defs/research %) (name %))
+  {:of    #(:too (defs/hediff %) "weak")
+   :node  #(:label (defs/research %) (name %))
    :thing #(let [label (str/lower-case (defs/thing-label %))]
              (str (if (re-find #"^[aeiou]" label) "an " "a ") label))})
 
 (defn- word
   "What the word `k` in braces stands for in a sentence about `fact`, told of the person `about`."
-  [world about {:keys [who to times] :as fact} k]
+  [world about {:keys [who to at times] :as fact} k]
   (case k
     :who   (name-of world who)
     :to    (name-of world to)
     :other (name-of world (if (= about who) to who))
     :n     (if times (str ", " times " times") "")
+    :day   (on-day at)
     (let [v (get fact k)]
       (str ((in-words k identity) v)))))
 
@@ -77,12 +80,28 @@
 ;; A life
 ;; ---------------------------------------------------------------------------
 
+(defn- told
+  "What is said of `fact` where something came of it that is told of the person `about`, or nil."
+  [world about {:keys [kind] :as fact}]
+  (some->> (by-part (:told (defs/entry :fact kind)) fact about)
+           (filled world about fact)))
+
+(def ^:const ^:private steps-back "How far an explanation goes down the chain of causes." 4)
+
+(defn came-of
+  "What the fact `id` came from, a sentence for each that has one, the nearest first."
+  [world about id]
+  (->> (record/causes world id) (take steps-back) (mapcat identity) (keep #(told world about %)) distinct))
+
 (defn- explanation
-  "What there is to say of `fact` besides its line, as sentences."
-  [{:keys [at times] :as fact}]
-  (cond-> []
-    times (conj (str times " times, "
-                     (if (= (day at) (day (record/since fact))) "all on that day." (str "the first on " (str/lower-case (day at)) "."))))))
+  "What there is to say to the person `about` of `fact` besides its line, as sentences."
+  [world about {:keys [id at times until] :as fact}]
+  (concat
+   (when times
+     [(str times " times, " (if (= (day at) (day (record/since fact))) "all on that day." (str "the first on " (on-day at) ".")))])
+   (when until
+     [(str "It lasted " (calendar/span (- (long until) (long at))) ".")])
+   (came-of world about id)))
 
 (defn life
   "What the person `id` has lived through, the newest first, as rows of sim.detail."
@@ -90,6 +109,6 @@
   (for [fact (sort-by (juxt (comp - record/since) (comp - :id)) (record/of world id))
         :let [said (line world id fact)]
         :when said
-        :let [more (explanation fact)]]
+        :let [more (explanation world id fact)]]
     (cond-> {:type :line :label said :value (day (record/since fact))}
-      (seq more) (assoc :explain {:title said :lines more}))))
+      (seq more) (assoc :explain {:title said :lines (vec more)}))))

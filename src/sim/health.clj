@@ -43,6 +43,7 @@
    [sim.events   :as events]
    [sim.look :as look]
    [sim.log      :as log]
+   [sim.record   :as record]
    [sim.rng      :as rng]
    [sim.schedule :as schedule]))
 
@@ -601,6 +602,19 @@
         (max 0.0)
         (min 1.0))))
 
+(def ^:const ^:private noticed-hunger "Malnutrition from which on it is in the record." 0.2)
+
+(defn- written-of-hunger
+  "`world` with it in the record that `pawn` has nothing to eat and it tells on them, or that they have
+   got over it."
+  [world {:keys [id] :as pawn}]
+  (let [wasted (malnutrition pawn)]
+    (cond
+      (zero? wasted)                       (record/over world [:hungry id])
+      (or (record/now world [:hungry id])
+          (< wasted (double noticed-hunger))) world
+      :else                                (record/begin world {:kind :hungry :who id}))))
+
 (defn- tick-health
   "One rare due for an impaired or starving pawn: bleed or make new blood, heal, age the
    wounds, waste away or recover from that, then die or write back. A fully-recovered pawn
@@ -613,14 +627,12 @@
         health' (mapv (fn [h] (update h :age #(+ (long (or % 0)) (long (:rare schedule/bands)))))
                       (heal world pawn))
         wasted' (waste-away world pawn)
-        world'  (entity/update-entity world (:id pawn)
-                                      (fn [p]
-                                        (cond-> (if (and (empty? health') (>= (double blood') 1.0))
-                                                  (dissoc p :health :blood)
-                                                  (assoc p :health health' :blood blood'))
-                                          (pos? wasted')  (assoc :malnutrition wasted')
-                                          (zero? wasted') (dissoc :malnutrition))))
-        pawn'   (entity/entity world' (:id pawn))]
+        pawn'   (cond-> (if (and (empty? health') (>= (double blood') 1.0))
+                          (dissoc pawn :health :blood)
+                          (assoc pawn :health health' :blood blood'))
+                  (pos? wasted')  (assoc :malnutrition wasted')
+                  (zero? wasted') (dissoc :malnutrition))
+        world'  (written-of-hunger (assoc-in world [:entities (:id pawn)] pawn') pawn')]
     (if (dead? pawn') (kill world' pawn') world')))
 
 (defn health-system

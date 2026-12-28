@@ -63,18 +63,19 @@
                              #(or ({:storm {:weight 30 :goes-on? true}
                                     :fever {:weight 30 :goes-on? true :one-for [:who :what]}} %2)
                                   (entry %1 %2)))]
-    (let [[w a]  (record/begin (at (colony 2) 5) {:kind :storm})
-          [w a'] (record/begin (at w 9) {:kind :storm})]
-      (is (= a a' (record/now w [:storm])))
+    (let [w (record/begin (at (colony 2) 5) {:kind :storm})
+          a (record/now w [:storm])
+          w (record/begin (at w 9) {:kind :storm})]
+      (is (= a (record/now w [:storm])))
       (is (= 1 (count (facts w))))
       (let [w (record/over (at w 20) [:storm])]
         (is (= 20 (:until (record/by-id w a))))
         (is (nil? (record/now w [:storm])))
         (is (= w (record/over (at w 20) [:storm])) "it cannot end twice")
         (testing "a second one is another fact, however soon"
-          (is (not= a (second (record/begin (at w 21) {:kind :storm}))))))
+          (is (< a (record/now (record/begin (at w 21) {:kind :storm}) [:storm])))))
       (testing "for each person and each thing by itself"
-        (let [ill   (fn [w who what cause] (first (record/begin w {:kind :fever :who who :what what :because [cause]})))
+        (let [ill   (fn [w who what cause] (record/begin w {:kind :fever :who who :what what :because [cause]}))
               w     (-> w (ill 1 :red a) (ill 1 :blue a) (ill 2 :red a))]
           (is (= 4 (count (:now (:record w)))))
           (testing "from something else it is another"

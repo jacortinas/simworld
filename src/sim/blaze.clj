@@ -16,6 +16,7 @@
    [sim.firefighting :as firefighting]
    [sim.letters      :as letters]
    [sim.plug         :as plug]
+   [sim.record       :as record]
    [sim.schedule     :as schedule]
    [sim.think        :as think]
    [sim.tile         :as tile]))
@@ -106,17 +107,21 @@
                                   :dead (if (seq dead) (str "It also took " (listed dead) ".") "Everybody got out alive.")}})))
 
 (defn blaze-system
-  "Normal band."
+  "Normal band. In the record somebody who caught fire may have begun it before this has seen any
+   (sim.burning), so it is over there whenever there is none here."
   [{:keys [blaze] :as world} _due]
   (let [clock (long (:clock world 0))]
-    (if-not (and (or blaze (seq (:fires world))) (schedule/due? clock fire/every 0))
+    (if-not (and (or blaze (seq (:fires world)) (record/now world [:blaze])) (schedule/due? clock fire/every 0))
       world
       (if-let [cell (first (on-fire world))]
         (-> (cond-> world (nil? blaze) (tell-of-it cell))
+            (record/begin {:kind :blaze :cell cell})
             (assoc :blaze (assoc (or blaze {:since clock}) :seen clock)))
-        (cond-> world
-          (and blaze (< (long over-after) (- clock (long (:seen blaze)))))
-          (-> (tell-the-end blaze) (assoc :blaze nil)))))))
+        (if (and blaze (<= (- clock (long (:seen blaze))) (long over-after)))
+          world
+          (-> (cond-> world blaze (tell-the-end blaze))
+              (assoc :blaze nil)
+              (record/over [:blaze])))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Alerts

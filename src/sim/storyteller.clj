@@ -454,6 +454,7 @@
         until           (+ clock (long (* (danger/by-size id :lasts size) (+ (long least) (long n)))))
         letter          (if (and mildly (< hard (double (:below mildly)))) (:letter mildly) id)]
     (-> world
+        (record/begin {:kind id})
         (update :active-incidents (fnil conj []) {:def id :since clock :until until :hard hard})
         (letters/post (cond-> {:def letter}
                         warmer (assoc :params {:worst (str "{" (/ (Math/round (* 10.0 (weather/worst (* hard (double warmer))))) 10.0) "°}")})))
@@ -487,9 +488,10 @@
         over?  (fn [{:keys [until]}] (<= (long until) clock))]
     (if (some over? active)
       (reduce (fn [w {:keys [def]}]
-                (if-let [letter (:end-letter (defs/incident def))]
-                  (letters/post w {:def letter})
-                  w))
+                (let [letter (:end-letter (defs/incident def))]
+                  (cond-> w
+                    letter                (letters/post {:def letter})
+                    (not (active? w def)) (record/over [def]))))
               (assoc world :active-incidents (filterv (complement over?) active))
               (filter over? active))
       world)))

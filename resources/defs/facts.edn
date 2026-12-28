@@ -5,9 +5,10 @@
 ;;   :goes-on?  it lasts until it is over, and there is one at a time for the same :one-for
 ;;   :line      what the Life tab says of it, by the part somebody has in it: {:who s :to s}. It has
 ;;              to fit in one line there, which a test measures
-;;   :more      what the explanation of that line adds
+;;   :told      the sentence that is said of it where something else came of it, the same way
 ;; {who} and {to} are what those people are called, {other} is the one of them it is not told
-;; of; {n} is ", 5 times" where it was counted and the line has room for it: its explanation says it anyway.
+;; of, {day} is the day it was or began. {n} is ", 5 times" where it was counted, for a line with
+;; room for it: the explanation says it anyway.
 ;; Pure content: edit + (reload-defs!).
 {:rule
  {:alike-within        {:value 30000}    ; ticks since the last one: after that a new fact begins
@@ -29,5 +30,13 @@
   :found       {:weight 20 :line {:who "Found {what}."}}
   :fed-fire    {:weight 10 :one-for [:who] :line {:who "Fed the fire{n}."}}
 
+  :laid-low    {:weight 45 :goes-on? true :one-for [:who :of] :line {:who "Too {of} to stand."}}
+  :hungry      {:weight 35 :goes-on? true :one-for [:who] :line {:who "Had nothing left to eat."}
+                :told "{who} had been weak with hunger since {day}."}
+
+  ;; what befalls all of them. The first two are called what the incident is
+  :cold-snap   {:weight 30 :goes-on? true :told "The cold snap had begun on {day}."}
+  :heat-wave   {:weight 30 :goes-on? true :told "The heat wave had begun on {day}."}
+  :blaze       {:weight 45 :goes-on? true :told "The fire had broken out on {day}."}
   :guests      {:weight 15}
   :pods        {:weight 10}}}

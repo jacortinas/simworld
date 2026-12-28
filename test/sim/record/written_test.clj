@@ -6,11 +6,15 @@
    [sim.defs           :as defs]
    [sim.entity         :as entity]
    [sim.events         :as events]
-   [sim.job            :as job]
+   [sim.exposure       :as exposure]
+   [sim.field          :as field]
+   [sim.fire           :as fire]
+   [sim.health         :as health]
    [sim.record         :as record]
    [sim.research       :as research]
    [sim.schedule       :as schedule]
    [sim.simulation     :as simulation]
+   [sim.storyteller    :as storyteller]
    [sim.trigger        :as trigger]
    [sim.world          :as world]))
 
@@ -96,3 +100,80 @@
     (is (= #{:thing :count :cell} (set (keys (first (written w :pods)))))))
   (let [w (hear (camp (pawn "Ana" 5)) :incident {:incident :travelers-pass})]
     (is (= [{:people (:faction (first (remove entity/ours? (entity/pawns w)))) :party 1}] (written w :guests)))))
+
+;; --- what goes on --------------------------------------------------------------------------
+
+(defn- everywhere "`w` with every cell `degrees` warm." [w degrees]
+  (let [{:keys [width height]} (:grid w)]
+    (assoc w :heat (field/field width height (int-array (* width height) (int (* 1000 (long degrees))))))))
+
+(defn- the "The one fact of `kind`." [w kind]
+  (let [found (filter #(= kind (:kind %)) (vals (:facts (:record w))))]
+    (is (= 1 (count found)) (str kind))
+    (first found)))
+
+(deftest what-comes-over-all-of-them
+  (let [w     (hear (camp (pawn "Ana" 5)) :incident {:incident :cold-snap})
+        until (long (:until (first (:active-incidents w))))
+        look  (fn [w tick] (storyteller/storyteller-system (assoc w :clock tick) nil))
+        next  (* 600 (inc (quot until 600)))]
+    (is (= (:id (the w :cold-snap)) (record/now w [:cold-snap]) (record/now (look w (- next 1200)) [:cold-snap])))
+    (is (= next (:until (the (look w next) :cold-snap))))
+    (testing "one that comes while there is another lasts as long as either"
+      (let [w (update w :active-incidents conj {:def :cold-snap :since 0 :until (+ next 6000) :hard 1.0})]
+        (is (some? (record/now (look w next) [:cold-snap])))
+        (is (nil? (record/now (look w (+ next 6000)) [:cold-snap])))))
+    (testing "and what does not go on is not in it"
+      (is (empty? (:now (:record (hear (camp (pawn "Ana" 5)) :incident {:incident :resource-drop}))))))))
+
+(defn- turn "One look at everybody by the exposure system." [w]
+  (reduce #(exposure/exposure-system (assoc %1 :clock (+ 2000 (long %2))) nil) w (range 125)))
+
+(deftest who-cannot-stand-for-the-cold
+  (let [ill   (fn [w id x] (assoc-in w [:entities 1 :conditions] {id x}))
+        snap  (assoc-in (hear (camp (pawn "Ana" 5)) :incident {:incident :cold-snap}) [:active-incidents 0 :since] -90000)
+        low   (turn (everywhere (ill snap :hypothermia 0.6199) -20))
+        key   [:laid-low 1 :hypothermia]
+        fact  (the low :laid-low)]
+    (is (= {:who 1 :of :hypothermia :because [(record/now low [:cold-snap])]} (select-keys fact [:who :of :because])))
+    (is (nil? (record/now (turn (everywhere (ill snap :hypothermia 0.5) -20)) key)) "still on their feet")
+    (testing "until they are well over it, and not only on their feet again"
+      (is (= (:id fact) (record/now (turn (everywhere (ill low :hypothermia 0.4) 20)) key)))
+      (is (some? (:until (the (turn (everywhere (ill low :hypothermia 0.1) 20)) :laid-low)))))
+    (testing "a second time in the same snap is a second fact, that came from the same"
+      (let [up    (turn (everywhere (ill low :hypothermia 0.1) 20))
+            again (turn (everywhere (ill up :hypothermia 0.7) -20))
+            [a b] (written again :laid-low)]
+        (is (= (:because a) (:because b)))
+        (is (= #{key [:cold-snap]} (set (keys (:now (:record again))))))))
+    (testing "the weather is not to blame for a burning room, nor for a frost that somebody made"
+      (is (nil? (:because (the (turn (everywhere (ill snap :heatstroke 0.7) 300)) :laid-low))))
+      (is (nil? (:because (the (turn (everywhere (ill snap :hypothermia 0.7) -90)) :laid-low))))
+      (is (nil? (:because (the (turn (everywhere (ill (camp (pawn "Ana" 5)) :hypothermia 0.7) -20)) :laid-low)))))))
+
+(deftest who-has-nothing-to-eat
+  (let [go   (fn [w food wasted]
+               (reduce #(health/health-system (assoc %1 :clock (+ 3000 (long %2))) nil)
+                       (-> w (assoc-in [:entities 1 :needs :food] food) (assoc-in [:entities 1 :malnutrition] wasted))
+                       (range 125)))
+        w    (camp (pawn "Ana" 5))
+        weak (go w 0.0 0.21)]
+    (is (= [] (written (go w 0.0 0.1) :hungry)) "that they are hungry is nothing to tell yet")
+    (is (= [{:who 1}] (written weak :hungry)))
+    (is (= (:facts (:record weak)) (:facts (:record (go weak 0.0 0.3))) (:facts (:record (go weak 1.0 0.1)))) "it goes on")
+    (is (some? (:until (the (go weak 1.0 0.0001) :hungry))) "until nothing is left of it")))
+
+(deftest a-fire-near-what-is-ours
+  (let [post (entity/make-built :wood-wall [12 5])
+        w    (assoc (camp (pawn "Ana" 38) post) :fires {[12 5] 1.0})
+        on   (first (drop-while #(nil? (:blaze %)) (take 100 (iterate simulation/tick w))))
+        fact (the on :blaze)
+        out  (first (drop-while :blaze (take 40 (iterate #(ticks (assoc % :fires {}) fire/every) on))))]
+    (is (= [12 5] (:cell fact)))
+    (is (= (:id fact) (record/now on [:blaze])))
+    (is (= [nil (:clock out)] [(record/now out [:blaze]) (:until (the out :blaze))]))
+    (testing "far from anything of ours it is only a fire"
+      (is (= [] (written (ticks (assoc (camp (pawn "Ana" 38)) :fires {[12 5] 1.0}) 200) :blaze))))
+    (testing "if somebody caught fire and it was out before anybody looked, it is over with the next look"
+      (let [w (ticks (record/begin (camp (pawn "Ana" 5)) {:kind :blaze}) 80)]
+        (is (some? (:until (the w :blaze))))))))

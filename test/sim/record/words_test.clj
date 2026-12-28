@@ -18,6 +18,7 @@
   "What a fact of each kind that has a line can have besides its people, the longest there is."
   {:opened  [{:thing :old-crate} {:thing :casket}]
    :found   (for [{:keys [fact]} (vals (defs/all :script)) :when (= :found (:kind fact))] (dissoc fact :kind))
+   :laid-low [{:of :hypothermia :until 22500} {:of :heatstroke :until 22500}]
    :learned (for [node (defs/ids :research)] {:node node})})
 
 (defn- facts-of-each-kind
@@ -69,6 +70,14 @@
         "what was counted stands where it was last")
     (is (= [["Bandaged by Ann, 2 times." "Day 3"] ["Began the colony." "Day 1"]] (told 2)))
     (is (= [{:title "Bandaged Bo, 2 times." :lines ["2 times, the first on day 2."]}] (keep :explain (words/life w 1))))
+    (testing "with how long it went on, and what it came from as far as four steps back"
+      (let [w (-> w (assoc :clock 90000) (record/begin {:kind :cold-snap}))
+            w (-> w (assoc :clock 120000)
+                  (record/begin {:kind :laid-low :who 2 :of :hypothermia :because [(record/now w [:cold-snap])]}))
+            low #(:explain (first (words/life % 2)))]
+        (is (= {:title "Too cold to stand." :lines ["The cold snap had begun on day 4."]} (low w)))
+        (is (= ["It lasted 3 hours." "The cold snap had begun on day 4."]
+               (:lines (low (record/over (assoc w :clock 123750) [:laid-low 2 :hypothermia])))))))
     (testing "in a tab of its own, which strangers do not have"
       (let [ann (entity/entity w 1)]
         (is (= (words/life w 1) (detail/rows w ann :life)))
