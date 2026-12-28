@@ -44,9 +44,9 @@
 
   :words       {:weight 15 :line {:who "Said too much to {to}." :to "Insulted by {who}."} :more "{says}"
                 :told "It had begun with this: {says}"}
-  :brawl       {:weight 40 :line {:who "Went for {to}." :to "Attacked by {who}."}
+  :brawl       {:weight 40 :line {:who "Attacked {to}." :to "Attacked by {who}."}
                 :in "in the brawl with {other}"
-                :told "The wounds were from a brawl: {who} had gone for {to} on {day}."}
+                :told "The wounds were from a brawl: {who} had attacked {to} on {day}."}
   :caught-fire {:weight 45 :hurts? true :line {:who "Caught fire."} :told "{who} had caught fire on {day}."}
   :breakdown   {:weight 50 :line {:who "Broke down."} :more "What weighed on them most: {reasons}."
                 :told "{who} had broken down on {day}."
@@ -70,7 +70,7 @@
                 :died {:bled "bled to death" :wounds "died of their wounds"}
                 :says {:degrees     "It was {degrees} there."
                        :fire        "The nearest fire was {far}{open}."
-                       :in-the-open ", out in the open"
+                       :in-the-open ", out in the open, where it warms little"
                        :no-fire     "No fire was burning."
                        :meals       ["There was hardly any food left." "There was food for {n} meals."]
                        :food        "The nearest was {far}."
@@ -80,7 +80,7 @@
                        :awake       ["{names} was close by, awake." "{names} were close by, awake."]
                        :alone       "Nobody was close by."
                        :liked       ["{names} was a friend of {who}." "{names} were friends of {who}."]
-                       :hated       "{names} could not stand {who}."
+                       :hated       "{names} disliked {who}."
                        :nobody-left "Nobody is left."
                        :left        ["One is left." "{n} are left."]}}
 
@@ -95,6 +95,6 @@
   ;; what befalls all of them. The first two are called what the incident is
   :cold-snap   {:weight 30 :goes-on? true :known? true :told "The cold snap had begun on {day}."}
   :heat-wave   {:weight 30 :goes-on? true :known? true :told "The heat wave had begun on {day}."}
-  :blaze       {:weight 45 :goes-on? true :told "The fire had broken out on {day}."}
+  :blaze       {:weight 45 :goes-on? true :told "The fire had broken out on {day}.{lit}"}
   :guests      {:weight 15}
   :pods        {:weight 10}}}

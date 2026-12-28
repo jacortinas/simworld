@@ -37,13 +37,13 @@
                   :body "A colonist has died."}
  :colonist-starved {:label "Colonist starved" :short "{subject} starved" :envelope :threat
                   :body "A colonist has starved to death."
-                  :advice "That takes about three days without a meal, and for the last hours of it they are too weak to get up: then somebody has to bring them food."}
+                  :advice "Starving takes about three days without a meal, and for the last hours of it they are too weak to get up: then somebody has to bring them food."}
  :colonist-froze {:label "Colonist froze" :short "{subject} froze to death" :envelope :threat
                   :body "A colonist has frozen to death."
-                  :advice "That takes a day or so where it is far below zero, and for the last hours of it they are too weak to get up. A closed room with a roof and a fire in it would have saved them."}
+                  :advice "Freezing takes a day or so where it is far below zero, and for the last hours of it they are too weak to get up. A closed room with a roof and a fire in it would have saved them."}
  :colonist-overheated {:label "Heatstroke" :short "{subject} died of heat" :envelope :threat
                   :body "A colonist has died of heatstroke."
-                  :advice "In heat like this, people need somewhere cool to go."}
+                  :advice "People need somewhere cooler to go, and somebody to carry them there once they are down."}
  :roof-collapse  {:label "Roof collapsed" :envelope :threat
                   :body "A roof with nothing left to hold it up has come down on {names}.\n\nA roof stands only near a wall or solid rock. Before taking away more of either, make sure that something else holds up what is overhead."}
  :mental-break   {:label "Mental break" :short "{subject} broke down" :envelope :threat

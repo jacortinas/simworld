@@ -56,7 +56,8 @@
 
 (def ^:private in-words
   "How a detail is written, by its key; any other stands as it is."
-  {:reasons #(text/in-words (map uncapitalized %))
+  {:lit     #(when % (str " " %))
+   :reasons #(text/in-words (map uncapitalized %))
    :of    #(:too (defs/hediff %) "weak")
    :roof  {#{:thin} "A roof" #{:thick} "The mountain" #{:thin :thick} "Roof and rock"}
    :part  #(str/lower-case (:label (get-in (defs/body :humanlike) [:parts %]) (name %)))
@@ -120,11 +121,15 @@
 (def ^:const ^:private steps-back "How far an explanation goes down the chain of causes." 4)
 
 (defn came-of
-  "What the fact `id` came from, a sentence for each that has one."
+  "What the fact `id` came from, a sentence for each that has one, the latest cause first and each
+   followed by what that came from. Where the next one begins it says so, for two roofs that came down
+   on one day are two roofs."
   [world about id & [{:keys [but]}]]
-  (->> (record/causes world id steps-back)
-       (remove (or but (constantly false)))
-       (keep #(told world about %)) distinct))
+  (let [direct (set (:because (record/by-id world id)))]
+    (->> (record/causes world id steps-back)
+         (remove (or but (constantly false)))
+         (keep #(when-let [s (told world about %)] [(contains? direct (:id %)) s]))
+         (map-indexed (fn [i [direct? s]] (if (and direct? (pos? (long i))) (str "Before that: " s) s))))))
 
 (defn- explanation
   "What there is to say to the person `about` of `fact` besides its line, as sentences."
@@ -229,7 +234,7 @@
 (defmethod paragraphs :breakdown [world _letter {:keys [id who reasons] :as fact}]
   (let [say #(filled world who fact (sentence :breakdown %))]
     [[(say :no-orders)]
-     (cons (when (seq reasons) (say :reasons)) (unknown-causes world who id))
+     (cons (when (seq reasons) (say :reasons)) (came-of world who id))
      [(say :passes)]]))
 
 (defn said

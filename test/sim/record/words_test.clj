@@ -72,7 +72,7 @@
         w     (record/noted w {:kind :lost-part :who 1 :part :left-leg :because [h]})
         [leg hurt fight said] (words/life w 1)
         began "It had begun with this: Ann called Bo ballast."
-        brawl "The wounds were from a brawl: Bo had gone for Ann on day 1."]
+        brawl "The wounds were from a brawl: Bo had attacked Ann on day 1."]
     (is (= ["Lost their left leg." "Hurt in the brawl with Bo." "Attacked by Bo." "Said too much to Bo."]
            (map :label [leg hurt fight said])))
     (is (= [[brawl began] [brawl began] [began] ["Ann called Bo ballast."]]
@@ -110,6 +110,18 @@
         (is (= [:health :life :social] (->> (detail/tabs w ann) (map :id) (drop-while #(not= :health %)) (take 3))))
         (is (not-any? #{:life} (map :id (detail/tabs w (assoc ann :faction :kilners)))))
         (is (= [:note] (map :type (detail/rows (dissoc w :record) ann :life))))))))
+
+(deftest two-roofs-on-one-day-are-two-roofs
+  (let [note   (fn [[w ids] fact] (let [[w id] (record/note w (fact ids))] [w (conj ids id)]))
+        [w ids] (reduce note [(colony "Ann" "Bo" "Cy") []]
+                        [(constantly {:kind :walked-in :who 1})
+                         (fn [[walked]] {:kind :cave-in :roof #{:thin} :because [walked]})
+                         (constantly {:kind :dug-away :who 2})
+                         (fn [[_ _ dug]] {:kind :cave-in :roof #{:thin} :because [dug]})
+                         (fn [[_ early _ late]] {:kind :death :who 1 :of :crush :because [early late]})])]
+    (is (= ["A roof had come down on day 1." "Bo had taken away what held it up."
+            "Before that: A roof had come down on day 1." "Ann had walked into a house that was about to fall in."]
+           (words/came-of w 1 (peek ids))))))
 
 (deftest of-many-people-only-some-are-named
   (let [names ["Ann" "Bo" "Cy" "Dee" "Eve" "Flo"]

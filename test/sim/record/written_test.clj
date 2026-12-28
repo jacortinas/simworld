@@ -5,6 +5,7 @@
    [clojure.string     :as str]
    [clojure.test       :refer [deftest is testing use-fixtures]]
    [sim.defs           :as defs]
+   [sim.blaze          :as blaze]
    [sim.burning        :as burning]
    [sim.entity         :as entity]
    [sim.exposure       :as exposure]
@@ -238,10 +239,10 @@
     (is (= ["Serious pain" "Slept on the ground"] (:reasons fact)) "not that it is how they are")
     (is (= [(:id (the w :hurt))] (:because fact)))
     (is (= (str "Ana has broken down and takes no orders.\n\n"
-                "What weighs on them most: serious pain and slept on the ground. The wounds were from a brawl: Bo had gone for Ana on day 1.\n\n"
+                "What weighs on them most: serious pain and slept on the ground. The wounds were from a brawl: Bo had attacked Ana on day 1.\n\n"
                 "It will pass by itself, in a day at most. Keep them out of trouble until then.")
            (words/said w l)))
-    (is (= ["What weighed on them most: serious pain and slept on the ground." "The wounds were from a brawl: Bo had gone for Ana on day 1."]
+    (is (= ["What weighed on them most: serious pain and slept on the ground." "The wounds were from a brawl: Bo had attacked Ana on day 1."]
            (:lines (:explain (first (words/life w 1))))))
     (testing "and none is made up"
       (let [w (broken (camp (pawn "Ana" 5)))]
@@ -256,6 +257,12 @@
     (is (= [:cold-snap] (because (-> (hear ana :incident {:incident :cold-snap}) (assoc-in [:active-incidents 0 :since] -90000) (everywhere -20)))))
     (is (= [] (because (-> (hear ana :incident {:incident :cold-snap}) (assoc-in [:active-incidents 0 :since] -90000) (everywhere -80))))
         "that cold it is not outside")
+    (testing "what aches in the cold is not an old bruise"
+      (let [[w pods] (record/note ana {:kind :pods})
+            bruised  (health/apply-damage w 1 {:kind :bruise :amount 5.0 :because [pods]} 3 #(= "Torso" (:label %)))
+            freezing (entity/update-entity bruised 1 assoc :conditions {:hypothermia 0.5})]
+        (is (= [:hurt] (because bruised)))
+        (is (= [] (because freezing)))))
     (testing "grief leads to the death, also that for a friend"
       (let [w (-> (entity/update-entity ana 1 opinion/remember 1000 (entity/entity ana 2) :rescued-me 9.0)
                   (health/kill (entity/entity ana 2)) (ticks 1))]
@@ -316,3 +323,13 @@
         "there was something to write")
     (is (= (:facts (:record start)) (:facts (:record plain))))
     (is (= (without-record with) (without-record plain)))))
+
+(deftest what-lit-the-fire
+  (let [burns (fn [w] (blaze/blaze-system (assoc w :fires {[6 5] 1.0} :clock 0) nil))
+        w     (camp (pawn "Ana" 5) (entity/make-built :wood-wall [6 5]))]
+    (is (= "Lightning struck there." (:lit (the (burns (hear w :struck {:at [6 5]})) :blaze))))
+    (is (not (contains? (the (burns w) :blaze) :lit)) "and nobody makes it up")
+    (is (= "The fire had broken out on day 1. Lightning struck there."
+           (let [w (burns (hear w :struck {:at [6 5]}))
+                 [w id] (record/note w {:kind :caught-fire :who 1 :because [(:id (the w :blaze))]})]
+             (first (words/came-of w 1 id)))))))

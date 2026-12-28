@@ -48,6 +48,12 @@
              (<= (long (think/manhattan cell (:at sparked))) 10))
     (:says sparked)))
 
+(defn- what-lit-it
+  "`world` with what lit the fire on `cell` in the record, if anybody can tell."
+  [world cell]
+  (let [lit (cause world cell)]
+    (cond-> world lit (record/add (record/now world [:blaze]) {:lit lit}))))
+
 (defn- what-burns [world [x y :as cell]]
   (let [thing (ffirst (fire/fuel world cell))]
     (or (some-> thing :def defs/thing-label)
@@ -116,6 +122,7 @@
       (if-let [cell (first (on-fire world))]
         (-> (cond-> world (nil? blaze) (tell-of-it cell))
             (record/begin {:kind :blaze :cell cell})
+            (cond-> (nil? blaze) (what-lit-it cell))
             (assoc :blaze (assoc (or blaze {:since clock}) :seen clock)))
         (if (and blaze (<= (- clock (long (:seen blaze))) (long over-after)))
           world
@@ -143,7 +150,7 @@
 
 (plug/add! :state {:id :blaze :fresh (constantly nil)})
 (plug/add! :state {:id :sparked :fresh (constantly nil)})
-(plug/add! :event {:id :lightning-lit :on :struck :hear (note-spark (constantly "Lightning has struck there."))})
+(plug/add! :event {:id :lightning-lit :on :struck :hear (note-spark (constantly "Lightning struck there."))})
 (plug/add! :event {:id :torch-lit :on :torch-fell
                    :hear (note-spark #(str (first-name (:name %)) " went down there with a lit torch in hand."))})
 (plug/add! :event {:id :fire-losses :on :destroyed :hear lose})

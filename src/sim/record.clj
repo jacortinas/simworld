@@ -80,12 +80,13 @@
 
 (defn causes
   "The facts that the fact `id` came from, as far back as so many `steps`: each of its causes, and right
-   after it what that one came from in its turn, as one would tell it. Each fact once."
+   after it what that one came from in its turn, as one would tell it, the latest cause first. Each
+   fact once."
   [world id steps]
   (letfn [(back [id steps]
             (when (pos? (long steps))
               (mapcat #(when-let [cause (by-id world %)] (cons cause (back % (dec (long steps)))))
-                      (:because (by-id world id)))))]
+                      (rseq (:because (by-id world id) [])))))]
     (distinct (back id steps))))
 
 ;; ---------------------------------------------------------------------------

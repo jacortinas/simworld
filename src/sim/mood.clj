@@ -60,8 +60,11 @@
   [pawn n]
   (and (health/starving? pawn) (= (long n) (health/malnutrition-stage pawn))))
 
-(defn- worst-wound "The fact that `pawn`'s worst wound is from." [_world pawn]
-  (:from (first (health/worst-first pawn))))
+(defn- worst-wound
+  "The fact that `pawn`'s worst wound is from, if most of what hurts them is wounds, and not the cold."
+  [_world pawn]
+  (when (< (* 2.0 (health/pain (dissoc pawn :health))) (health/pain pawn))
+    (:from (first (health/worst-first pawn)))))
 
 (defn- no-food "The fact that `pawn` has been without food for so long." [world pawn]
   (record/now world [:hungry (:id pawn)]))

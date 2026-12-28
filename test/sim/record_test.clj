@@ -62,9 +62,9 @@
         back  (fn [id steps] (map :id (record/causes w id steps)))]
     (is (= [a] (:because (record/by-id w b))) "nothing that is not there")
     (is (= [a b] (:because (record/by-id w c))))
-    (is (= [a b] (back c 9)) "each once")
-    (is (= [b a d] (back e 9)) "and each followed by what it came from itself")
-    (is (= [b d] (back e 1)))
+    (is (= [b a] (back c 9)) "each once")
+    (is (= [d a b] (back e 9)) "the latest first, and each followed by what it came from itself")
+    (is (= [d b] (back e 1)))
     (is (= [] (back 77 9)))))
 
 (deftest what-goes-on-begins-once-and-ends-once

@@ -61,7 +61,7 @@
   (let [w    (in-the-weather :cold-snap :hypothermia -20)
         fact (the w :death)]
     (is (= ["Ana Holt froze to death. It was -4°F there."
-            "The nearest fire was 7 steps away, out in the open. Bo was close by, unable to stand. Cy was close by, asleep."
+            "The nearest fire was 7 steps away, out in the open, where it warms little. Bo was close by, unable to stand. Cy was close by, asleep."
             "Cy and Dee were friends of Ana. 3 are left."
             (advice :colonist-froze)]
            (paragraphs w)))
@@ -124,7 +124,7 @@
         w     (first (drop-while #(empty? (:health (entity/entity % 1))) (take 2000 (iterate simulation/tick w))))
         bleed (fn [pawn] (assoc pawn :blood 0.0001 :health (mapv #(assoc % :def :cut) (:health pawn))))]
     (is (= ["Ana Holt bled to death."
-            "The wounds were from a brawl: Bo had gone for Ana on day 1. It had begun with this: Ana called Bo ballast."
+            "The wounds were from a brawl: Bo had attacked Ana on day 1. It had begun with this: Ana called Bo ballast."
             "Bo was close by, awake."]
            (butlast (paragraphs (until-told (change w 1 bleed))))))))
 
