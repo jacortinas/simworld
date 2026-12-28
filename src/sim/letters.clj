@@ -42,7 +42,8 @@
 
 (defn post
   "Append a letter to `world`'s feed: {:def kw, :subject str?, :targets ids?, :params?,
-   :expires?, :joiner?, :at?, :hurt?}. Mints the id, stamps the tick, and logs :letter/posted. The ONE
+   :expires?, :joiner?, :at?, :hurt?, :fact?}, the last being the id of the fact in the record that it
+   tells of (sim.record.words says how). Mints the id, stamps the tick, and logs :letter/posted. The ONE
    writer; producers never touch :letters directly."
   [world {:keys [def subject targets] :as letter}]
   (let [id (long (:next-letter-id world 1))
@@ -51,7 +52,8 @@
                    :tick    (:clock world 0)
                    :subject subject
                    :targets (vec targets)}
-                  (select-keys letter [:params :expires :joiner :at :hurt?]))]
+                  (select-keys letter [:params :expires :joiner :at :hurt?])
+                  (when-let [fact (:fact letter)] {:fact fact}))]
     (-> world
         (assoc :letters (conj (letters world) l) :next-letter-id (inc id))
         (log/append {:type :letter/posted :letter-id id :def def :subject subject}))))
@@ -127,8 +129,8 @@
       true                (conj base))))
 
 (defn body
-  "Dialog body text for `letter`, its :params filled in, and then the {temperatures°}, so that a param
-   can be one; \"\" for an unknown def."
+  "What the def of `letter` says, its :params filled in, and then the {temperatures°}, so that a param
+   can be one; \"\" for an unknown def. What is shown of a letter is sim.record.words/said."
   ^String [letter]
   (temperature/filled (fill (:body (defs/letter (:def letter)) "") (:params letter {}))))
 

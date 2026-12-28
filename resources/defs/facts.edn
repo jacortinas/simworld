@@ -9,6 +9,9 @@
 ;;   :in        what stands for {from} in the line of whatever came of it, "in the brawl with {other}"
 ;;   :hurts?    that somebody was hurt by it goes without saying: it is no line of its own
 ;;   :told      the sentence that is said of it where something else came of it, the same way
+;;   :known?    everybody knows of it, so a letter does not say it
+;;   :says      the sentences a letter is made of that tells of it, by what the code asks for; of
+;;              two the first is for one and the second for several
 ;; {who} and {to} are what those people are called, {other} is the one of them it is not told
 ;; of, {day} is the day it was or began. {n} is ", 5 times" where it was counted, for a line with
 ;; room for it: the explanation says it anyway. {from} is what it came from, with a space before
@@ -35,7 +38,7 @@
   :fed-fire    {:weight 10 :one-for [:who] :line {:who "Fed the fire{n}."}}
 
   :laid-low    {:weight 45 :goes-on? true :one-for [:who :of] :line {:who "Too {of} to stand."}}
-  :hungry      {:weight 35 :goes-on? true :one-for [:who] :line {:who "Had nothing left to eat."}
+  :hungry      {:weight 35 :goes-on? true :one-for [:who] :line {:who "Was weak with hunger."}
                 :told "{who} had been weak with hunger since {day}."}
 
   :words       {:weight 15 :line {:who "Said too much to {to}." :to "Insulted by {who}."} :more "{says}"
@@ -49,6 +52,27 @@
   :hurt        {:weight 20 :one-for [:who :of :by] :line {:who "Hurt{from}."}}
   :lost-part   {:weight 70 :line {:who "Lost their {part}."}}
 
+  ;; What somebody died of is said by the hediff (:deadly), and what else its letter tells of the
+  ;; place (:asks). Whoever is close by was so when it happened.
+  :death       {:weight 100 :line {:who "{died}."}
+                :told "{who} had died on {day}."
+                :died {:bled "bled to death" :wounds "died of their wounds"}
+                :says {:degrees     "It was {degrees} there."
+                       :fire        "The nearest fire was {far}{open}."
+                       :in-the-open ", out in the open"
+                       :no-fire     "No fire was burning."
+                       :meals       ["There was hardly any food left." "There was food for {n} meals."]
+                       :food        "The nearest was {far}."
+                       :no-food     "There was no food left."
+                       :down        ["{names} was close by, unable to stand." "{names} were close by, unable to stand."]
+                       :asleep      ["{names} was close by, asleep." "{names} were close by, asleep."]
+                       :awake       ["{names} was close by, awake." "{names} were close by, awake."]
+                       :alone       "Nobody was close by."
+                       :liked       ["{names} was a friend." "{names} were friends."]
+                       :hated       "{names} could not stand {who}."
+                       :nobody-left "Nobody is left."
+                       :left        ["One is left." "{n} are left."]}}
+
   ;; roofs (sim.record.hands says whose doing it was)
   :dug-away    {:weight 25 :line {:who "Took away what held a roof."}
                 :told "{who} had taken away what held it up."}
@@ -58,8 +82,8 @@
   :cave-in     {:weight 45 :in "by a falling roof" :told "{roof} had come down there on {day}."}
 
   ;; what befalls all of them. The first two are called what the incident is
-  :cold-snap   {:weight 30 :goes-on? true :told "The cold snap had begun on {day}."}
-  :heat-wave   {:weight 30 :goes-on? true :told "The heat wave had begun on {day}."}
+  :cold-snap   {:weight 30 :goes-on? true :known? true :told "The cold snap had begun on {day}."}
+  :heat-wave   {:weight 30 :goes-on? true :known? true :told "The heat wave had begun on {day}."}
   :blaze       {:weight 45 :goes-on? true :told "The fire had broken out on {day}."}
   :guests      {:weight 15}
   :pods        {:weight 10}}}

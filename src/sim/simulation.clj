@@ -246,23 +246,25 @@
 (defn- grieve
   "Every colonist remembers the death of one of their own, those who saw it worse than those
    who heard."
-  [world {:keys [at faction]}]
+  [world {:keys [at faction fact]}]
   (if faction
     world
     (reduce (fn [w p]
               (entity/update-entity w (:id p) update :thoughts mood/add-thought
-                                    (if (witnessed? p at) :witnessed-death :colonist-died)))
+                                    (if (witnessed? p at) :witnessed-death :colonist-died) fact))
             world
             (entity/colonists world))))
 
 (defn- tell-of-death
-  "A letter says who of the colony died. The event carries the name, for the pawn is gone."
-  [world {:keys [name at cause faction]}]
+  "A letter says who of the colony died, and how (sim.record.words). The event carries the name, for
+   the pawn is gone."
+  [world {:keys [name at cause faction fact]}]
   (if faction
     world
     (letters/post world {:def     (:death-letter (defs/hediff cause) :colonist-died)
                          :subject name
-                         :targets (when at [at])})))
+                         :targets (when at [at])
+                         :fact    fact})))
 
 (plug/add-all! :event
   [{:id :grief        :on :pawn-died :hear grieve}

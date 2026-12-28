@@ -479,16 +479,41 @@
          :name (str "Corpse of " (:name pawn "colonist"))
          :look (look/of pawn)))
 
+(defn- worst-wounds
+  "The three worst wounds of `pawn`, only those that can bleed if that is what `bled?` them to death."
+  [pawn bled?]
+  (->> (:health pawn)
+       (filter #(or (not bled?) (pos? (double (:bleed-per-day (defs/hediff (:def %)) 0.0)))))
+       (sort-by (comp - double :severity))
+       (take 3)))
+
+(defn- written-death
+  "[world id]: that `pawn` died, of what, and what that came from. `cause` is a fatal state of the whole
+   body, if it was that. The `blow` is what killed them on the spot; one that kills whatever they
+   still had left has nothing to do with their wounds."
+  [world {:keys [id pos] :as pawn} cause {:keys [kind because] :as blow}]
+  (let [bled?     (<= (blood pawn) 0.0)
+        of-wounds (when (or (nil? blow) (dead? pawn)) (keep :from (worst-wounds pawn bled?)))]
+    (record/note world {:kind    :death :who id :cell pos
+                        :of      (or cause (when bled? :bled) kind :wounds)
+                        :because (case cause
+                                   nil           (concat because of-wounds)
+                                   :malnutrition [(record/now world [:hungry id])]
+                                   [(record/now world [:laid-low id cause])])})))
+
 (defn kill
   "Death: replace the pawn with a :corpse ITEM at its cell, drop anything carried, log,
    and ENQUEUE :pawn-died, for whoever cares (see sim.events). Both have a :cause, the id of the
    hediff that did it, if that is one with something to tell: hunger, cold, or a burn. It is
    the :kind of the `blow` that was too much, if none of the others is fatal. The event has
-   the :person too, as they were, for they are nowhere to be looked up any more."
-  [world pawn & [{:keys [kind]}]]
+   the :person too, as they were, for they are nowhere to be looked up any more, and of one of
+   ours the :fact in the record."
+  [world pawn & [{:keys [kind] :as blow}]]
   (let [pid    (:id pawn)
         pos    (:pos pawn)
-        cause  (or (fatal pawn) (when (:death-letter (defs/hediff kind)) kind))
+        fatal  (fatal pawn)
+        cause  (or fatal (when (:death-letter (defs/hediff kind)) kind))
+        [world fact] (written-death world pawn fatal blow)
         death  (cond-> {:name (:name pawn) :at pos}
                  (:faction pawn) (assoc :faction (:faction pawn))
                  cause           (assoc :cause cause))
@@ -496,10 +521,10 @@
         body   (corpse pawn pos)]
     ;; One stack to a cell: the body lies where they died, what lay there or in their hands
     ;; goes beside it.
-    (-> (reduce #(entity/place %1 %2 pos) (entity/add-entity world body) lay-there)
+    (-> (reduce #(entity/place %1 %2 pos) (entity/add-entity (record/over-for world pid) body) lay-there)
         (entity/drop-carried pid)
         (entity/remove-entity pid)
-        (events/enqueue (events/event :pawn-died (assoc death :pawn-id pid :person pawn)))
+        (events/enqueue (events/event :pawn-died (cond-> (assoc death :pawn-id pid :person pawn) fact (assoc :fact fact))))
         (log/append (assoc death :type :health/died :pawn pid)))))
 
 (defn- toughness

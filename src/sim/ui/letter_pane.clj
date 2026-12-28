@@ -3,14 +3,16 @@
    anything else can be clicked on; a click beside it shuts it. One that is gone from the feed,
    for its time ran out, is no longer shown."
   (:require
-   [sim.calendar  :as calendar]
-   [sim.command   :as command]
-   [sim.letters   :as letters]
-   [sim.plug      :as plug]
-   [sim.ui-state  :as ui]
-   [sim.ui.go     :as go]
-   [sim.ui.kit    :as kit]
-   [sim.ui.layout :as layout]))
+   [sim.calendar         :as calendar]
+   [sim.command          :as command]
+   [sim.letters          :as letters]
+   [sim.plug             :as plug]
+   [sim.record.words     :as words]
+   [sim.ui-state         :as ui]
+   [sim.ui.colonist-pane :as colonist-pane]
+   [sim.ui.go            :as go]
+   [sim.ui.kit           :as kit]
+   [sim.ui.layout        :as layout]))
 
 (set! *warn-on-reflection* true)
 
@@ -37,8 +39,9 @@
     (let [p      16
           inner  (- (long pane-w) p p)
           most   (- (long (second room)) 200)
-          said   (:h (kit/flow [0 0 inner] [(letters/body l)]))
-          bh     (kit/grid (min most (long said)))
+          rows   (cons {:type :text :items [(words/said world l)]} (words/life-in world l))
+          said   (fn [[x y w]] (colonist-pane/body world rows [x y w]))
+          bh     (kit/grid (min most (long (:h (said [0 0 inner])))))
           [x y w h :as rect] (layout/middle room pane-w (+ p 48 bh p (long kit/button-h) p))
           x (long x) y (long y)
           kind   (letters/envelope l)
@@ -52,7 +55,7 @@
                  [(kit/sign [(+ x p) (+ y p) 24 24] :letter (case kind :good :good :threat :bad :dim) 24)
                   (kit/text [(+ x p 32) (+ y p) (- inner 32) 24] (letters/title l) {:size 20 :bold? true})
                   (kit/text [(+ x p) (+ y p 24) inner 20] when-s {:size 14 :color :dim})]
-                 (kit/fitted [:letter (:id l)] [(+ x p) (+ y p 48) inner bh] (fn [w] (kit/flow [(+ x p) (+ y p 48) w] [(letters/body l)])))
+                 (kit/fitted [:letter (:id l)] [(+ x p) (+ y p 48) inner bh] (fn [w] (said [(+ x p) (+ y p 48) w])))
                  (first
                   (reduce (fn [[parts right] verb]
                             (let [[label opts] (button verb l tile-size) bw (kit/button-w label) bx (- (long right) bw)]

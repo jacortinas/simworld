@@ -6,6 +6,8 @@
 ;; (:good / :neutral / :threat). Pure content:
 ;; edit + (reload-defs!). {words in braces} in a :body are filled from the letter's
 ;; :params. :short is the title for a list, where there is little room, with {subject} filled in.
+;; A letter about something in the record (sim.record.words) says what is known of that, and not its
+;; :body; then :advice is what is said besides the first time that somebody dies this way.
 ;; An unknown letter def degrades to a neutral envelope
 ;; and an empty body, never a crash. :pauses? true stops the game when it comes: for a
 ;; danger that is about to begin, and that the player can still do something about.
@@ -32,13 +34,16 @@
  :flashstorm     {:label "Flashstorm" :envelope :threat
                   :body "A storm without rain has come up over one part of the map, and lightning will strike there again and again. It lasts two hours or so, and it never strikes under a roof."}
  :colonist-died  {:label "Colonist died" :short "{subject} died" :envelope :threat
-                  :body "A colonist has died. The survivors will carry the grief for a while."}
+                  :body "A colonist has died."}
  :colonist-starved {:label "Colonist starved" :short "{subject} starved" :envelope :threat
-                  :body "A colonist has starved to death. That takes about three days without a meal, and for the last hours of it they are too weak to get up: then somebody has to bring them food.\n\nThe survivors will carry the grief for a while. See to it that they are fed."}
+                  :body "A colonist has starved to death."
+                  :advice "That takes about three days without a meal, and for the last hours of it they are too weak to get up: then somebody has to bring them food."}
  :colonist-froze {:label "Colonist froze" :short "{subject} froze to death" :envelope :threat
-                  :body "A colonist has frozen to death. That takes a day or so where it is far below zero, and for the last hours of it they are too weak to get up.\n\nThe survivors will carry the grief for a while. A closed room with a roof and a fire in it would have saved them."}
+                  :body "A colonist has frozen to death."
+                  :advice "That takes a day or so where it is far below zero, and for the last hours of it they are too weak to get up. A closed room with a roof and a fire in it would have saved them."}
  :colonist-overheated {:label "Heatstroke" :short "{subject} died of heat" :envelope :threat
-                  :body "A colonist has died of heatstroke. The survivors will carry the grief for a while. In heat like this, people need somewhere cool to go."}
+                  :body "A colonist has died of heatstroke."
+                  :advice "In heat like this, people need somewhere cool to go."}
  :roof-collapse  {:label "Roof collapsed" :envelope :threat
                   :body "A roof with nothing left to hold it up has come down on {names}.\n\nA roof stands only near a wall or solid rock. Before taking away more of either, make sure that something else holds up what is overhead."}
  :mental-break   {:label "Mental break" :short "{subject} broke down" :envelope :threat

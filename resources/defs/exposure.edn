@@ -40,12 +40,14 @@
 
  :hediff
  {:hypothermia {:label "Hypothermia" :too "cold" :death-letter :colonist-froze
+                :deadly "froze to death" :asks [:degrees :fire]
                 :says "It grows where it is far below what is comfortable, and kills at 100. Where it is [warm](warmth) it passes within hours."
                 :stages [{:from 0.04 :label "shivering" :consciousness -0.05 :manipulation -0.08}
                          {:from 0.2  :label "minor"     :consciousness -0.10 :moving -0.1 :manipulation -0.2}
                          {:from 0.35 :label "serious"   :consciousness -0.20 :moving -0.3 :manipulation -0.5 :pain 0.15}
                          {:from 0.62 :label "extreme"   :at-most 0.1 :pain 0.30}]}
   :heatstroke  {:label "Heatstroke" :too "hot" :death-letter :colonist-overheated
+                :deadly "died of the heat" :asks [:degrees]
                 :says "It grows where it is far too hot, and kills at 100. Where it is cooler it passes within hours."
                 :stages [{:from 0.04 :label "initial" :consciousness -0.05}
                          {:from 0.2  :label "minor"   :consciousness -0.10 :moving -0.1}

@@ -7,7 +7,7 @@
 
  :hediff
  {:burn {:label "Burn" :pain-per-sev 0.01875 :bleed-per-day 0
-         :death-letter :colonist-burnt
+         :death-letter :colonist-burnt :deadly "burnt to death"
          :says "Burns do not bleed, but they hurt more than any other wound."}}
 
  :letter
@@ -16,7 +16,8 @@
   :fire-over {:label "The fire is out" :envelope :neutral
               :body "It burned for {span}. It took {lost}.\n\n{dead}"}
   :colonist-burnt {:label "Burnt to death" :short "{subject} burnt to death" :envelope :threat
-                   :body "The fire has taken somebody. The survivors will carry the grief for a while.\n\nNobody walks into a fire of their own accord. They get into one because they are asleep, or hurt, or sent."}}
+                   :body "The fire has taken somebody."
+                   :advice "Nobody walks into a fire of their own accord. They get into one because they are asleep, or hurt, or sent."}}
 
  ;; three sizes, six frames each; the layer picks the cell itself
  :graphic

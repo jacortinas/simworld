@@ -26,6 +26,7 @@
      `note`   what happens once; and what is counted, if its kind says :one-for
      `begin`  what goes on from now
      `over`   and what does no longer
+   and `add`, for what somebody else knows of a fact that is written already.
    Whoever finds the id of a fact that is not there any more goes on as if there were none.
 
    A kind of fact is content, and so is all that is said of it (sim.record.words). This requires
@@ -158,6 +159,11 @@
   [world fact]
   (first (note world fact)))
 
+(defn add
+  "`world` with these `details`, a map, added to the fact `id`."
+  [world id details]
+  (cond-> world (by-id world id) (update-in [:record :facts id] merge details)))
+
 (defn over
   "What goes on under `key`, [kind & what its kind is :one-for], does so no longer."
   [world key]
@@ -200,11 +206,11 @@
   (map :id (take n (sort-by (juxt #(- (weight %)) #(- (long (:id %)))) facts))))
 
 (defn- pointed-at
-  "The facts that somebody outside of the record still asks for: letters that are not put away, and
-   wounds that are not healed."
+  "The facts that somebody outside of the record still asks for: letters that are not put away,
+   wounds that are not healed, and what weighs on somebody."
   [world]
   (concat (keep :fact (:letters world))
-          (mapcat #(keep :from (:health %)) (vals (:entities world)))))
+          (mapcat #(keep :from (concat (:health %) (:thoughts %))) (vals (:entities world)))))
 
 (defn- with-causes
   "The set of `ids` and of all that these facts rest on."

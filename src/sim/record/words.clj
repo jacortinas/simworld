@@ -6,11 +6,14 @@
    of them it is not told of, {n} how often it was, {day} when, {from} what it came from, and any
    other is a detail of the fact."
   (:require
-   [clojure.string :as str]
-   [sim.calendar   :as calendar]
-   [sim.defs       :as defs]
-   [sim.derived    :as derived]
-   [sim.record     :as record]))
+   [clojure.string  :as str]
+   [sim.calendar    :as calendar]
+   [sim.defs        :as defs]
+   [sim.derived     :as derived]
+   [sim.letters     :as letters]
+   [sim.record      :as record]
+   [sim.temperature :as temperature]
+   [sim.text        :as text]))
 
 (set! *warn-on-reflection* true)
 
@@ -32,7 +35,9 @@
   "What the person `id` is called, dead or alive."
   [world id]
   (let [{:keys [people]} (record/all world)]
-    (get (derived/kept callings [people] (fn [_] (called people))) id "somebody")))
+    (or (get (derived/kept callings [people] (fn [_] (called people))) id)
+        (some-> (get-in world [:entities id :name]) first-name)      ; nothing was ever written of them
+        "somebody")))
 
 (defn- day [tick] (calendar/day-label {:clock tick}))
 (defn- on-day [tick] (str/lower-case (day tick)))
@@ -40,6 +45,12 @@
 ;; ---------------------------------------------------------------------------
 ;; Sentences
 ;; ---------------------------------------------------------------------------
+
+(defn- died
+  "How they died, by the :of of a death: what its hediff says, or else facts.edn."
+  [of]
+  (let [other (:died (defs/entry :fact :death))]
+    (or (:deadly (defs/hediff of)) (other of) (:wounds other))))
 
 (def ^:private in-words
   "How a detail is written, by its key; any other stands as it is."
@@ -71,6 +82,7 @@
     :n     (if times (str ", " times " times") "")
     :day   (on-day at)
     :from  (from world about fact)
+    :died  (died (:of fact))
     (let [v (get fact k)]
       (str ((in-words k identity) v)))))
 
@@ -89,7 +101,8 @@
   "What the life of the person `about` says of `fact`, or nil when it is nothing to them."
   [world about {:keys [kind] :as fact}]
   (some->> (by-part (:line (defs/entry :fact kind)) fact about)
-           (filled world about fact)))
+           (filled world about fact)
+           (#(str (str/upper-case (subs % 0 1)) (subs % 1)))))
 
 ;; ---------------------------------------------------------------------------
 ;; A life
@@ -105,8 +118,10 @@
 
 (defn came-of
   "What the fact `id` came from, a sentence for each that has one, the nearest first."
-  [world about id]
-  (->> (record/causes world id) (take steps-back) (mapcat identity) (keep #(told world about %)) distinct))
+  [world about id & [{:keys [but]}]]
+  (->> (record/causes world id) (take steps-back) (mapcat identity)
+       (remove (or but (constantly false)))
+       (keep #(told world about %)) distinct))
 
 (defn- explanation
   "What there is to say to the person `about` of `fact` besides its line, as sentences."
@@ -134,5 +149,90 @@
         :let [said (line world id fact)]
         :when said
         :let [more (explanation world id fact)]]
-    (cond-> {:type :line :label said :value (day (record/since fact))}
+    (cond-> {:type :line :label said :value (day (record/since fact)) :fact (:id fact)}
       (seq more) (assoc :explain {:title said :lines (vec more)}))))
+
+;; ---------------------------------------------------------------------------
+;; Letters
+;; ---------------------------------------------------------------------------
+
+(defn- sentence
+  "What facts.edn :says under `k` of a fact of this `kind`, `params` filled in. Of a pair the first is for
+   an `n` of one, and the second for any other."
+  [kind k & [params n]]
+  (let [s (get-in (defs/entry :fact kind) [:says k])]
+    (letters/fill (if (string? s) s (s (if (= 1 n) 0 1))) params)))
+
+(defn- names
+  "What the people `ids` are called, in a row; of many only the first three."
+  [world ids]
+  (let [[some more] (if (< 4 (count ids)) (split-at 3 ids) [ids nil])]
+    (text/in-words (cond-> (mapv #(name-of world %) some) more (conj (str (count more) " more"))))))
+
+(defn- of-people
+  "The sentence `k` about the people `ids`, or nil if there are none."
+  [world kind k ids & [params]]
+  (when (seq ids)
+    (sentence kind k (assoc params :names (names world ids)) (count ids))))
+
+(defn- on-foot [steps]
+  (if (< 1 (long steps)) (str steps " steps away") "right beside them"))
+
+(defn- of-the-place
+  "What the letter of a death says of `k`, one of those that its hediff :asks for."
+  [fact k]
+  (let [{:keys [count steps roofed?] :as there} (get fact k)]
+    (case k
+      :degrees     (when there [(sentence :death :degrees {:degrees (str "{" there "°}")})])
+      (:fire :food) (when there
+                      (if (zero? (long count))
+                        [(sentence :death ({:fire :no-fire :food :no-food} k))]
+                        [(when (= :food k) (sentence :death :meals {:n count} count))
+                         (when steps
+                           (sentence :death k {:far (on-foot steps)
+                                               :open (if (or roofed? (= :food k)) "" (sentence :death :in-the-open))}))])))))
+
+(defn- first-of-its-kind?
+  "Has nobody died of the same before the death `fact`?"
+  [world {:keys [id kind of]}]
+  (not-any? #(and (= kind (:kind %)) (= of (:of %)))
+            (vals (subseq (:facts (record/all world)) < id))))
+
+(defmulti ^:private paragraphs
+  "What `letter` says of the `fact` it is about, each paragraph a list of sentences."
+  (fn [_world _letter fact] (:kind fact)))
+
+(defmethod paragraphs :default [_world letter _fact] [[(letters/body letter)]])
+
+(defmethod paragraphs :death [world letter {:keys [id who of near liked hated left] :as fact}]
+  (let [asks  (:asks (defs/hediff of))
+        there (update-vals (group-by val near) #(map key %))
+        place (fn [ks] (mapcat #(of-the-place fact %) (filter (set asks) ks)))]
+    [(cons (str (get-in (record/all world) [:people who]) " " (died of) ".") (place [:degrees]))
+     (came-of world who id {:but #(:known? (defs/entry :fact (:kind %)))})
+     (concat (place [:fire :food])
+             (for [k [:down :asleep :awake]] (of-people world :death k (there k)))
+             (when (and left (pos? (long left)) (empty? near)) [(sentence :death :alone)]))
+     [(of-people world :death :liked liked)
+      (of-people world :death :hated hated {:who (name-of world who)})
+      (when left (if (zero? (long left)) (sentence :death :nobody-left) (sentence :death :left {:n left} left)))]
+     (when (first-of-its-kind? world fact) [(:advice (defs/letter (:def letter)))])]))
+
+(defn said
+  "What `letter` says: what is known of the fact that it is about, or else what its def says."
+  ^String [world letter]
+  (if-let [fact (some->> (:fact letter) (record/by-id world))]
+    (->> (paragraphs world letter fact)
+         (map #(str/join " " (remove str/blank? %)))
+         (remove str/blank?)
+         (str/join "\n\n")
+         temperature/filled)
+    (letters/body letter)))
+
+(defn life-in
+  "The life of whoever died, as rows for the letter that says so; nil for any other."
+  [world {:keys [fact]}]
+  (let [{:keys [kind who]} (some->> fact (record/by-id world))]
+    (when (= :death kind)
+      (some->> (seq (remove #(= fact (:fact %)) (life world who)))
+               (cons {:type :header :s "Their life"})))))

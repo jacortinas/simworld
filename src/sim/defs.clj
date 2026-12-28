@@ -267,8 +267,9 @@
 (s/def ::body     string?)
 (s/def ::envelope #{:good :neutral :threat})
 (s/def ::short    string?)                                              ; in a list: "{subject} died"
+(s/def ::advice   string?)
 (s/def ::pauses?  boolean?)                                             ; the game stops when it comes
-(s/def ::letter-entry (s/keys :req-un [::label] :opt-un [::body ::envelope ::short ::pauses?]))
+(s/def ::letter-entry (s/keys :req-un [::label] :opt-un [::body ::advice ::envelope ::short ::pauses?]))
 
 ;; --- storyteller pacing + incident pool (sim.storyteller) ---
 (s/def ::curve        (s/coll-of (s/tuple number? number?) :kind vector? :min-count 2))   ; [x y] points, x rising

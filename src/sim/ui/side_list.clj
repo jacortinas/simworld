@@ -13,19 +13,20 @@
    fits, or their head only. What needs the player is never folded away for want of room, only
    scrolled."
   (:require
-   [sim.alerts     :as alerts]
-   [sim.calendar   :as calendar]
-   [sim.command    :as command]
-   [sim.letters    :as letters]
-   [sim.plug       :as plug]
-   [sim.under-way  :as under-way]
-   [sim.ui-state   :as ui]
-   [sim.ui.go      :as go]
-   [sim.ui.kit     :as kit]
-   [sim.ui.layout  :as layout]
-   [sim.ui.says    :as says]
-   [sim.world      :as world]
-   [sim.zone       :as zone]))
+   [sim.alerts       :as alerts]
+   [sim.calendar     :as calendar]
+   [sim.command      :as command]
+   [sim.letters      :as letters]
+   [sim.plug         :as plug]
+   [sim.record.words :as words]
+   [sim.under-way    :as under-way]
+   [sim.ui-state     :as ui]
+   [sim.ui.go        :as go]
+   [sim.ui.kit       :as kit]
+   [sim.ui.layout    :as layout]
+   [sim.ui.says      :as says]
+   [sim.world        :as world]
+   [sim.zone         :as zone]))
 
 (set! *warn-on-reflection* true)
 
@@ -47,7 +48,7 @@
               (let [then {:clock tick}]
                 (if (= (calendar/day then) (calendar/day world)) (calendar/clock-label then) (calendar/day-label then))))
      :title (letters/title letter)
-     :lines [(letters/body letter)
+     :lines [(words/said world letter)
              (if (asks? letter) "Click to answer." "Click to read it, right click to put it away.")]
      :to    (if (asks? letter) [:answer id] [:letter id])
      :put-away (when-not (asks? letter) id)}))

@@ -7,6 +7,7 @@
    [sim.entity       :as entity]
    [sim.plug         :as plug]
    [sim.record       :as record]
+   [sim.record.death]
    [sim.record.words :as words]))
 
 (set! *warn-on-reflection* true)

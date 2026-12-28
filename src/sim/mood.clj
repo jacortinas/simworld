@@ -146,14 +146,15 @@
 (defn add-thought
   "Pure: add memory thought `def-id` to `thoughts` (a vector of {:def :age} maps). Up to
    the def's :stack-limit (1 unless it says otherwise) each is a memory of its own; at the
-   limit the oldest starts afresh instead. The single thought-writer helper, so the
-   thought shape lives in one place."
-  [thoughts def-id]
+   limit the oldest starts afresh instead. `from` is the id of the fact it is of, if there is one
+   (sim.record). The single thought-writer helper, so the thought shape lives in one place."
+  [thoughts def-id & [from]]
   (let [v    (vec thoughts)
+        new  (cond-> {:def def-id :age 0} from (assoc :from from))
         same (filterv #(= def-id (:def (v %))) (range (count v)))]
     (if (< (count same) (long (:stack-limit (defs/thought def-id) 1)))
-      (conj v {:def def-id :age 0})
-      (assoc-in v [(apply max-key #(long (:age (v %))) same) :age] 0))))
+      (conj v new)
+      (assoc v (apply max-key #(long (:age (v %))) same) new))))
 
 (defn- stacked
   "What `n` copies of a memory weigh against one, when each counts for `falloff` of the one

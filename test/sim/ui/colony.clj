@@ -72,7 +72,15 @@
                        (map-indexed vector (concat [{:kind :founded} {:kind :opened :thing :old-crate}
                                                     {:kind :tended :to (peek ids)} {:kind :learned :node :planting}
                                                     {:kind :found :what "a house about to fall in"}]
-                                                   (repeat 3 {:kind :tended :who (peek ids) :to (ids 0)}))))]
+                                                   (repeat 3 {:kind :tended :who (peek ids) :to (ids 0)}))))
+         ;; one who has died, with all that a letter can say of it and a life longer than there is room for
+         w     (person w "Dora Winterbottom-Ashe" [31 31])
+         dora  (:id (peek (vec (entity/colonists w))))
+         w     (reduce (fn [w i] (record/noted w {:kind :tended :who dora :to (nth ids (rem i (count ids))) :because [(inc (long i))]})) w (range 24))
+         [w f] (record/note w {:kind :death :who dora :of :hypothermia :degrees -28 :left n :near (zipmap ids (cycle [:down :asleep :awake]))
+                               :liked ids :hated ids :fire {:count 1 :steps 120 :roofed? false} :because [1]})
+         w     (-> (entity/remove-entity w dora)
+                   (letters/post {:def :colonist-froze :subject "Dora Winterbottom-Ashe" :targets [[31 31]] :fact f}))]
      (assoc w :clock (* 3 day) :colony-name "Featherstonehaugh Hollow"
             :active-incidents [{:def :cold-snap :since 0 :until (* 9 day)}]
             :stock [{:at (* 2 day) :held {:wood 20 :stone 2000 :food 500}}]))))
