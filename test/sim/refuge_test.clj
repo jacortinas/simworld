@@ -71,6 +71,30 @@
             (let [w (run (add (meadow) (assoc-in (cold (pawn "Ana" [20 20]) 0.3) [:needs :food] 0.1) (entity/make-item :food [18 20] 5)) 1)]
               (is (= :eat (:type (:job (who w "Ana")))))))))))
 
+(deftest the-very-hungry-eat-before-they-warm-up
+  (at -12
+      (fn []
+        (let [ana    (fn [x food] (assoc-in (cold (pawn "Ana" [20 20]) x) [:needs :food] food))
+              meal   (entity/make-item :food [18 20] 5)
+              warm   (heated (house (meadow)))
+              does   (fn [w] (:type (:job (who (run w 1) "Ana"))))
+              food   (fn [w] (get-in (who w "Ana") [:needs :food]))]
+          (is (= :eat (does (add warm (ana 0.3 0.1) meal))))
+          (testing "and are not called away from it, however serious the cold"
+            (let [w (run (add warm (ana 0.4 0.1) meal) 700)]
+              (is (< 0.8 (food w)))
+              (is (inside? (:pos (who (run w 600) "Ana"))) "then they go in")))
+          (testing "but not for an ordinary hunger, nor with nothing to eat, nor when they would hardly come back"
+            (is (= :shelter (does (add warm (ana 0.3 0.25) meal))))
+            (is (= :shelter (does (add warm (ana 0.3 0.1)))))
+            (is (= :shelter (does (add warm (ana 0.55 0.1) meal)))))
+          (testing "whoever sits by a poor fire gets up for it"
+            (let [w  (heated (add (meadow) (entity/make-built :campfire [15 12])))
+                  w  (run (add w (ana 0.3 0.13) meal) 300)
+                  w' (run w 2500)]
+              (is (= :shelter (:type (:job (who w "Ana")))))
+              (is (< 0.8 (food w')))))))))
+
 (deftest warm-places-are-looked-for-once-and-not-on-every-tick
   (let [w (assoc (at -12 #(heated (house (meadow)))) :clock 27000
                  :active-incidents [{:def :cold-snap :since 0 :until 90000}])]

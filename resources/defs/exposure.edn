@@ -29,6 +29,9 @@
    ;; from this much on they leave what they are at and look for a better place
    :seeks 0.2
    :drops-all 0.35
+   ;; the very hungry (:raw-below in needs.edn) eat first, as long as it is less than this: they fall down
+   ;; at 62%, and have to get there and back
+   :eats-first-below 0.5
    ;; and until this little is left of it they stay there
    :stays-above 0.04}}
 

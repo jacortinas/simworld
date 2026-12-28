@@ -8,6 +8,9 @@
    out, those with nothing to do spend their time by a fire and not on a walk, or under a roof when
    they would get wet.
 
+   The very hungry eat before they warm up, or they would sit by a poor fire until they starve; but not
+   those so far gone that they would hardly come back.
+
    RimWorld's people look for a safe place only once it is serious, at 35%. OURS do from 20%, as
    nobody can be sent to put on something warmer yet. Strangers are left to their party, which goes
    home for the cold (sim.travelers).
@@ -141,6 +144,12 @@
 
 (defn- badly? [_world pawn] (>= (worst pawn) (double (:seeks (exposure/rules)))))
 
+(defn- eats-first?
+  "Is `pawn` so hungry that food comes before warmth, and still well enough to go for it?"
+  [pawn]
+  (and (think/very-hungry? pawn)
+       (< (worst pawn) (double (:eats-first-below (exposure/rules))))))
+
 (def ^:const ^:private a-while
   "Ticks somebody stays before they think again: RimWorld's 500 of its shorter ones."
   250)
@@ -178,7 +187,8 @@
 
       (or (< (worst pawn) (double (:stays-above (exposure/rules))))
           (health/bleeding-out? pawn)
-          (and (>= clock (long until)) (pos? (off world (:pos pawn)))))
+          (and (>= clock (long until))
+               (or (pos? (off world (:pos pawn))) (eats-first? pawn))))
       (job/mark-state-delta pawn :complete)
 
       :else
@@ -267,6 +277,7 @@
       carrying
       (= :forced (:priority job))
       (#{:shelter :tend :feed :rescue :refuel} (:type job))
+      (and (= :eat (:type job)) (eats-first? pawn))
       (health/downed? pawn)
       (and (rest/asleep? pawn) (health/needs-tending? pawn))))
 
@@ -343,10 +354,11 @@
 
 (plug/add! :think/view {:id :havens :view havens})
 (plug/add! :think/view {:id :under-roofs :view under-roofs})
-;; After those who bleed to death and their doctors, before food; then food; then to sleep where it is warm,
+;; After those who bleed to death and their doctors, before food, unless they are very hungry; then food; then to sleep where it is warm,
 ;; before going to sleep anywhere; and before all work, unless it is safe outside.
 (plug/add-all! :think/reflex
-  [{:id :shelter    :order 25 :when badly? :give give-shelter}
+  [{:id :eat-first  :order 24 :when (fn [world pawn] (and (badly? world pawn) (eats-first? pawn))) :give think/give-eat}
+   {:id :shelter    :order 25 :when badly? :give give-shelter}
    {:id :warm-sleep :order 35 :when (fn [world pawn] (and (out-is-harmful? world) (rest/tired? world pawn)))
     :give give-warm-sleep}
    {:id :stay-in    :order 45 :when stays-in? :give (fn [_world pawn _ctx] (shelter (:pos pawn)))}])

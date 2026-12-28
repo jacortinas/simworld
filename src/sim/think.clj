@@ -49,6 +49,12 @@
         threshold (double (or (:seek-below (defs/need :food)) 0.0))]
     (< food threshold)))
 
+(defn very-hungry?
+  "Is `pawn` so hungry that they take what they would else leave, :raw? food for one (needs.edn)?"
+  [pawn]
+  (< (double (get-in pawn [:needs :food] 1.0))
+     (double (:raw-below (defs/need :food) 0.0))))
+
 (defn- in-mental-break?
   "True when the pawn is in a mental break (sim.mental sets :mental-state). The
    reflex pred that lets a break preempt all work AND eating."
@@ -235,8 +241,7 @@
   (let [pos    (:pos pawn)
         claims (:claims ctx)
         soon   (+ (long (:clock world 0)) (quot (long calendar/ticks-per-day) 2))
-        raw?   (< (double (get-in eater [:needs :food] 1.0))
-                  (double (:raw-below (defs/need :food) 0.0)))
+        raw?   (very-hungry? eater)
         walk   (fn [item]
                  (- (long (manhattan pos (:pos item)))
                     (long (:appeal (defs/thing (:def item)) 0))
