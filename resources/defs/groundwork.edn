@@ -36,11 +36,11 @@
                  :mine-work 350 :yield {:stone 20} :drop-chance 0.25 :mine-floor :rough-stone}
   :smooth-floor {:char \_ :label "Smooth floor" :passable? true :underground? true :path-cost 0
                  :color [0.47 0.45 0.44] :graphic :smooth-floor :lay-work 1400}
-  ;; OURS. It has no :fertility: whatever wants soil does not take it.
+  ;; OURS. :bed is what grows on it (fungus.edn), and nothing else does.
   :fungal-floor      {:char \_ :label "Fungal floor" :passable? true :path-cost 1 :holds-snow? false
-                      :color [0.33 0.28 0.31] :graphic :fungal-floor :blend-priority 25 :lay-work 500}
+                      :color [0.33 0.28 0.31] :graphic :fungal-floor :blend-priority 25 :bed :fungus :lay-work 500}
   :deep-fungal-floor {:char \_ :label "Fungal floor" :passable? true :path-cost 1 :underground? true
-                      :color [0.33 0.28 0.31] :graphic :fungal-floor :blend-priority 25 :lay-work 500}}
+                      :color [0.33 0.28 0.31] :graphic :fungal-floor :blend-priority 25 :bed :fungus :lay-work 500}}
 
  :graphic
  {:smooth-rock  {:image "graphics/wall-smooth.png"  :grid [4 4] :pick :links}

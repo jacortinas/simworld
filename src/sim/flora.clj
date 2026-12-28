@@ -18,7 +18,9 @@
    [sim.defs     :as defs]
    [sim.entity   :as entity]
    [sim.fog      :as fog]
+   [sim.heat     :as heat]
    [sim.letters  :as letters]
+   [sim.light    :as light]
    [sim.log      :as log]
    [sim.rng      :as rng]
    [sim.roof     :as roof]
@@ -181,15 +183,45 @@
   [plant]
   (some? (:cave (defs/thing (:def plant)))))
 
+(defn- no-nights?
+  "Does a plant of def `d` grow at every hour, for want of any daylight?"
+  [d]
+  (boolean (or (:cave d) (:needs-dark? d))))
+
+(defn takes?
+  "Would a plant of def `id` grow on `terrain`: on the :bed it wants, or else in soil that is rich
+   enough? Ground that is a :bed bears nothing but what wants it."
+  [id terrain]
+  (let [{:keys [bed fertility-min]} (defs/thing id)]
+    (and (= bed (:bed (tile/terrain-info terrain)))
+         (or (some? bed) (>= (tile/fertility terrain) (double (or fertility-min 0.0)))))))
+
+(defn light-at-odds
+  "What is wrong with the light at `cell` for a plant of def `id`, or nil: it is :dark there, under a
+   roof; or, for one that grows in the dark, there is no :roof, or too much :light. The torch in
+   somebody's hand does not count, or whoever comes to sow would spoil the cell by coming."
+  [world id [x y :as cell]]
+  (let [{:keys [cave needs-dark?]} (defs/thing id)
+        roofed? (roof/roofed? world x y)]
+    (cond (not (or cave needs-dark?)) (when roofed? :dark)
+          (not roofed?)               :roof
+          (and needs-dark? (<= (double light/dark-below) (light/standing-glow world cell))) :light)))
+
+(defn warmth-for
+  "The degrees that a plant of def `id` has at `cell`: those of the weather, or of the cell itself for
+   one that grows in the dark."
+  ^double [world id cell]
+  (if (:needs-dark? (defs/thing id)) (heat/degrees world cell) (weather/degrees world)))
+
 (defn days-to-grow
   "How many days a plant of def `id` takes from nothing to full grown in `terrain`, the
-   nights included. What grows in a cave knows no nights."
+   nights included, for all that know any."
   ^double [id terrain]
-  (let [{:keys [grow-days fertility-sensitivity cave] :or {fertility-sensitivity 1.0}} (defs/thing id)
+  (let [{:keys [grow-days fertility-sensitivity] :as d :or {fertility-sensitivity 1.0}} (defs/thing id)
         s (double fertility-sensitivity)]
     (/ (double grow-days)
        (+ (* s (tile/fertility terrain)) (- 1.0 s))
-       (if cave 1.0 (- (double rests) (double wakes))))))
+       (if (no-nights? d) 1.0 (- (double rests) (double wakes))))))
 
 (defn grown
   "The plant's :growth after one more rare tick of growing in `terrain`, at `warmth` times
@@ -199,32 +231,34 @@
    (min 1.0 (+ (double (:growth plant 1.0))
                (/ (double warmth)
                   (* (days-to-grow (:def plant) terrain)
-                     (if (cave? plant) 1.0 (- (double rests) (double wakes)))
+                     (if (no-nights? (defs/thing (:def plant))) 1.0 (- (double rests) (double wakes)))
                      rare-ticks-a-day))))))
 
 (defn held-up
-  "What keeps `plant` from growing, whatever the hour: :dark under a roof, :cold, or nil. A
-   plant of caves wants the :roof, and no weather gets in there."
-  [world {[x y] :pos :as plant}]
-  (cond (mature? plant)                       nil
-        (cave? plant)                         (when-not (roof/roofed? world x y) :roof)
-        (roof/roofed? world x y)              :dark
-        (zero? (weather/growth-factor world)) :cold))
+  "What keeps `plant` from growing, whatever the hour: what is wrong with the light (`light-at-odds`),
+   :cold, or nil. No weather gets into the caves where the wild ones grow."
+  [world {:keys [def pos] :as plant}]
+  (when-not (mature? plant)
+    (or (light-at-odds world def pos)
+        (when (and (not (cave? plant)) (zero? (weather/growth-at (warmth-for world def pos)))) :cold))))
 
 (defn grow-system
-  "Rare-band system: the plants among the entities `due` grow, by day, under the open sky,
-   and as far as it is warm enough; those of caves always, and only under a roof."
+  "Rare-band system: the plants among the entities `due` grow, as far as they have the light they
+   want and it is warm enough: by day under the open sky, or at any hour in the dark."
   [world due]
   (let [warmth (weather/growth-factor world)
         day?   (<= (double wakes) (calendar/day-fraction world) (double rests))]
-    (reduce (fn [w {[x y] :pos :as plant}]
+    (reduce (fn [w {:keys [id def] [x y :as cell] :pos :as plant}]
               (if (or (not= :tree (:kind plant)) (mature? plant))
                 w
-                (let [roofed? (roof/roofed? w x y)
-                      cave?   (cave? plant)]
-                  (if (if cave? roofed? (and day? (pos? warmth) (not roofed?)))
-                    (entity/update-entity w (:id plant) assoc
-                                          :growth (grown plant (tile/tile-at (:grid w) x y) (if cave? 1.0 warmth)))
+                (let [d     (defs/thing def)
+                      speed (cond (and (not (no-nights? d)) (or (not day?) (zero? warmth))) 0.0
+                                  (light-at-odds w def cell)                                0.0
+                                  (:cave d)                                                 1.0
+                                  (:needs-dark? d) (weather/growth-at (heat/degrees w cell))
+                                  :else                                                     warmth)]
+                  (if (pos? (double speed))
+                    (entity/update-entity w id assoc :growth (grown plant (tile/tile-at (:grid w) x y) speed))
                     w))))
             world
             due)))

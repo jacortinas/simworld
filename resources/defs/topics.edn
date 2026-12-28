@@ -8,7 +8,7 @@
  {:free-bed  {:title "Free bed"
               :says "{beds}, {people}. Everybody keeps the bed they lay down in last. [Build one](build/bed)"}
   :food      {:title "Food"
-              :says "{meals} in stockpiles. Berries grow wild: [mark them](harvest) to be picked. A [field](planting) feeds more people, some days later."}
+              :says "{meals} in stockpiles. Berries grow wild: [mark them](harvest) to be picked. A [field](planting) feeds more people, some days later, and on a [fungal floor](fungal-floor) under any roof mushrooms grow in the dark."}
   :treatment {:title "Treatment"
               :says "{doctors} with Doctor work, by day or night. A wound that was dressed stops bleeding and closes faster, and faster still in a [free bed](free-bed)."}
   :breaking  {:title "Breaking down"

@@ -169,7 +169,7 @@
     (is (= "Nothing new is being sown." (says w (assoc z :sow? false))))
     (is (str/starts-with? (says w z) "Nobody here can sow this."))
     (is (= "Sown and harvested without orders." (says able z)))
-    (is (= "1 cell lies under a roof, where nothing grows." (says (roof/set-roof-in able 1 1 :thin) z)))
+    (is (= "1 cell lies under a roof, where this does not grow." (says (roof/set-roof-in able 1 1 :thin) z)))
     (is (str/starts-with? (says (reduce (fn [w [x y]] (roof/set-roof-in w x y :thin)) able (:cells z)) z) "All of it"))
     (is (str/starts-with? (says able (assoc z :crop :strawberry-plant)) "Nobody here"))))
 

@@ -1,0 +1,16 @@
+;; What is grown without light (sim.fungus), on ground that groundwork.edn lays for it.
+;;
+;; :bed is the ground a crop grows on, where one that wants soil goes by :fertility: that of every
+;; terrain with the same :bed. :needs-dark? true is for what grows under a roof and only while it is dark
+;; there, day and night. Light and cold stop it, and neither kills it. It goes by the warmth of its own cell.
+{:thing
+ ;; RimWorld's nutrifungus, as far as it goes: 6 days and 6 raw food for a cell. OURS: light does not
+ ;; kill it, and nobody has to learn it first, as it takes a floor and a roof before anything grows.
+ {:cellar-cap {:kind :tree :holds-out 85 :reacts {:catches 1.0} :label "Cellar cap" :ticker-type :rare
+               :graphic :cellar-cap :path-cost 7 :standable? true :from-start? true
+               :bed :fungus :needs-dark? true
+               :grow-days 6 :fertility-sensitivity 0 :sow-work 85
+               :yield {:mushrooms 6} :harvest-from 0.65 :delicate? true :work-to-chop 100}}
+
+ :graphic
+ {:cellar-cap {:image "graphics/cellar-cap.png" :grid [4 3] :pick :stage :foot 0.10}}}

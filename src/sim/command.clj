@@ -162,9 +162,15 @@
   "Zone the dragged rectangle (tile coords `start`..`current`) as `kind`, see zone/paint, and
    select the zone it went to, so that its pane shows what can be set. It is added to the
    selected zone if it touches that one, and starts a new zone if not, as in RimWorld; with
-   none selected, to one that it touches. One click on a zone of the kind selects that."
+   none selected, to one that it touches. One click on a zone of the kind selects that.
+   There is one of `props` for each ground that is painted, and the zone on the first of them is selected."
   [kind start current props]
-  (let [paint    #(zone/paint % kind start current :into-id (ui/selected-zone) :props props)
+  (let [into-id  (ui/selected-zone)
+        paint    (fn [w]
+                   (reduce (fn [[w id] props]
+                             (let [[w new] (zone/paint w kind start current :into-id into-id :props props)]
+                               [w (or id new)]))
+                           [w nil] props))
         [before] (swap-vals! world/world #(first (paint %)))
         [_ id]   (paint before)
         clicked  (when (= start current) (zone/zone-at before start))]
@@ -175,14 +181,13 @@
 (defn commit-stockpile!
   "Make the dragged rectangle a stockpile, or part of one: see paint-zone!."
   [start current]
-  (paint-zone! :stockpile start current nil))
+  (paint-zone! :stockpile start current [nil]))
 
 (defn commit-growing!
   "Make the dragged rectangle a growing zone, or part of one: see paint-zone!. Nothing
-   happens before the colony knows how to grow anything."
+   happens where the colony does not know how to grow anything on that ground."
   [start current]
-  (when-let [crop (farming/first-crop @world/world)]
-    (paint-zone! :growing start current {:crop crop})))
+  (paint-zone! :growing start current (for [crop (farming/first-crops @world/world)] {:crop crop})))
 
 (defn erase-zone!
   "Take the dragged rectangle out of the zones of `kind`: the shift-drag twin of painting.
@@ -193,12 +198,12 @@
   nil)
 
 (defn grow!
-  "Have growing zone `id` sown with `crop`, if the colony knows how. What else grows there
-   is cleared."
+  "Have growing zone `id` sown with `crop`, if the colony knows how and it would grow there. What
+   else grows there is cleared."
   [id crop]
   (swap! world/world
          (fn [w]
-           (if (some #{crop} (farming/known-crops w))
+           (if (some #{crop} (some->> (zone/zone w id) (farming/choices w)))
              (zone/change w id {:crop crop})
              w)))
   nil)
