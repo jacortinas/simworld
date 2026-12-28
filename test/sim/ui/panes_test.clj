@@ -43,7 +43,12 @@
      (for [n (research/nodes)] [n {:open :research :node n}])
      (for [id (cons (last ids) (take 4 ids)), tab [:skills :mood :health :life :social :gear]]
        [[id tab] {:chosen [id] :detail-tab tab}])
-     [["short" {:chosen [(first ids)] :short? true}]])))
+     [["short" {:chosen [(first ids)] :short? true}]
+      ["three people" {:chosen (vec (take 3 ids))}]
+      ["all people" {:chosen (mapv :id (entity/colonists w))}]
+      ["strangers" {:chosen (mapv :id (remove entity/ours? (entity/pawns w)))}]
+      ["buildings" {:chosen (mapv :id (entity/buildings w))}]
+      ["more than one can choose" {:chosen (vec (take 200 (map :id (entity/items w)))) :left-out 7}]])))
 
 (def ^:private may-cut?
   "Names may be too long for their place, and what somebody does for its line. All else has to
@@ -97,6 +102,12 @@
             :let [panes (scene/look (colony/frame room w {}))]]
       (is (= [] (measure/faults room panes {:may-cut? (constantly true)})))
       (is (some? (colony/pane (colony/frame room w {}) [:chip :more])) "the rest is counted"))))
+
+(deftest forty-are-as-easy-to-read-as-three
+  (let [w (colony/busy 40)]
+    (doseq [room [[960 600] [1280 800] [1920 1080]]
+            :let [panes (scene/look (colony/frame room w {:chosen (mapv :id (entity/colonists w))}))]]
+      (is (= [] (measure/faults room panes {:may-cut? (constantly true)}))))))
 
 (deftest what-needs-the-player-comes-first
   (let [groups (fn [& ns] (map (fn [id n] {:id id :lines (range n)}) [:needs :under-way :news :advice] ns))

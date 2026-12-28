@@ -5,6 +5,7 @@
    [clojure.test :refer [deftest is use-fixtures]]
    [sim.entity   :as entity]
    [sim.input    :as input]
+   [sim.keys     :as keys]
    [sim.tile     :as tile]
    [sim.ui-state :as ui]
    [sim.world    :as world])
@@ -76,6 +77,82 @@
     (is (= [[:wheel 1.0] [:click :left] [:drag] [:release] [:click :right]] @calls)))
   (is (= [nil 1 1.0] [(ui/hover) (ui/selected) (:zoom (ui/camera))]))
   (is (nil? (get-in @world/world [:entities 1 :job])) "no order leaked through the pane"))
+
+(defn- with-mouse
+  "Call `f` with an InputProcessor over a map of which a tile has 32 pixels, y down."
+  [more f]
+  (with-redefs-fn {#'input/screen->point (fn [_ _ _ sx sy] [(/ (double sx) 32.0) (/ (double sy) 32.0)])}
+    #(f (input/make-processor (merge {:camera-fn (constantly nil) :tile-size 32 :world-fn (fn [] @world/world)} more)))))
+
+(defn- meadow! []
+  (reset! world/world (entity/reindex-kinds
+                       {:clock 0 :grid (tile/make-grid 20 20 :grass) :log []
+                        :entities {1 {:id 1 :kind :pawn :pos [3 3]} 2 {:id 2 :kind :pawn :pos [6 3]}
+                                   3 {:id 3 :kind :tree :def :tree :pos [3 9]} 4 {:id 4 :kind :tree :def :tree :pos [9 9]}}}))
+  (ui/start-over! 0 0)
+  (swap! ui/ui-state assoc-in [:camera :zoom] 1.0))
+
+(defn- drag! [^InputProcessor p button & spots]
+  (let [[[x y] & more] (map (fn [[tx ty]] [(int (* 32 tx)) (int (* 32 ty))]) spots)]
+    (.touchDown p x y 0 button)
+    (doseq [[x y] more] (.touchDragged p x y 0))
+    (let [[x y] (or (last more) [x y])] (.touchUp p x y 0 button))))
+
+(deftest how-far-is-far-enough
+  (let [far? input/far-enough?]
+    (is (= [false true] [(far? 7 0 128 1.0) (far? 0 8 128 1.0)]) "8 units close up")
+    (is (= [false true] [(far? 5 0 12 1.0) (far? 6 0 12 1.0)]) "half a cell farther out")
+    (is (= [false true] [(far? 3 0 4 1.0) (far? 4 0 4 1.0)]) "but a hand may tremble")
+    (is (= [false true] [(far? 15 0 128 2.0) (far? 16 0 128 2.0)]) "at twice the size")))
+
+(deftest a-left-drag-chooses-what-is-in-the-box
+  (meadow!)
+  (with-mouse {}
+    (fn [^InputProcessor p]
+      (drag! p Input$Buttons/LEFT [2 2] [5 5] [8 5])
+      (is (= [1 2] (ui/chosen)))
+      (is (nil? (ui/box)))
+      (drag! p Input$Buttons/LEFT [2 8] [10 11])
+      (is (= [3 4] (ui/chosen)) "no Shift: these instead")
+      (drag! p Input$Buttons/LEFT [12 12] [14 14])
+      (is (= [] (ui/chosen)) "and an empty box clears")
+      (drag! p Input$Buttons/LEFT [3.5 3.5] [3.55 3.5])
+      (is (= [1] (ui/chosen)) "hardly moved is a click")
+      (with-redefs [keys/shift? (constantly true)]
+        (drag! p Input$Buttons/LEFT [5 2] [8 5])
+        (is (= [1 2] (ui/chosen)))
+        (drag! p Input$Buttons/LEFT [6.5 3.5])
+        (is (= [1] (ui/chosen)) "a click with Shift takes them out")))))
+
+(deftest a-box-can-be-called-off
+  (meadow!)
+  (ui/choose! [3])
+  (with-mouse {}
+    (fn [^InputProcessor p]
+      (doseq [call-off! [#(.keyDown p Input$Keys/ESCAPE) #(.touchDown p 64 64 0 Input$Buttons/RIGHT)]]
+        (.touchDown p 64 64 0 Input$Buttons/LEFT)
+        (.touchDragged p 256 160 0)
+        (is (= {:from [2.0 2.0] :to [8.0 5.0]} (ui/box)))
+        (call-off!)
+        (is (nil? (ui/box)))
+        (.touchDragged p 300 200 0)
+        (.touchUp p 300 200 0 Input$Buttons/LEFT)
+        (is (= [3] (ui/chosen)) "nothing has changed")))))
+
+(deftest a-second-click-takes-all-alike
+  (meadow!)
+  (let [now (atom 1000)]
+    (with-mouse {:now-ms #(deref now)}
+      (fn [^InputProcessor p]
+        (let [click! (fn [ms] (swap! now + ms) (drag! p Input$Buttons/LEFT [3.5 9.5]))]
+          (click! 0)
+          (is (= [3] (ui/chosen)))
+          (click! 300)
+          (is (= [3 4] (ui/chosen)))
+          (click! 100)
+          (is (= [3] (ui/chosen)) "a third one is a click again")
+          (click! 500)
+          (is (= [3] (ui/chosen)) "and this one came too late"))))))
 
 (deftest the-wheel-zooms-where-there-is-no-pane
   (swap! ui/ui-state assoc :camera {:x 0.0 :y 0.0 :zoom 1.0})

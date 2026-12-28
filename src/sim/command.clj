@@ -151,6 +151,21 @@
     (or (some (fn [{:keys [obey]}] (obey w pawn cell)) (plug/entries :command))
         w)))
 
+(defn take-box!
+  "Choose what is in the box between two points, in cells with fractions: see choosing/boxed. An empty one
+   leaves nothing chosen, unless it is to `add?`."
+  [from to add?]
+  (let [[ids left-out] (choosing/boxed @world/world (ui/chosen) from to add?)]
+    (ui/choose! ids left-out))
+  nil)
+
+(defn double-click!
+  "Choose all that are like the one that is chosen and in view, that is between two points."
+  [from to]
+  (when-let [[ids left-out] (some->> (ui/selected) (#(choosing/alike @world/world % from to)))]
+    (ui/choose! ids left-out))
+  nil)
+
 (defn right-click!
   "RimWorld right-click. With a tool armed it only disarms the tool. With PEOPLE
    of ours chosen it is an order to each of them: the first of those plugged in at the point :command that

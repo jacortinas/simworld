@@ -22,14 +22,15 @@
 
 (def ^:private pane-w
   "How wide what is open at the bottom left is. Everything is `kit/pane-h` high."
-  {:build 752 :people 848 :work 848 :research 688 :zone 560 :colonist 480})
+  {:build 752 :people 848 :work 848 :research 688 :zone 560 :colonist 480 :chosen 480})
 
 (defn showing
   "What is open at the bottom left in this frame: what the player opened, else what goes with the
-   selection, :colonist or :zone; nil if there is nothing."
+   selection, :colonist, :chosen (several) or :zone; nil if there is nothing."
   [{:keys [world] view :ui}]
   (or (:open view)
       (when (= :pawn (:kind (get (:entities world) (ui/the-one view)))) :colonist)
+      (when (next (filter (:entities world) (:chosen view))) :chosen)
       (when (some->> (:selected-zone view) (zone/zone world)) :zone)))
 
 (defn- size-of [id short?]

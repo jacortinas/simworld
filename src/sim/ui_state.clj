@@ -31,6 +31,8 @@
    (start-over!)."
   {:camera          {:x 400.0 :y 200.0 :zoom standard-zoom}
    :chosen          []          ; the ids of who or what is chosen; the first one leads
+   :left-out        0           ; how many more a box would have taken than there may be
+   :box             nil         ; the box being drawn, {:from [x y] :to [x y]} in cells with fractions
    :hover           nil
    :debug?          false
    :debug-regions?  false
@@ -80,9 +82,10 @@
   (cond-> state (= :select (:mode state :select)) (assoc :open nil)))
 
 (defn choose!
-  "Have `ids` chosen, and nothing else."
-  [ids]
-  (swap! ui-state #(cond-> (assoc % :chosen (vec (distinct ids)) :selected-zone nil) (seq ids) shown)))
+  "Have `ids` chosen, and nothing else. `left-out`: how many more there would have been."
+  ([ids] (choose! ids 0))
+  ([ids left-out]
+   (swap! ui-state #(cond-> (assoc % :chosen (vec (distinct ids)) :left-out left-out :selected-zone nil) (seq ids) shown))))
 
 (defn select!
   "Have `id` alone chosen, or nothing if it is nil."
@@ -247,11 +250,18 @@
   []
   (swap! ui-state assoc :drag nil))
 
+(defn box
+  "The box being drawn to choose what is in it, {:from [x y] :to [x y]}, or nil."
+  []
+  (:box @ui-state))
+
+(defn set-box! [box] (swap! ui-state assoc :box box))
+
 (defn standing
   "The view without what changes with every move of the mouse or the camera: what the panes are
    made from."
   []
-  (dissoc @ui-state :camera :hover :hover-point :drag))
+  (dissoc @ui-state :camera :hover :hover-point :drag :box))
 
 ;; --- the one pane at the bottom left ----------------------------------------
 
