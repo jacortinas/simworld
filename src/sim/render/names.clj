@@ -140,6 +140,29 @@
           (.add ^ArrayList (.get bands at) p))))
     (vec out)))
 
+(def ^:const ^:private wait-ms
+  "How long there has to be room for a name that was covered before it comes back. In a room where many
+   walk about, a third fewer come and go for it."
+  300.0)
+
+(defn patient
+  "[waits shown] `ms` later: which of `named`, the plates that `choose` gave a place, are shown now, and
+   {id ms}, how long those that were covered still have to wait. `plates` are all there are, `was` the ids
+   shown until now. Whoever has just come into sight is named at once."
+  [waits was plates named ms]
+  (let [placed (into #{} (map #(.-id ^Plate %)) named)
+        always (into #{} (comp (filter always?) (map #(.-id ^Plate %))) named)
+        waits  (reduce (fn [m ^Plate p]
+                         (let [id (.-id p) left (get waits id)]
+                           (cond
+                             (not (placed id))                         (assoc! m id wait-ms)
+                             (or (nil? left) (was id) (always id))     m
+                             (< (double ms) (double left))             (assoc! m id (- (double left) (double ms)))
+                             :else                                     m)))
+                       (transient {}) plates)
+        waits  (persistent! waits)]
+    [waits (into #{} (remove waits) placed)]))
+
 (defn faded
   "{id how-much}, from 0 to 1, `ms` later: the ids of `shown` come, all others go."
   [much shown ms]

@@ -73,6 +73,20 @@
   (is (= {1 0.25} (names/faded {1 0.75} #{} 100)))
   (is (= {} (names/faded {1 0.75} #{} 1000))))
 
+(deftest one-who-was-covered-waits-a-moment
+  (let [at    (fn [id x why] (names/plate nil id "Ada" x 0 why))
+        look  (fn [[waits was] plates ms] (names/patient waits was plates (names/choose plates was) ms))
+        both  [(at 1 0 nil) (at 2 10 nil)]
+        apart [(at 1 0 nil) (at 2 200 nil)]
+        first-look (look [{} #{}] both 16)]
+    (is (= #{1} (second first-look)))
+    (is (= #{1 2} (second (look [{} #{}] apart 16))) "whoever comes into sight is named at once")
+    (let [soon (look first-look apart 200)]
+      (is (= #{1} (second soon)))
+      (is (= [{} #{1 2}] (look soon apart 200)))
+      (is (= #{1} (second (look (look soon both 16) apart 200))) "covered again, it begins anew"))
+    (is (= #{1 2} (second (look first-look [(at 1 0 nil) (at 2 200 :chosen)] 16))) "the chosen do not wait")))
+
 (deftest what-people-are-called
   (let [ada {:id 1 :name "Ada Reyes"} other {:id 2 :name "Ada de la Cruz"} jo {:id 3 :name "Jo"}]
     (is (= {1 "Ada" 3 "Jo"} (names/called [ada jo])))

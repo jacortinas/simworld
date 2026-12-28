@@ -100,7 +100,7 @@
                 (.add out (names/plate p (.-id one) (called (.-id one)) ux uy why))))))))
     out))
 
-(defonce ^:private state (atom {:shown #{} :much {} :ms 0 :trouble nil}))
+(defonce ^:private state (atom {:shown #{} :waits {} :much {} :ms 0 :trouble nil}))
 
 (defn- troubled
   "`in-trouble` for the world that the list at the right shows."
@@ -114,7 +114,8 @@
   "Draw the names of the people in sight."
   [^SpriteBatch batch world tile-size]
   (let [wall-ms (System/currentTimeMillis)
-        {:keys [shown much ms] :as was} @state
+        {:keys [shown waits much ms] :as was} @state
+        gone-by (max 0 (- wall-ms (long ms)))
         [_ trouble :as troubled] (troubled was)
         picked  (set (ui/chosen))
         pointed (pointed-at world (crowd/all (crowd/of world)) (ui/hover-point) (ui/click-slack tile-size))
@@ -123,8 +124,8 @@
                                        (= id pointed) :pointed
                                        (trouble id)   :troubled)))
         named   (names/choose plates shown)
-        shown   (into #{} (map #(.-id ^Plate %)) named)
-        much    (names/faded much shown (max 0 (- wall-ms (long ms))))
+        [waits shown] (names/patient waits shown plates named gone-by)
+        much    (names/faded much shown gone-by)
         draw!   (fn [^Plate p]
                   (when-let [m (much (.-id p))]
                     (let [chosen? (identical? :chosen (.-why p))]
@@ -133,7 +134,7 @@
                                           :ink  (cond chosen? :onpick (entity/ours? (.-who p)) :ink :else :stranger)
                                           :under? (some? (:drafted (.-who p)))
                                           :much m}))))]
-    (reset! state {:shown shown :much much :ms wall-ms :trouble troubled})
+    (reset! state {:shown shown :waits waits :much much :ms wall-ms :trouble troubled})
     ;; whoever goes lies under those that stay, and who came first lies on top
     (run! #(when-not (shown (.-id ^Plate %)) (draw! %)) plates)
     (run! draw! (rseq named))))
