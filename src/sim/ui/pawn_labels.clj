@@ -1,46 +1,43 @@
 (ns sim.ui.pawn-labels
-  "World-anchored colonist name labels: each living colonist's name floating
-   under their sprite, RimWorld-style.
+  "The names under people. Which of them are shown, and why the others are not, is told by
+   sim.render.names; here they are found from the camera and drawn.
 
-   Drawn in the UI pass, NOT the world pass, on purpose: a BitmapFont
-   rasterized for screen pixels turns to mush under the world camera's zoom.
-   Instead the label's world anchor (the drawn sprite's bottom-center, via
-   interp/draw-pos so a gliding pawn's label glides too) is PROJECTED to
-   screen coords by the pure world->screen, and the text draws crisp and
-   constant-size under the UI cam at every zoom, exactly like the reference.
-   Consequence: the labels layer runs first in the UI block, so every panel
-   draws over it.
+   They are drawn with the camera of the interface and not on the map, as letters made for the
+   pixels of the screen turn to mush under a zoom: the feet of everybody, as drawn, are projected to
+   the screen (world->screen), and the name stays sharp and of one size. All panes lie over them.
 
-   Labels vanish past max-label-zoom: zoomed that far out the colony is dots,
-   and a screenful of names would be pure noise. A hard cutoff, not a fade:
-   fading would need a color for every label and frame, and earns that only if the
-   pop ever reads badly in play.
-
-   Pure core (world->screen, label-anchor, visible-at-zoom?) headless-tested;
-   draw is the dumb GL edge."
+   Farther out than `max-label-zoom` people are dots, and only those are named whom the player has
+   chosen or points at, and who are in trouble."
   (:require
+   [sim.alerts        :as alerts]
    [sim.entity        :as entity]
    [sim.gloom         :as gloom]
    [sim.health        :as health]
+   [sim.letters       :as letters]
+   [sim.render.ahead  :as ahead]
+   [sim.render.body   :as body]
    [sim.render.crowd  :as crowd]
-   [sim.render.interp :as interp]
+   [sim.render.names  :as names]
    [sim.ui-state      :as ui]
-   [sim.text          :as text]
    [sim.ui.panel      :as panel]
+   [sim.ui.scene      :as scene]
    [sim.ui.size       :as size])
   (:import
    (com.badlogic.gdx.graphics.g2d SpriteBatch)
-   (sim.render.crowd Person)))
+   (java.util ArrayList)
+   (sim.render.crowd Person)
+   (sim.render.names Plate)))
 
 (set! *warn-on-reflection* true)
 
+(ahead/look-at! :names names/of)
+
 (def ^:const max-label-zoom
-  "Camera zoom (OrthographicCamera semantics: bigger = further out) beyond
-   which labels are not drawn."
+  "The camera zoom (larger is farther out) up to which everybody is named for whom there is room."
   3.0)
 
 (defn visible-at-zoom?
-  "Should labels draw at camera `zoom`?"
+  "Is everybody named at camera `zoom`?"
   [zoom]
   (<= (double zoom) (double max-label-zoom)))
 
@@ -54,34 +51,88 @@
     [(+ (/ (- (double wx) (double x)) z) (/ (double vw) 2.0))
      (+ (/ (- (double wy) (double y)) z) (/ (double vh) 2.0))]))
 
-(defn label-anchor
-  "Pure: the world-pixel point a pawn's label hangs from: the DRAWN sprite's
-   bottom-center. interp/draw-pos, not :pos, so the label follows the glide."
-  [pawn tile-size grid-height]
-  (let [[px py] (interp/draw-pos pawn tile-size grid-height)]
-    [(+ (double px) (/ (double tile-size) 2.0)) (double py)]))
+(defn in-trouble
+  "PURE: the ids of those who have something under Needs you. To be idle is no trouble: it comes and
+   goes all the time, and the names would with it."
+  [world]
+  (-> #{}
+      (into (comp (filter (comp #{:critical :warn} :severity)) (mapcat :pawn-ids)) (alerts/alerts world))
+      (into (map :id) (letters/waiting world))))
+
+(defn pointed-at
+  "PURE: the id of the one of `people`, an array of sim.render.crowd/Person, whose drawn body is at `point`, in
+   cells, or within `slack` of it; or nil."
+  [world ^objects people [x y :as point] slack]
+  (when point
+    (let [x (double x) y (double y)
+          near (ArrayList.)]
+      (dotimes [i (alength people)]
+        (let [^Person p (aget people i)]
+          ;; nobody is drawn farther from their cell than this
+          (when (and (< (Math/abs (- x 0.5 (.-x p))) 3.0) (< (Math/abs (- y 0.5 (.-y p))) 3.0))
+            (.add near (.-e p)))))
+      (when (pos? (.size near))
+        (:id (first (body/under world near point slack)))))))
+
+(defn plates
+  "PURE: the plates of all who could be named, seen through `camera` in a window of [vw vh] pixels.
+   why: (fn [id]) as in sim.render.names."
+  [world camera [vw vh] tile-size why]
+  (let [gh      (:height (:grid world))
+        ts      (double tile-size)
+        called  (names/of world)
+        hides?  (gloom/hides? world)
+        people  (crowd/all (crowd/of world))
+        near?   (visible-at-zoom? (:zoom camera))
+        right   (+ (double vw) 60.0) top (+ (double vh) 40.0)
+        out     (ArrayList.)]
+    (dotimes [i (alength people)]
+      (let [^Person one (aget people i)
+            [px py] (crowd/corner one ts gh)
+            [sx sy] (world->screen camera vw vh (+ (double px) (* 0.5 ts)) py)]
+        ;; a little more than the window, for those of whom only the name is in it
+        (when (and (< -60.0 (double sx) right) (< -20.0 (double sy) top))
+          (let [p (.-e one) why (why (.-id one))]
+            (when (and (or near? why)
+                       ;; the name of who is carried would lie on that of who carries them
+                       (not (:carried-by p)) (not (health/dead? p)) (not (hides? p)))
+              (let [[ux uy] (size/over-map [sx sy])]
+                (.add out (names/plate p (.-id one) (called (.-id one)) ux uy why))))))))
+    out))
+
+(defonce ^:private state (atom {:shown #{} :much {} :ms 0 :trouble nil}))
+
+(defn- troubled
+  "`in-trouble` for the world that the list at the right shows."
+  [{[was ids] :trouble}]
+  (let [world (scene/world-shown)]
+    (cond (nil? world)            [nil #{}]
+          (identical? was world)  [was ids]
+          :else                   [world (in-trouble world)])))
 
 (defn draw
-  "Draw a name label under every living, on-map colonist. No-op when zoomed out past max-label-zoom. Somebody being carried has none: it
-   would sit right on top of their carrier's."
+  "Draw the names of the people in sight."
   [^SpriteBatch batch world tile-size]
-  (let [cam (ui/camera)]
-    (when (visible-at-zoom? (:zoom cam))
-      (let [[vw vh] (size/window)
-            gh     (:height (:grid world))
-            hides? (gloom/hides? world)
-            people (crowd/all (crowd/of world))
-            right  (+ (double vw) 60.0) top (+ (double vh) 20.0)]
-        (dotimes [i (alength people)]
-          (let [^Person one (aget people i)
-                p       (.-e one)
-                [px py] (crowd/corner one tile-size gh)
-                [sx sy] (world->screen cam vw vh (+ (double px) (/ (double tile-size) 2.0)) py)]
-            ;; cull with a margin so a label straddling the edge still draws
-            (when (and (< -60.0 (double sx) right) (< -20.0 (double sy) top)
-                       (not (:carried-by p)) (not (health/dead? p)) (not (hides? p)))
-              (let [[sx sy] (size/over-map [sx sy])
-                    nm (str (:name p "colonist"))
-                    tw (text/width nm 14 false)]
-                (panel/text-over-map! batch nm (- (double sx) (/ (double tw) 2.0)) (- (double sy) 3.0) 14 false
-                                      (panel/color (if (entity/ours? p) :ink :stranger)))))))))))
+  (let [wall-ms (System/currentTimeMillis)
+        {:keys [shown much ms] :as was} @state
+        [_ trouble :as troubled] (troubled was)
+        chosen  (ui/selected)
+        pointed (pointed-at world (crowd/all (crowd/of world)) (ui/hover-point) (ui/click-slack tile-size))
+        plates  (plates world (ui/camera) (size/window) tile-size
+                        (fn [id] (cond (= id chosen)  :chosen
+                                       (= id pointed) :pointed
+                                       (trouble id)   :troubled)))
+        named   (names/choose plates shown)
+        shown   (into #{} (map #(.-id ^Plate %)) named)
+        much    (names/faded much shown (max 0 (- wall-ms (long ms))))
+        draw!   (fn [^Plate p]
+                  (when-let [m (much (.-id p))]
+                    (let [chosen? (identical? :chosen (.-why p))]
+                      (panel/name-plate! batch (.-text p) [(.-x p) (.-y p) (.-w p) names/plate-h] names/beside
+                                         {:fill (if chosen? :pick :veil)
+                                          :ink  (cond chosen? :onpick (entity/ours? (.-who p)) :ink :else :stranger)
+                                          :much m}))))]
+    (reset! state {:shown shown :much much :ms wall-ms :trouble troubled})
+    ;; whoever goes lies under those that stay, and who came first lies on top
+    (run! #(when-not (shown (.-id ^Plate %)) (draw! %)) plates)
+    (run! draw! (rseq named))))

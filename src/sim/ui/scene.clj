@@ -139,6 +139,11 @@
 
 (def ^:const ^:private look-every 100)
 
+(defn world-shown
+  "The world as the panes show it at this moment, or nil."
+  []
+  (:world (:seen @state)))
+
 (defn- world-to-see
   "The world to show: the one there is, or for a moment longer the last one. That one stays until
    all panes have seen it."
