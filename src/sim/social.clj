@@ -22,6 +22,7 @@
    [sim.defs           :as defs]
    [sim.entity         :as entity]
    [sim.plug           :as plug]
+   [sim.record         :as record]
    [sim.schedule       :as schedule]
    [sim.social.brawl]
    [sim.social.opinion :as opinion]
@@ -142,10 +143,11 @@
   [world _due]
   (if (:founders (:social world))
     world
-    (assoc-in world [:social :founders]
-              (if (< (long (:clock world 0)) (long calendar/ticks-per-day))
-                (into #{} (map :id) (entity/colonists world))
-                #{}))))
+    (let [founders (when (< (long (:clock world 0)) (long calendar/ticks-per-day))
+                     (map :id (entity/colonists world)))]
+      (reduce #(record/noted %1 {:kind :founded :who %2})
+              (assoc-in world [:social :founders] (set founders))
+              founders))))
 
 (defn- forget-system
   "Everybody forgets once a day what is over, so that it does not pile up in the save."

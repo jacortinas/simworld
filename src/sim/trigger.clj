@@ -20,6 +20,7 @@
    [sim.letters       :as letters]
    [sim.log           :as log]
    [sim.mood          :as mood]
+   [sim.record        :as record]
    [sim.research      :as research]
    [sim.roof          :as roof]
    [sim.roof-collapse :as roof-collapse]))
@@ -138,10 +139,16 @@
                          (sort (filter (fn [[x y]] (roof/roofed? world x y)) (cells place)))
                          letter))
 
-(defn- fire [world {:keys [script] :as trigger} pawn-id]
-  (reduce #(act %1 %2 trigger pawn-id)
-          (log/append world {:type :trigger/fired :script script :pawn pawn-id})
-          (:does (defs/script script))))
+(defn- fire
+  "Somebody, or nobody, has set off `trigger`: it is written down, if the script says as what, and all
+   that it :does is done."
+  [world {:keys [script] :as trigger} pawn-id]
+  (let [{:keys [fact does]} (defs/script script)]
+    (reduce #(act %1 %2 trigger pawn-id)
+            (-> (cond-> world
+                  (and fact pawn-id) (record/noted (assoc fact :who pawn-id)))
+                (log/append {:type :trigger/fired :script script :pawn pawn-id}))
+            does)))
 
 ;; --- the system ------------------------------------------------------------
 

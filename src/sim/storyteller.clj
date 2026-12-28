@@ -59,6 +59,7 @@
    [sim.pathgrid :as pathgrid]
    [sim.pawngen :as pawngen]
    [sim.plug    :as plug]
+   [sim.record  :as record]
    [sim.regions :as regions]
    [sim.research :as research]
    [sim.rhythm  :as rhythm]
@@ -437,6 +438,7 @@
             (letters/post {:def     :resource-drop
                            :subject (str total " " (str/lower-case (defs/thing-label item)))
                            :targets (range (:next-entity-id world) (:next-entity-id world'))})
+            (record/noted {:kind :pods :thing item :count total :cell spot})
             (log/append {:type :incident/resource-drop :material item :count total :at spot}))))))
 
 (defn- linger

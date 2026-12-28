@@ -114,9 +114,9 @@
 
 (deftest switching-keeps-the-work-already-done
   (let [w (-> (base) (research/choose :stonework)
-              (td/apply-op (research/work-op :stonework 120.5))
+              (td/apply-delta (td/delta (research/work-ops :stonework 120.5 1)))
               (research/choose :carpentry)
-              (td/apply-op (research/work-op :carpentry 3.0)))]
+              (td/apply-delta (td/delta (research/work-ops :carpentry 3.0 1))))]
     (is (= 120.5 (research/points w :stonework)))
     (is (= 3.0 (research/points w :carpentry)))))
 

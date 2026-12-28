@@ -1,0 +1,33 @@
+;; The kinds of fact there are in the record (sim.record), and all that is said of them
+;; (sim.record.words). A new kind is an entry here and one line in the code that knows of it.
+;;   :weight    how much of a life it is, 0 to 100: what weighs least is forgotten first
+;;   :one-for   facts that are alike in these keys, and in what they came from, are ONE, counted
+;;   :goes-on?  it lasts until it is over, and there is one at a time for the same :one-for
+;;   :line      what the Life tab says of it, by the part somebody has in it: {:who s :to s}. It has
+;;              to fit in one line there, which a test measures
+;;   :more      what the explanation of that line adds
+;; {who} and {to} are what those people are called, {other} is the one of them it is not told
+;; of; {n} is ", 5 times" where it was counted and the line has room for it: its explanation says it anyway.
+;; Pure content: edit + (reload-defs!).
+{:rule
+ {:alike-within        {:value 30000}    ; ticks since the last one: after that a new fact begins
+  :facts-each          {:value 40}       ; how many of the heaviest each person keeps
+  :facts-of-the-colony {:value 60}}      ; and the colony, of those with nobody in them
+
+ :fact
+ {:founded     {:weight 60 :line {:who "Began the colony."}}
+  :joined      {:weight 60 :line {:who "Joined the colony."}}
+
+  :carried     {:weight 45 :one-for [:who :to]
+                :line {:who "Carried {to} to bed." :to "Carried to bed by {who}."}}
+  :tended      {:weight 12 :one-for [:who :to]
+                :line {:who "Bandaged {to}{n}." :to "Bandaged by {who}{n}."}}
+  :fell-asleep {:weight 15 :one-for [:who] :line {:who "Fell asleep on the spot."}}
+
+  :learned     {:weight 25 :line {:who "Worked out {node}."}}
+  :opened      {:weight 20 :one-for [:who :thing] :line {:who "Opened {thing}."}}
+  :found       {:weight 20 :line {:who "Found {what}."}}
+  :fed-fire    {:weight 10 :one-for [:who] :line {:who "Fed the fire{n}."}}
+
+  :guests      {:weight 15}
+  :pods        {:weight 10}}}

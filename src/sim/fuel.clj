@@ -13,6 +13,7 @@
    [sim.calendar    :as calendar]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
+   [sim.events      :as events]
    [sim.job         :as job]
    [sim.health      :as health]
    [sim.movement    :as movement]
@@ -132,7 +133,8 @@
             (td/cat-delta
              {:ops [(td/update-op building-id (fed world b n))
                     (td/update-op pid {:carrying nil})
-                    (td/remove-op (:id item))]
+                    (td/remove-op (:id item))
+                    (td/event-op (events/event :refuelled {:id building-id :pawn pid}))]
               :log [{:type :job/refuelled :pawn pid :building (:def b) :count n :at (:pos b)}]}
              (job/mark-state-delta pawn :complete))))))))
 

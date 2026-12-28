@@ -33,6 +33,7 @@
    [sim.burning]                         ; what that does to people
    [sim.fire]                            ; what burns, and what that does
    [sim.repair]                          ; builders mend what is damaged
+   [sim.record.system]                   ; who did what, and because of what
    ))
 
 (set! *warn-on-reflection* true)

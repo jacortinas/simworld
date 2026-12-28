@@ -22,6 +22,7 @@
    [sim.mood       :as mood]
    [sim.movement   :as movement]
    [sim.plug       :as plug]
+   [sim.record     :as record]
    [sim.research   :as research]
    [sim.rest       :as rest]
    [sim.roof-collapse :as roof-collapse]
@@ -146,6 +147,7 @@
                   :else
                   (-> (entity/drop-carried w id)
                       (job/assign id (job/sleep nil))
+                      (record/noted {:kind :fell-asleep :who id})
                       (log/append {:type :rest/collapsed :pawn id})))
                 w))
             world

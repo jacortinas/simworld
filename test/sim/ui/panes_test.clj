@@ -41,7 +41,7 @@
      (for [tab [:everyone :unwell :idle :travelers]] [tab {:open :people :people {:tab tab :sort :mood}}])
      [[:work {:open :work}]]
      (for [n (research/nodes)] [n {:open :research :node n}])
-     (for [id (cons (last ids) (take 4 ids)), tab [:skills :mood :health :social :gear]]
+     (for [id (cons (last ids) (take 4 ids)), tab [:skills :mood :health :life :social :gear]]
        [[id tab] {:selected id :detail-tab tab}])
      [["short" {:selected (first ids) :short? true}]])))
 

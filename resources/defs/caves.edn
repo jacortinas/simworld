@@ -35,7 +35,7 @@
   :mushrooms {:image "graphics/mushrooms.png" :grid [3 1] :pick :stack :steps [2 75]}}
 
  :script
- {:cave-found {:fires :entered :does [{:do :letter :letter :cave-found}]}
+ {:cave-found {:fires :entered :fact {:kind :found :what "a cave"} :does [{:do :letter :letter :cave-found}]}
   :cave-end   {:fires :entered :does [{:do :letter :letter :cave-end}]}}
 
  :letter

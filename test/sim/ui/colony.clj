@@ -7,6 +7,7 @@
    [sim.entity       :as entity]
    [sim.health       :as health]
    [sim.letters      :as letters]
+   [sim.record       :as record]
    [sim.research     :as research]
    [sim.screens.main-menu]
    [sim.screens.pause-menu]
@@ -66,7 +67,12 @@
          w     (storyteller/ask-to-join w (assoc (entity/make-pawn "Ottilie Vandermeer" [0 0]) :gender :female :traits [:kind] :skills {:mining {:level 9}})
                                         {:def :wanderer-joins})
          w     (reduce (fn [w s] (letters/post w {:def :colonist-died :subject s :targets [(first ids)] :params {:name s}})) w
-                       ["Ada" "Bartholomew Featherstonehaugh" "Cy" "Dora"])]
+                       ["Ada" "Bartholomew Featherstonehaugh" "Cy" "Dora"])
+         w     (reduce (fn [w [i f]] (record/noted (assoc w :clock (* i 7000)) (merge {:who (ids 0)} f))) w
+                       (map-indexed vector (concat [{:kind :founded} {:kind :opened :thing :old-crate}
+                                                    {:kind :tended :to (peek ids)} {:kind :learned :node :planting}
+                                                    {:kind :found :what "a house about to fall in"}]
+                                                   (repeat 3 {:kind :tended :who (peek ids) :to (ids 0)}))))]
      (assoc w :clock (* 3 day) :colony-name "Featherstonehaugh Hollow"
             :active-incidents [{:def :cold-snap :since 0 :until (* 9 day)}]
             :stock [{:at (* 2 day) :held {:wood 20 :stone 2000 :food 500}}]))))

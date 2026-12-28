@@ -4,5 +4,6 @@
                     :graphic :campfire :cost {:wood 5} :work-to-build 100}}
  :faction  {:pretend/raiders {:label "Raider"}}
  :thought  {:pretend/gloating {:label "Gloating" :mood-offset 0.05 :duration 1000}}
+ :fact     {:pretend/mocked {:weight 20 :line {:who "Was mocked {how}."}}}
  :letter   {:pretend/raid {:label "Raid" :body "They are here." :envelope :threat}}
  :incident {:pretend/raid {:label "Raid" :weight 5.0}}}

@@ -28,6 +28,8 @@
    [sim.movement        :as movement]
    [sim.pathgrid        :as pathgrid]
    [sim.plug            :as plug]
+   [sim.record          :as record]
+   [sim.record.words    :as words]
    [sim.save            :as save]
    [sim.simulation      :as simulation]
    [sim.stats           :as stats]
@@ -51,7 +53,9 @@
 (defn- gloat [world {:keys [name]}]
   (reduce (fn [w {:keys [id]}]
             (entity/update-entity w id update :thoughts mood/add-thought :pretend/gloating))
-          (update-in world [:pretend/raids :deaths] conj name)
+          (reduce #(record/noted %1 {:kind :pretend/mocked :who (:id %2) :how "loudly"})
+                  (update-in world [:pretend/raids :deaths] conj name)
+                  (entity/colonists world))
           (remove entity/ours? (entity/pawns world))))
 
 (defn- raider [name pos]
@@ -194,7 +198,9 @@
         (is (some #{:witnessed-death :colonist-died} (recall w "Ana")))
         (is (= #{:pretend/gloating} (recall w "Grub")))
         (is (= [:colonist-died] (map :def (letters/letters w))))
-        (is (= ["Bo"] (get-in w [:pretend/raids :deaths])))))
+        (is (= ["Bo"] (get-in w [:pretend/raids :deaths])))
+        (testing "and writes down a kind of fact that nobody in the core has heard of"
+          (is (some #{"Was mocked loudly."} (map :label (words/life w (:id (named w "Ana")))))))))
     (testing "one of theirs: nobody here mourns"
       (let [w (after "Grub")]
         (is (= #{} (recall w "Ana")))

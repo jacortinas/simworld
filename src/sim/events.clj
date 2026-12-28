@@ -10,6 +10,7 @@
      :tended     {:pawn :patient}             a wound was dressed (sim.job)
      :rescued    {:pawn :patient}             somebody was carried to a bed (sim.job)
      :opened     {:id :pawn}                  a container was opened (sim.job)
+     :refuelled  {:id :pawn}                  somebody brought a fire what it burns (sim.fuel)
      :destroyed  {:thing}                     a thing had all it could take and is gone (sim.damage)
      :torch-fell {:at}                        somebody went down with a burning torch in hand (sim.torches)
      :tale       {:pawn :hear :says}          somebody told a story to those with the ids :hear (sim.travelers)

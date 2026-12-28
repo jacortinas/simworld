@@ -1430,8 +1430,8 @@
         (let [ticks (inc (long (:ticks job 0)))]
           (td/cat-delta
            (work-xp-delta pawn :research)
-           (td/delta [(research/work-op node (* (skill/work-speed world pawn :research) (double (terms/value world :research))))
-                      (td/assoc-in-op pid [:job :ticks] ticks)])
+           (td/delta (conj (research/work-ops node (* (skill/work-speed world pawn :research) (double (terms/value world :research))) pid)
+                           (td/assoc-in-op pid [:job :ticks] ticks)))
            (if (< ticks (long research-session-ticks))
              td/empty-delta
              (mark-state-delta pawn :complete))))))))

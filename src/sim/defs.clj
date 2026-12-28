@@ -324,7 +324,8 @@
 (s/def ::fires     #{:entered :seen})
 (s/def ::gone-when #{:seen :roofless})
 (s/def ::under-roof? boolean?)
-(s/def ::script-entry (s/keys :req-un [::fires ::does] :opt-un [::gone-when ::under-roof?]))
+(s/def ::fact      (s/keys :req-un [::kind]))
+(s/def ::script-entry (s/keys :req-un [::fires ::does] :opt-un [::gone-when ::under-roof? ::fact]))
 
 ;; --- places: what a new map has that nobody of the colony put there (sim.places) ---
 (s/def ::span      (s/and (s/tuple nat-int? nat-int?) #(apply <= %)))

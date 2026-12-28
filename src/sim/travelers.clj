@@ -43,6 +43,7 @@
    [sim.party       :as party]
    [sim.pathgrid    :as pathgrid]
    [sim.plug        :as plug]
+   [sim.record      :as record]
    [sim.regions     :as regions]
    [sim.research    :as research]
    [sim.rest        :as rest]
@@ -130,6 +131,7 @@
                           :targets ids
                           :params  {:names (names (map #(entity/entity w %) ids))
                                     :count (count ids) :people plural :about about}})
+        (record/noted {:kind :guests :people people :party id})
         (log/append {:type :travelers/came :party id :faction people :members ids :at at}))))
 
 (defn- pass [world _size]

@@ -12,7 +12,8 @@
       :points  {node work-done}        ; kept per node, so switching loses nothing
       :done    #{node}
       :ideas   {node {:by name :pawn id}}
-      :deeds   {deed {pawn-id times}}}
+      :deeds   {deed {pawn-id times}}
+      :by      {node {pawn-id work-done}}}   ; whose work it was, until the node is done
 
    Points and deeds are written with a world-level ADD (sim.tick-delta :tally-world):
    many colonists may add in the same tick, and adding is safe in any order.
@@ -26,6 +27,7 @@
    [sim.letters    :as letters]
    [sim.log        :as log]
    [sim.mood       :as mood]
+   [sim.record     :as record]
    [sim.schedule   :as schedule]
    [sim.tick-delta :as td]))
 
@@ -33,7 +35,7 @@
 
 (def empty-state
   "A colony that has learned nothing yet."
-  {:current nil :points {} :done #{} :ideas {} :deeds {}})
+  {:current nil :points {} :done #{} :ideas {} :deeds {} :by {}})
 
 (def deeds
   "Every deed an idea can wait for. Closed on purpose: a node can only name a deed
@@ -118,10 +120,11 @@
     (assoc world :research (assoc (state world) :current node))
     world))
 
-(defn work-op
-  "The op that puts `by` points of work into `node`."
-  [node by]
-  (td/tally-world-op [:research :points node] by))
+(defn work-ops
+  "The ops that put `by` points of work of `pawn-id` into `node`."
+  [node by pawn-id]
+  [(td/tally-world-op [:research :points node] by)
+   (td/tally-world-op [:research :by node pawn-id] by)])
 
 (defn deed-op
   "The op that counts `deed` once for `pawn-id`."
@@ -182,13 +185,16 @@
           world
           (vals (:backstory (entity/entity world pawn-id)))))
 
+(defn- most
+  "Who did most by `shares`, {pawn-id how much}, the lowest id on a tie."
+  [shares]
+  (ffirst (sort-by (fn [[id n]] [(- (double n)) id]) shares)))
+
 (defn- thinker
-  "Whose idea it is: the living colonist who did `deed` most, the lowest id on a tie."
+  "Whose idea it is: the living colonist who did `deed` most."
   [world deed]
-  (->> (get-in (state world) [:deeds deed])
-       (filter (fn [[id _]] (entity/entity world id)))     ; the dead are gone from it
-       (sort-by (fn [[id n]] [(- (long n)) id]))
-       ffirst))
+  (most (filter (fn [[id _]] (entity/entity world id))     ; the dead are gone from it
+                (get-in (state world) [:deeds deed]))))
 
 (defn- have-ideas
   "Give every idea whose deed has now been done often enough."
@@ -208,12 +214,16 @@
           (nodes)))
 
 (defn finish
-  "`node` is learned: its unlocks are open, and nothing is being researched if it was."
+  "`node` is learned: its unlocks are open, and nothing is being researched if it was. The record
+   names whoever did most of the work, if they are still there."
   [world node]
   (let [{:keys [label unlocks how]} (defs/research node)
-        r (state world)]
-    (-> world
+        r   (state world)
+        who (most (get-in r [:by node]))]
+    (-> (cond-> world
+          (entity/entity world who) (record/noted {:kind :learned :who who :node node}))
         (assoc :research (cond-> (update r :done conj node)
+                           true                  (update :by dissoc node)
                            (= node (:current r)) (assoc :current nil)))
         (letters/post {:def     :research-done
                        :subject label
