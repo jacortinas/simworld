@@ -7,6 +7,8 @@
    [sim.command      :as command]
    [sim.defs         :as defs]
    [sim.entity       :as entity]
+   [sim.farming      :as farming]
+   [sim.flora        :as flora]
    [sim.gloom        :as gloom]
    [sim.groundwork   :as groundwork]
    [sim.inspect      :as inspect]
@@ -22,7 +24,8 @@
    [sim.tile         :as tile]
    [sim.tools        :as tools]
    [sim.ui.systems]
-   [sim.world        :as world]))
+   [sim.world        :as world]
+   [sim.zone         :as zone]))
 
 (def ^:private terrains {\# :stone, \. :rough-stone, \, :grass, \~ :water})
 
@@ -256,6 +259,51 @@
       (is (not (contains? (slept shut) :woke-in-smooth-room))))
     (testing "nor does it take a mountain for a room without any smooth wall"
       (is (not (groundwork/finished? (world/initial-world {}) :smooth [5 5]))))))
+
+;; --- the fungal floor -------------------------------------------------------
+
+(defn- roofed [w cells] (reduce (fn [w [x y]] (update w :roof-grid roof/set-roof x y :thin)) w cells))
+
+(def ^:private a-hut
+  "Grass with a room of wooden walls and a door on it, under a thin roof."
+  (let [walls (for [x (range 2 8) y (range 2 7) :when (and (or (#{2 7} x) (#{2 6} y)) (not= [4 6] [x y]))] [x y])
+        w     (apply drawn (repeat 10 ",,,,,,,,,,"))]
+    (-> (reduce (fn [w at] (entity/add-entity w (entity/make-built :wood-wall at))) w walls)
+        (entity/add-entity (entity/make-built :door [4 6]))
+        (roofed (for [x (range 2 8) y (range 2 7)] [x y])))))
+
+(deftest a-fungal-floor-is-laid-under-any-roof
+  (testing "in a hut, and nowhere without a roof, nor under a wall"
+    (let [w (-> a-hut (groundwork/mark :fungal-floor (everywhere a-hut)) done-already (entity/add-entity (mason [4 4])))]
+      (is (= (set (conj (for [x (range 3 7) y (range 3 6)] [x y]) [4 6])) (set (keys (marks w)))))
+      (let [w (until w #(empty? (marks %)) 3000)]
+        (is (= #{:fungal-floor} (set (for [x (range 3 7) y (range 3 6)] (terrain w [x y])))))
+        (is (not (gloom/underground? w 4 4)) "a hut is no cave for it"))))
+  (testing "in a mountain, on rough floor and on smooth, where it stays as dark as it was"
+    (let [w  (-> a-room (update :grid tile/set-tile 3 3 :smooth-floor))
+          w  (-> w (groundwork/mark :fungal-floor (everywhere w)) done-already (entity/add-entity (mason [4 4])))
+          w' (until w #(empty? (marks %)) 6000)]
+      (is (= 20 (count (marks w))) "the floor, and none of the rock")
+      (is (= {:deep-fungal-floor 20} (dissoc (frequencies (:tiles (:grid w'))) :stone)))
+      (is (gloom/underground? (roofed w' [[4 4]]) 4 4) "under a thin roof too")
+      (is (empty? (marks (groundwork/mark w' :fungal-floor (everywhere w')))) "and it is not laid twice")))
+  (testing "a cell takes 500 ticks of work"
+    (is (= [500 500] (map #(:lay-work (defs/terrain %)) [:fungal-floor :deep-fungal-floor])))))
+
+(deftest a-floor-that-lost-its-roof-is-not-waited-for
+  (let [w    (groundwork/mark a-hut :fungal-floor [[4 4] [5 4]])
+        open (update w :roof-grid roof/set-roof 4 4 nil)]
+    (is (= [[5 4]] (keys (groundwork/open-orders open))))
+    (is (= {[5 4] :fungal-floor} (marks (run open 120))))))
+
+(deftest nothing-that-wants-soil-takes-a-fungal-floor
+  (let [field (reduce (fn [w [x y]] (update w :grid tile/set-tile x y (if (< x 5) :fungal-floor :grass)))
+                      (drawn ",,,,,,,,,," ",,,,,,,,,," ",,,,,,,,,,") (everywhere (drawn ",,,,,,,,,," ",,,,,,,,,," ",,,,,,,,,,")))]
+    (doseq [floor [:fungal-floor :deep-fungal-floor]]
+      (is (zero? (flora/soil floor)) "no wild plant comes up")
+      (doseq [crop (farming/crops) :when (not (:bed (defs/thing crop)))]
+        (is (< (tile/fertility floor) (:fertility-min (defs/thing crop))) (str crop))))
+    (is (= #{5 6 7 8 9} (set (map first (:cells (first (:zones (first (zone/paint field :growing [0 0] [9 2] :props {:crop :rice-plant})))))))))))
 
 (deftest a-floor-is-content
   (testing "a kind of groundwork that nobody has heard of: planks, laid under a roof on anything one can walk on"

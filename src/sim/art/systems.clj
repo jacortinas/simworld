@@ -9,4 +9,5 @@
    [sim.art.caves]
    [sim.art.dirt]
    [sim.art.groundwork]
+   [sim.art.fungus]
    ))

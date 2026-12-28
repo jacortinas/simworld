@@ -15,7 +15,17 @@
    :in :orders :order 75 :icon :icon/smooth :color [0.62 0.80 0.95]
    :about "Rock walls and floors, worked smooth and even. People walk faster there, and wake up happier."
    :makes {:stone :smooth-rock, :rough-stone :smooth-floor}
-   :waking :woke-in-smooth-room}}
+   :waking :woke-in-smooth-room}
+
+  ;; A bed for what grows without light (sim.fungus). There are two of it, which look the same: that inside
+  ;; a mountain is as dark as the rock floor it was, and that in a house is not.
+  :fungal-floor
+  {:label "Fungal floor" :doing "Laying a fungal floor"
+   :in :zone :order 25 :icon :icon/fungal-floor :color [0.70 0.58 0.95]
+   :about "A floor for mushrooms, laid under any roof. Then drag Growing over it. Nothing else grows there."
+   :needs-roof? true
+   :makes {:rough-stone :deep-fungal-floor, :smooth-floor :deep-fungal-floor, :vault-floor :deep-fungal-floor}
+   :makes-any :fungal-floor}}
 
  ;; :underground? as rock floor is, for both are only found inside a mountain: it is dark there.
  ;; Smoothed rock is dug, and holds the roof, as rock does. RimWorld's numbers for the work, in our
@@ -25,12 +35,19 @@
                  :color [0.49 0.47 0.46] :graphic :smooth-rock :lay-work 3250
                  :mine-work 350 :yield {:stone 20} :drop-chance 0.25 :mine-floor :rough-stone}
   :smooth-floor {:char \_ :label "Smooth floor" :passable? true :underground? true :path-cost 0
-                 :color [0.47 0.45 0.44] :graphic :smooth-floor :lay-work 1400}}
+                 :color [0.47 0.45 0.44] :graphic :smooth-floor :lay-work 1400}
+  ;; OURS. It has no :fertility: whatever wants soil does not take it.
+  :fungal-floor      {:char \_ :label "Fungal floor" :passable? true :path-cost 1 :holds-snow? false
+                      :color [0.33 0.28 0.31] :graphic :fungal-floor :blend-priority 25 :lay-work 500}
+  :deep-fungal-floor {:char \_ :label "Fungal floor" :passable? true :path-cost 1 :underground? true
+                      :color [0.33 0.28 0.31] :graphic :fungal-floor :blend-priority 25 :lay-work 500}}
 
  :graphic
  {:smooth-rock  {:image "graphics/wall-smooth.png"  :grid [4 4] :pick :links}
   :smooth-floor {:image "graphics/smooth-floor.png" :grid [8 1] :pick :seed}
-  :icon/smooth  {:image "graphics/icon-smooth.png"}}
+  :fungal-floor {:image "graphics/fungal-floor.png" :grid [8 1] :pick :seed}
+  :icon/smooth       {:image "graphics/icon-smooth.png"}
+  :icon/fungal-floor {:image "graphics/icon-fungal-floor.png"}}
 
  ;; OURS: in RimWorld smooth stone makes a room more beautiful, and there is no beauty here yet.
  :thought
