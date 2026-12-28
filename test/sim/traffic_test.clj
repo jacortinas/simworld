@@ -97,7 +97,7 @@
 
 (defn- colony []
   (reduce entity/add-entity
-          (assoc (meadow) :clock (- day 300) :rng-seed 9 :storyteller {:def :cassandra :last-joined 0 :fired {} :recent []})
+          (assoc (meadow) :clock (- day 300) :rng-seed 9 :storyteller {:def :clerk :last-joined 0 :fired {} :recent []})
           (concat (for [i (range 6)] (assoc (entity/make-pawn (str "P" i) [(+ 10 i) 12]) :needs satisfied))
                   (for [i (range 12)] (assoc (entity/make-tree [(+ 4 (* 2 i)) 20]) :chop? true)))))
 

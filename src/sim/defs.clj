@@ -272,15 +272,28 @@
 
 ;; --- storyteller pacing + incident pool (sim.storyteller) ---
 (s/def ::curve        (s/coll-of (s/tuple number? number?) :kind vector? :min-count 2))   ; [x y] points, x rising
-(s/def ::grace-ticks  nat-int?)
-(s/def ::first-event  nat-int?)
 (s/def ::mtb-ticks    pos-int?)
+(s/def ::factor       (s/and number? (complement neg?)))
+(s/def :sim.defs.clock/kind keyword?)                                   ; the rest is for sim.rhythm to say
+(s/def :sim.defs.clock/of   #{:danger :calm})
+(s/def :sim.defs.clock/size (s/tuple ::factor ::factor))
+(s/def ::clocks       (s/coll-of (s/keys :req-un [:sim.defs.clock/kind] :opt-un [:sim.defs.clock/of :sim.defs.clock/size])
+                                 :kind vector? :min-count 1))
+(s/def ::taste        (s/map-of keyword? ::factor))
+(s/def ::bends        (s/map-of keyword? keyword?))
+(s/def ::newcomer-least  ::factor)
+(s/def ::rest-after-loss nat-int?)
+(s/def ::patience        ::factor)
+(s/def ::who     string?)                                               ; what the player reads of them
+(s/def ::rule    string?)
+(s/def ::arrives string?)
+(s/def ::leaves  string?)
 (s/def ::settle-ticks pos-int?)
 (s/def ::wanted-by-colonists ::curve)
 (s/def ::newcomer-share      ::curve)
 (s/def ::storyteller-entry
-  (s/keys :req-un [::label ::mtb-ticks ::wanted-by-colonists ::newcomer-share ::settle-ticks]
-          :opt-un [::grace-ticks ::first-event]))
+  (s/keys :req-un [::label ::who ::rule ::clocks ::wanted-by-colonists ::newcomer-share ::settle-ticks]
+          :opt-un [::taste ::bends ::newcomer-least ::rest-after-loss ::patience ::arrives ::leaves]))
 (s/def ::newcomer?     boolean?)
 (s/def ::min-refire    pos-int?)
 (s/def ::answer-within pos-int?)

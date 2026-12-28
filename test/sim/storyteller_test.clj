@@ -1,7 +1,7 @@
 (ns sim.storyteller-test
   "The event director: WHEN a beat fires (one certain opener, then a seeded mean time
-   between), WHAT fires (newcomers by the colony's size, the rest by weight, nothing too
-   soon again), and the three incidents run through the real events/handle pipeline:
+   between, and dangers by the clocks of who tells the story), WHAT fires (newcomers by the colony's
+   size, the rest by weight, nothing too soon again), and the three incidents run through the real events/handle pipeline:
    somebody asking to join, cargo pods, and the cold."
   (:require
    [clojure.string  :as str]
@@ -65,8 +65,8 @@
 
 (deftest incidents-come-about-every-five-days
   (let [runs (mapv #(timeline (colony % 3) 60) (range 60))]
-    (is (< 11.0 (/ (count (mapcat drawn runs)) 60.0) 14.0)
-        "one opener and 55 days at one per 4.8: 12.5 in 60 days")
+    (is (< 11.5 (/ (count (mapcat drawn runs)) 60.0) 14.0)
+        "as many as when one clock brought them all: 12.9 in 60 days")
     (is (= (first runs) (timeline (colony 0 3) 60)) "same seed, same story")))
 
 (deftest the-system-only-looks-on-its-check-ticks
@@ -99,9 +99,9 @@
 (deftest newcomers-get-rarer-the-more-people-there-are
   (let [settled (fn [n] (storyteller/newcomer-chance (assoc (colony 1 n) :clock (* 20 (long day)))))
         near?   (fn [a b] (< (abs (- (double a) (double b))) 1e-6))]
-    (is (near? 0.325 (settled 3)))
-    (is (near? 0.30 (settled 4)))
-    (is (near? 0.09375 (settled 9)))
+    (is (near? 0.475 (settled 3)))
+    (is (near? 0.45 (settled 4)))
+    (is (near? 0.12 (settled 9)))
     (is (near? 0.05 (settled 11)))
     (is (near? 0.05 (settled 14)))
     (testing "and nobody much wants another just after somebody joined"

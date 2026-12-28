@@ -1,20 +1,73 @@
-;; Storyteller defs: the event director's pacing personalities (RimWorld's
-;; Cassandra/Phoebe/Randy). The DIRECTOR (sim.storyteller) samples these to
-;; decide WHEN an incident fires; WHAT fires is the incidents.edn pool. Times are in
-;; TICKS, 30000 a day.
-;;   :first-event  one incident is certain to come at this tick
-;;   :grace-ticks  no other can come before this one
-;;   :mtb-ticks    from then on, the mean time between two (rolled per director check)
+;; Storyteller defs: who decides WHEN something happens, and what of (sim.storyteller). What there is
+;; to choose from is the incidents.edn pool, which also says what is a danger. Times are in TICKS,
+;; 30000 a day. Pure content: edit + (reload-defs!); a new storyteller is a new entry.
+;;
+;;   :clocks   when. The kinds of clock, and what each needs, stand in sim.rhythm. :of says what a clock
+;;             is there for, :danger or :calm, or anything if it does not say; :size, between which
+;;             two factors a danger it brings is drawn
+;;   :taste    {incident factor}: how many times as often as others they bring it; 0 is never
+;;   :patience a factor on :min-refire, how long an incident cannot come again
+;;   :rest-after-loss  for so long after a death there is no danger, less at the harder levels
+;;   :bends    {rule option}: a rule of the house (terms.edn) as they would have it. The player's own
+;;             choice goes before it
 ;;
 ;; Newcomers follow the size of the colony. How much the storyteller WANTS more people
 ;; comes from the number of colonists; just after somebody joined it is nothing, and it is
-;; back in full after :settle-ticks. What it wants gives the share of events that bring a
-;; newcomer. Both curves are [from to] points with straight lines between them.
-;; Pure content: edit + (reload-defs!); a new personality is a new entry.
-{:cassandra {:label       "Cassandra Classic" :usual? true
-             :first-event 132000                       ; day 4.4
-             :grace-ticks 150000                       ; day 5
-             :mtb-ticks   144000                       ; 4.8 days
-             :wanted-by-colonists [[0 8] [1 2] [4 1] [7 0.35] [11 0] [20 -1]]
-             :settle-ticks        240000               ; 8 days
-             :newcomer-share      [[0 0.05] [1 0.30] [3 0.45]]}}
+;; back in full after :settle-ticks. What it wants gives the share of what is no danger that brings a
+;; newcomer. Both curves are [from to] points with straight lines between them. :newcomer-least is
+;; the weight a newcomer still has among the rest when nobody is wanted, 0.05 if not said.
+;;
+;; What the player reads: :label, :who they are, the :rule they bend, and what stands in the letter
+;; when one of them :arrives or :leaves in the middle of a game ({people} is how many live there).
+;; It must be true under any rules of the house.
+{;; RimWorld's Cassandra: a certain incident on day 4.4, then a mean time between the harmless ones, and
+ ;; from day 11 on 4.6 days of trouble and then rest, by turns. OURS: her cycle brings raids, his
+ ;; what dangers there are; and he rests 7 days where she rests 6, or there would be more of them than
+ ;; the few kinds there are can bear.
+ :clerk
+ {:label "The Clerk" :order 10 :usual? true
+  :who   "Keeps the books on you. Trouble mounts up, comes to a head, and then there is a pause to count what is left."
+  :rule  "Bends no rule. There is no trouble before the fifth day."
+  :arrives "The Clerk has opened a new book on you. {people} in it so far. It is ruled for more, and it has a column for the dead."
+  :leaves  "The Clerk has closed the book. What was still owed has been struck out. What was paid is not refunded."
+  :clocks [{:kind :once :at 132000}
+           {:kind :mean-time :of :calm :from 150000 :mtb 246000}
+           {:kind :cycle :of :danger :from 330000 :on 138000 :off 210000 :count [1 2] :apart 57000}]
+  :rest-after-loss     90000
+  :wanted-by-colonists [[0 8] [1 2] [4 1] [7 0.35] [11 0] [20 -1]]
+  :settle-ticks        240000
+  :newcomer-share      [[0 0.05] [1 0.45] [3 0.6]]}
+
+ ;; RimWorld's Randy: no opening, no rhythm, no memory of the last throw, but a danger is certain after
+ ;; 13 days without.
+ :drunk
+ {:label "The Drunk" :order 20
+  :who   "Throws dice, and has forgotten the last throw. Nothing for weeks, or everything before supper."
+  :rule  "A danger can come at half its size, or half as large again. After 13 days without one, the next is certain."
+  :arrives "A drunk has sat down with you, uninvited, and pulled out a pair of dice. One of them is chipped. There are {people} of you, which is somehow the funniest thing yet."
+  :leaves  "The Drunk has got up and gone, in the middle of a throw. Nobody looked at how it fell."
+  :clocks [{:kind :mean-time :from 30000 :mtb 96000 :drought 390000 :size [0.5 1.5]}]
+  :taste    {:flashstorm 2.5}
+  :patience 0.5
+  :wanted-by-colonists [[0 8] [1 2] [4 1] [7 0.35] [11 0] [20 -1]]
+  :settle-ticks        240000
+  :newcomer-share      [[0 0.05] [1 0.30] [3 0.45]]}
+
+ ;; Alfred Ancient, a storyteller made by players of RimWorld: few people, whom one gets to know, and
+ ;; no skill is lost. Her dangers go by the clock of RimWorld's Phoebe: one in 16 days, from day 13 on.
+ :grandmother
+ {:label "The Grandmother" :order 30
+  :who   "Slow, and fond of a small household. For weeks little happens but the people in it."
+  :rule  "Skills never fade. She wants about five people, and beyond that nobody comes to ask. After a death she leaves you in peace twice as long."
+  :arrives "An old woman has sat down among you, asked for every name, and said each of them back. She counted {people}. Then she counted again, like somebody who has been short before."
+  :leaves  "The old woman has gone. She said every name once more before she went, and left nobody out."
+  :clocks [{:kind :once :of :calm :at 132000}
+           {:kind :mean-time :of :calm :from 150000 :mtb 210000}
+           {:kind :cycle :of :danger :from 390000 :on 240000 :off 240000 :count [1 1] :apart 0}]
+  :taste    {:visitors 1.4 :flashstorm 0.5}
+  :rest-after-loss     180000
+  :bends    {:skills :never-fade}
+  :wanted-by-colonists [[0 8] [1 2] [3 1] [4 0.5] [5 0]]
+  :settle-ticks        240000
+  :newcomer-share      [[0 0] [0.5 0.4] [1 0.6] [3 0.7]]
+  :newcomer-least      0}}

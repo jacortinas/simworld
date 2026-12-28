@@ -1,0 +1,16 @@
+;; A storyteller of the kinds of clock there are, in content alone: storms every nine days and hardly
+;; anything else. sim.tellers-test plugs them in.
+{:storyteller
+ {:lighthouse
+  {:label "The Lighthouse" :order 90
+   :who   "Turns, and shows you the same water again."
+   :rule  "A level that somebody has reached is never lost."
+   :clocks [{:kind :cycle :of :danger :from 90000 :on 600 :off 269400 :count [1 1] :apart 0 :size [2 2]}
+            {:kind :once :of :calm :at 30000}]
+   :taste    {:resource-drop 0 :cold-snap 0 :heat-wave 0 :visitors 0 :travelers-pass 0}
+   :patience 0.1
+   :bends    {:skills :keep-level}
+   :wanted-by-colonists [[0 1] [2 1] [3 0]]
+   :settle-ticks        30000
+   :newcomer-share      [[0 0] [1 1]]
+   :newcomer-least      0}}}
