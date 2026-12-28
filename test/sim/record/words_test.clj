@@ -116,9 +116,11 @@
         [w ids] (reduce note [(colony "Ann" "Bo" "Cy") []]
                         [(constantly {:kind :walked-in :who 1})
                          (fn [[walked]] {:kind :cave-in :roof #{:thin} :because [walked]})
+                         (fn [[_ fall]] {:kind :hurt :who 1 :of :crush :because [fall]})
                          (constantly {:kind :dug-away :who 2})
-                         (fn [[_ _ dug]] {:kind :cave-in :roof #{:thin} :because [dug]})
-                         (fn [[_ early _ late]] {:kind :death :who 1 :of :crush :because [early late]})])]
+                         (fn [[_ _ _ dug]] {:kind :cave-in :roof #{:thin} :because [dug]})
+                         (fn [[_ _ _ _ fall]] {:kind :hurt :who 1 :of :crush :because [fall]})
+                         (fn [[_ _ early _ fall late]] {:kind :death :who 1 :of :crush :because [early fall late]})])]
     (is (= ["A roof had come down on day 1." "Bo had taken away what held it up."
             "Before that: A roof had come down on day 1." "Ann had walked into a house that was about to fall in."]
            (words/came-of w 1 (peek ids))))))

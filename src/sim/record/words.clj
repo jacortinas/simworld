@@ -125,11 +125,17 @@
    followed by what that came from. Where the next one begins it says so, for two roofs that came down
    on one day are two roofs."
   [world about id & [{:keys [but]}]]
-  (let [direct (set (:because (record/by-id world id)))]
-    (->> (record/causes world id steps-back)
-         (remove (or but (constantly false)))
-         (keep #(when-let [s (told world about %)] [(contains? direct (:id %)) s]))
-         (map-indexed (fn [i [direct? s]] (if (and direct? (pos? (long i))) (str "Before that: " s) s))))))
+  (let [facts  (record/causes world id steps-back)
+        direct (set (:because (record/by-id world id)))
+        ;; which of the direct causes each is told under, also where that one has nothing to say itself
+        under  (rest (reductions #(if (direct (:id %2)) (:id %2) %1) nil facts))
+        said   (for [[cause fact] (map vector under facts)
+                     :when (not (and but (but fact)))
+                     :let [s (told world about fact)]
+                     :when s]
+                 [cause s])]
+    (map (fn [[before] [cause s]] (if (or (nil? before) (= before cause)) s (str "Before that: " s)))
+         (cons nil said) said)))
 
 (defn- explanation
   "What there is to say to the person `about` of `fact` besides its line, as sentences."
