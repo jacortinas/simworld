@@ -1,0 +1,214 @@
+(ns sim.groundwork
+  "Work that turns one ground into another: rock into a smooth wall or floor, and whatever else
+   groundwork.edn has. The player marks cells for one kind of it, and builders see to them once
+   everything else there is to build is done. It takes time and skill, and no material.
+
+   Nothing here knows any kind by name. What becomes of a cell is said by the content (`maker`), and
+   how long that takes by the ground that comes of it (:lay-work).
+
+   (:groundwork world) is {:orders {cell kind} :done {[kind cell] work}}. The work done stays with
+   the cell, whoever did it, also when the order is taken back. Which orders can be carried out is
+   worked out from the world (`open-orders`), and that is what is drawn, told and done. One that no
+   longer can is forgotten: the cell was dug out, built over, buried, or lost the roof it needs.
+
+   Rock takes a mark only from its open side: some cell beside it, a corner is enough, can be walked on and
+   has been seen. So no mark says anything about what is inside a mountain."
+  (:require
+   [clojure.spec.alpha :as s]
+   [sim.defs        :as defs]
+   [sim.derived     :as derived]
+   [sim.entity      :as entity]
+   [sim.gloom       :as gloom]
+   [sim.job         :as job]
+   [sim.plug        :as plug]
+   [sim.reservation :as reservation]
+   [sim.roof        :as roof]
+   [sim.schedule    :as schedule]
+   [sim.skill       :as skill]
+   [sim.think       :as think]
+   [sim.tick-delta  :as td]
+   [sim.tile        :as tile]))
+
+(set! *warn-on-reflection* true)
+
+;; ---------------------------------------------------------------------------
+;; Content
+;; ---------------------------------------------------------------------------
+
+(s/def ::label string?)
+(s/def ::doing string?)
+(s/def ::about string?)
+(s/def ::order number?)
+(s/def ::needs-roof? boolean?)
+(s/def ::makes (s/map-of keyword? keyword?))
+(s/def ::makes-any keyword?)
+(s/def ::kind (s/and (s/keys :req-un [::label ::doing ::about ::order]
+                             :opt-un [::needs-roof? ::makes ::makes-any])
+                     #(or (:makes %) (:makes-any %))))
+
+(defs/add-category! :groundwork ::kind)
+(defs/add-content! "defs/groundwork.edn")
+
+(defn kind "The content of a kind of groundwork, or nil." [id] (defs/entry :groundwork id))
+
+(defn becomes
+  "What groundwork `id` makes of `terrain`, a terrain, or nil when it leaves that as it is."
+  [id terrain]
+  (let [{:keys [makes makes-any]} (kind id)
+        {:keys [passable? soaked?]} (tile/terrain-info terrain)]
+    (or (get makes terrain)
+        (when (and makes-any passable? (not soaked?)
+                   (not= terrain makes-any)
+                   (not-any? #{terrain} (vals makes)))
+          makes-any))))
+
+;; ---------------------------------------------------------------------------
+;; Where it can be done
+;; ---------------------------------------------------------------------------
+
+(defn- built-over
+  "The cells of buildings that stop whoever comes, those still to be built too."
+  [world]
+  (into #{} (comp (filter #(:blocks-path? (defs/thing (:def %)))) (mapcat entity/footprint))
+        (entity/buildings world)))
+
+(defn maker
+  "(fn [id cell]): the terrain that groundwork `id` would make of `cell` as things are, or nil when it cannot be
+   done there. To be asked about many cells: what it hangs on is looked up once, here."
+  [world]
+  (let [{:keys [width height] :as grid} (:grid world)
+        hidden? (gloom/hider world)
+        seen?   (fn [[x y]] (not (hidden? (tile/idx width x y))))
+        taken   (built-over world)
+        open?   (fn [[x y :as cell]] (and (tile/passable? (tile/tile-at grid x y)) (seen? cell)))]
+    (fn [id [x y :as cell]]
+      (when (tile/in-bounds? width height x y)
+        (let [terrain (tile/tile-at grid x y)]
+          (when-let [made (becomes id terrain)]
+            (when (and (not (contains? (:mine-cells world) cell))
+                       (not (taken cell))
+                       (or (not (:needs-roof? (kind id))) (roof/roofed? world x y))
+                       (if (tile/passable? terrain)
+                         (seen? cell)
+                         (some open? (tile/neighbors-8 grid x y))))
+              made)))))))
+
+(defonce ^:private cache (atom nil))
+
+(defn open-orders
+  "The orders that can be carried out as things are, {cell [kind terrain]}, sorted by cell."
+  [world]
+  (let [orders (:orders (:groundwork world))]
+    (if (empty? orders)
+      {}
+      (derived/kept cache
+                    [orders (:tiles (:grid world)) (:cells (:roof-grid world)) (derived/standing world :building)
+                     (:seen (:gloom world)) (:mine-cells world) (defs/content)]
+                    (fn [_]
+                      (let [made (maker world)]
+                        (into (sorted-map)
+                              (keep (fn [[cell id]] (when-let [terrain (made id cell)] [cell [id terrain]])))
+                              orders)))))))
+
+;; ---------------------------------------------------------------------------
+;; Orders
+;; ---------------------------------------------------------------------------
+
+(defn mark
+  "Order groundwork `id` for those of `cells` where it can be done, in place of any other."
+  [world id cells]
+  (let [made (maker world)]
+    (update-in world [:groundwork :orders] (fnil into {}) (keep #(when (made id %) [% id])) cells)))
+
+(defn unmark
+  "Take the orders for `cells` back, those of kind `id`, or of any kind."
+  ([world cells] (update-in world [:groundwork :orders] #(reduce dissoc % cells)))
+  ([world id cells]
+   (unmark world (filter #(= id (get-in world [:groundwork :orders %])) cells))))
+
+(def ^:const ^:private tidy-every 60)   ; ticks
+
+(defn- tidy
+  "Normal-band system: forget the orders that can no longer be carried out, and work that was
+   done on what is gone."
+  [world _due]
+  (let [{:keys [orders done]} (:groundwork world)]
+    (if (or (not (schedule/due? (:clock world 0) tidy-every 0)) (and (empty? orders) (empty? done)))
+      world
+      (let [open   (open-orders world)
+            stale  (remove #(contains? open %) (keys orders))
+            undone (remove (fn [[id [x y]]] (becomes id (tile/tile-at (:grid world) x y))) (keys done))]
+        (cond-> world
+          (seq stale)  (unmark stale)
+          (seq undone) (update-in [:groundwork :done] #(reduce dissoc % undone)))))))
+
+;; ---------------------------------------------------------------------------
+;; The job
+;; ---------------------------------------------------------------------------
+
+(defn groundwork
+  "A job to do groundwork `id` on `cell`, standing on `stand`, beside it or on it. Reserves the cell."
+  [id cell stand]
+  {:type       :groundwork
+   :state      :pending
+   :priority   :normal
+   :source     :auto-assigned
+   :id         id
+   :cell       cell
+   :stand      stand
+   :phase      :go-to-ground    ; :go-to-ground | :lay
+   :path       nil
+   :path-index 0})
+
+(defmethod reservation/reserved-targets :groundwork [job]
+  [(:cell job)])
+
+(defn progress
+  "How much of groundwork `id` on `cell` is done, 0 to 1, when it makes `terrain` of it."
+  ^double [world id cell terrain]
+  (/ (double (get-in world [:groundwork :done [id cell]] 0.0))
+     (double (:lay-work (tile/terrain-info terrain) 1))))
+
+(defmethod job/advance-delta :groundwork
+  [world pawn]
+  (let [{:keys [id cell stand phase] :as job} (:job pawn)
+        [ordered terrain] (get (open-orders world) cell)]
+    (cond
+      (job/done? job)      td/empty-delta
+      (not= id ordered)    (job/mark-state-delta pawn :failed)
+
+      (= :go-to-ground phase)
+      (job/walk-delta world pawn stand (job/next-phase-delta (:id pawn) :lay))
+
+      :else
+      (let [speed (skill/work-speed world pawn :build)
+            need  (double (:lay-work (tile/terrain-info terrain) 1))
+            done  [:groundwork :done]]
+        (td/cat-delta
+         (job/work-xp-delta pawn :build)
+         (if (< (+ (double (get-in world (conj done [id cell]) 0.0)) speed) need)
+           (td/delta [(td/tally-world-op (conj done [id cell]) speed)])
+           (td/cat-delta
+            (td/delta [(td/set-terrain-op cell terrain)
+                       (td/dissoc-world-op [:groundwork :orders] cell)
+                       (td/dissoc-world-op done [id cell])])
+            (job/mark-state-delta pawn :complete))))))))
+
+(defn- give-groundwork
+  "The nearest cell that wants work done on it."
+  [world pawn ctx]
+  (->> (open-orders world)
+       (filter (fn [[cell _]] (reservation/reservable? (:claims ctx) cell (:id pawn))))
+       (sort-by (fn [[cell _]] (think/manhattan (:pos pawn) cell)))   ; equals stay in the order of their cells
+       (some (fn [[[x y :as cell] [id _]]]
+               (when-let [stand (think/nearest-stand
+                                 world pawn ctx
+                                 (cond-> (think/adjacent-passable world cell)
+                                   (tile/passable? (tile/tile-at (:grid world) x y)) (conj cell)))]
+                 (groundwork id cell stand))))))
+
+(plug/add! :state        {:id :groundwork :fresh (constantly {:orders {} :done {}})})
+(plug/add! :tick/normal  {:id :groundwork :order 165 :run tidy})
+(plug/add! :work/giver   {:id :groundwork :work {:build 75} :give give-groundwork})
+(plug/add! :work/skilled {:id :groundwork :phase :lay :work :build})
+(plug/add! :doing        {:id :groundwork :says (fn [_ _ job] (:doing (kind (:id job))))})

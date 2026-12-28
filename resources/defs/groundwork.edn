@@ -1,0 +1,23 @@
+;; Work that turns one ground into another (sim.groundwork). Content, not code: a new floor is an
+;; entry here and a terrain, and the order for it, its mark on the map and its button come of that.
+;;
+;; :makes is what becomes of which terrain; :makes-any is what becomes of any other ground that one
+;; can walk on and that is no water. What is in neither stays as it is. How long it takes is said by
+;; the ground that comes of it, :lay-work in its terrain, in ticks of an ordinary builder.
+;; :needs-roof? true is for ground that is only laid under a roof, of any kind.
+;; :order is its place in the build menu, :about what it is good for.
+{:groundwork
+ {:smooth
+  {:label "Smooth" :doing "Smoothing" :order 60
+   :about "Rock walls and floors, worked smooth and even. People walk faster there, and wake up happier."
+   :makes {:stone :smooth-rock, :rough-stone :smooth-floor}}}
+
+ ;; :underground? as rock floor is, for both are only found inside a mountain: it is dark there.
+ ;; Smoothed rock is dug, and holds the roof, as rock does. RimWorld's numbers for the work, in our
+ ;; ticks: 6500 and 2800.
+ :terrain
+ {:smooth-rock  {:char \# :label "Smooth rock" :passable? false :hides? true :holds-roof? true
+                 :color [0.49 0.47 0.46] :graphic :vault-wall :lay-work 3250
+                 :mine-work 350 :yield {:stone 20} :drop-chance 0.25 :mine-floor :rough-stone}
+  :smooth-floor {:char \_ :label "Smooth floor" :passable? true :underground? true :path-cost 0
+                 :color [0.47 0.45 0.44] :graphic :old-floor :lay-work 1400}}}
