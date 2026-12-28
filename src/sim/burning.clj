@@ -67,7 +67,7 @@
 (defn- burn
   "A burn of so much on `pawn`, somewhere on the outside."
   [world {:keys [id]} amount salt]
-  (health/apply-damage world id :burn amount
+  (health/apply-damage world id {:kind :burn :amount amount}
                        (rng/derive-seed (:rng-seed world 0) (:clock world 0) id (hash salt))
                        (complement :inside)))
 

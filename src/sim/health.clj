@@ -480,12 +480,12 @@
   "Death: replace the pawn with a :corpse ITEM at its cell, drop anything carried, log,
    and ENQUEUE :pawn-died, for whoever cares (see sim.events). Both have a :cause, the id of the
    hediff that did it, if that is one with something to tell: hunger, cold, or a burn. It is
-   `blow`, the kind of the wound that was too much, if none of the others is fatal. The event has
+   the :kind of the `blow` that was too much, if none of the others is fatal. The event has
    the :person too, as they were, for they are nowhere to be looked up any more."
-  [world pawn & [blow]]
+  [world pawn & [{:keys [kind]}]]
   (let [pid    (:id pawn)
         pos    (:pos pawn)
-        cause  (or (fatal pawn) (when (:death-letter (defs/hediff blow)) blow))
+        cause  (or (fatal pawn) (when (:death-letter (defs/hediff kind)) kind))
         death  (cond-> {:name (:name pawn) :at pos}
                  (:faction pawn) (assoc :faction (:faction pawn))
                  cause           (assoc :cause cause))
@@ -506,15 +506,15 @@
           1.0 (:traits pawn)))
 
 (defn apply-damage
-  "Damage entry point: a blow of `kind` worth `amount` to a seeded coverage-weighted body
-   part of pawn `pawn-id`, of the parts `aim` (a predicate on part defs, e.g. :top?) allows.
-   What hits an organ goes through the part around it, which takes as much again. Kills on
-   the spot if the pawn cannot live with it. `seed` comes from the caller's (rng-seed,
+  "Damage entry point: `blow`, a map of its :kind and the :amount it is worth, to a seeded
+   coverage-weighted body part of pawn `pawn-id`, of the parts `aim` (a predicate on part
+   defs, e.g. :top?) allows. What hits an organ goes through the part around it, which takes as
+   much again. Kills on the spot if the pawn cannot live with it. `seed` comes from the caller's (rng-seed,
    clock, ...) derivation so same-seed runs place the same wounds. No-op on a non-pawn or
    missing id (a stale id degrades, never NPEs)."
-  ([world pawn-id kind amount seed]
-   (apply-damage world pawn-id kind amount seed (constantly true)))
-  ([world pawn-id kind amount seed aim]
+  ([world pawn-id blow seed]
+   (apply-damage world pawn-id blow seed (constantly true)))
+  ([world pawn-id {:keys [kind amount] :as blow} seed aim]
    (let [pawn        (entity/entity world pawn-id)
          [part seed] (when (= :pawn (:kind pawn)) (pick-part pawn aim seed))]
      (if-not part
@@ -528,7 +528,7 @@
                           (entity/update-entity pawn-id assoc :health (:health pawn'))
                           (log/append {:type :health/injured :pawn pawn-id
                                        :hediff kind :part part :severity amount}))]
-         (if (dead? pawn') (kill world' pawn' kind) world'))))))
+         (if (dead? pawn') (kill world' pawn' blow) world'))))))
 
 (defn hurt-until-dying
   "Pawn `pawn-id` as somebody who has been badly hurt: blows of 4 to 10 points, cuts and
@@ -541,7 +541,7 @@
       world
       (let [[kind s0] (rng/pick seed (if (downed? (entity/entity world pawn-id)) [:cut] [:cut :bruise :bruise]))
             [n s1]    (rng/next-int s0 7)
-            struck    (apply-damage world pawn-id kind (+ 4 (long n)) s1)]
+            struck    (apply-damage world pawn-id {:kind kind :amount (+ 4 (long n))} s1)]
         (recur (if (entity/entity struck pawn-id) struck world)
                (long (second (rng/next-long s1)))
                (dec left))))))

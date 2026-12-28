@@ -239,7 +239,7 @@
   [world a b]
   (let [ids    [(:id a) (:id b)]
         amount (* (double fist) (+ 0.8 (* 0.4 (roll world ids 31))))
-        world' (health/apply-damage world (:id b) :bruise amount
+        world' (health/apply-damage world (:id b) {:kind :bruise :amount amount}
                                     (apply rng/derive-seed (:rng-seed world 0) (:clock world) 32 ids)
                                     (complement :inside))]
     (if (entity/entity world' (:id b))

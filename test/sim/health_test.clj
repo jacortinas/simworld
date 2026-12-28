@@ -204,7 +204,7 @@
 
 (deftest apply-damage-adds-a-hediff-and-logs
   (let [[w0 pid] (fresh-pawn-world [2 2])
-        w1   (health/apply-damage w0 pid :bruise 2.0 42)
+        w1   (health/apply-damage w0 pid {:kind :bruise :amount 2.0} 42)
         pawn (entity/entity w1 pid)]
     (is (= 1 (count (:health pawn))) "one hediff added")
     (is (some? (:part (first (:health pawn)))) "a body part was picked")
@@ -214,8 +214,8 @@
   (testing "the same seed picks the same part on two independent pristine pawns"
     (let [[w0a pida] (fresh-pawn-world [2 2])
           [w0b pidb] (fresh-pawn-world [5 5])
-          w1a (health/apply-damage w0a pida :bruise 2.0 42)
-          w1b (health/apply-damage w0b pidb :bruise 2.0 42)]
+          w1a (health/apply-damage w0a pida {:kind :bruise :amount 2.0} 42)
+          w1b (health/apply-damage w0b pidb {:kind :bruise :amount 2.0} 42)]
       (is (= (:part (first (:health (entity/entity w1a pida))))
              (:part (first (:health (entity/entity w1b pidb)))))))))
 
@@ -224,7 +224,7 @@
   [health label kind amount seed]
   (let [[w id] (fresh-pawn-world [2 2])]
     (-> (entity/update-entity w id assoc :health health)
-        (health/apply-damage id kind amount seed #(= label (:label %)))
+        (health/apply-damage id {:kind kind :amount amount} seed #(= label (:label %)))
         (entity/entity id))))
 
 (deftest a-blow-that-just-takes-off-a-limb-mostly-does-not
@@ -247,9 +247,9 @@
   (testing "a second hit on the same part opens a second wound and leaves the bandage on
             the first"
     (let [[w0 pid] (fresh-pawn-world [2 2])
-          w1  (health/apply-damage w0 pid :bruise 2.0 42)
+          w1  (health/apply-damage w0 pid {:kind :bruise :amount 2.0} 42)
           w1' (entity/update-entity w1 pid assoc-in [:health 0 :tended?] true)
-          h   (:health (entity/entity (health/apply-damage w1' pid :bruise 3.0 42) pid))]
+          h   (:health (entity/entity (health/apply-damage w1' pid {:kind :bruise :amount 3.0} 42) pid))]
       (is (= [2.0 3.0] (map :severity h)))
       (is (= [true false] (map :tended? h)))
       (is (apply = (map :part h))))))
@@ -268,7 +268,7 @@
             the spot: pawn removed, a corpse dropped, death logged and enqueued"
     (let [found (first (keep (fn [seed]
                                 (let [[w0 pid] (fresh-pawn-world [2 2])
-                                      w1 (health/apply-damage w0 pid :crush 15.0 seed)]
+                                      w1 (health/apply-damage w0 pid {:kind :crush :amount 15.0} seed)]
                                   (when (nil? (entity/entity w1 pid)) [pid w1])))
                               (range 200)))]
       (is (some? found) "found a seed whose pick-part hits a vital organ within 200 tries")
@@ -537,7 +537,7 @@
   (let [hit (fn [traits]
               (let [[w p] (entity/spawn (world/initial-world {:width 12 :height 12})
                                         (assoc (entity/make-pawn "T" [2 2]) :traits traits))]
-                (:health (entity/entity (health/apply-damage w (:id p) :cut 6.0 7) (:id p)))))]
+                (:health (entity/entity (health/apply-damage w (:id p) {:kind :cut :amount 6.0} 7) (:id p)))))]
     (is (= [6.0] (map :severity (hit #{}))))
     (is (= [3.0] (map :severity (hit #{:tough}))))
     (is (= (map :part (hit #{})) (map :part (hit #{:tough}))) "in the same place")))

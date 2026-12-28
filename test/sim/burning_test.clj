@@ -105,7 +105,7 @@
                 (let [w  (with-ana (plot 9 :gravel 14) [4 4] :health wounds)
                       id (:id (ana w))]
                   (some (fn [w] (when-not (entity/entity w id) (map :cause (filter #(= :pawn-died (:type %)) (:events w)))))
-                        (rest (reductions (fn [w seed] (health/apply-damage w id blow amount seed)) w (range 60))))))
+                        (rest (reductions (fn [w seed] (health/apply-damage w id {:kind blow :amount amount} seed)) w (range 60))))))
         wound (fn [def part severity] {:def def :part part :severity severity :age 0 :tended? true})]
     (is (= [:burn] (dies [(wound :missing :left-leg 30.0)] :burn 9)) "with a leg gone as well")
     (is (= [nil] (dies [(wound :burn :torso 9.0)] :cut 9)) "an old burn is not to blame for a cut")))

@@ -65,7 +65,7 @@
   [world [cx cy] id]
   (let [seed     (rng/derive-seed (:rng-seed world 0) (:clock world 0) cx cy id)
         [n seed] (rng/next-int seed (- (inc (long most-damage)) (long least-damage)))]
-    (-> (health/apply-damage world id :crush (+ (long least-damage) (long n)) seed :top?)
+    (-> (health/apply-damage world id {:kind :crush :amount (+ (long least-damage) (long n))} seed :top?)
         (think-again id))))
 
 (defn- bury

@@ -50,7 +50,7 @@
                    (on 2 #(assoc % :blood 0.3 :health [{:def :missing :part :left-leg}]))
                    (on 4 #(assoc % :conditions {:hypothermia 0.4 :heatstroke 0.1}))
                    (entity/add-entity (assoc (entity/make-built :campfire [38 38]) :burns-until (* 3 day))))
-         w     (if-let [id (get ids 3)] (health/apply-damage w id :cut 15.0 11) w)
+         w     (if-let [id (get ids 3)] (health/apply-damage w id {:kind :cut :amount 15.0} 11) w)
          w     (reduce (fn [w [i [def-id cnt]]] (entity/add-entity w (entity/make-item def-id [(+ 1 i) 20] cnt)))
                        w (map-indexed vector [[:wood 75] [:stone 75] [:food 10] [:berries 60]]))
          w     (reduce (fn [w i] (entity/add-entity w (entity/make-item :wood [(rem i 40) (+ 30 (quot i 40))] 75))) w (range 200))
