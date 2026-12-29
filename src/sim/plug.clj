@@ -12,7 +12,8 @@
         bottom. What it draws goes in a file of its own under sim.ui or sim.render.
      2. resources/defs/<name>.edn: its content, as {category {id entry}}. The file above
         loads it with (defs/add-content! \"defs/<name>.edn\"). A new building or crop is only
-        this, with a picture.
+        this, with a picture. What it changes of what others have, as when a campfire is to say
+        something new, is a patch: (defs/add-patch! \"defs/<name>-patch.edn\"), see sim.defs.
      3. One line in sim.systems, in sim.ui.systems for what draws, in sim.art.systems for
         pictures.
      4. test/sim/<name>_test.clj.

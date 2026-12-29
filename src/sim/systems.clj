@@ -5,8 +5,12 @@
 
    The core never requires a system, and one system never another, but for sim.finds: what a
    crate or casket holds is asked of it by sim.places (core) and sim.caves. What a system draws
-   may require the system itself."
+   may require the system itself.
+
+   What systems change of the content of others (defs/add-patch!) is laid on in the order of this list."
   (:require
+   [clojure.java.io :as io]
+   [sim.defs :as defs]
    [sim.entity :as entity]
    [sim.maps :as maps]
    [sim.plug :as plug]
@@ -42,6 +46,14 @@
    ))
 
 (set! *warn-on-reflection* true)
+
+(defn- listed
+  "The namespaces above, as they stand there. In which order they are really loaded depends on who asked for one first."
+  []
+  (let [[_ _ _ [_ & required]] (read-string (slurp (io/resource "sim/systems.clj")))]
+    (map first required)))
+
+(defs/put-in-order! (listed))
 
 (defn with-state
   "`world` with what every system starts with (point :state), where it has nothing of that

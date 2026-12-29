@@ -12,7 +12,12 @@
    repopulates it from EDN on every load — so editing a def file and reloading
    picks the change up live. Defs being immutable-after-load is why reading them
    from this global inside the pure `tick` is morally a constant read, not
-   mutable global state (see CLAUDE.md)."
+   mutable global state (see CLAUDE.md).
+
+   A SYSTEM brings content of its own with `add-content!`, and changes that of others with
+   `add-patch!`: {category {id {key value}}} is laid over what is there, map into map, and
+   :remove in place of a value takes it away, or a whole def. So a campfire can come to say
+   that one can cook on it, and its file is not touched. A mod (sim.mods) does the same."
   (:require
    [clojure.edn        :as edn]
    [clojure.java.io    :as io]
@@ -478,13 +483,20 @@
 ;; ---------------------------------------------------------------------------
 
 (defonce ^:private added
-  ;; what systems brought along: {:paths #{resource-path} :specs {category spec}}
+  ;; what systems brought along: {:paths #{path} :patches [{:path :by namespace}] :specs {category spec}},
+  ;; and :list, the systems in the order in which their patches are laid on
   (atom {:paths (sorted-set) :specs {}}))
 
+(defonce ^:private unmet-patches (atom []))
+
+(defn- absolute? [path] (.isAbsolute (io/file path)))
+
 (defn- read-resource
-  "Read a single EDN map from a classpath resource. Throws if missing."
+  "Read a single EDN map from a resource on the classpath, or from a file if the path is absolute. Throws if missing."
   [resource-path]
-  (if-let [r (io/resource resource-path)]
+  (if-let [r (if (absolute? resource-path)
+               (let [f (io/file resource-path)] (when (.exists f) f))
+               (io/resource resource-path))]
     (edn/read-string (slurp r))
     (throw (ex-info (str "Def resource not found on classpath: " resource-path)
                     {:resource resource-path}))))
@@ -528,27 +540,91 @@
              sources
              (read-resource path)))
 
+(defn- laid-over
+  "The map `had` with `more` laid over it, see the top of this file."
+  [had more]
+  (reduce-kv (fn [m k v]
+               (cond (= :remove v)                       (dissoc m k)
+                     (and (map? v) (map? (get m k)))     (assoc m k (laid-over (get m k) v))
+                     :else                               (assoc m k v)))
+             had more))
+
+(defn- patched
+  "[sources' unmet'] with the patch at `path` laid over `sources`. What it would change and is not there is `unmet`: a
+   system may say a word about another one that is not in the game."
+  [[sources unmet] path]
+  (reduce-kv (fn [[sources unmet] category entries]
+               (let [had   (apply merge (sources category))
+                     there (select-keys entries (keys had))]
+                 [(cond-> sources (seq there) (assoc category [(laid-over had there)]))
+                  (into unmet (for [id (keys entries) :when (not (contains? had id))]
+                                {:path path :category category :id id}))]))
+             [sources unmet]
+             (read-resource path)))
+
+(defn- in-the-order-of-the-list [{:keys [patches list]}]
+  (let [place (into {} (map-indexed (fn [i by] [by i])) list)]
+    (map :path (sort-by #(place (:by %) Long/MAX_VALUE) patches))))
+
 (defn load!
   "Reset the registry from EDN resources. No-arg loads the bundled defs; the
    1-arg form takes a category -> resource-paths map (e.g. to add mod files).
-   With no argument also what systems brought (add-content!). Returns the new registry."
-  ([] (load-sources! (reduce with-content (read-all default-sources) (:paths @added))))
+   With no argument also what systems brought (add-content!), and then their patches
+   (add-patch!). Returns the new registry."
+  ([] (let [brought (reduce with-content (read-all default-sources) (sort-by (juxt absolute? identity) (:paths @added)))
+            [sources unmet] (reduce patched [brought []] (in-the-order-of-the-list @added))
+            loaded (load-sources! sources)]
+        (reset! unmet-patches unmet)
+        loaded))
   ([path-map] (load-sources! (read-all path-map))))
+
+(defn brought
+  "Everything that systems and mods have brought so far. To go back to it later, see `back-to!`."
+  []
+  @added)
+
+(defn back-to!
+  "Forget what was brought since `before` (`brought`)."
+  [before]
+  (reset! added before)
+  (load!)
+  nil)
+
+(defn- bring! [f & args]
+  (let [before (brought)]
+    (apply swap! added f args)
+    (try (load!)
+         (catch Throwable e (reset! added before) (throw e))))
+  nil)
 
 (defn add-content!
   "Load the content of a system as well, now and at every load!: the resource at `path` is a
    map {category {id entry}}. An id that somebody else has already is an error."
   [path]
-  (let [before @added]
-    (swap! added update :paths conj path)
-    (try (load!)
-         (catch Exception e (reset! added before) (throw e))))
-  nil)
+  (bring! update :paths conj path))
+
+(defn add-patch!
+  "Lay the patch at `path` over the content, now and at every load!, see the top of this file. It comes after all content, and
+   patches come in the order in which sim.systems lists who has them, whatever was loaded first; those of mods after
+   all of ours, as they were loaded. What it is about and is not there is in `unmet`."
+  [path]
+  (let [by (ns-name *ns*)]
+    (bring! update :patches (fn [ps] (conj (into [] (remove #(= path (:path %))) ps) {:path path :by by})))))
+
+(defn put-in-order!
+  "Let patches be laid on in the order of `systems`, the namespaces that have them."
+  [systems]
+  (bring! assoc :list (vec systems)))
+
+(defn unmet
+  "[{:path :category :id} ...]: what patches would change, and is not there."
+  []
+  @unmet-patches)
 
 (defn remove-content!
-  "Undo add-content!: for the REPL and for tests."
+  "Undo add-content! or add-patch!: for the REPL and for tests."
   [path]
-  (swap! added update :paths disj path)
+  (swap! added #(-> % (update :paths disj path) (update :patches (partial filterv (comp (complement #{path}) :path)))))
   (load!)
   nil)
 

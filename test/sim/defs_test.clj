@@ -2,7 +2,8 @@
   (:require
    [clojure.set  :as set]
    [clojure.test :refer [deftest is testing use-fixtures]]
-   [sim.defs     :as defs]))
+   [sim.defs     :as defs]
+   [sim.systems]))
 
 ;; Reload the bundled defs before AND after each test: before so the shared
 ;; global registry is full regardless of order; after so a test that swapped in
@@ -173,3 +174,72 @@
   (doseq [bad [{:rgb [1 2 3]} {:layer :skin :rgb [1 2 300]} {:layer :hair :gender :robot}]]
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"(?i)look"
                           (defs/load-sources! {:look [{:bad bad}]})))))
+
+;; --- patches ---------------------------------------------------------------
+
+(defn- with-files
+  "(f) while there are the content files `files`, {path what is in it}. What was brought meanwhile is forgotten again."
+  [files f]
+  (let [read   @#'defs/read-resource
+        before (defs/brought)]
+    (try (with-redefs [defs/read-resource #(or (files %) (read %))] (f))
+         (finally (defs/back-to! before)))))
+
+(defn- patch! "`path` is laid on by a system `by`." [by path]
+  (binding [*ns* (create-ns by)] (defs/add-patch! path)))
+
+(deftest a-patch-changes-what-others-have
+  (let [was (defs/thing :campfire)]
+    (with-files {"p" {:thing {:campfire {:serves #{:cooking} :light {:radius 9.0} :refund :remove}
+                              :torch    :remove}}}
+      (fn []
+        (defs/add-patch! "p")
+        (let [now (defs/thing :campfire)]
+          (is (= #{:cooking} (:serves now)))
+          (is (= (assoc (:light was) :radius 9.0) (:light now)) "map into map")
+          (is (= (dissoc was :light :refund) (dissoc now :light :refund :serves)) "and the rest is as it was")
+          (is (not (contains? now :refund))))
+        (is (nil? (defs/thing :torch)))
+        (defs/load!)
+        (is (= #{:cooking} (:serves (defs/thing :campfire))) "after a reload as well")
+        (is (= [] (defs/unmet)))))
+    (is (= was (defs/thing :campfire)))
+    (is (some? (defs/thing :torch)))))
+
+(deftest a-patch-that-spoils-something-is-refused-whole
+  (let [was (defs/content)]
+    (with-files {"p" {:thing {:campfire {:kind "a building"} :wall {:refund 1.0}}}}
+      (fn []
+        (is (thrown-with-msg? Exception #"Invalid :thing def :campfire" (defs/add-patch! "p")))
+        (is (= was (defs/content)))
+        (is (= was (defs/load!)) "and is not tried again")))))
+
+(deftest what-a-patch-would-change-and-is-not-there-is-told
+  (with-files {"p" {:thing {:cauldron {:refund 1.0} :wall {:refund 1.0}} :spell {:frost {:cost 3}}}
+               "c" {:thing {:cauldron (dissoc (defs/thing :campfire) :architect)}}}
+    (fn []
+      (defs/add-patch! "p")
+      (is (= 1.0 (:refund (defs/thing :wall))) "what is there is changed")
+      (is (= #{[:thing :cauldron] [:spell :frost]} (set (map (juxt :category :id) (defs/unmet)))))
+      (testing "it may come later"
+        (defs/add-content! "c")
+        (is (= 1.0 (:refund (defs/thing :cauldron))))
+        (is (= [[:spell :frost]] (map (juxt :category :id) (defs/unmet))))))))
+
+(deftest patches-come-in-the-order-of-the-list-whatever-was-loaded-first
+  (with-files {"heat" {:thing {:wall {:refund 0.1}}} "fire" {:thing {:wall {:refund 0.2}}} "mod" {:thing {:wall {:refund 0.3}}}}
+    (fn []
+      (let [refund #(:refund (defs/thing :wall))]
+        (doseq [order [["heat" "fire"] ["fire" "heat"]]]
+          (doseq [p order] (patch! (symbol (str "sim." p)) p))
+          (is (= 0.2 (refund)) "sim.fire stands below sim.heat")
+          (defs/remove-content! "heat")
+          (defs/remove-content! "fire"))
+        (patch! 'sim.mods "mod")
+        (patch! 'sim.fire "fire")
+        (is (= 0.3 (refund)) "who is not on the list comes after all who are")))))
+
+(deftest the-list-is-that-of-the-systems
+  (let [listed (:list (defs/brought))]
+    (is (= '[sim.finds sim.travelers] (take 2 (remove '#{clojure.java.io sim.defs sim.entity sim.maps sim.plug} listed))))
+    (is (every? find-ns listed))))
