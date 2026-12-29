@@ -126,6 +126,12 @@
     (is (not (str/includes? said "in z-fine")) "and only of the one that has it")
     (is (= ["lamp" "z-fine"] (mods/names)))))
 
+(deftest a-mod-that-cannot-be-looked-through-is-played-with
+  (mod! "odd" {"mod.edn" {:code ["x.clj"]}
+               "x.clj" "(ns odd.code (:require [sim.defs :as defs])) (defs/add-leads! {[:thing :graphic] (fn [] (throw (ex-info \"odd\" {})))})"})
+  (is (str/includes? (load!) "in odd, the content could not be looked through: odd"))
+  (is (= ["odd"] (mods/names))))
+
 (deftest what-a-faulty-mod-did-is-undone
   (let [was (there-is)]
     (mod! "a" {"mod.edn" {:content ["x.edn"] :patches ["y.edn"] :code ["x.clj" "y.clj"]}

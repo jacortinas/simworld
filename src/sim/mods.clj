@@ -162,6 +162,12 @@
         (back-to! before)
         (swap! state update :left-out conj {:name (.getName dir) :why (why dir t)})))))
 
+(defn- slips
+  "What there is to say of the content (sim.content-check). That it cannot be looked through is no reason not to play."
+  []
+  (try (content-check/problems)
+       (catch Exception e [(str "the content could not be looked through: " (or (ex-message e) e))])))
+
 (defn load-all!
   "Load every mod in `dir`, once, when everything of ours is there and before anything is drawn. Says in the terminal what
    came of it."
@@ -170,10 +176,10 @@
    (when-let [found (seq (filter #(.isFile (io/file % "mod.edn")) (sort-by #(.getName ^File %) (.listFiles (io/file dir)))))]
      (reduce (fn [before ^File mod]
                (load-one! mod)
-               (let [slips (content-check/problems)]
-                 (doseq [slip (remove before slips)] (println "[sim.mods] in" (str (.getName mod) ",") slip))
-                 (set slips)))
-             (set (content-check/problems)) found))
+               (let [now (slips)]
+                 (doseq [slip (remove before now)] (println "[sim.mods] in" (str (.getName mod) ",") slip))
+                 (set now)))
+             (set (slips)) found))
    (when-let [there (seq (names))] (println "[sim.mods] loaded:" (str/join ", " there)))
    (doseq [{:keys [name why]} (left-out)] (println "[sim.mods] left out:" (str name ",") why))))
 
