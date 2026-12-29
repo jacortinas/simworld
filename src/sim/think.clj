@@ -674,18 +674,24 @@
   (let [state (state-of world pawn)]
     (or (nil? state) (boolean (:takes-orders? state)))))
 
+(defn doctor-for?
+  "Is `d` one who treats people, with the hands for it and a way to `patient`? Whether they have the
+   time is another question."
+  [world patient d]
+  (and (:pos d)
+       (not= (:id d) (:id patient))
+       (pos? (long (:doctor (pawn-priorities d) 0)))
+       (hands? d)
+       (regions/reachable? world (:pos d) (:pos patient))))
+
 (defn- free-doctor?
   "Could `d` come and treat `patient`? Not in their sleep, nor while waiting for a bandage of
    their own. Somebody bandaged and resting gets up for it."
   [world patient d]
-  (and (:pos d)
-       (not= (:id d) (:id patient))
-       (nil? (state-of world d))
+  (and (nil? (state-of world d))
        (or (not= :sleep (:type (:job d)))
            (and (:patient? (:job d)) (not (health/needs-tending? d))))
-       (pos? (long (:doctor (pawn-priorities d) 0)))
-       (hands? d)
-       (regions/reachable? world (:pos d) (:pos patient))))
+       (doctor-for? world patient d)))
 
 (defn bed-for
   "The bed this pawn would lie down in, or nil: their own, else the best one that is

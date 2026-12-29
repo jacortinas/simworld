@@ -810,7 +810,8 @@
              (let [built (entity/promote-blueprint bp)]
                (td/cat-delta
                 {:ops (into [(td/remove-op bp-id)
-                             (td/add-op built)]
+                             (td/add-op built)
+                             (td/event-op (events/event :built {:pawn pid :thing (:def bp) :id bp-id}))]
                             ;; whatever fell on the site meanwhile must not end up in the wall
                             (when (:blocks-path? built)
                               (for [i     (entity/items world)
@@ -850,7 +851,9 @@
            (let [luck (roll world pawn (:id b))
                  back (update-vals cost #(whole (* (double refund) (double %)) luck))]
              (td/cat-delta
-              {:ops (cond-> (into [(td/remove-op (:id b))] (place-ops back (:pos b)))
+              {:ops (cond-> (into [(td/remove-op (:id b))
+                                   (td/event-op (events/event :taken-down {:pawn pid :thing b}))]
+                                  (place-ops back (:pos b)))
                       (:holds-roof? (defs/thing (:def b))) (conj (td/holder-gone-op (:pos b) pid)))
                :log [{:type     :job/deconstructed
                       :pawn     pid
@@ -932,7 +935,8 @@
                             [(td/update-op tree-id {:growth regrows-from :chop? false})
                              (research/deed-op :bush-picked pid)]
                             [(td/remove-op tree-id)])
-                          (into (place-ops units (:pos pawn))))
+                          (into (place-ops units (:pos pawn)))
+                          (cond-> (seq units) (conj (td/event-op (events/event :harvested {:pawn pid :gives units :of (:def tree)})))))
                  :log [{:type  (if picked? :job/picked :job/chopped)
                         :pawn  pid
                         :tree  tree-id

@@ -10,6 +10,12 @@
      :tended     {:pawn :patient}             a wound was dressed (sim.job)
      :rescued    {:pawn :patient}             somebody was carried to a bed (sim.job)
      :slept      {:pawn :at}                  somebody has slept long enough to call it a night; again every hour until they are up (sim.job)
+     :built      {:pawn :thing :id}           somebody finished a building: its def and its id (sim.job)
+     :taken-down {:pawn :thing}               somebody took a building down, the :thing as it was, with all it held (sim.job)
+     :harvested  {:pawn :gives :of}           what somebody got from a plant with the def :of, material -> units, if anything (sim.job)
+     :ate        {:pawn :food :at}            somebody ate, or was fed, the stack :food as it was (sim.eating)
+     :dying      {:pawn :of :until}           somebody awake will most likely be dead by the tick :until, of the hediff :of, or
+                                              :bled. A guess and no promise; once for each time they come to that (sim.dying)
      :opened     {:id :pawn}                  a container was opened (sim.job)
      :refuelled  {:id :pawn}                  somebody brought a fire what it burns (sim.fuel)
      :destroyed  {:thing}                     a thing had all it could take and is gone (sim.damage)
@@ -19,6 +25,14 @@
      :incident   {:incident :times}           the storyteller's next beat; a danger at so many :times its size
      :struck     {:at}                        lightning struck a cell (sim.lightning)
      :weather    {:kind :lasts :over :hard}   let there be this weather now; all but :kind if wanted (sim.weather)
+
+   Announced by nobody yet, but agreed on, so that whoever announces one and whoever hears it can be built apart:
+
+     :made       {:pawn :bench :recipe :gives}  something was made at a bench, material -> units
+     :cleaned    {:pawn :at :units}           somebody swept so much dirt off a cell; sim.dirt takes it away
+     :buried     {:pawn :who :at}             somebody was laid in a grave
+     :recovered  {:pawn :of}                  somebody who was dying of :of is not any more
+     :felt       {:pawn :about :feeling}      somebody thinks otherwise of somebody now; sim.social writes it down
 
    Most gameplay should be expressible as 'tick reads world + events, produces
    new world + new events'."

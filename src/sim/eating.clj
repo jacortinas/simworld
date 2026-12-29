@@ -7,6 +7,7 @@
    [sim.calendar    :as calendar]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
+   [sim.events      :as events]
    [sim.food        :as food]
    [sim.job         :as job]
    [sim.movement    :as movement]
@@ -100,11 +101,11 @@
        (td/delta [(td/assoc-in-op (:id eater) [:needs :food]
                                   (food/level (person/refresh eater :food (* (food/nutrition food) (long (:count food 1))))))])
        (job/used-up-delta pawn)
-       {:ops (if (or self? after)
-               [(td/think-op (:id eater) (cond-> []
-                                           self? (conj :ate-without-table)
-                                           after (conj after)))]
-               [])
+       {:ops (cond-> [(td/event-op (events/event :ate {:pawn (:id eater) :food food :at (:pos eater)}))]
+               (or self? after)
+               (conj (td/think-op (:id eater) (cond-> []
+                                                self? (conj :ate-without-table)
+                                                after (conj after)))))
         :log [(cond-> {:type     :job/eat
                        :pawn     (:id eater)
                        :item     (:id food)

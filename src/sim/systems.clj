@@ -31,6 +31,7 @@
    [sim.wet]                             ; how wet it is, cell by cell
    [sim.firefighting]                    ; who puts it out
    [sim.blaze]                           ; what the player hears of it
+   [sim.dying]                           ; who bleeds to death, and knows it
    [sim.burning]                         ; what that does to people
    [sim.fire]                            ; what burns, and what that does
    [sim.draft]                           ; people who stand where they are put
