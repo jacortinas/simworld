@@ -90,8 +90,8 @@
     (.setColor batch Color/WHITE)
     (.glEnable Gdx/gl GL20/GL_SCISSOR_TEST)
     (.begin batch)
-    (doseq [[n things] todo] (paint-block! world batch tile-size index n things))
-    (.end batch)
+    (try (doseq [[n things] todo] (paint-block! world batch tile-size index n things))
+         (finally (.end batch)))                ; or no picture could ever be painted again, of no other world either
     (.glDisable Gdx/gl GL20/GL_SCISSOR_TEST)
     (.end fbo)
     (.bind (.getColorBufferTexture fbo))

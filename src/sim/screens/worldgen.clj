@@ -59,11 +59,16 @@
 (defmethod screens/draw-screen :worldgen [_ {:keys [app tile-size] :as ctx}]
   (let [done? (= :done (get-in app [:worldgen :status]))]
     (when-let [scene (when done? (first @still-to-come))]
-      (rehearsal/draw! scene #(play/draw (assoc ctx :world %)))
-      (swap! still-to-come subvec 1))
+      (try (rehearsal/draw! scene #(play/draw (assoc ctx :world %)))
+           (swap! still-to-come subvec 1)
+           ;; Nobody plays yet, so there is no need for the window to close over it.
+           (catch Throwable t
+             (screens/after-a-fault! ctx)
+             (reset! still-to-come nil)
+             (app/not-drawn! (get-in app [:worldgen :save]) t))))
     (screens/draw-panes! ctx :worldgen 0)
     (cond
-      (not done?)              (reset! still-to-come nil)
+      (not= :done (get-in @app/app [:worldgen :status]))             (reset! still-to-come nil)
       (nil? @still-to-come)    (let [{:keys [result save]} (:worldgen app)
                                      scenes #(let [{:keys [x y]} (ui/camera)]
                                                (reset! still-to-come (vec (rehearsal/scenes @world/world x y))))]

@@ -271,6 +271,23 @@
   (swap! app next-app-state :worldgen-failed (ex-info (str (.getMessage t)) {:says save/damaged} t))
   nil)
 
+(defn not-drawn!
+  "What was to begin threw while it was drawn behind the loading screen, the world of `save` or a new one if that is nil: tell so
+   there. The save is whole and stays, but it is not the one to go on with."
+  [{:keys [slot]} ^Throwable t]
+  (binding [*out* *err*]
+    (println "[sim.app]" (or slot "the new world") "could not be drawn:")
+    (.printStackTrace t))
+  (when slot (keeping/undrawn-save! slot))
+  (reset! world/world (world/initial-world {}))
+  (swap! app next-app-state :worldgen-failed
+         (ex-info (str (.getMessage t))
+                  {:says (if slot
+                           "This colony cannot be drawn, so the game would stop at once. It is still saved, under Load. Continue will go on with another one."
+                           "The new world cannot be drawn.")}
+                  t))
+  nil)
+
 (defn settle-saved!
   "Install the world of `save`, just as it was, and look where the player looked. GL thread."
   [{:keys [grid] :as world'} {:keys [camera]} tile-size]

@@ -11,6 +11,9 @@
    [sim.keeping     :as keeping]
    [sim.save        :as save]
    [sim.saves       :as saves]
+   [sim.screens     :as screens]
+   [sim.screens.play :as play]
+   [sim.screens.worldgen]
    [sim.simulation  :as simulation]
    [sim.systems]
    [sim.ui-state    :as ui]
@@ -27,7 +30,7 @@
         were  (mapv deref atoms)]
     (try (binding [save/*save-dir* (str dir)]
            (reset! app/app app/initial-app)
-           (swap! keeping/state merge {:on? true :game nil :writing 0 :kept nil :crashed? false :picture nil :saves [] :damaged #{} :by-hand nil :sitting nil :unsaved []})
+           (swap! keeping/state merge {:on? true :game nil :writing 0 :kept nil :slot nil :crashed? false :undrawn? false :picture nil :saves [] :damaged #{} :by-hand nil :sitting nil :unsaved []})
            (f))
          (finally
            (clock/stop!)
@@ -308,6 +311,67 @@
     (app/settle-saved! @land {:slot "a" :camera camera} 32)
     (let [{:keys [x y zoom]} (ui/camera)]
       (is (and (<= -1536 x 3072) (<= -1536 y 3072) (<= ui/min-zoom zoom ui/max-zoom)) (pr-str camera)))))
+
+;; --- what cannot be drawn ---------------------------------------------------------------
+
+(defn- open-and-draw!
+  "The loading screen as it is, with (draw ctx) for the picture of the game, until it is over. Returns the screen one is on."
+  [save draw]
+  @(app/open-save! save)
+  (binding [*err* (java.io.StringWriter.)]
+    (with-redefs [play/draw draw, screens/draw-panes! (fn [& _]), screens/after-a-fault! (fn [_])]
+      (dotimes [_ 200]
+        (when (= :worldgen (app/current-screen)) (screens/draw-screen :worldgen {:tile-size 32 :app @app/app})))))
+  (app/current-screen))
+
+(defn- broken [_] (throw (ex-info "cannot be drawn" {})))
+
+(deftest a-colony-that-cannot-be-drawn-does-not-close-the-game-again-and-again
+  (doseq [id ["a" "b"]] (begin-new! id) (play-to! 5) (app/quit-to-menu!))
+  (let [[b a] (saved)]
+    (is (= b (keeping/to-continue)))
+    (is (= :worldgen (open-and-draw! nil broken)))
+    (is (= :failed (get-in @app/app [:worldgen :status])))
+    (is (re-find #"cannot be drawn" (:says (ex-data (get-in @app/app [:worldgen :error])))))
+    (app/quit-to-menu!)
+    (is (= a (keeping/to-continue)) "at once")
+    (saved)
+    (is (= a (keeping/to-continue) (saves/latest (saves/all))) "and in the next run of the program")
+    (is (not (keeping/damaged? (:slot b))) "it is whole, and may be tried again")
+    (testing "and once it can be drawn it is a save like any other"
+      (is (= :play (open-and-draw! (first (saved)) (fn [_]))))
+      (app/quit-to-menu!)
+      (saved)
+      (is (= (:slot b) (:slot (keeping/to-continue)))))))
+
+(deftest a-new-world-that-cannot-be-drawn-is-told-of-too
+  (app/transition! :enter-worldgen)
+  (app/transition! :worldgen-done (a-new-game "a"))
+  (binding [*err* (java.io.StringWriter.)]
+    (with-redefs [play/draw broken, screens/draw-panes! (fn [& _]), screens/after-a-fault! (fn [_])]
+      (dotimes [_ 3] (screens/draw-screen :worldgen {:tile-size 32 :app @app/app}))))
+  (is (= [:worldgen :failed] [(app/current-screen) (get-in @app/app [:worldgen :status])]))
+  (is (= [] (saved))))
+
+(deftest a-window-that-closed-over-a-drawing-fault-is-not-gone-on-with
+  (doseq [[what since] {"something has happened since the last save" 30, "nothing has" 20}]
+    (testing what
+      (begin-new! what)
+      (play-to! 10)
+      (keeping/by-itself! @world/world)
+      (saved)
+      (play-to! 20)
+      (keeping/by-itself! @world/world)
+      (saved)
+      (let [left (play-to! since)]
+        (keeping/undrawn!)
+        (clock/stop!)
+        (keeping/close! left)
+        (let [mine (filter #(= what (:game-id %)) (saves/all))]
+          (is (= since (:clock (first mine))) "nothing of it is lost")
+          (is (= [true] (keep :undrawn? mine)))
+          (is (= (:slot (second mine)) (:slot (saves/latest (saves/all))))))
+        (keeping/end!)))))
 
 ;; --- the files ------------------------------------------------------------------------
 

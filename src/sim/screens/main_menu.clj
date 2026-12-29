@@ -25,6 +25,8 @@
                                        {:label "Quit"       :do #(app/quit-game!)}]
                                (or save writing?)
                                (cons {:label "Continue" :on? true :do #(app/open-save! nil)
+                                      :tip  (when (some :undrawn? (keeping/all-saves))
+                                              "Not always the last one: what could not be drawn is left out. It is under Load.")
                                       :note (if writing? "Your colony is being saved" (saves-pane/in-short save))})))))
    :also (fn [_] [(keeping/to-continue) (keeping/writing?) (count (keeping/all-saves))])})
 

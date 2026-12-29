@@ -9,6 +9,9 @@
    :by-hand, which stay until the player deletes them. All of a colony have its :game-id, which
    nothing else is for: no rule of the game may read it.
 
+   A save that could not be drawn says so too, :undrawn?. It is whole, and may be opened again with a
+   later version of the game, but Continue leaves it out until somebody has.
+
    Everything here works on files at once and in the thread that calls it. sim.keeping is who calls."
   (:require
    [clojure.edn     :as edn]
@@ -67,9 +70,9 @@
 
 (defn latest
   "The save to go on with, of those in `entries`: the one that was written or opened last, if this version of the game
-   can open it, as far as one can tell without trying."
+   can open and draw it, as far as one can tell without trying."
   [entries]
-  (->> entries (filter #(= save/version (:version %))) (sort-by played-at >) first))
+  (->> entries (filter #(and (= save/version (:version %)) (not (:undrawn? %)))) (sort-by played-at >) first))
 
 ;; ---------------------------------------------------------------------------
 ;; One more, one less
@@ -88,11 +91,17 @@
   [at]
   (transduce (comp (map played-at) (filter #(< (long %) (- (long the-end) 31536000000))) (map inc)) max (long at) (all)))
 
+(defn- tell! "Write what a list says of the save `slot`." [slot m]
+  (save/put! (str (file slot ".edn")) (.getBytes (pr-str m) "UTF-8")))
+
 (defn opened!
-  "Write down that the save `slot` was gone on with, at the time `at` (see `after-all`): whoever leaves it as it was wants to come back to it."
+  "Write down that the save `slot` was gone on with, at the time `at` (see `after-all`): whoever leaves it as it was
+   wants to come back to it. So it can be drawn."
   [slot at]
-  (when-let [m (told slot)]
-    (save/put! (str (file slot ".edn")) (.getBytes (pr-str (assoc m :opened-at (after-all at))) "UTF-8"))))
+  (when-let [m (told slot)] (tell! slot (-> m (assoc :opened-at (after-all at)) (dissoc :undrawn?)))))
+
+(defn undrawn! "Write down that the save `slot` could not be drawn." [slot]
+  (when-let [m (told slot)] (tell! slot (assoc m :undrawn? true))))
 
 (defn colony-name [world]
   (or (:colony-name (maps/view world (maps/home world))) "A colony without a name"))
@@ -154,15 +163,15 @@
      :at      the time, in milliseconds, see `after-all`
      :camera  where the player looks
      :picture {:w :h :rgba}, how it looks there, or nil
+     :undrawn? true if it could not be drawn
      :spare   a slot that has to stay whatever its age, as somebody is about to open it
    Returns its slot."
-  [world {:keys [kind at camera picture spare]}]
+  [world {:keys [kind at camera picture spare undrawn?]}]
   (let [id   (:game-id world)
         at   (after-all at)
         slot (str id "-" at (when (= :by-hand kind) "-by-hand"))]
     (save/save! world slot)
-    (save/put! (str (file slot ".edn"))
-               (.getBytes (pr-str (assoc (about world) :kind kind :saved-at at :camera camera)) "UTF-8"))
+    (tell! slot (cond-> (assoc (about world) :kind kind :saved-at at :camera camera) undrawn? (assoc :undrawn? true)))
     (when picture (save/put! (str (file slot ".png")) (png picture)))
     (tidy! id #{slot spare})
     slot))

@@ -185,7 +185,9 @@
                        :app       @sim.app/app}]
               (.glClearColor Gdx/gl 0.12 0.13 0.16 1.0)
               (.glClear      Gdx/gl GL20/GL_COLOR_BUFFER_BIT)
-              (sim.screens/draw-screen (sim.app/current-screen) ctx))
+              ;; It ends the window and with it the program, which saves the colony on its way out.
+              (try (sim.screens/draw-screen (sim.app/current-screen) ctx)
+                   (catch Throwable t (keeping/undrawn!) (throw t))))
             (frames/end!))))
 
       (resize [w h]

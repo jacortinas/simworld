@@ -220,9 +220,9 @@
     (.setProjectionMatrix batch (.combined cam))
     (keep-opaque! batch)
     (.begin batch)
-    (doseq [bounds (or rects [[0 0 (dec (long (:width grid))) (dec (long (:height grid)))]])]
-      (paint! world batch tile-size pixel bounds #(rock/draw world batch tile-size bounds)))
-    (.end batch)
+    (try (doseq [bounds (or rects [[0 0 (dec (long (:width grid))) (dec (long (:height grid)))]])]
+           (paint! world batch tile-size pixel bounds #(rock/draw world batch tile-size bounds)))
+         (finally (.end batch)))
     (.end fbo)
     (if (mendable? rects tile-size)
       (mend-mipmaps! c rects tile-size)
@@ -275,6 +275,7 @@
       (let [seed  (ground/ground-seed world)
             rects (when (= seed (:seed c)) (dirty-rects (:grid c) grid))]
         (when-not (and rects (empty? rects))
+          (swap! cache assoc :grid nil)         ; until it is done it is the picture of nothing
           (render! c world tile-size pixel rects))
         (swap! cache assoc :grid grid :seed seed)
         (if rects (seq rects) :all)))))

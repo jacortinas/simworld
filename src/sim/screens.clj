@@ -14,9 +14,10 @@
    [sim.ui.scene :as scene]
    [sim.ui.size  :as size])
   (:import
-   (com.badlogic.gdx Input$Buttons Input$Keys InputAdapter)
-   (com.badlogic.gdx.graphics OrthographicCamera)
-   (com.badlogic.gdx.graphics.g2d SpriteBatch)))
+   (com.badlogic.gdx Gdx Input$Buttons Input$Keys InputAdapter)
+   (com.badlogic.gdx.graphics Color GL20 OrthographicCamera)
+   (com.badlogic.gdx.graphics.g2d SpriteBatch)
+   (com.badlogic.gdx.graphics.glutils GLFrameBuffer)))
 
 (set! *warn-on-reflection* true)
 
@@ -31,6 +32,23 @@
   (.begin batch)
   (scene/draw! batch screen world tile-size now-ms (System/currentTimeMillis))
   (.end batch))
+
+(defn after-a-fault!
+  "Something threw in the middle of a picture: let whoever draws next find everything as at the start of a frame. What
+   draws into a buffer or with a batch of its own ends that itself, whatever happens."
+  [{:keys [^SpriteBatch batch]}]
+  (GLFrameBuffer/unbind)
+  (let [g Gdx/graphics gl Gdx/gl]
+    (.glViewport gl 0 0 (.getBackBufferWidth g) (.getBackBufferHeight g))
+    (.glDisable gl GL20/GL_SCISSOR_TEST)
+    (.glActiveTexture gl GL20/GL_TEXTURE0)
+    (when (.isDrawing batch)
+      (try (.end batch) (catch Throwable _)))                     ; what it still had to draw may be the fault
+    (.setShader batch nil)
+    (.enableBlending batch)
+    (.setBlendFunction batch GL20/GL_SRC_ALPHA GL20/GL_ONE_MINUS_SRC_ALPHA)
+    (.setColor batch Color/WHITE)
+    (.glClear gl GL20/GL_COLOR_BUFFER_BIT)))
 
 (defn make-processor
   "Gives the panes of a screen the mouse. (on-escape) is what the Esc key does."
