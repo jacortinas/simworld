@@ -44,7 +44,7 @@
 ;; What shines
 ;; ---------------------------------------------------------------------------
 
-(defonce ^:private lit-ids (atom {}))    ; {kind {:ids :defs :found}}
+(defonce ^:private lit-ids (atom nil))   ; of each map {kind {:ids :defs :found}}
 
 (defn shining
   "The entities of `kind` whose def says :light. Which they are is worked out again only when
@@ -52,11 +52,11 @@
   [world kind]
   (let [ids   (get-in world [:kinds kind])
         defs  (defs/all :thing)
-        known (get @lit-ids kind)
+        known (get (derived/latest lit-ids world) kind)
         found (if (and known (identical? ids (:ids known)) (identical? defs (:defs known)))
                 (:found known)
                 (let [found (filterv #(:light (defs/thing (:def (entity/entity world %)))) ids)]
-                  (swap! lit-ids assoc kind {:ids ids :defs defs :found found})
+                  (derived/remember! lit-ids world (assoc (derived/latest lit-ids world) kind {:ids ids :defs defs :found found}))
                   found))]
     (keep #(entity/entity world %) found)))
 
@@ -74,7 +74,7 @@
 
 (plug/add! :light {:id :buildings :order 10 :lights of-buildings})
 
-(defonce ^:private last-asked (atom nil))    ; {:world :entries :grid :given :lights :standing :carried :hands}
+(defonce ^:private last-asked (atom nil))    ; of each map {:world :entries :grid :given :lights :standing :carried :hands}
 
 (defn- found
   "The lights of `world`, worked out once for it, but none that shine where nobody has seen
@@ -84,12 +84,12 @@
    each entry gives is `=` to what it gave last time, and the rest is not worked out again."
   [world]
   (let [entries (plug/entries :light)
-        c       @last-asked]
+        c       (derived/latest last-asked world)]
     (if (and c (identical? world (:world c)) (identical? entries (:entries c)))
       c
       (let [grid  (:grid world)
             given (mapv (fn [e] ((:lights e) world)) entries)]
-        (reset! last-asked
+        (derived/remember! last-asked world
                 (if (and c (identical? entries (:entries c)) (identical? grid (:grid c))
                          (= given (:given c)))
                   (assoc c :world world)
@@ -205,13 +205,13 @@
                 (aset all i (max (aget all i) (aget lit k)))))))))
     all))
 
-(defonce ^:private standing (atom nil))     ; {:world :stops [holders width] :lights :patches {light patch} :lit}
+(defonce ^:private standing (atom nil))     ; of each map {:world :stops [holders width] :lights :patches {light patch} :lit}
 
 (defn- lit-by-standing
   "What the lights that stay where they are give each cell. The patch of a light is kept until
    something that stops light comes or goes within it."
   ^doubles [world]
-  (let [c @standing]
+  (let [c (derived/latest standing world)]
     (if (and c (identical? world (:world c)))
       (:lit c)
       (let [{:keys [width height]} (:grid world)
@@ -233,7 +233,7 @@
                       c
                       (let [patches (into {} (map (fn [l] [l (or (as-was l) (patch world l))])) lights)]
                         {:lights lights :patches patches :lit (all-together (vals patches) width height)}))]
-        (reset! standing (assoc next :world world :stops stops))
+        (derived/remember! standing world (assoc next :world world :stops stops))
         (:lit next)))))
 
 (def ^:private daylight

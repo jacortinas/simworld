@@ -16,6 +16,7 @@
    as warm everywhere as it would be then. What passes between cells is made from the map
    (`shares`), and kept."
   (:require
+   [sim.calendar :as calendar]
    [sim.defs     :as defs]
    [sim.derived  :as derived]
    [sim.door     :as door]
@@ -239,5 +240,8 @@
 (plug/add! :heat {:id :people :order 20 :gives of-people})
 (plug/add! :element {:id :warmth :order 10 :pour pour})
 (plug/add! :tile-note {:id :heat :order 5 :note note})
+;; Two hours without anybody, and it is as warm as outside, or as the mountain is.
+(plug/add! :catch-up {:id :heat :order 50 :run (fn [world missed]
+                                                 (cond-> world (< (* 2 (long calendar/ticks-per-hour)) (long missed)) (assoc :heat nil)))})
 ;; Once the doors and roofs are what they are in this tick, and before anybody decides anything.
 (plug/add! :tick/normal {:id :heat :order 156 :run heat-system})

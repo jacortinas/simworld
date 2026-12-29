@@ -12,17 +12,15 @@
 
 (def ^:const ^:private notice-w 456)
 (def ^:const ^:private from-top 100)      ; clear of the first rows of the colonists
-(def ^:const ^:private longest-error 160)
 
 (defn lines
   "PURE: what it says of `crash`, line by line."
   [{:keys [tick error file]}]
-  (let [error (str error)]
-    [(str "Something went wrong after tick " tick ", and time cannot go on.")
+  [(str "Something went wrong after tick " tick ", and time cannot go on.")
      (if file
        (str "The colony as it was just before is saved in " file ".")
        "The colony could not be saved.")
-     (if (> (count error) longest-error) (str (subs error 0 longest-error) "…") error)]))
+     (kit/shortened error)])
 
 (defn panes
   "PURE: the notice of `crash` in a `room`."

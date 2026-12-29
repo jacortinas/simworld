@@ -43,7 +43,7 @@
   [world salt over]
   (let [{:keys [width height]} (:grid world)
         draw (fn [[_ s]] (let [[x s] (rng/next-int s width) [y s] (rng/next-int s height)] [[x y] s]))]
-    (->> (iterate draw [nil (rng/derive-seed (:rng-seed world 0) (:clock world 0) salt)])
+    (->> (iterate draw [nil (rng/for-map world (:clock world 0) salt)])
          (take (inc (long tries)))
          (map first)
          (some #(when (and % (near? over %) (open-ground? world %)) %)))))
@@ -52,7 +52,7 @@
   "Does it strike in this tick, at `a-day` strikes a day? `n` tells two storms apart."
   [world a-day n]
   (and (pos? (double a-day))
-       (< (double (first (rng/next-double (rng/derive-seed (:rng-seed world 0) (:clock world 0) 0xF1A5 n))))
+       (< (double (first (rng/next-double (rng/for-map world (:clock world 0) 0xF1A5 n))))
           (/ (double a-day) (double calendar/ticks-per-day)))))
 
 (defn lightning-system

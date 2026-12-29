@@ -147,14 +147,41 @@
       (is (= (:grid a) (:grid b)))
       (is (= (strip a) (strip b))))))
 
-(deftest generate-captures-resolved-seed-into-rng-seed
-  (testing "the generated world carries the seed it was built from in :rng-seed,
-            so sim-time RNG and terrain generation share ONE seed (they were
-            decoupled before: the world kept initial-world's stale default)"
-    (is (= 424242 (:rng-seed (gen {:seed 424242 :width 48 :height 48})))
-        "an explicit :seed is recorded into the world")
-    (is (= 7 (:rng-seed (gen test-opts)))
-        "test-opts :seed 7 is recorded into the world")))
+(deftest the-game-has-one-seed-and-its-map-another
+  (let [small {:width 48 :height 48}
+        by    (fn [opts] (gen (merge small opts)))
+        seeds (juxt :rng-seed :ground-seed)]
+    (testing "one number does for a whole game: both come from it"
+      (is (= 424242 (:rng-seed (by {:seed 424242}))))
+      (is (= (seeds (by {:seed 7})) (seeds (world/initial-world {:seed 7}))))
+      (is (apply distinct? (mapcat #(seeds (by {:seed %})) (range 5)))))
+    (testing "who chooses a place does not choose its people"
+      (let [[a b] (map #(by {:ground-seed %}) [1 2])]
+        (is (= [1 2] (map :ground-seed [a b])))
+        (is (= (:rng-seed a) (:rng-seed b) (:rng-seed (world/initial-world {}))))
+        (is (not= (:grid a) (:grid b)))
+        (is (= (:grid a) (:grid (by {:ground-seed 1 :rng-seed 9}))))))
+    (testing "and the map says how it was made, so that it can be made again"
+      (let [w (by {:ground-seed 5 :mountain-level 0.55 :on-phase identity})]
+        (is (= 0.55 (:mountain-level (:made-with w))))
+        (is (= (:grid w) (:grid (gen (assoc (:made-with w) :ground-seed (:ground-seed w))))))
+        (is (not-any? fn? (vals (:made-with w))))))))
+
+(deftest how-wet-a-map-is-says-nothing-of-the-next
+  (let [opts  (assoc wg/default-opts :width 40 :height 40)
+        ;; the same threshold for how high and for how wet it is shows whether they are one field
+        high  (fn [seed] (map #{:stone} (:tiles (wg/build-terrain-grid seed (assoc opts :deep-level 0 :water-level 0 :mountain-level 0.5)))))
+        dry   (fn [seed] (map #{:gravel} (:tiles (wg/build-terrain-grid seed (assoc opts :deep-level 0 :water-level 0 :mountain-level 2 :moist-low 0.5)))))
+        alike (fn [a b] (/ (count (filter true? (map #(= (some? %1) (nil? %2)) a b))) 1600.0))]
+    (doseq [seed (range 5)]
+      (is (< (alike (high (inc seed)) (dry seed)) 0.9)))))
+
+(deftest the-roof-follows-the-mountains
+  (doseq [level [0.52 0.70]]
+    (let [w     (gen {:seed 7 :mountain-level level :ruins [0 0] :vault-from Long/MAX_VALUE})
+          rock  (filter (fn [[x y]] (tile/opaque? (tile/tile-at (:grid w) x y))) (for [y (range 160) x (range 160)] [x y]))
+          open  (count (remove (fn [[x y]] (roof/roof-at (:roof-grid w) x y)) rock))]
+      (is (< 0.08 (/ open (double (count rock))) 0.7) "there is always a rim under the open sky, and more behind it"))))
 
 (deftest reset-world-generate-opt
   (testing "reset-world! {:generate? true} produces a varied, populated world"

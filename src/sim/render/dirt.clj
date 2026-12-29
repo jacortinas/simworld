@@ -115,6 +115,8 @@
 ;; The whole floor
 ;; ---------------------------------------------------------------------------
 
+(def ^:const ^:private marks-salt 0xD127)
+
 (def ^:private round-about (for [dy [-1 0 1] dx [-1 0 1] :when (not= [0 0] [dx dy])] [dx dy]))
 
 (defn floor
@@ -122,7 +124,7 @@
    and it only looks at the cells whose dirt has changed since, and those beside them; at all
    of them when `look` or the buildings are others."
   [{:keys [dirt] :as world} look before]
-  (let [seed   (long (:rng-seed world 0))
+  (let [seed   (long (rng/for-map world marks-salt))
         look   [look seed (get-in world [:kinds :building])]
         old    (when (= look (:look before)) before)
         was    (:dirt old)

@@ -10,8 +10,8 @@
      (let [[cell s'] (rng/pick state cells)] ...)
 
    Determinism by construction, NOT by threading one mutable RNG: sim-time
-   consumers `derive-seed` a per-(tick, entity) stream from the world's
-   `:rng-seed`, so an entity's randomness is a pure function of its OWN
+   consumers derive a per-(tick, entity) stream from one of the world's two seeds
+   (`for-game`, `for-map`), so an entity's randomness is a pure function of its OWN
    coordinates — independent of how many values other entities drew and of the
    order entities are visited. That is the same discipline the `:kinds`
    sorted-set gave reservations, and it makes the RNG parallel-ready: each
@@ -119,3 +119,19 @@
                                   (unchecked-multiply (unchecked-add (long c) 1) golden))))
           (mix64 (long seed))
           coords))
+
+;; A world has two seeds, and every roll in it goes by one of them (sim.written-rules-test).
+
+(def ^:const ground "What the seed of a map is derived with, where one number is to do for a whole game." 0x6E0D)
+
+(defn for-game
+  "A stream seed for what is the same wherever it happens: who people are, how they get on, what comes to
+   them, and every roll that names an id. See `derive-seed`."
+  [world & coords]
+  (apply derive-seed (:rng-seed world 0) coords))
+
+(defn for-map
+  "A stream seed for what belongs to the place: the land itself, how it is drawn, and every roll that names
+   only a cell or a tick, like the weather and the way of a fire. Two maps of one game have different ones."
+  [world & coords]
+  (apply derive-seed (:ground-seed world 0) coords))

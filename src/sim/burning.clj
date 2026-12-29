@@ -79,7 +79,7 @@
   "A burn of so much on `pawn`, somewhere on the outside, that came from the fact with the id `cause`."
   [world {:keys [id]} amount salt cause]
   (health/apply-damage world id {:kind :burn :amount amount :because [cause]}
-                       (rng/derive-seed (:rng-seed world 0) (:clock world 0) id (hash salt))
+                       (rng/for-game world (:clock world 0) id (hash salt))
                        (complement :inside)))
 
 (defn- burn-on

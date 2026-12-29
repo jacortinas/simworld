@@ -13,7 +13,10 @@
    the *logic* lives in the pure fn."
   (:require
    [sim.clock    :as clock]
+   [sim.keeping  :as keeping]
    [sim.pathgrid :as pathgrid]
+   [sim.rng      :as rng]
+   [sim.save     :as save]
    [sim.settings :as settings]
    [sim.terms    :as terms]
    [sim.ui-state :as ui]
@@ -28,9 +31,10 @@
   "The boot value. Also what :quit-to-menu resets the whole atom to."
   {:screen     :main-menu                ; | :worldgen | :play | :pause-menu
    :worldgen   {:status :idle            ; | :running | :done | :failed
-                :phase  nil              ; | :terrain | :detail
+                :phase  nil              ; | :terrain | :detail | :opening
                 :result nil              ; the generated world, or nil
                 :error  nil}             ; a Throwable, or nil
+                                         ; :save, the save it is read from (sim.saves/all), if it is not a new one
    :pause-menu {:was-paused? false}})    ; captured on enter-pause-menu
 
 (defonce ^{:doc "The app atom. defonce so REPL reloads preserve current state."}
@@ -53,6 +57,8 @@
 
    Events:
      :enter-worldgen           (no args)
+     :open-save                [save], nil if it is still to be found out which
+     :save-found               [save]
      :phase                    [phase-kw]
      :worldgen-done            [world]
      :worldgen-failed          [throwable]
@@ -70,19 +76,30 @@
              :worldgen {:status :running :phase :terrain
                         :result nil      :error nil}))
 
+    :open-save
+    (let [[save] args]
+      (if (= :running (get-in app [:worldgen :status]))
+        app
+        (assoc app
+               :screen   :worldgen
+               :worldgen {:status :running :phase :opening
+                          :result nil      :error nil :save (or save {})})))
+
+    :save-found
+    (let [[save] args]
+      (assoc-in app [:worldgen :save] save))
+
     :phase
     (let [[phase] args]
       (assoc-in app [:worldgen :phase] phase))
 
     :worldgen-done
     (let [[world] args]
-      (assoc app :worldgen {:status :done :phase nil
-                            :result world :error nil}))
+      (update app :worldgen assoc :status :done :phase nil :result world :error nil))
 
     :worldgen-failed
     (let [[t] args]
-      (assoc app :worldgen {:status :failed :phase nil
-                            :result nil :error t}))
+      (update app :worldgen assoc :status :failed :phase nil :result nil :error t))
 
     :enter-play
     (assoc app :screen   :play
@@ -154,7 +171,7 @@
       (future
         (try
           ;; nanoTime is the DELIBERATE "fresh world per New Colony" seed source.
-          ;; worldgen/generate captures it into the world's :rng-seed, so the run
+          ;; worldgen/generate makes the seeds of the game and of its first map from it, so the run
           ;; is replayable/bit-identical from that seed (pass an explicit :seed to
           ;; reproduce one). This is the only sanctioned nanoTime->seed path.
           (let [seed   (System/nanoTime)
@@ -162,7 +179,8 @@
                         :on-phase (fn [phase]
                                     (swap! app next-app-state :phase phase))}
                 world' (-> (worldgen/generate (world/initial-world {}) opts)
-                           (terms/played-by (settings/chosen-of :terms)))]
+                           (terms/played-by (settings/chosen-of :terms))
+                           (assoc :game-id (str (random-uuid))))]       ; its saves go by that (sim.saves)
             (swap! app next-app-state :worldgen-done world'))
           (catch Throwable t
             (binding [*out* *err*]
@@ -186,11 +204,13 @@
                      (pathgrid/standable? world [x y]))]
       [x y])))
 
+(def ^:const ^:private founders-salt 0xF0DE)
+
 (defn seed-colony!
   "Place 3 GENERATED starter colonists on free tiles from map center,
    spiraling outward. Throws if fewer than 3 free tiles exist. A thin atom
    wrapper over the PURE world/seed-colony: it picks the tiles, then swaps in a
-   colony generated from the world's :rng-seed (set by worldgen). Each colonist is
+   colony generated from the game's seed. Each colonist is
    fully generated (name/gender/age/backstory/traits/skills); the same seed makes
    the same colony, not a global shuffle."
   []
@@ -200,7 +220,7 @@
       (throw (ex-info "seed-colony!: not enough free tiles"
                       {:grid-size [(:width grid) (:height grid)]
                        :found     (count tiles)})))
-    (swap! world/world world/seed-colony (:rng-seed @world/world 0) tiles)))
+    (swap! world/world world/seed-colony (rng/for-game @world/world founders-salt) tiles)))
 
 (defn- or-to-menu
   "(f), and true. If it fails: log to *err*, reset to a blank world, return to :main-menu, false."
@@ -212,27 +232,62 @@
       (binding [*out* *err*]
         (println "[sim.app] the game could not begin; rolling back to main menu:")
         (.printStackTrace t))
+      (keeping/end!)
       (reset! world/world (world/initial-world {}))
       (transition! :quit-to-menu)
       false)))
 
+(defn- look-at-the-middle! [{:keys [grid]} tile-size]
+  (ui/start-over! (* 0.5 (long (:width grid)) (long tile-size))
+                  (* 0.5 (long (:height grid)) (long tile-size))))
+
 (defn settle!
   "Install a generated world, seed pawns, and look at the middle of the map (where they are;
    `tile-size` world units to a cell). False if that went wrong. GL thread."
-  [{:keys [grid] :as world'} tile-size]
+  [world' tile-size]
   (or-to-menu
    (fn []
      (reset! world/world world')
      (seed-colony!)
-     (ui/start-over! (* 0.5 (long (:width grid)) (long tile-size))
-                     (* 0.5 (long (:height grid)) (long tile-size))))))
+     (look-at-the-middle! world' tile-size))))
+
+(defn- camera-on
+  "`camera`, as a file has it, if one can look through it at a map of `w` by `h` world units, else nil."
+  [camera w h]
+  (when (map? camera)
+    (let [{:keys [x y zoom]} camera
+          within (fn [v least most] (-> (double v) (max (double least)) (min (double most))))]
+      (when (every? #(and (number? %) (Double/isFinite (double %))) [x y zoom])
+        {:x (within x (- (long w)) (* 2 (long w))) :y (within y (- (long h)) (* 2 (long h))) :zoom (within zoom ui/min-zoom ui/max-zoom)}))))
+
+(defn not-opened!
+  "The world of `save` was read and is no good after all, as `t` says: tell so, on the screen that is open."
+  [{:keys [slot]} ^Throwable t]
+  (binding [*out* *err*]
+    (println "[sim.app]" slot "could not be opened:")
+    (.printStackTrace t))
+  (keeping/damaged! slot)
+  (reset! world/world (world/initial-world {}))
+  (swap! app next-app-state :worldgen-failed (ex-info (str (.getMessage t)) {:says save/damaged} t))
+  nil)
+
+(defn settle-saved!
+  "Install the world of `save`, just as it was, and look where the player looked. GL thread."
+  [{:keys [grid] :as world'} {:keys [camera]} tile-size]
+  (reset! world/world world')
+  (look-at-the-middle! world' tile-size)
+  (when-let [{:keys [x y zoom]} (camera-on camera (* (long (:width grid)) (long tile-size)) (* (long (:height grid)) (long tile-size)))]
+    (ui/center-camera! x y zoom))
+  true)
 
 (defn begin!
-  "Let the game of the world that has been settled begin: start clock (boots paused, at normal
-   speed), swap to :play and matching input processor. GL thread."
+  "Let the game of the world that has been settled begin: start clock (paused, at normal
+   speed), swap to :play and matching input processor. From now on it is saved by itself (sim.keeping). GL thread."
   []
   (or-to-menu
    (fn []
+     (keeping/begin! @world/world (get-in @app [:worldgen :save]))
+     (clock/pause!)
      (clock/set-speed! 1.0)
      (clock/start!)
      (transition! :enter-play))))
@@ -262,16 +317,47 @@
     (transition! :resume-from-pause-menu)))
 
 (defn quit-to-menu!
-  "Return to main menu. Stops the clock (thread join), clears world, fully
-   resets app state. Reachable from the pause menu's Quit to Menu button or
-   from the worldgen screen's Back button on failure."
-  []
-  (clock/stop!)
-  (reset! world/world (world/initial-world {}))
-  (transition! :quit-to-menu))
+  "Return to main menu. Stops the clock (thread join), has the game saved if one was played, clears
+   world, fully resets app state. Reachable from the pause menu's Quit to Menu button or
+   from the worldgen screen's Back button on failure. `spare` is a slot that may not make room for the
+   new save."
+  ([] (quit-to-menu! nil))
+  ([spare]
+   (clock/stop!)
+   (keeping/by-itself! @world/world spare)
+   (keeping/end!)
+   (reset! world/world (world/initial-world {}))
+   (transition! :quit-to-menu)))
+
+(defn open-save!
+  "Go on with the game of `save`, an entry of sim.saves/all, or of the last one if that is nil. A game that is being played is left first, as if one
+   quit it. The file is read on a future, behind the same screen as a new world is made, once all that was still to be
+   written is written: it may be the very one, and only then is it known which the last one is. What goes wrong is
+   said there."
+  [save]
+  (when (keeping/sitting) (quit-to-menu! (:slot save)))
+  (let [[old _] (swap-vals! app next-app-state :open-save save)]
+    (when (not= :running (get-in old [:worldgen :status]))
+      (set-processor! :worldgen)
+      (future
+        (keeping/wait!)
+        (let [last?                   (nil? save)
+              {:keys [slot] :as save} (or save (keeping/to-continue))]
+          (try
+            (when-not save (throw (ex-info "Nothing is saved." {:says "Nothing is saved that could be opened."})))
+            (when (and last? (:left? (keeping/trouble)))
+              (throw (ex-info "Not saved." {:says "The colony you left could not be saved, so it cannot be opened again yet."})))
+            (swap! app next-app-state :save-found save)
+            (let [world' (save/open slot)]
+              (swap! app next-app-state :worldgen-done world'))
+            (catch Throwable t
+              (binding [*out* *err*]
+                (println "[sim.app]" slot "could not be opened:" (ex-message (or (ex-cause t) t))))
+              (when (and slot (not (and last? (:left? (keeping/trouble))))) (keeping/damaged! slot))
+              (swap! app next-app-state :worldgen-failed t))))))))
 
 (defn quit-game!
-  "Ask libGDX to exit. The window's dispose then runs (which calls clock/stop!
-   defensively), main thread falls through to shutdown-agents, process exits."
+  "Ask libGDX to exit. The window's dispose then runs (which stops the clock and has
+   the game saved), main thread falls through to shutdown-agents, process exits."
   []
   (when-let [g Gdx/app] (.exit g)))

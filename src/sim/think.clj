@@ -549,7 +549,7 @@
   "`n` seeded picks from the vector `v`, lazily; nothing from an empty one."
   [world pawn salt n v]
   (when (seq v)
-    (let [seed (rng/derive-seed (:rng-seed world 0) (:clock world 0) (:id pawn) (stroll-salt salt))]
+    (let [seed (rng/for-game world (:clock world 0) (:id pawn) (stroll-salt salt))]
       (->> (iterate (fn [[_ state]] (rng/pick state v)) (rng/pick seed v))
            (map first)
            (take n)))))

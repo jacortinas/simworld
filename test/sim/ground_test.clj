@@ -13,16 +13,17 @@
 
 (def ^:private grass [0.36 0.62 0.30])
 
-(defn- seed-of [n] (ground/ground-seed {:rng-seed n}))
+(defn- seed-of [n] (ground/ground-seed {:ground-seed n}))
 
 ;; ---------------------------------------------------------------------------
 ;; ground-seed
 ;; ---------------------------------------------------------------------------
 
-(deftest ground-seed-is-a-pure-function-of-the-world-seed
-  (is (= (seed-of 42) (seed-of 42)) "same world seed, same ground seed")
-  (is (not= (seed-of 42) (seed-of 43)) "different world seeds decorate differently")
-  (is (integer? (ground/ground-seed {})) "a world with no :rng-seed still decorates"))
+(deftest ground-seed-is-a-pure-function-of-the-seed-of-the-map
+  (is (= (seed-of 42) (seed-of 42)) "same map, same ground")
+  (is (not= (seed-of 42) (seed-of 43)) "different maps decorate differently")
+  (is (= (seed-of 42) (ground/ground-seed {:ground-seed 42 :rng-seed 5})) "whoever lives there")
+  (is (integer? (ground/ground-seed {})) "a world with no seed still decorates"))
 
 ;; ---------------------------------------------------------------------------
 ;; A1: jitter-color

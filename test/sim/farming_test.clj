@@ -223,7 +223,7 @@
         (is (= [:crops-frozen] (map :def (letters/letters twice))))))
     (testing "all of it by itself, as time goes by"
       (let [w (run (in-snap (at-hour w0 4) 1.0) 1300)]
-        (is (empty? (entity/trees w)))
+        (is (empty? (filter flora/crop? (entity/trees w))))
         (is (= [:crops-frozen] (map :def (letters/letters w))))))
     (testing "wild plants are hardier"
       (let [oaks (in-snap (at-hour (reduce entity/add-entity field (for [x (range 12)] (entity/make-tree [x 0]))) 4) 1.0)]

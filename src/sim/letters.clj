@@ -15,11 +15,12 @@
    (letters.edn: label/body/envelope), resolved at use time like every def.
 
    A letter:
-     {:id n :def kw :tick n :subject str-or-nil :targets [entity-id-or-cell ...]
+     {:id n :def kw :tick n :map id :subject str-or-nil :targets [entity-id-or-cell ...]
       :params {kw str}                           ; only when it has any
       :expires n                                 ; tick at which it goes by itself
       :joiner pawn                               ; the person asking to join in it
       :at cell :hurt? true}                      ; who is there already, and badly hurt
+   :map is the one it comes from (sim.maps), where its targets are and an answer has its effect.
    :subject is the instance half of the title (\"Colonist died: Mira\");
    :targets is what the dialog's Jump-to centers the camera on; :params fills the
    {words in braces} of the def's :body. A letter with a :joiner is a question: it is
@@ -50,6 +51,7 @@
         l  (merge {:id      id
                    :def     def
                    :tick    (:clock world 0)
+                   :map     (:map-id world 1)
                    :subject subject
                    :targets (vec targets)}
                   (select-keys letter [:params :expires :joiner :at :hurt?])
@@ -64,14 +66,19 @@
   [world id]
   (update world :letters (fn [ls] (filterv #(not= id (:id %)) (or ls [])))))
 
+(defn from-here?
+  "Did `letter` come from the map in view?"
+  [world letter]
+  (= (:map letter 1) (:map-id world 1)))
+
 (defn overdue
-  "The letters whose time is up."
+  "The letters from the map in view whose time is up."
   [world]
   (let [clock (long (:clock world 0))]
-    (filterv (fn [{:keys [expires]}] (and expires (<= (long expires) clock))) (letters world))))
+    (filterv (fn [{:keys [expires] :as l}] (and expires (<= (long expires) clock) (from-here? world l))) (letters world))))
 
 (defn lapse
-  "Remove the letters whose time is up."
+  "Remove the letters from the map in view whose time is up."
   [world]
   (reduce dismiss world (map :id (overdue world))))
 
@@ -91,11 +98,11 @@
 ;; --- those who wait for an answer -------------------------------------------
 
 (defn waiting
-  "The people who ask something in a letter and are somewhere on the map, as pawns to draw:
+  "The people who ask something in a letter and are somewhere on the map in view, as pawns to draw:
    each with the :pos where they are, and the id of their letter, negative, for an :id."
   [world]
-  (for [{:keys [id joiner at]} (letters world)
-        :when (and joiner at)]
+  (for [{:keys [id joiner at] :as letter} (letters world)
+        :when (and joiner at (from-here? world letter))]
     (assoc joiner :pos at :id (- (long id)))))
 
 ;; --- def resolution (use-time reads, graceful on a dangling :def) -----------

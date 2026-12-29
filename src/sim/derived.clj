@@ -6,7 +6,8 @@
    Nobody says what changed, and nothing about it is saved. All that a map is made from is
    immutable, so what it was made from last time is COMPARED with what it is made from now
    (`changed`), and what the two share is skipped. So any two worlds can be compared, also an
-   older one with a newer, and a map cannot go stale.
+   older one with a newer, and a map cannot go stale. A game can have several maps (sim.maps) that
+   take turns, so what is mended is the latest one that is near enough, which is that of the same map.
 
    The rules for a map that is `kept`:
      - it is made from its inputs and from nothing else
@@ -28,9 +29,14 @@
   "With more changed cells than this a map is made in full."
   400)
 
-(def ^:const ^:private keep-last
-  "How many of each map are kept: the clock and the window ask about different worlds."
+(def ^:const ^:private keep-of-one
+  "How many are kept of those that were mended one from the other, which is to say of one map of
+   the game: the clock and the window ask about different worlds."
   4)
+
+(def ^:const ^:private keep-last
+  "How many are kept in all."
+  12)
 
 ;; ---------------------------------------------------------------------------
 ;; Whole worlds
@@ -46,6 +52,28 @@
           :else (let [now (f v1 world)]
                   (reset! cache [[world now] [w1 v1]])
                   now))))
+
+;; ---------------------------------------------------------------------------
+;; One for each map
+;; ---------------------------------------------------------------------------
+
+(defn latest
+  "What was `remember!`ed last in `cache`, an atom that starts as nil, for the map that `world` shows.
+   For whoever keeps a single value and checks by themselves whether it still holds: several maps
+   take turns, and would take it away from each other."
+  [cache world]
+  (get @cache (:map-id world)))
+
+(defn remember!
+  "Keep `value` in `cache` as the `latest` for the map that `world` shows, and give it back."
+  [cache world value]
+  (let [id (:map-id world)]
+    (swap! cache (fn [by-map]
+                   ;; maps that are long gone must not hold on to their worlds for ever
+                   (if (or (contains? by-map id) (< (count by-map) keep-last))
+                     (assoc by-map id value)
+                     {id value})))
+    value))
 
 ;; ---------------------------------------------------------------------------
 ;; Cells
@@ -142,69 +170,86 @@
 
 (defn- pair-up
   "Walks the entries of two `standing`, side by side by id: (same k j) for one that stands the
-   same in both, by its place in each, and (gone k), (came j) for the others."
+   same in both, by its place in each, and (gone k), (came j) for the others. It ends as soon as one of
+   these two gives true."
   [a b same gone came]
   (let [^objects as (:entities a) ^objects bs (:entities b)
         na (alength as) nb (alength bs)]
     (loop [k 0 j 0]
       (cond
-        (== k na) (when (< j nb) (came j) (recur k (inc j)))
-        (== j nb) (do (gone k) (recur (inc k) j))
+        (== k na) (when (< j nb) (when-not (true? (came j)) (recur k (inc j))))
+        (== j nb) (when-not (true? (gone k)) (recur (inc k) j))
         :else
         (let [ea (aget as k) eb (aget bs j)]
           (if (stands-the-same? ea eb)
             (do (same k j) (recur (inc k) (inc j)))
             (let [ia (long (:id ea)) ib (long (:id eb))]
-              (when (<= ia ib) (gone k))
-              (when (<= ib ia) (came j))
-              (recur (if (<= ia ib) (inc k) k) (if (<= ib ia) (inc j) j)))))))))
+              (when-not (or (and (<= ia ib) (true? (gone k)))
+                            (and (<= ib ia) (true? (came j))))
+                (recur (if (<= ia ib) (inc k) k) (if (<= ib ia) (inc j) j))))))))))
 
 ;; ---------------------------------------------------------------------------
 ;; What changed
 ;; ---------------------------------------------------------------------------
 
+;; Each of these stops when there are more than `most`, and then gives false: what belongs to another
+;; map is found out to be no use after a few looks.
+
+(defn- few? [^BitSet out] (<= (.cardinality out) most))
+
 (defn- compare-nodes!
   "Sets in `out` the places where two branches of persistent vectors differ. They are the same
    shape, and whatever they share is not looked into."
   [^BitSet out ^objects as ^objects bs shift base]
-  (let [shift (long shift) base (long base)]
-    (dotimes [k (alength as)]
-      (let [a (aget as k) b (aget bs k)]
-        (when-not (identical? a b)
-          (let [at (+ base (bit-shift-left k shift))]
-            (if (zero? shift)
-              (.set out (int at))
-              (compare-nodes! out (.array ^PersistentVector$Node a) (.array ^PersistentVector$Node b)
-                              (- shift 5) at))))))))
+  (let [shift (long shift) base (long base) n (alength as)]
+    (loop [k 0]
+      (if (== k n)
+        true
+        (let [a (aget as k) b (aget bs k)]
+          (if (identical? a b)
+            (recur (inc k))
+            (let [at (+ base (bit-shift-left k shift))]
+              (if (zero? shift)
+                (do (.set out (int at)) (recur (inc k)))
+                (when (and (compare-nodes! out (.array ^PersistentVector$Node a) (.array ^PersistentVector$Node b)
+                                           (- shift 5) at)
+                           (few? out))
+                  (recur (inc k)))))))))))
 
 (defn- compare-vectors! [^BitSet out ^PersistentVector a ^PersistentVector b]
-  (compare-nodes! out (.array ^PersistentVector$Node (.root a)) (.array ^PersistentVector$Node (.root b)) (.shift a) 0)
-  (compare-nodes! out (.tail a) (.tail b) 0 (- (count a) (alength (.tail a)))))
+  (and (compare-nodes! out (.array ^PersistentVector$Node (.root a)) (.array ^PersistentVector$Node (.root b)) (.shift a) 0)
+       (compare-nodes! out (.tail a) (.tail b) 0 (- (count a) (alength (.tail a))))))
 
 (defn- compare-booleans! [^BitSet out ^booleans a ^booleans b]
   (let [n (alength a)]
-    (loop [i 0]
-      (when (< i n)
-        (let [k (Arrays/mismatch a i n b i n)]
-          (when (<= 0 k)
-            (.set out (+ i k))
-            (recur (+ i k 1))))))))
+    (loop [i 0 found 0]
+      (let [k (if (< i n) (long (Arrays/mismatch a i n b i n)) -1)]
+        (cond (neg? k)       true
+              (< most found) false
+              :else          (do (.set out (+ i k))
+                                 (recur (+ i k 1) (inc found))))))))
 
 (defn- compare-floats! [^BitSet out ^floats a ^floats b]
   (let [n (alength a)]
-    (loop [i 0]
-      (when (< i n)
-        (let [k (Arrays/mismatch a i n b i n)]
-          (when (<= 0 k)
-            (.set out (+ i k))
-            (recur (+ i k 1))))))))
+    (loop [i 0 found 0]
+      (let [k (if (< i n) (long (Arrays/mismatch a i n b i n)) -1)]
+        (cond (neg? k)       true
+              (< most found) false
+              :else          (do (.set out (+ i k))
+                                 (recur (+ i k 1) (inc found))))))))
 
 (defn- compare-standing! [^BitSet out a b]
-  (let [^ints as (:cells a) ^ints bs (:cells b)]
+  (let [^ints as (:cells a) ^ints bs (:cells b)
+        found (volatile! 0)
+        mark! (fn [i]
+                (.set out (int i))
+                ;; one cell may come up more than once, so the count alone does not decide
+                (and (< most (long (vswap! found inc))) (not (few? out))))]
     (pair-up a b
              (fn [_ _])
-             (fn [k] (.set out (aget as (int k))))
-             (fn [j] (.set out (aget bs (int j)))))))
+             (fn [k] (mark! (aget as (int k))))
+             (fn [j] (mark! (aget bs (int j)))))
+    (few? out)))
 
 (defn- same? [a b]
   (or (identical? a b)
@@ -241,13 +286,13 @@
                        (map (fn [a b]
                               (cond
                                 (same? a b)           true
-                                (alike-vectors? a b)  (do (compare-vectors! out a b) true)
-                                (alike-booleans? a b) (do (compare-booleans! out a b) true)
-                                (alike-floats? a b)   (do (compare-floats! out a b) true)
-                                (alike-standing? a b) (do (compare-standing! out a b) true)
+                                (alike-vectors? a b)  (compare-vectors! out a b)
+                                (alike-booleans? a b) (compare-booleans! out a b)
+                                (alike-floats? a b)   (compare-floats! out a b)
+                                (alike-standing? a b) (compare-standing! out a b)
                                 :else                 false))
                             was now))
-               (<= (.cardinality out) most))
+               (few? out))
       out)))
 
 ;; ---------------------------------------------------------------------------
@@ -277,27 +322,65 @@
             entry
             (recur (inc k))))))))
 
+(defn- without-the-last-of
+  "`entries` without the oldest one of `line`."
+  [entries line]
+  (let [k (loop [k (dec (count entries))] (if (identical? line (nth (nth entries k) 2)) k (recur (dec k))))]
+    (into (subvec entries 0 k) (subvec entries (inc k)))))
+
+(defn- with-entry
+  "`entries` with a new `one` in front. Of a line, those that were mended one from the other, only the
+   latest few are kept, and when there are too many in all, the longest line gives one up. So a map
+   where much is dug does not drive out one where nothing happens."
+  [entries [_ _ line :as one]]
+  (let [all  (into [one] entries)
+        many (frequencies (map #(System/identityHashCode (nth % 2)) all))
+        size (fn [entry] (long (many (System/identityHashCode (nth entry 2)))))]
+    (cond (< keep-of-one (long (size one)))  (without-the-last-of all line)
+          (< keep-last (count all))          (without-the-last-of all (nth (apply max-key size all) 2))
+          :else                              all)))
+
+(defn- nearest
+  "The latest of `entries` from which `from` differs in few enough cells, as [entry those cells]."
+  [entries from]
+  (some (fn [[was :as entry]] (when-let [cells (changed was from)] [entry cells])) entries))
+
 (defn kept
   "The map that is made from the inputs `from`, out of `cache`, an atom that starts as nil.
-   If none there was made from these: the latest one if nothing in them differs, else
-   (mend old cells was), with the latest one, the cells that changed and what it was made from,
-   or (build old) where there is no mending. `old` may be nil there, and is for whoever can use
-   some of it again. When two threads make the same map, both get the first."
+   If none there was made from these: the latest one that is near enough if nothing in them differs,
+   else (mend old cells was), with that one, the cells that changed and what it was made from,
+   or (build old) where there is no mending. `old` may be nil there or that of another map, and is for
+   whoever can use some of it again. When two threads make the same map, both get the first."
   ([cache from build] (kept cache from build nil))
   ([cache from build mend]
    (if-let [entry (entry-for @cache from)]
      (nth entry 1)
-     (let [[was old]     (first @cache)
-           ^BitSet cells (when (and was mend) (changed was from))
-           made          (cond (nil? cells)     (build old)
-                               (.isEmpty cells) old
-                               :else            (mend old cells was))]
-       (nth (entry-for (swap! cache (fn [entries]
-                                      (if (entry-for entries from)
-                                        entries
-                                        (into [[from made]] (take (dec keep-last)) entries))))
+     (let [entries @cache
+           [[was old line] ^BitSet cells] (when mend (nearest entries from))
+           made (cond (nil? cells)     (build (second (first entries)))
+                      (.isEmpty cells) old
+                      :else            (mend old cells was))
+           one  [from made (or line (Object.))]]
+       (nth (entry-for (swap! cache (fn [entries] (if (entry-for entries from) entries (with-entry entries one))))
                        from)
             1)))))
+
+(def ^:const ^:private a-few
+  "What came and went at the most between two worlds of the same map that are asked about one after the other."
+  40)
+
+(defn- as-it-stood
+  "`now`, a `standing`, or `old` if it is the same; nil if they have little to do with each other."
+  [old now]
+  (let [differ            (volatile! 0)
+        differs           (fn [_] (< a-few (long (vswap! differ inc))))
+        ^objects entities (:entities now)]
+    ;; one that stands as it did stays the same object: the next to compare is quick
+    (pair-up old now
+             (fn [k j] (aset entities (int j) (aget ^objects (:entities old) (int k))))
+             differs differs)
+    (cond (zero? (long @differ))      old
+          (<= (long @differ) a-few)   now)))
 
 (defonce ^:private standing-caches {:building (atom nil) :tree (atom nil)})
 
@@ -309,15 +392,8 @@
   (let [{:keys [width height] :as grid} (:grid world)
         ids (get-in world [:kinds kind])]
     (kept (standing-caches kind) [ids width height]
-          (fn [old]
+          (fn [_]
             (let [now (standing-of grid (eduction (keep (:entities world {})) ids))]
-              (if-not (alike-standing? old now)
-                now
-                (let [differ?           (volatile! false)
-                      differs           (fn [_] (vreset! differ? true))
-                      ^objects entities (:entities now)]
-                  ;; one that stands as it did stays the same object: the next to compare is quick
-                  (pair-up old now
-                           (fn [k j] (aset entities (int j) (aget ^objects (:entities old) (int k))))
-                           differs differs)
-                  (if @differ? now old))))))))
+              (or (some (fn [[_ old]] (when (alike-standing? old now) (as-it-stood old now)))
+                        @(standing-caches kind))
+                  now))))))

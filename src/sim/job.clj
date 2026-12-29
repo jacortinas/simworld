@@ -507,7 +507,7 @@
 (defn- roll
   "A seeded number in [0,1) for what `pawn` does this tick to the target at `coords`."
   [world pawn & coords]
-  (first (rng/next-double (apply rng/derive-seed (:rng-seed world 0) (:clock world 0) (:id pawn) coords))))
+  (first (rng/next-double (apply rng/for-game world (:clock world 0) (:id pawn) coords))))
 
 (defn- whole
   "`x` as a whole number: up or down by `luck` (0..1), so that it comes out at `x` on
@@ -1352,7 +1352,7 @@
 (defn- tend-quality
   "This treatment's quality, its luck seeded by who treats whom and when."
   [world doctor patient]
-  (let [[roll _] (rng/next-double (rng/derive-seed (:rng-seed world 0) (:clock world 0)
+  (let [[roll _] (rng/next-double (rng/for-game world (:clock world 0)
                                                    (:id doctor) (:id patient)))]
     (health/tend-quality doctor
                          (get-in doctor [:skills (skill/governing :doctor) :level])

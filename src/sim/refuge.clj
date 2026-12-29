@@ -94,10 +94,10 @@
   [world]
   (let [from    [(:heat world) (pathgrid/for-walking world) (defs/content)]
         degrees (outside world)
-        had     @cache]
+        had     (derived/latest cache world)]
     (if (and had (= degrees (:outside had)) (every? true? (map identical? from (:from had))))
       (:cells had)
-      (:cells (reset! cache {:from from :outside degrees :cells (look-for-havens world)})))))
+      (:cells (derived/remember! cache world {:from from :outside degrees :cells (look-for-havens world)})))))
 
 (defn- standing-room
   "What is claimed of a cell by whoever stays there. Goods may be brought to it all the same."
@@ -256,7 +256,7 @@
           cells  (or chilly (when wet? @(:under-roofs ctx)))]
       (when (seq cells)
         (->> (iterate (fn [[_ state]] (rng/pick state cells))
-                      (rng/pick (rng/derive-seed (:rng-seed world 0) (:clock world 0) id 0x5EA7) cells))
+                      (rng/pick (rng/for-game world (:clock world 0) id 0x5EA7) cells))
              (map first)
              (take 40)
              (filter #(and (<= (think/manhattan pos %) (long a-walk))

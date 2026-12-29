@@ -24,6 +24,7 @@
   (:require
    [sim.calendar :as calendar]
    [sim.defs     :as defs]
+   [sim.derived  :as derived]
    [sim.door     :as door]
    [sim.entity   :as entity]
    [sim.plug     :as plug]
@@ -89,18 +90,19 @@
 ;; How it gets there
 ;; ---------------------------------------------------------------------------
 
-(defonce ^:private steps-memo (atom nil))   ; {:buildings ids :cells #{cell}}
+(defonce ^:private steps-memo (atom nil))   ; of each map {:buildings ids :cells #{cell}}
 
 (defn doorsteps
   "The cells round every door, where boots are stamped."
   [world]
-  (let [ids (get-in world [:kinds :building])]
-    (when-not (and @steps-memo (identical? ids (:buildings @steps-memo)))
-      (reset! steps-memo
-              {:buildings ids
-               :cells (into #{} (for [d (door/doors world), :let [[x y] (:pos d)], dy [-1 0 1], dx [-1 0 1]]
-                                  [(+ (long x) (long dx)) (+ (long y) (long dy))]))}))
-    (:cells @steps-memo)))
+  (let [ids  (get-in world [:kinds :building])
+        memo (derived/latest steps-memo world)]
+    (:cells (if (and memo (identical? ids (:buildings memo)))
+              memo
+              (derived/remember! steps-memo world
+                                 {:buildings ids
+                                  :cells (into #{} (for [d (door/doors world), :let [[x y] (:pos d)], dy [-1 0 1], dx [-1 0 1]]
+                                                     [(+ (long x) (long dx)) (+ (long y) (long dy))]))})))))
 
 (defn- shed
   "`world` with `n` units more on `cell`, that came with the step `way`. When a cell is full,

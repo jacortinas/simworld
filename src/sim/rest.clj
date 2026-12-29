@@ -134,7 +134,7 @@
 (defn- roll
   "A seeded 0..1 for `pawn` at this tick, its own stream per `salt`."
   ^double [world pawn salt]
-  (first (rng/next-double (rng/derive-seed (:rng-seed world 0) (:clock world 0)
+  (first (rng/next-double (rng/for-game world (:clock world 0)
                                            (:id pawn) (hash salt)))))
 
 (defn night-from

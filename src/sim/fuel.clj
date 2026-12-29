@@ -196,6 +196,7 @@
 (defs/add-content! "defs/fuel.edn")
 
 (plug/add! :tick/rare {:id :fires :run burn-system})
+(plug/add! :catch-up {:id :fires :run (fn [world _missed] (burn-system world (fires world)))})
 (plug/add! :think/view {:id :hungry-fires :view hungry})
 ;; Before anything else is hauled: one trip keeps a fire for more than a day.
 (plug/add! :work/giver {:id :refuel :work {:haul 5} :give give-refuel})

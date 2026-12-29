@@ -53,20 +53,21 @@
      :to    (if (asks? letter) [:answer id] [:letter id])
      :put-away (when-not (asks? letter) id)}))
 
-(defn- alert-line [{:keys [id label shorter value severity sign says pawn-ids thing-ids cells tab go]}]
-  {:key   [:alert id]
+(defn- alert-line [{:keys [id label shorter value severity sign says pawn-ids thing-ids cells tab go] on-map :map}]
+  {:key   (cond-> [:alert id] on-map (conj on-map))
    :label label :shorter shorter :sign sign :value value :tone (tones severity)
    :title label :lines [says]
-   :steps (cond (seq pawn-ids)  (mapv (fn [p] {:key [id p] :to [:person p tab]}) pawn-ids)
-                (seq thing-ids) (mapv (fn [e] {:key [id e] :to [:entity e]}) thing-ids)
-                (seq cells)     (mapv (fn [c] {:key [id c] :to [:cell c]}) cells)
-                :else           [{:key [id nil] :to (if go [:open go] [:nowhere])}])})
+   :steps (mapv #(cond-> % on-map (assoc :map on-map :key (conj (:key %) on-map)))
+                (cond (seq pawn-ids)  (map (fn [p] {:key [id p] :to [:person p tab]}) pawn-ids)
+                      (seq thing-ids) (map (fn [e] {:key [id e] :to [:entity e]}) thing-ids)
+                      (seq cells)     (map (fn [c] {:key [id c] :to [:cell c]}) cells)
+                      :else           [{:key [id nil] :to (if go [:open go] [:nowhere])}]))})
 
 (defn needs
   "PURE: the lines of what needs the player, the worst first. Who asks something comes after those
    who are in danger of their life."
   [world]
-  (let [[dire rest] (split-with #(= :critical (:severity %)) (remove #(= :advice (:severity %)) (alerts/alerts world)))
+  (let [[dire rest] (split-with #(= :critical (:severity %)) (remove #(= :advice (:severity %)) (alerts/everywhere world)))
         asking      (for [l (letters/letters world) :when (asks? l)
                           :let [line (letter-line world l)]]
                       (assoc line :steps [{:key (:key line) :to (:to line)}]))]
@@ -78,7 +79,7 @@
   (->> [{:id :needs     :label "Needs you"   :lines (needs world)}
         {:id :under-way :label "Under way"   :lines (mapv (fn [l] (assoc l :tone nil :title (:label l) :to (:go l))) (under-way/work world))}
         {:id :news      :label "News"        :lines (mapv #(letter-line world %) (rseq (vec (remove asks? (letters/letters world)))))}
-        {:id :advice    :label "Suggestions" :lines (mapv alert-line (filter #(= :advice (:severity %)) (alerts/alerts world)))}]
+        {:id :advice    :label "Suggestions" :lines (mapv alert-line (filter #(= :advice (:severity %)) (alerts/everywhere world)))}]
        (filterv (comp seq :lines))))
 
 ;; --- where a click leads -----------------------------------------------------------
@@ -93,7 +94,8 @@
     :cell    (go/show! tile-size id)
     :open    (go/to! id)
     :letter  (ui/set-open-letter! id)
-    :answer  (let [{:keys [targets at]} (letters/by-id @world/world id)]
+    :answer  (let [{:keys [targets at] :as letter} (letters/by-id @world/world id)]
+               (go/to-map! (:map letter 1))
                (apply go/show! tile-size (cond->> targets at (cons at)))
                (ui/set-open-letter! id))
     nil))
@@ -107,7 +109,8 @@
       (nth steps (if i (mod (inc (long i)) (count steps)) 0)))))
 
 (defn- take-step! [steps tile-size]
-  (when-let [{:keys [key to]} (after steps (ui/last-need))]
+  (when-let [{:keys [key to] on-map :map} (after steps (ui/last-need))]
+    (when on-map (go/to-map! on-map))
     (ui/set-last-need! key)
     (lead! to tile-size)))
 
@@ -192,4 +195,4 @@
     (when (seq groups)
       (kit/pane :list [x y w (- (long y1) (long y))] parts))))
 
-(plug/add! :pane {:id :list :order 60 :pane pane :ahead alerts/alerts})
+(plug/add! :pane {:id :list :order 60 :pane pane :ahead alerts/everywhere})

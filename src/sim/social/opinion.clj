@@ -40,7 +40,7 @@
    people of each world."
   ^double [world a b]
   (let [[lo hi] (sort [(:id a) (:id b)])
-        [u s]   (rng/next-double (rng/derive-seed (:rng-seed world 0) lo hi fit-salt))
+        [u s]   (rng/next-double (rng/for-game world lo hi fit-salt))
         [v _]   (rng/next-double s)
         n       (* (Math/sqrt (* -2.0 (Math/log (max 1e-12 (double u)))))
                    (Math/sin (* 2.0 Math/PI (double v))))
@@ -173,7 +173,7 @@
 (defn- together
   "The marks of having been among those who began the colony, for two who both were."
   [world a b]
-  (let [founders (:founders (:social world) #{})]
+  (let [founders (or (:founders world) #{})]
     (when (and (founders (:id a)) (founders (:id b))) [[0 1.0]])))
 
 (defn- parts

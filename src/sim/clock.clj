@@ -19,6 +19,7 @@
    The clock runs on a daemon thread spawned via `future`. `defonce` atoms
    hold both flags so REPL reloads don't lose track of a running clock."
   (:require
+   [sim.keeping    :as keeping]
    [sim.letters    :as letters]
    [sim.light      :as light]
    [sim.save       :as save]
@@ -84,6 +85,7 @@
         (let [[before after] (world/in-turn! (fn [w] (light/ready! (simulation/tick w))))]
           (when (letters/halts? before after)
             (reset! paused? true))
+          (keeping/new-tick! before after)
           (recur (- acc interval)))
         (rem acc interval)))))
 
@@ -130,16 +132,18 @@
   "Start the simulation clock on a background thread. Idempotent: does nothing
    if already running."
   []
-  (let [{:keys [alive? done] :as handle} {:alive? (atom true) :done (promise)}]
+  (let [{:keys [alive? done] :as handle} {:alive? (atom true) :done (promise)}
+        sitting (keeping/sitting)]
     (when (compare-and-set! clock-thread nil handle)
       (reset! last-crash nil)
       (future
         (try (run-loop! alive?)
              (catch Throwable e
                (tell! e)                       ; first, so that nothing below can hide it
-               ;; A clock that was stopped in its last tick has no world any more: the one in
-               ;; the atom may be the next game.
-               (when @alive? (black-box! e)))
+               (keeping/crashed! sitting)
+               ;; A clock that was stopped in its last tick may have no world any more: the one in
+               ;; the atom is still its own only as long as the same game is sat at.
+               (when (or @alive? (and sitting (identical? sitting (keeping/sitting)))) (black-box! e)))
              (finally
                ;; a crash leaves the clock stopped; a no-op if stop! already
                ;; cleared the handle (or a newer clock owns the slot)

@@ -616,7 +616,7 @@
         wounds (fn [health] (filterv #(not (missing? (nth health %))) (range (count health))))]
     (if (or (empty? (wounds health)) (starving? pawn))
       health
-      (let [seed    (rng/derive-seed (:rng-seed world 0) (:clock world 0) (:id pawn) 0x4EA1)
+      (let [seed    (rng/for-game world (:clock world 0) (:id pawn) 0x4EA1)
             by-self (cond-> (double natural-heal)
                       (lying? pawn) (+ (double lying-heal) (bed-heal world pawn)))
             [i s]   (rng/pick seed (wounds health))
@@ -633,7 +633,7 @@
   "The malnutrition `pawn` has one due from now: further along with no food left in them,
    on the mend with any. Everybody has a pace of their own at it, 0.8 to 1.2 of the usual."
   ^double [world pawn]
-  (let [[roll _] (rng/next-double (rng/derive-seed (:rng-seed world 0) (:id pawn) 0xF00D))
+  (let [[roll _] (rng/next-double (rng/for-game world (:id pawn) 0xF00D))
         step     (* (per-due (:per-day (defs/hediff :malnutrition) 0.0))
                     (+ 0.8 (* 0.4 (double roll))))]
     (-> (malnutrition pawn)

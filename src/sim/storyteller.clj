@@ -29,7 +29,7 @@
      :cold-snap       lingers in :active-incidents; while it lasts, it is far colder outside
      :heat-wave       (sim.weather), or hotter. How long and how :hard is settled as it begins.
 
-   Determinism: every roll derives from (:rng-seed world) + clock + a salt via
+   Determinism: every roll derives from the game's seed + clock + a salt via
    rng/derive-seed, so a same-seed run replays the same incident timeline.
    World state, plain data, saves for free:
      :storyteller      {:def         storyteller-id
@@ -55,6 +55,7 @@
    [sim.health  :as health]
    [sim.letters :as letters]
    [sim.log     :as log]
+   [sim.maps    :as maps]
    [sim.mood    :as mood]
    [sim.pathgrid :as pathgrid]
    [sim.pawngen :as pawngen]
@@ -97,7 +98,7 @@
 (defn- seed-for
   "The seed of this tick's roll for `salt`."
   ^long [world salt]
-  (rng/derive-seed (:rng-seed world 0) (:clock world 0) salt))
+  (rng/for-game world (:clock world 0) salt))
 
 (defn- teller
   "The def of whoever tells the story; nil if nobody does, and then nothing comes."
@@ -247,7 +248,7 @@
   (let [{:keys [since]} (:storyteller world)
         now {:tick (at-it world) :step check-interval :quiet (quiet-for world)}]
     (keep-indexed (fn [i clock]
-                    (rhythm/due clock (assoc now :seed (rng/derive-seed (:rng-seed world 0) (or since 0) clock-salt i))))
+                    (rhythm/due clock (assoc now :seed (rng/for-game world (or since 0) clock-salt i))))
                   (:clocks (teller world)))))
 
 (defn- wanted
@@ -497,6 +498,17 @@
               (filter over? active))
       world)))
 
+(defn- forget-what-is-over
+  "`world` without the incidents that ran their time while nobody was there to see. They are not told of."
+  [world _missed]
+  (let [over? (fn [{:keys [until]}] (<= (long until) (long (:clock world 0))))
+        gone  (filter over? (:active-incidents world))]
+    (reduce (fn [w {:keys [def]}] (cond-> w (not (active? w def)) (record/over [def])))
+            (cond-> world (seq gone) (update :active-incidents #(filterv (complement over?) %)))
+            gone)))
+
+(plug/add! :catch-up {:id :incidents :order 30 :run forget-what-is-over})
+
 (defn- begin
   "Incident `id` comes now, a danger at so many `times` its size: it is heard on the next process-events
    pass, and remembered."
@@ -521,18 +533,20 @@
   "Normal-band, self-throttled to every check-interval ticks (the roof-collapse
    pattern; ignores the due list, it is world-scope). Clears away what has run out, then
    lets an incident from the common draw begin for each clock that has a beat, and with it whatever
-   comes by a rate of its own."
+   comes by a rate of its own. In a game with several maps the last two are only for the home map."
   [world _due]
   (if (zero? (mod (long (:clock world 0)) (long check-interval)))
     (let [w (end-incidents world)
           w (reduce leave-to-die (letters/lapse w) (letters/overdue w))]
-      (reduce #(begin %1 %2 1.0)
-              (reduce (fn [w beat]
-                        (if-let [id (pick-incident w beat)]
-                          (-> w (begin id (:times beat)) (note-recent id))
-                          w))
-                      w (beats w))
-              (own-beats w)))
+      (if (maps/home? w)
+        (reduce #(begin %1 %2 1.0)
+                (reduce (fn [w beat]
+                          (if-let [id (pick-incident w beat)]
+                            (-> w (begin id (:times beat)) (note-recent id))
+                            w))
+                        w (beats w))
+                (own-beats w))
+        w))
     world))
 
 ;; ---------------------------------------------------------------------------
@@ -542,7 +556,7 @@
 (defn- headcount
   "How many of us there are, in words for a letter."
   [world]
-  (let [n (count (entity/colonists world))]
+  (let [n (count (maps/colonists world))]
     (case n 0 "nobody" 1 "1 person" (str n " people"))))
 
 (defn- introduced

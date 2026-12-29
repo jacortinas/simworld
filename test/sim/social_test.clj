@@ -93,13 +93,13 @@
 
 (deftest those-of-the-first-day-came-together
   (let [w (simulation/tick (camp (pawn "Ana" 5) (pawn "Bo" 30)))]
-    (is (= (set (map :id (entity/colonists w))) (:founders (:social w))))
+    (is (= (set (map :id (entity/colonists w))) (:founders w)))
     (testing "whoever comes later did not"
       (let [w (simulation/tick (entity/add-entity w (pawn "Cy" 9)))]
-        (is (= 2 (count (:founders (:social w))))))))
+        (is (= 2 (count (:founders w)))))))
   (testing "and in an old save nobody can say"
     (let [w (simulation/tick (-> (camp (pawn "Ana" 5) (pawn "Bo" 30)) (assoc :clock (* 9 day)) (assoc :social {:brawls []})))]
-      (is (= #{} (:founders (:social w)))))))
+      (is (= #{} (:founders w))))))
 
 ;; --- saves -------------------------------------------------------------------
 

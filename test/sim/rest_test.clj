@@ -13,6 +13,7 @@
    [sim.roof       :as roof]
    [sim.simulation :as simulation]
    [sim.tile       :as tile]
+   [sim.weather    :as weather]
    [sim.world      :as world]))
 
 (use-fixtures :each (fn [t] (defs/load!) (t)))
@@ -27,10 +28,10 @@
 (def ^:private evening (calendar/tick-of 0 22))
 
 (defn- colony
-  "One colonist with `rest-level`, at tick `clock`, and a bed per position in `beds`."
+  "One colonist with `rest-level`, at tick `clock`, and a bed per position in `beds`. It stays dry."
   [rest-level clock & beds]
   (as-> (world/initial-world {:width 12 :height 12}) w
-    (assoc w :clock clock)
+    (weather/put-on (assoc w :clock clock) :clear {:lasts 60000})
     (entity/add-entity w (assoc-in (entity/make-pawn "Mira" [2 2]) [:needs :rest] rest-level))
     (reduce #(entity/add-entity %1 (entity/make-built :bed %2)) w beds)))
 

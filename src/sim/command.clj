@@ -20,6 +20,7 @@
    [sim.inspect  :as inspect]
    [sim.job      :as job]
    [sim.letters  :as letters]
+   [sim.maps     :as maps]
    [sim.orders   :as orders]
    [sim.plug     :as plug]
    [sim.research :as research]
@@ -595,12 +596,12 @@
   nil)
 
 (defn- answer-letter!
-  "Change the world by (f world id), which deals with letter `id`, and close the dialog if
+  "Change the world by (f world id), which deals with letter `id`, on the map it came from, and close the dialog if
    it was showing that letter. World writes, so the letter dialog's verbs live here at the
    bridge (opening a letter is pure view state and calls
    ui/set-open-letter! directly)."
   [f id]
-  (swap! world/world f id)
+  (swap! world/world (fn [w] (maps/on w (:map (letters/by-id w id) (maps/here w)) f id)))
   (when (= id (ui/open-letter))
     (ui/set-open-letter! nil))
   nil)

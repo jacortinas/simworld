@@ -88,6 +88,7 @@
     (doseq [panes [(scene/look (assoc frame :screen :main-menu :ui {}))
                    (scene/look (assoc frame :screen :pause-menu :ui {}))
                    (scene/look (assoc frame :screen :main-menu :ui {:menu-page :terms :terms (terms/usual)}))
+                   (scene/look (assoc frame :screen :main-menu :ui {:menu-page :saves}))
                    [(terms-pane/page room (terms/usual) nil)]
                    [(terms-pane/page room (assoc (terms/usual) :storyteller :grandmother :difficulty :cruel) (terms/usual))]
                    [(terms-pane/page room {:storyteller :grandmother :difficulty :hard :house {:skills :fade}} (terms/usual))]

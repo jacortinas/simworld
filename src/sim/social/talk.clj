@@ -138,7 +138,7 @@
 
 (defn- wants-to-talk? [world {:keys [id social]}]
   (or (:wants? social)
-      (< (double (first (rng/next-double (rng/derive-seed (:rng-seed world 0) (:clock world 0) id 50))))
+      (< (double (first (rng/next-double (rng/for-game world (:clock world 0) id 50))))
          (/ (double every) (double mean-wait)))))
 
 (defn- turn
@@ -150,7 +150,7 @@
     (if-not (and (< (long silence) (- clock (long (:last social (- (inc (long silence)))))))
                  (wants-to-talk? world pawn))
       world
-      (let [seed      (rng/derive-seed (:rng-seed world 0) clock id 51)
+      (let [seed      (rng/for-game world clock id 51)
             [with s]  (rng/pick seed (company world @blocks pawn))
             other     (some->> with (entity/entity world))
             [kind s]  (when other (rng/pick-weighted s (kinds) #(weight world (defs/entry :talk %) pawn other)))]

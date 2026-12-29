@@ -80,7 +80,7 @@
 (defn- seed
   "The seed for one roll about `id` at this tick."
   [world salt-key id]
-  (rng/derive-seed (:rng-seed world 0) (clock world) (salt salt-key) id))
+  (rng/for-map world (clock world) (salt salt-key) id))
 
 (defn- chance?
   [seed p]
@@ -454,7 +454,8 @@
 
 (defs/add-content! "defs/travelers.edn")
 
-(plug/add! :state {:id :travelers :fresh (constantly {:next-id 1 :parties {}})})
+(plug/add! :state {:id :travelers :fresh (constantly {:next-id 1 :parties {}})
+                    :going-on? #(seq (:parties (:travelers %)))})
 
 (plug/add-all! :incident
   [{:id :travelers-pass :happen pass  :room? plans/pass}

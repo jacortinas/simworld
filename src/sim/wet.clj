@@ -72,11 +72,13 @@
                 (into #{} (map (fn [[x y]] (tile/idx width x y))) at))]
     (change world (fn [i now] (if (here? i) (+ (long now) more) now)))))
 
-(defn- dried [world]
+(defn- dried
+  "`world` after so many `steps` in which it only dried."
+  [world steps]
   (let [degrees (field/cells (heat/of-world world))]
     (change world (fn [i now]
                     (- (long now)
-                       (Math/round (* (long parts) (double dries) (max 0.0 (min 100.0 (/ (aget degrees (int i)) 1000.0))))))))))
+                       (Math/round (* (long steps) (long parts) (double dries) (max 0.0 (min 100.0 (/ (aget degrees (int i)) 1000.0))))))))))
 
 (defn wet-system
   "Normal band."
@@ -84,7 +86,7 @@
   (if-not (schedule/due? (:clock world 0) every 0)
     world
     (reduce (fn [w {:keys [at units]}] (wetted w (if (= :sky at) at [at]) units))
-            (cond-> world (:wet world) dried)
+            (cond-> world (:wet world) (dried 1))
             (mapcat #((:gives %) world) (plug/entries :wet)))))
 
 (def ^:const ^:private rain
@@ -107,5 +109,7 @@
 (plug/add! :wet {:id :rain :order 20 :gives rained})
 (plug/add! :element {:id :wet :order 20 :pour wetted})
 (plug/add! :tile-note {:id :wet :order 6 :note note})
+;; By how warm it is now, which was put right before.
+(plug/add! :catch-up {:id :wet :order 70 :run (fn [world missed] (cond-> world (:wet world) (dried (quot (long missed) (long every)))))})
 ;; It dries by how warm it is in this tick.
 (plug/add! :tick/normal {:id :wet :order 157 :run wet-system})

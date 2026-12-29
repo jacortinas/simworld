@@ -46,7 +46,7 @@
   "A number in 0..1 for what `who` do now, `salt` telling one such number from another."
   ^double [world who salt]
   (double (first (rng/next-double
-                  (apply rng/derive-seed (:rng-seed world 0) (:clock world 0) salt who)))))
+                  (apply rng/for-game world (:clock world 0) salt who)))))
 
 (def ^:const ^:private fist "What a fist does, in points, give or take a fifth." 8.2)
 
@@ -244,7 +244,7 @@
   (let [ids    [(:id a) (:id b)]
         amount (* (double fist) (+ 0.8 (* 0.4 (roll world ids 31))))
         world' (health/apply-damage world (:id b) {:kind :bruise :amount amount :by (:id a) :because [(:fact (brawl-of world (:id b)))]}
-                                    (apply rng/derive-seed (:rng-seed world 0) (:clock world) 32 ids)
+                                    (apply rng/for-game world (:clock world) 32 ids)
                                     (complement :inside))]
     (if (entity/entity world' (:id b))
       (-> world'

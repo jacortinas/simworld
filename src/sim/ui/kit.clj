@@ -80,6 +80,12 @@
   [part dx dy]
   (update part :rect (fn [[x y w h]] [(+ (double x) (double dx)) (+ (double y) (double dy)) w h])))
 
+(defn shortened
+  "`s`, what the machine says of an error, no longer than a player may be asked to read."
+  [s]
+  (let [s (str s) most 160]
+    (if (< most (count s)) (str (subs s 0 most) "...") s)))
+
 ;; --- the simple parts --------------------------------------------------------
 
 (defn box [rect opts] (assoc opts :part :box :rect rect))
