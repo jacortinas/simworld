@@ -20,6 +20,7 @@
     (-> w
         (assoc-in [:grid :tiles] (vec (repeat (* side side) ground)))
         (assoc :rng-seed (or seed 1)
+               :ground-seed (or seed 1)
                ::outside outside
                :heat (field/field side side (int-array (* side side) (int (* 1000 outside))))))))
 

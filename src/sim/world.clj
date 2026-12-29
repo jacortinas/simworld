@@ -12,6 +12,7 @@
    [sim.maps     :as maps]
    [sim.pawngen  :as pawngen]
    [sim.research :as research]
+   [sim.rng      :as rng]
    [sim.roof     :as roof]
    [sim.schedule :as schedule]
    [sim.systems  :as systems]
@@ -37,7 +38,8 @@
       :zones     []         ; stockpile zones (see sim.zone)
       :events    []         ; pending events (consumed by sim each tick)
       :elsewhere {}         ; the other maps of the game (see sim.maps, and there whose each key is)
-      :rng-seed  12345}
+      :rng-seed    12345    ; the game's: its people and their story
+      :ground-seed n}       ; the map's: the land, its weather and its fires (see sim.rng)
    and one key for each system that remembers something (sim.systems/with-state). `begun` is what there
    is already, and stays as it is."
   [{:keys [width height seed begun] :or {width 40 height 20 seed 12345}}]
@@ -65,6 +67,7 @@
        :events       []
        :log          log/empty-log
        :rng-seed     seed
+       :ground-seed  (rng/derive-seed seed rng/ground)
        :storyteller  {:def (:storyteller (terms/usual)) :since 0 :last-joined 0 :fired {} :recent []}  ; who tells the story, and what they remember (see sim.storyteller)
        :triggers     []           ; areas that set something off (see sim.trigger)
        :active-incidents []       ; lingering incidents, {:def :since :until} (cold snap etc.)
@@ -129,7 +132,7 @@
 (defn spawn-generated-pawn!
   "Generate a colonist from rng `state` at `pos`, add it to the live world, and
    return [stamped-pawn state']. The deterministic colony-setup spawn: the caller
-   seeds `state` from the world's :rng-seed and threads the returned state across
+   seeds `state` from the game's seed and threads the returned state across
    the colony, so a whole colony is one reproducible stream. Contrast spawn-pawn!
    (an explicitly-named REPL/setup spawn that generates no traits/skills)."
   [state pos]

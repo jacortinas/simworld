@@ -22,7 +22,7 @@
 (defn- seed
   "The seed for one choice at this tick."
   [world choice]
-  (rng/derive-seed (:rng-seed world 0) (:clock world 0) (salt choice)))
+  (rng/for-map world (:clock world 0) (salt choice)))
 
 ;; --- across the map --------------------------------------------------------
 

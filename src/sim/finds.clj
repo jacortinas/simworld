@@ -61,7 +61,7 @@
   "Whoever opened the crate reads what somebody of `place` wrote: an idea for research, for
    something the colony does not know yet."
   [world {:keys [id]} place pawn-id]
-  (let [seed     (rng/derive-seed (:rng-seed world 0) (:clock world 0) id)
+  (let [seed     (rng/for-game world (:clock world 0) id)
         [node _] (rng/pick seed (research/open-questions world))]
     (if node
       (research/told world pawn-id node (:notes (:crate (defs/place place)) ""))

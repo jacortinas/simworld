@@ -14,6 +14,7 @@
   (:require
    [sim.clock    :as clock]
    [sim.pathgrid :as pathgrid]
+   [sim.rng      :as rng]
    [sim.settings :as settings]
    [sim.terms    :as terms]
    [sim.ui-state :as ui]
@@ -154,7 +155,7 @@
       (future
         (try
           ;; nanoTime is the DELIBERATE "fresh world per New Colony" seed source.
-          ;; worldgen/generate captures it into the world's :rng-seed, so the run
+          ;; worldgen/generate makes the seeds of the game and of its first map from it, so the run
           ;; is replayable/bit-identical from that seed (pass an explicit :seed to
           ;; reproduce one). This is the only sanctioned nanoTime->seed path.
           (let [seed   (System/nanoTime)
@@ -186,11 +187,13 @@
                      (pathgrid/standable? world [x y]))]
       [x y])))
 
+(def ^:const ^:private founders-salt 0xF0DE)
+
 (defn seed-colony!
   "Place 3 GENERATED starter colonists on free tiles from map center,
    spiraling outward. Throws if fewer than 3 free tiles exist. A thin atom
    wrapper over the PURE world/seed-colony: it picks the tiles, then swaps in a
-   colony generated from the world's :rng-seed (set by worldgen). Each colonist is
+   colony generated from the game's seed. Each colonist is
    fully generated (name/gender/age/backstory/traits/skills); the same seed makes
    the same colony, not a global shuffle."
   []
@@ -200,7 +203,7 @@
       (throw (ex-info "seed-colony!: not enough free tiles"
                       {:grid-size [(:width grid) (:height grid)]
                        :found     (count tiles)})))
-    (swap! world/world world/seed-colony (:rng-seed @world/world 0) tiles)))
+    (swap! world/world world/seed-colony (rng/for-game @world/world founders-salt) tiles)))
 
 (defn- or-to-menu
   "(f), and true. If it fails: log to *err*, reset to a blank world, return to :main-menu, false."

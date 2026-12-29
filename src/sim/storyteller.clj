@@ -29,7 +29,7 @@
      :cold-snap       lingers in :active-incidents; while it lasts, it is far colder outside
      :heat-wave       (sim.weather), or hotter. How long and how :hard is settled as it begins.
 
-   Determinism: every roll derives from (:rng-seed world) + clock + a salt via
+   Determinism: every roll derives from the game's seed + clock + a salt via
    rng/derive-seed, so a same-seed run replays the same incident timeline.
    World state, plain data, saves for free:
      :storyteller      {:def         storyteller-id
@@ -98,7 +98,7 @@
 (defn- seed-for
   "The seed of this tick's roll for `salt`."
   ^long [world salt]
-  (rng/derive-seed (:rng-seed world 0) (:clock world 0) salt))
+  (rng/for-game world (:clock world 0) salt))
 
 (defn- teller
   "The def of whoever tells the story; nil if nobody does, and then nothing comes."
@@ -248,7 +248,7 @@
   (let [{:keys [since]} (:storyteller world)
         now {:tick (at-it world) :step check-interval :quiet (quiet-for world)}]
     (keep-indexed (fn [i clock]
-                    (rhythm/due clock (assoc now :seed (rng/derive-seed (:rng-seed world 0) (or since 0) clock-salt i))))
+                    (rhythm/due clock (assoc now :seed (rng/for-game world (or since 0) clock-salt i))))
                   (:clocks (teller world)))))
 
 (defn- wanted

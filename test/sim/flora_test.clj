@@ -116,6 +116,6 @@
                         (entity/add-entity (assoc (world/initial-world {:width 30 :height 30 :seed 3})
                                                   :storyteller {:def :none})
                                            (entity/make-tree [15 15] 0.5)))
-               (* 6 calendar/ticks-per-hour))]
+               (* 12 calendar/ticks-per-hour))]
     (is (< 0.5 (:growth (first (entity/trees w)))) "the sapling grew")
     (is (< 1 (count (entity/trees w))) "and it is not alone any more")))

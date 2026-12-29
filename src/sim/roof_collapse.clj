@@ -66,7 +66,7 @@
 (defn- strike
   "Thin roof tile `cell` comes down on pawn `id`, in the cave-in with the id `fact`."
   [world [cx cy] id fact]
-  (let [seed     (rng/derive-seed (:rng-seed world 0) (:clock world 0) cx cy id)
+  (let [seed     (rng/for-game world (:clock world 0) cx cy id)
         [n seed] (rng/next-int seed (- (inc (long most-damage)) (long least-damage)))]
     (-> (health/apply-damage world id {:kind :crush :amount (+ (long least-damage) (long n)) :because [fact]}
                              seed :top?)

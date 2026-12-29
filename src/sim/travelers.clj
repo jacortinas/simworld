@@ -80,7 +80,7 @@
 (defn- seed
   "The seed for one roll about `id` at this tick."
   [world salt-key id]
-  (rng/derive-seed (:rng-seed world 0) (clock world) (salt salt-key) id))
+  (rng/for-map world (clock world) (salt salt-key) id))
 
 (defn- chance?
   [seed p]

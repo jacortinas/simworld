@@ -12,7 +12,7 @@
    gets, the per-frame cost stays one quad.
 
    DETERMINISM is the load-bearing rule. Every random-looking value derives from
-   (rng/derive-seed (:rng-seed world) salt x y): a pure function of the cell's OWN
+   (rng/for-map world salt x y): a pure function of the cell's OWN
    coordinates, never of iteration order, a counter, wall-clock time, or
    Math/random. Consequences: the same seed bakes the same picture, re-baking
    after mining does not reshuffle the meadow, and the headless snapshot renderer
@@ -44,12 +44,12 @@
 
 (defn ground-seed
   "The single seed every ground decoration of `world` hashes off, derived from
-   the world's `:rng-seed` so two worlds with the same seed decorate identically
+   the map's seed so two worlds with the same seed decorate identically
    and a world without a seed still decorates (falling back to 0) instead of
    throwing. The bake derives this ONCE and passes it down; the per-cell hashing
    happens inside the pure fns below."
   ^long [world]
-  (rng/derive-seed (long (:rng-seed world 0)) ground-salt))
+  (rng/for-map world ground-salt))
 
 (defn- unit
   "Deterministic double in [0.0, 1.0) for `seed` mixed with `coords` (a vector,

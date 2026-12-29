@@ -106,7 +106,7 @@
    the world, the clock, the pawn and a `salt`, so it does not depend on who is asked first."
   [world pawn mean-ticks salt]
   (< (double (first (rng/next-double
-                     (rng/derive-seed (:rng-seed world 0) (:clock world 0) (:id pawn) salt))))
+                     (rng/for-game world (:clock world 0) (:id pawn) salt))))
      (/ (double rare) (double mean-ticks))))
 
 (defn- low-long-enough

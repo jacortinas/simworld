@@ -92,7 +92,7 @@
 (defn- seed
   "For what happens on `cell` at this tick; another one for each `salt`."
   ^long [world [x y] salt]
-  (rng/derive-seed (:rng-seed world 0) (:clock world 0) x y (hash salt)))
+  (rng/for-map world (:clock world 0) x y (hash salt)))
 
 (defn- roll
   "A seeded number in [0,1)."

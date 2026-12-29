@@ -60,10 +60,10 @@
             over {:at [80 60] :radius 20}
             in?  (fn [[cx cy]] (<= (Math/hypot (- cx 80) (- cy 60)) 20))
             w    (weather/put-on (under (place 3) :flashstorm over) :clear nil)
-            all  (mapcat #(far (assoc w :rng-seed %) 0) (range 20))]
+            all  (mapcat #(far (assoc w :ground-seed %) 0) (range 20))]
         (is (< 40 (count all)))
         (is (every? in? all))
-        (let [both (mapcat #(far (assoc (weather/put-on (under (place 3) :rainy-storm) :flashstorm {:over over}) :rng-seed %) 0) (range 20))]
+        (let [both (mapcat #(far (assoc (weather/put-on (under (place 3) :rainy-storm) :flashstorm {:over over}) :ground-seed %) 0) (range 20))]
           (is (some (complement in?) both) "and an old storm all over the map is not drawn in"))))))
 
 (deftest a-strike-is-kept-for-as-long-as-it-can-be-seen

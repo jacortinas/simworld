@@ -256,7 +256,7 @@
           cells  (or chilly (when wet? @(:under-roofs ctx)))]
       (when (seq cells)
         (->> (iterate (fn [[_ state]] (rng/pick state cells))
-                      (rng/pick (rng/derive-seed (:rng-seed world 0) (:clock world 0) id 0x5EA7) cells))
+                      (rng/pick (rng/for-game world (:clock world 0) id 0x5EA7) cells))
              (map first)
              (take 40)
              (filter #(and (<= (think/manhattan pos %) (long a-walk))

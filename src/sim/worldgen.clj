@@ -9,9 +9,9 @@
 
    state = {:world <world> :seed <long> :opts <map> :reachable <set-or-nil>}
 
-   Determinism: the terrain phase seeds gridnoise via the master seed; the
-   detail phase derives its own java.util.Random from seed + offset, so passes
-   are order-insensitive (see the spec's Determinism section)."
+   Determinism: all goes by the seed of the MAP, never by that of the game, which its people and
+   their story come from: whoever chooses a place does not choose who lives there. Every pass derives
+   a stream of its own from it, so they do not depend on each other's draws."
   (:require
    [gridnoise.noise :as noise]
    [gridnoise.grid  :as grid]
@@ -31,7 +31,7 @@
 
 (def default-opts
   "Tuning knobs. Override any via the opts arg to `generate`."
-  {:width 160 :height 160 :seed 12345
+  {:width 160 :height 160
    ;; lower freq -> larger, more coherent landmasses (mountain ranges, lakes) on
    ;; the bigger map, not fine scatter.
    :freq 0.06 :octaves 4 :persistence 0.5
@@ -42,9 +42,10 @@
    ;; center, where the colony starts.
    :deep-level 0.24 :water-level 0.30 :mountain-level 0.62 :moist-low 0.34 :moist-high 0.46
    :clearing-radius 7
-   ;; the roof of a mountain follows its elevation: none over the outermost rock, then
-   ;; thin rock, then overhead mountain. A patch of fewer cells than :smallest-roof is none.
-   :thin-roof-level 0.645 :thick-roof-level 0.707 :smallest-roof 20
+   ;; the roof of a mountain follows its elevation, so much above :mountain-level: none over the
+   ;; outermost rock, then thin rock, then overhead mountain. A patch of fewer cells than
+   ;; :smallest-roof is none.
+   :thin-roof-above 0.025 :thick-roof-above 0.087 :smallest-roof 20
    ;; what was here before (sim.places): [least most] ruins on 10,000 cells, and a vault on
    ;; a map of at least :vault-from cells.
    :ruins [1.2 2.8] :vault-from 10000
@@ -69,10 +70,18 @@
     (< moist moist-high)              :dirt
     :else                             :grass))
 
+;; Each pass draws from a stream of its own. Seeds that are only next to each other will not do: the
+;; wetness of one map would be the height of the next.
+(def ^:private ^:const elevation-salt 1)
+(def ^:private ^:const moisture-salt  2)
+(def ^:private ^:const scatter-salt   1000)
+(def ^:private ^:const name-salt      2000)
+(def ^:private ^:const places-salt    3000)     ; sim.caves has 4000
+
 (defn- elevation
   "The map's elevation, a fn of x and y: 0 to 1."
   [seed {:keys [freq octaves persistence]}]
-  (noise/field {:seed (+ (long seed) 1) :freq freq :octaves octaves :persistence persistence}))
+  (noise/field {:seed (rng/derive-seed seed elevation-salt) :freq freq :octaves octaves :persistence persistence}))
 
 (defn build-terrain-grid
   "Pure: produce the game grid {:width :height :tiles [...]} from noise.
@@ -80,7 +89,7 @@
    game world (the only naming bridge between core and game)."
   [seed {:keys [width height freq octaves persistence] :as opts}]
   (let [elev  (elevation seed opts)
-        moist (noise/field {:seed (+ (long seed) 2) :freq freq
+        moist (noise/field {:seed (rng/derive-seed seed moisture-salt) :freq freq
                             :octaves octaves :persistence persistence})
         g     (grid/generate width height
                              (fn [x y] (classify (elev x y) (moist x y) opts)))]
@@ -276,7 +285,7 @@
    (:on-phase opts) with :detail before starting if present."
   [{:keys [world opts seed] :as state}]
   (when-let [cb (:on-phase opts)] (cb :detail))
-  (let [rng (java.util.Random. (+ (long seed) 1000))]
+  (let [rng (java.util.Random. (rng/derive-seed seed scatter-salt))]
     (assoc state :world (-> world
                             (scatter-stone rng opts)
                             (plant rng)
@@ -302,13 +311,13 @@
    terrain phase has settled."
   [{:keys [seed opts] :as state}]
   (let [{:keys [width height tiles]} (:grid (:world state))
-        {:keys [thin-roof-level thick-roof-level smallest-roof]} opts
+        {:keys [mountain-level thin-roof-above thick-roof-above smallest-roof]} opts
         elev   (elevation seed opts)
         roof   (fn [i t]
                  (when (tile/opaque? t)
                    (let [e (double (elev (rem (long i) (long width)) (quot (long i) (long width))))]
-                     (cond (>= e (double thick-roof-level)) :thick
-                           (>= e (double thin-roof-level))  :thin))))
+                     (cond (>= e (+ (double mountain-level) (double thick-roof-above))) :thick
+                           (>= e (+ (double mountain-level) (double thin-roof-above)))  :thin))))
         cells  (into [] (map-indexed roof) tiles)
         scraps (->> (patches (into #{} (keep-indexed #(when %2 %1)) cells) width height)
                     (filter #(< (count %) (long smallest-roof))))]
@@ -320,31 +329,32 @@
   "Detail phase: what was here before the colony (sim.places). Runs AFTER roof-pass, which
    knows only of mountains, and before anything grows between the ruins."
   [{:keys [seed opts] :as state}]
-  (update state :world places/settle (rng/derive-seed (long seed) 3000) opts))
+  (update state :world places/settle (rng/derive-seed seed places-salt) opts))
 
 (defn name-pass
   "Detail phase: christen the colony. A seeded pick from the :colony name pool
-   (names.edn) via the pure sim.rng stream (salt 2000, clear of scatter-pass's
-   +1000 Random), so the same seed founds the same-named settlement. A missing
+   (names.edn), so the same seed founds the same-named settlement. A missing
    pool keeps initial-world's default name: content degrades, never crashes."
   [state]
   (let [pool   (:names (defs/name-pool :colony))
-        [nm _] (rng/pick (+ (long (:seed state)) 2000) pool)]
+        [nm _] (rng/pick (rng/derive-seed (:seed state) name-salt) pool)]
     (cond-> state nm (assoc-in [:world :colony-name] nm))))
 
 ;; --- pipeline ------------------------------------------------------------
 
 (defn init-state
-  "Build the initial pipeline state. Seed resolution: opts :seed, else the
-   world's :rng-seed, else the default. The resolved seed is CAPTURED back into
-   the world's :rng-seed, so the generated world's sim-time RNG and its terrain
-   share one seed (previously decoupled: the world kept initial-world's stale
-   default). Resolution reads the INPUT world's :rng-seed, so the capture is not
-   self-referential."
+  "Build the initial pipeline state. The map is made by :ground-seed of the opts, or else by the one
+   that the world has. The opt :seed is one number for a whole game, its people and its first map: it
+   becomes the seed of the game, and that of the map comes from it. Both are kept in the world, and
+   with them the options the map was :made-with."
   [world opts]
-  (let [seed (or (:seed opts) (:rng-seed world) (:seed default-opts))
-        opts (merge default-opts opts {:seed seed})]
-    {:world (assoc world :rng-seed (long seed)) :seed (long seed) :opts opts :reachable nil}))
+  (let [{:keys [seed ground-seed]} opts
+        world (cond-> world
+                seed        (assoc :rng-seed (long seed) :ground-seed (rng/derive-seed seed rng/ground))
+                ground-seed (assoc :ground-seed (long ground-seed)))
+        opts  (merge default-opts opts)]
+    {:world (assoc world :made-with (dissoc opts :seed :ground-seed :on-phase :passes))
+     :seed (:ground-seed world 0) :opts opts :reachable nil}))
 
 ;; The terrain phase and then the detail phase, in :order. A system adds a pass of its own at
 ;; the point :worldgen; a test or a tool gives others in the :passes opt.

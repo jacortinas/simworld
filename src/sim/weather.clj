@@ -58,7 +58,7 @@
 
 (defn- clock ^long [world] (long (:clock world 0)))
 
-(defn- seed-for ^long [world salt] (rng/derive-seed (:rng-seed world 0) (clock world) salt))
+(defn- seed-for ^long [world salt] (rng/for-map world (clock world) salt))
 
 ;; ---------------------------------------------------------------------------
 ;; How warm it is
@@ -202,7 +202,7 @@
 (defn- wavering
   "A number from 0 to 1 that wavers slowly, about `n` times a day, another for each `salt`."
   ^double [world salt n]
-  ((noise/field {:seed (rng/derive-seed (:rng-seed world 0) salt) :freq (/ (double n) (double calendar/ticks-per-day))})
+  ((noise/field {:seed (rng/for-map world salt) :freq (/ (double n) (double calendar/ticks-per-day))})
    (clock world) 0.5))
 
 (defn wind

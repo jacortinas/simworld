@@ -85,6 +85,15 @@
       (is (< 40 (count files)))
       (is (empty? (offenders files by-chance?))))))
 
+(def ^:private keeps-the-seeds "Who gives a world its seeds, or says whose they are."
+  #"src/sim/(rng|world|worldgen|maps)\.clj")
+
+(deftest every-roll-goes-by-the-seed-of-the-game-or-by-that-of-the-map
+  (testing "rng/for-game for who people are and what comes to them, rng/for-map for what belongs to the place"
+    (let [files (remove #(re-matches keeps-the-seeds (str %)) (sources "src/sim"))
+          words '#{:rng-seed :ground-seed rng-seed}]
+      (is (empty? (offenders files words))))))
+
 (deftest only-the-panel-mixes-colors
   (let [files (remove #(re-find #"/panel\.clj$" (str %)) (mapcat sources ["src/sim/ui" "src/sim/screens"]))]
     (is (< 15 (count files)))

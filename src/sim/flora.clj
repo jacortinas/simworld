@@ -325,7 +325,7 @@
   "Normal band, once an hour: a few cells picked at random each get the chance to bring forth
    a wild plant. Not under a roof, not where something stands or lies already, the painted
    grass included, and not where nobody has seen the land yet."
-  [{:keys [grid clock rng-seed] :or {clock 0 rng-seed 0} :as world} _due]
+  [{:keys [grid clock] :or {clock 0} :as world} _due]
   (if-not (zero? (mod (long clock) (long calendar/ticks-per-hour)))
     world
     (let [{:keys [width height tiles]} grid
@@ -342,7 +342,7 @@
                                 (* 24.0 (double (defs/rule :regrow-days)))))]
       (first
        (reduce (fn [[w taken :as acc] n]
-                 (let [[x s]    (rng/next-int (rng/derive-seed rng-seed clock n 6100) width)
+                 (let [[x s]    (rng/next-int (rng/for-map world clock n 6100) width)
                        [y s]    (rng/next-int s height)
                        [roll s] (rng/next-double s)
                        [bare _] (rng/next-double s)

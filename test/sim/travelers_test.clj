@@ -363,7 +363,7 @@
 
 (deftest most-have-nothing-new-to-tell
   (let [told? (fn [seed]
-                (let [w (assoc (at-the-fire [22 30] false) :rng-seed seed)]
+                (let [w (assoc (at-the-fire [22 30] false) :ground-seed seed)]
                   (seq (get-in (last (take 200 (iterate simulation/tick w))) [:research :ideas]))))
         n     (count (filter told? (range 60)))]
     (is (< 10 n 33) "one time in three")))

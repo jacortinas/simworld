@@ -33,7 +33,8 @@
   {:game    #{:clock :rng-seed :storyteller :research :letters :next-letter-id :next-entity-id :log
               :game-id :next-map-id :home-map}
    :map     #{:map-id :grid :roof-grid :entities :zones :next-zone-id :mine-cells :mine-progress
-              :roof-cells :no-roof-cells :events :triggers :active-incidents :colony-name :still-since}
+              :roof-cells :no-roof-cells :events :triggers :active-incidents :colony-name :still-since
+              :ground-seed :made-with}
    :derived #{:schedule :kinds :item-cells}
    :others  #{:elsewhere}})
 
