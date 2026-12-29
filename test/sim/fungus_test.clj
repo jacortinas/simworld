@@ -146,3 +146,21 @@
       (let [l (save/load! "field") bare #(dissoc % :schedule :kinds :item-cells)]
         (is (< 0 (count (growing w)) 6))
         (is (= (bare (run w 1500)) (bare (run l 1500))))))))
+
+(deftest ripe-ones-glow-and-it-stays-dark
+  (let [glow  (fn [w] (:field-glow (run w 60)))
+        big   (reduce (fn [w cell] (entity/add-entity w (entity/make-flora :cellar-cap cell 0.9)))
+                      (set-ground (world/initial-world {:width 40 :height 40}) (cells-of 0 0 39 39) :fungal-floor)
+                      (cells-of 0 0 19 9))
+        w     (run (planted cellar 0.9) 60)]
+    (is (empty? (glow (planted cellar 0.6))) "not before they are ripe")
+    (is (= 15 (count (glow big))) "200 of them are 15 lights")
+    (is (= 15 (count (set (map :id (glow big))))))
+    (is (seq (:field-glow w)))
+    (is (some #{(first (:field-glow w))} (light/lights w)) "and it is a light like any other")
+    (testing "none of them stops another"
+      (is (every? #(< 0.0 (light/standing-glow w %) light/dark-below) (:cells (first (:zones w)))))
+      (is (every? nil? (map #(flora/held-up w %) (growing w))))
+      (is (pos? (grown-by w 500))))
+    (testing "picked, and it is dark there"
+      (is (empty? (glow (reduce #(entity/remove-entity %1 (:id %2)) w (growing w))))))))

@@ -25,7 +25,7 @@
      :lines (cond-> [[(str "Ripe in " (text/many (Math/round (farming/days world z crop)) "day" "days")
                            (if needs-dark? " in the dark." " in this soil."))]
                      [(str "One plant gives " (text/in-words (map (fn [[k n]] (str n " " (name k))) yield)) ".")]]
-              needs-dark?   (conj ["Light and cold stop it, and do it no harm."])
+              needs-dark?   (conj ["Light and cold stop it, and do it no harm. A wall keeps the light of a fire off it, and lets the warmth round the corner."])
               sow-min-skill (conj [(str "It takes Plants " sow-min-skill " to sow.")]))}))
 
 (defn state-of-things

@@ -146,7 +146,8 @@
 (s/def ::intensity (s/and number? #(< 0.0 (double %) 2.0)))       ; additive strength at full darkness
 (s/def ::flame?    boolean?)                                      ; a fire: it flickers
 (s/def ::smoke     (s/and number? pos?))                          ; how thickly it smokes, 1 = a campfire
-(s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity ::flame? ::smoke]))
+(s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity ::flame? ::smoke ::at-most]))
+(s/def ::glow      ::light)                                         ; of a field that is ripe, many plants together (sim.fungus)
 ;; --- warmth (sim.heat): so many :degrees on its cell every 10 ticks, while the cells round it are
 ;; colder than :until.
 (s/def ::degrees   number?)
@@ -170,7 +171,7 @@
                              :opt-un [::label ::about ::architect ::from-start? ::found-only? ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
                                       ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::heat ::wet ::reacts ::fuel ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
                                       ::holds-out ::holds-roof? ::blocks-roof? ::blocks-sowing?
-                                      ::sow-work ::sow-min-skill ::frost-kills ::bed ::needs-dark?
+                                      ::sow-work ::sow-min-skill ::frost-kills ::bed ::needs-dark? ::glow
                                       ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::cave ::yield ::harvest-from ::regrows-from ::delicate? ::work-to-chop ::standable?]))
 
 ;; --- graphic defs: sprite selection as content (the render-side axis) ---
