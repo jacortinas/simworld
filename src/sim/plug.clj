@@ -53,6 +53,7 @@
    :think/reflex [#{:when :give} "What comes before all work. :minds is the set of minds that have it, #{:colonist} if not given, or :all. :even-drafted? true if people have it while they are drafted (sim.draft)"]
    :think/idle   [#{:give} "What to do when there is nothing else to do. :minds as for a reflex"]
    :pastime      [#{:kind :odds :give} "One way to spend free time, of the :kind people get bored of: (give world pawn ctx) -> a job or nil, as a giver does; (odds world pawn), how likely it is beside the others, a stroll being 1.0, and 0 for not now. The job that comes of it says :pastime id. Whoever has another reason to want some asks think/pastime"]
+   :table        [#{:seats} "Where one can sit down to eat: (seats world pawn) -> cells, the best first, and lazily, as the first that nobody has claimed and that they would go to is taken. How far is still worth it, only this knows. With none somebody eats where they stand, and minds it"]
    :think/view   [#{:view} "(view world), worked out once a tick and only if asked for, is @(:id ctx) for every giver. A giver never goes through all the pawns, items or trees itself"]
    :work/type    [#{:label} "A kind of work, a column of the work table, with its :sign there. :handless? if it takes no hands"]
    :work/giver   [#{:work :give} "(give world pawn ctx) -> a job or nil. :work is {work-type order}, its place among the givers of each type"]

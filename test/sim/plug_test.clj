@@ -14,6 +14,7 @@
    [sim.command         :as command]
    [sim.defs            :as defs]
    [sim.detail          :as detail]
+   [sim.eating          :as eating]
    [sim.elements        :as elements]
    [sim.entity          :as entity]
    [sim.events          :as events]
@@ -40,6 +41,7 @@
    [sim.stats           :as stats]
    [sim.think           :as think]
    [sim.tick-delta      :as td]
+   [sim.tile            :as tile]
    [sim.tools           :as tools]
    [sim.ui-state        :as ui]
    [sim.ui.build-pane   :as build-pane]
@@ -91,6 +93,7 @@
    [:pastime      {:id :pretend/dice :kind :games
                    :odds (fn [w _] (get-in w [:pretend/raids :dice] 0.0))
                    :give (fn [_ {:keys [name]} _] (when (= "Ana" name) {:type :pretend/dance :state :pending :phase :dance}))}]
+   [:table        {:id :pretend/camp-stools :seats (fn [w _] (get-in w [:pretend/raids :stools]))}]
    [:command      {:id :pretend/taunt
                    :obey (fn [w {:keys [id]} cell]
                            (when (some #(= cell (:pos %)) (remove entity/ours? (entity/pawns w)))
@@ -290,6 +293,32 @@
         (is (= #{nil} (of (constantly 0.0))))))
     (testing "and nobody goes from a stroll straight to a game"
       (is (nil? (free (entity/update-entity (likely 1.0e9) (:id (named colony "Ana")) assoc :strolled? true) "Ana"))))))
+
+(deftest one-can-sit-down-to-eat-at-its-table
+  (let [meal  (fn [w pos] (entity/add-entity w (entity/make-item :food pos)))
+        eats  (fn [w who meal] (let [{:keys [id]} (named w who)]
+                                 (-> w (entity/update-entity id assoc :needs {:food 0.3 :rest 1.0} :thoughts [])
+                                     (job/assign id (eating/eat (:id (first (entity/items-at w meal))))))))
+        ate   (fn [w reconcile]       ; {name [where they ate, how they liked it]}
+                (loop [w w, n 0, at {}]
+                  (let [at (into at (for [{:keys [job pos name] :as p} (entity/pawns w) :when (= :consume (:phase job))] [name pos]))]
+                    (if (or (= n 2000) (every? (comp job/done? :job) (entity/pawns w)))
+                      (into {} (for [{:keys [name thoughts]} (entity/pawns w)] [name [(at name) (mapv :def thoughts)]]))
+                      (recur (reconcile w job/advance-delta) (inc n) at)))))
+        start (-> (colony) (meal [4 5]) (meal [8 7]) (eats "Ana" [4 5]) (eats "Bo" [8 7]))
+        with  (fn [stools] (assoc-in start [:pretend/raids :stools] stools))]
+    (is (= {"Ana" [[4 5] [:ate-without-table]] "Bo" [[8 7] [:ate-without-table]]} (ate start td/reconcile-sequential)) "with none it is as ever")
+    (doseq [reconcile [td/reconcile-sequential td/reconcile-parallel]]
+      (is (= {"Ana" [[6 5] []] "Bo" [[6 7] []]} (ate (with [[6 5] [6 7]]) reconcile)) "nobody takes the seat of another")
+      (is (= {"Ana" [] "Bo" [:ate-without-table]} (update-vals (ate (with [[6 6]]) reconcile) second)) "with one seat for two the other goes without"))
+    (testing "a seat nobody can get to is none"
+      (let [w (update (with [[11 11]]) :grid (fn [g] (reduce (fn [g [x y]] (tile/set-tile g x y :stone)) g [[10 11] [10 10] [11 10]])))]
+        (is (= [[4 5] [:ate-without-table]] ((ate w td/reconcile-sequential) "Ana")))))
+    (testing "and one that is walled in on the way there neither: they eat where they are"
+      (let [w (loop [w (with [[11 11]])]
+                (if (= :go-to-seat (:phase (:job (named w "Ana")))) w (recur (td/reconcile-sequential w job/advance-delta))))
+            w (update w :grid (fn [g] (reduce (fn [g [x y]] (tile/set-tile g x y :stone)) g [[10 11] [10 10] [11 10]])))]
+        (is (= [:ate-without-table] (second ((ate w td/reconcile-sequential) "Ana"))))))))
 
 (deftest it-has-a-word-to-say-about-a-cell
   (is (some #{"  Smells of raiders"} (inspect/describe-tile (colony) [9 9])))

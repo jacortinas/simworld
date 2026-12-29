@@ -13,6 +13,7 @@
    [sim.movement    :as movement]
    [sim.person      :as person]
    [sim.plug        :as plug]
+   [sim.regions     :as regions]
    [sim.reservation :as reservation]
    [sim.rest        :as rest]
    [sim.think       :as think]
@@ -30,14 +31,15 @@
 (defn eat
   "A job that walks the pawn to food item `food-id`, takes a meal's worth of it and eats
    that, refilling the pawn's :food need. Uses :item-id (like haul) so reservations cover
-   it, until the meal is in hand: then the rest of the stack is anybody's again."
+   it, until the meal is in hand: then the rest of the stack is anybody's again. They take it to a :seat,
+   if there is one, and claim that."
   [food-id]
   {:type       :eat
    :state      :pending
    :priority   :normal
    :source     :auto-assigned
    :item-id    food-id
-   :phase      :go-to-food    ; :go-to-food | :pickup | :consume
+   :phase      :go-to-food    ; :go-to-food | :pickup | :go-to-seat | :consume
    :ticks      0
    :path       nil
    :path-index 0})
@@ -61,9 +63,9 @@
 
 (defn- fetch-food-delta
   "The first two phases of :eat and :feed: walk to the food, then take a helping for
-   `eater` and go on to `next-phase`. The job forgets the stack once the helping is in
+   `eater` and go on with the delta that `(go-on)` gives. The job forgets the stack once the helping is in
    hand, which frees the rest of it for others."
-  [world pawn eater next-phase]
+  [world pawn eater go-on]
   (let [pid  (:id pawn)
         food (entity/entity world (:item-id (:job pawn)))]
     (cond
@@ -82,7 +84,40 @@
       (td/cat-delta
        (td/delta [(td/take-op pid (:id food) (food/helping eater food))
                   (td/assoc-in-op pid [:job :item-id] nil)])
-       (job/next-phase-delta pid next-phase)))))
+       (go-on)))))
+
+(defn- seat-for
+  "The first seat at a table (point :table) that `pawn` can have, or nil: nobody else has it, and they
+   would go there."
+  [world {:keys [id pos] :as pawn}]
+  (when-let [tables (seq (plug/entries :table))]
+    (let [claims (reservation/claims world)]
+      (first (for [{:keys [seats]} tables
+                   seat            (seats world pawn)
+                   :when (and (reservation/reservable? claims seat id) (regions/goes-to? world pos seat))]
+               seat)))))
+
+(defn- sit-down-delta
+  "On to a seat, if there is one for `pawn`, or else they eat where they stand."
+  [world {:keys [id] :as pawn}]
+  (if-let [seat (seat-for world pawn)]
+    (td/cat-delta (td/delta [(td/assoc-in-op id [:job :seat] seat)])
+                  (job/next-phase-delta id :go-to-seat))
+    (td/cat-delta (if (:seat (:job pawn)) (td/delta [(td/assoc-in-op id [:job :seat] nil)]) td/empty-delta)
+                  (job/next-phase-delta id :consume))))
+
+(defn- go-to-seat-delta
+  "To the seat they have claimed. Two may have done so in the same tick: the one of them who is not to
+   have it finds that out there, and looks for another."
+  [world {:keys [id] :as pawn}]
+  (let [seat       (:seat (:job pawn))
+        [result d] (movement/walk-toward world pawn seat)]
+    (case result
+      :walking d
+      :arrived (td/cat-delta d (if (reservation/can-reserve? world seat id)
+                                 (job/next-phase-delta id :consume)
+                                 (sit-down-delta world pawn)))
+      :failed  (td/cat-delta d (td/delta [(td/assoc-in-op id [:job :seat] nil)]) (job/next-phase-delta id :consume)))))
 
 (defn- eat-up-delta
   "`eater` eats what `pawn` (themself, or whoever feeds them) holds, over `ticks` ticks."
@@ -91,20 +126,20 @@
         food (entity/entity world (:carrying pawn))
         done (inc (long (:ticks (:job pawn) 0)))
         self? (= pid (:id eater))
+        bare? (and self? (nil? (:seat (:job pawn))))        ; somebody fed lying down does not miss a table
         after (:after-eating (defs/thing (:def food)))]
     (cond
       (nil? food)            (job/mark-state-delta pawn :failed)
       (< done (long ticks))  (td/delta [(td/assoc-in-op pid [:job :ticks] done)])
       :else
       (td/cat-delta
-       ;; There are no tables yet. Somebody fed lying down does not miss one.
        (td/delta [(td/assoc-in-op (:id eater) [:needs :food]
                                   (food/level (person/refresh eater :food (* (food/nutrition food) (long (:count food 1))))))])
        (job/used-up-delta pawn)
        {:ops (cond-> [(td/event-op (events/event :ate {:pawn (:id eater) :food food :at (:pos eater)}))]
-               (or self? after)
+               (or bare? after)
                (conj (td/think-op (:id eater) (cond-> []
-                                                self? (conj :ate-without-table)
+                                                bare? (conj :ate-without-table)
                                                 after (conj after)))))
         :log [(cond-> {:type     :job/eat
                        :pawn     (:id eater)
@@ -119,8 +154,9 @@
   [world pawn]
   (cond
     (job/done? (:job pawn))                td/empty-delta
-    (= :consume (:phase (:job pawn)))  (eat-up-delta world pawn pawn meal-ticks)
-    :else                              (fetch-food-delta world pawn pawn :consume)))
+    (= :go-to-seat (:phase (:job pawn)))   (go-to-seat-delta world pawn)
+    (= :consume (:phase (:job pawn)))      (eat-up-delta world pawn pawn meal-ticks)
+    :else                                  (fetch-food-delta world pawn pawn #(sit-down-delta world pawn))))
 
 (defmethod job/advance-delta :feed
   [world pawn]
@@ -137,7 +173,7 @@
       :else
       (case (:phase job)
         (:go-to-food :pickup)
-        (fetch-food-delta world pawn patient :go-to-patient)
+        (fetch-food-delta world pawn patient #(job/next-phase-delta pid :go-to-patient))
 
         :go-to-patient
         (let [[result d] (movement/walk-toward world pawn (:stand job))]
