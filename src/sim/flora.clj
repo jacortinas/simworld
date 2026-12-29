@@ -23,6 +23,7 @@
    [sim.letters  :as letters]
    [sim.light    :as light]
    [sim.log      :as log]
+   [sim.plug     :as plug]
    [sim.rng      :as rng]
    [sim.roof     :as roof]
    [sim.schedule :as schedule]
@@ -321,43 +322,104 @@
                              (tile/in-bounds? (:width grid) (:height grid) cx cy))]
               [cx cy]))))
 
-(defn refill-system
-  "Normal band, once an hour: a few cells picked at random each get the chance to bring forth
+(defn- come-up
+  "`world` after so many `hours` in which a few cells, picked at random, each got the chance to bring forth
    a wild plant. Not under a roof, not where something stands or lies already, the painted
    grass included, and not where nobody has seen the land yet."
-  [{:keys [grid clock] :or {clock 0} :as world} _due]
-  (if-not (zero? (mod (long clock) (long calendar/ticks-per-hour)))
-    world
-    (let [{:keys [width height tiles]} grid
-          kinds   (wild-plants)
-          share   (fn [id] (double (get-in (defs/thing id) [:wild :share])))
-          cells   (update-vals (group-by :def (entity/trees world)) #(mapv :pos %))
-          belong  (reduce-kv (fn [^double sum t n] (+ sum (* (double n) (soil t)))) 0.0 (frequencies tiles))
-          crowd   (fn [id] (/ (count (cells id)) (max 1.0 (* (share id) belong))))
-          full?   (fn [id cell] (>= (within (cells id) cell local) (* (share id) (room-around grid cell))))
-          taken   (-> (into #{} (map :pos) (entity/trees world))
-                      (into (keep :pos) (entity/items world))
-                      (into (mapcat entity/footprint) (entity/buildings world)))
-          tries   (Math/ceil (/ (double (* (long width) (long height)))
-                                (* 24.0 (double (defs/rule :regrow-days)))))]
-      (first
-       (reduce (fn [[w taken :as acc] n]
-                 (let [[x s]    (rng/next-int (rng/for-map world clock n 6100) width)
-                       [y s]    (rng/next-int s height)
-                       [roll s] (rng/next-double s)
-                       [bare _] (rng/next-double s)
-                       terrain  (tile/tile-at grid x y)
-                       cell     [x y]
-                       near?    (fn [id]
-                                  (when-let [r (get-in (defs/thing id) [:wild :cluster-radius])]
-                                    (pos? (within (cells id) cell r))))
-                       id       (when-not (or (taken cell)
-                                              (< (double bare) (soil terrain))   ; grass has the cell
-                                              (roof/roofed? w x y)
-                                              (fog/fogged? grid x y))
-                                  (wild-plant kinds terrain crowd near? roll))]
-                   (if (or (nil? id) (full? id cell))
-                     acc
-                     [(entity/add-entity w (entity/make-flora id cell sprout-growth)) (conj taken cell)])))
-               [world taken]
-               (range tries))))))
+  [{:keys [grid clock] :or {clock 0} :as world} hours]
+  (let [{:keys [width height tiles]} grid
+        kinds   (wild-plants)
+        share   (fn [id] (double (get-in (defs/thing id) [:wild :share])))
+        belong  (reduce-kv (fn [^double sum t n] (+ sum (* (double n) (soil t)))) 0.0 (frequencies tiles))
+        taken   (-> (into #{} (map :pos) (entity/trees world))
+                    (into (keep :pos) (entity/items world))
+                    (into (mapcat entity/footprint) (entity/buildings world)))
+        tries   (* (long hours)
+                   (long (Math/ceil (/ (double (* (long width) (long height)))
+                                       (* 24.0 (double (defs/rule :regrow-days)))))))]
+    (first
+     (reduce (fn [[w taken cells :as acc] n]
+               (let [[x s]    (rng/next-int (rng/for-map world clock n 6100) width)
+                     [y s]    (rng/next-int s height)
+                     [roll s] (rng/next-double s)
+                     [bare _] (rng/next-double s)
+                     terrain  (tile/tile-at grid x y)
+                     cell     [x y]
+                     crowd    (fn [id] (/ (count (cells id)) (max 1.0 (* (share id) belong))))
+                     full?    (fn [id] (>= (within (cells id) cell local) (* (share id) (room-around grid cell))))
+                     near?    (fn [id]
+                                (when-let [r (get-in (defs/thing id) [:wild :cluster-radius])]
+                                  (pos? (within (cells id) cell r))))
+                     id       (when-not (or (taken cell)
+                                            (< (double bare) (soil terrain))   ; grass has the cell
+                                            (roof/roofed? w x y)
+                                            (fog/fogged? grid x y))
+                                (wild-plant kinds terrain crowd near? roll))]
+                 (if (or (nil? id) (full? id))
+                   acc
+                   [(entity/add-entity w (entity/make-flora id cell sprout-growth))
+                    (conj taken cell)
+                    (update cells id (fnil conj []) cell)])))
+             [world taken (update-vals (group-by :def (entity/trees world)) #(mapv :pos %))]
+             (range tries)))))
+
+(defn refill-system
+  "Normal band, once an hour: see `come-up`."
+  [{:keys [clock] :or {clock 0} :as world} _due]
+  (if (zero? (mod (long clock) (long calendar/ticks-per-hour)))
+    (come-up world 1)
+    world))
+
+;; ---------------------------------------------------------------------------
+;; A map that nobody was on for a while
+;; ---------------------------------------------------------------------------
+
+(defn- grown-by
+  "`world` with its plants as they are after so many `ticks` more, of which it was too cold for those under
+   the open sky in all but `mild`."
+  [world ticks mild]
+  (let [rare (double (:rare schedule/bands))
+        lit  (- (double rests) (double wakes))]
+    (reduce (fn [w {:keys [id def] [x y :as cell] :pos :as plant}]
+              (let [d     (defs/thing def)
+                    turns (cond (mature? plant)              0.0
+                                (light-at-odds w def cell)   0.0
+                                (:cave d)                    (/ (double ticks) rare)
+                                (:needs-dark? d)             (* (weather/growth-at (heat/degrees w cell)) (/ (double ticks) rare))
+                                :else                        (* lit (/ (double mild) rare)))]
+                (if (pos? (double turns))
+                  (entity/update-entity w id assoc :growth (grown plant (tile/tile-at (:grid w) x y) turns))
+                  w)))
+            world
+            (entity/trees world))))
+
+(defn- frozen-by
+  "`world` without the crops that such a cold `snap` kills. Nobody was there to be told."
+  [world {:keys [def hard]}]
+  (let [worst (weather/worst (* (double (:warmer (defs/incident def) 0.0)) (double (or hard 1.0))))]
+    (reduce entity/remove-entity world
+            (for [plant (entity/trees world) :let [least (dies-below plant)] :when (and least (< worst (double least)))]
+              (:id plant)))))
+
+(defn- caught-up
+  "What has grown in `missed` ticks, and what has come up: in up to twenty steps, so that what came up
+   first is the tallest. After twice the time that it takes the land to fill up, it is full."
+  [world missed]
+  (let [day    (long calendar/ticks-per-day)
+        clock  (long (:clock world 0))
+        missed (min (long missed) (* 2 day (long (defs/rule :regrow-days))))
+        since  (- clock missed)
+        snap   (some #(when (= :cold-snap (:def %)) %) (:active-incidents world))
+        cold   (if snap (max 0 (- (min clock (long (:until snap))) (max since (long (:since snap 0))))) 0)
+        at-once (max day (quot missed 20))]
+    (loop [w (cond-> world (pos? (long cold)) (frozen-by snap)), from (+ since (long cold))]
+      (if (>= from clock)
+        (assoc (grown-by w cold 0) :clock clock)
+        (let [to (min clock (+ from at-once))]
+          (recur (-> (grown-by w (- to from) (- to from))
+                     (assoc :clock to)
+                     (come-up (quot (- to from) (long calendar/ticks-per-hour))))
+                 to))))))
+
+;; Before the cold snap that was is forgotten, and before it is as warm as outside again.
+(plug/add! :catch-up {:id :plants :order 10 :run caught-up})

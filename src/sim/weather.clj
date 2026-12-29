@@ -286,13 +286,18 @@
 
 (def ^:const ^:private every "Ticks from one look at whether it changes to the next." 100)
 
+(defn- weather-now
+  "`world` with the next weather, as it is drawn."
+  [world]
+  (let [odds (odds world)
+        kind (first (rng/pick-weighted (seed-for world 0x3EA7E) (keys odds) odds))]
+    (put-on world (or kind (usual)) nil)))
+
 (defn weather-system
   "Normal band: when the weather has had its time, the next one is drawn."
   [world _due]
   (if (and (schedule/due? (:clock world 0) every 0) (over? world))
-    (let [odds (odds world)
-          kind (first (rng/pick-weighted (seed-for world 0x3EA7E) (keys odds) odds))]
-      (put-on world (or kind (usual)) nil))
+    (weather-now world)
     world))
 
 ;; ---------------------------------------------------------------------------
@@ -317,5 +322,11 @@
 (plug/add-all! :weather-odds [{:id :fits :factor fits-the-hour}
                               {:id :brought :factor brought}])
 (plug/add! :event {:id :weather :on :weather :hear (fn [world {:keys [kind] :as event}] (put-on world kind event))})
+;; Whoever comes back to a map finds weather that has long set in, and not one that is just turning.
+(plug/add! :catch-up {:id :weather :order 40
+                      :run (fn [world _missed]
+                             (if (over? world)
+                               (update (weather-now world) :weather #(-> % (assoc :last (:kind %)) (dissoc :last-over :last-hard)))
+                               world))})
 ;; Before anybody asks what it is like outside.
 (plug/add! :tick/normal {:id :weather :order 5 :run weather-system})

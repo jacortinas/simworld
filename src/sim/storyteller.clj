@@ -498,6 +498,17 @@
               (filter over? active))
       world)))
 
+(defn- forget-what-is-over
+  "`world` without the incidents that ran their time while nobody was there to see. They are not told of."
+  [world _missed]
+  (let [over? (fn [{:keys [until]}] (<= (long until) (long (:clock world 0))))
+        gone  (filter over? (:active-incidents world))]
+    (reduce (fn [w {:keys [def]}] (cond-> w (not (active? w def)) (record/over [def])))
+            (cond-> world (seq gone) (update :active-incidents #(filterv (complement over?) %)))
+            gone)))
+
+(plug/add! :catch-up {:id :incidents :order 30 :run forget-what-is-over})
+
 (defn- begin
   "Incident `id` comes now, a danger at so many `times` its size: it is heard on the next process-events
    pass, and remembered."

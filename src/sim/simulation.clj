@@ -321,6 +321,7 @@
 (plug/add-all! :tick/rare [{:id :grow  :run flora/grow-system}
                            {:id :frost :run flora/frost-system}])
 (plug/add-all! :tick/long [{:id :spoil :run spoil-system}])
+(plug/add! :catch-up {:id :spoil :order 20 :run (fn [world _missed] (spoil-system world (entity/items world)))})
 
 ;; ---------------------------------------------------------------------------
 

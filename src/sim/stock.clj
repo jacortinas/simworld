@@ -38,6 +38,8 @@
 
 (plug/add! :state {:id :stock :fresh (constantly [])})
 (plug/add! :tick/normal {:id :stock :run count-system})
+;; What was here when we left is not what was here a day ago.
+(plug/add! :catch-up {:id :stock :run (fn [world _missed] (assoc world :stock []))})
 
 (defn a-day-ago
   "What was held a day ago, or up to two hours earlier; nil when that is not known."

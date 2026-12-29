@@ -99,6 +99,24 @@
              (-> traffic (update :work fold-row row width) (update :strolls fold-row row width))
              traffic))))
 
+(defn- nobody-walked
+  "`world` with its steps as they count after `missed` ticks without any: every row is folded once a day,
+   until there is nothing left in it."
+  [{:keys [grid traffic] :as world} missed]
+  (if-not (identical? traffic (counts world))      ; nobody has walked here yet
+    world
+    (let [{:keys [width height]} grid
+          day   (long calendar/ticks-per-day)
+          clock (long (:clock world 0))
+          turns (fn [y] (- (Math/floorDiv (- clock (long y)) day) (Math/floorDiv (- clock (long missed) (long y)) day)))
+          fold  (fn [steps y]
+                  (loop [n (long (turns y)), steps steps]
+                    (let [after (if (pos? n) (fold-row steps y width) steps)]
+                      (if (identical? after steps) steps (recur (dec n) after)))))]
+      (update world :traffic #(reduce (fn [t kind] (update t kind (fn [steps] (reduce fold steps (range height))))) % [:work :strolls])))))
+
+(plug/add! :catch-up {:id :traffic :run nobody-walked})
+
 ;; ---------------------------------------------------------------------------
 ;; How busy
 ;; ---------------------------------------------------------------------------

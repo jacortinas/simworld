@@ -126,5 +126,14 @@
 (plug/add! :underfoot {:id :snow :ticks (fn [world cell] (:ticks (stage world cell) 0))})
 (plug/add! :step {:id :snow :run tread})
 (plug/add! :tile-note {:id :snow :order 6 :note (fn [world cell] (:label (stage world cell)))})
+;; What has melted while nobody was there goes by how warm it is outside now.
+(plug/add! :catch-up {:id :snow :order 60
+                      :run (fn [{:keys [grid snow] :as world} missed]
+                             (if (field/fits? snow grid)
+                               (let [looks (/ (double missed) (double (* (long every) (long rounds))))
+                                     less  (Math/round (* (double full) looks (melting (weather/degrees world))))
+                                     left  (int-array (map #(max 0 (- (long %) less)) (field/cells snow)))]
+                                 (assoc world :snow (when-not (none? left) (field/field (:width grid) (:height grid) left))))
+                               world))})
 ;; After the warmth it melts by.
 (plug/add! :tick/normal {:id :snow :order 157 :run snow-system})

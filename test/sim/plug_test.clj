@@ -25,6 +25,7 @@
    [sim.letters         :as letters]
    [sim.light           :as light]
    [sim.log             :as log]
+   [sim.maps :as maps]
    [sim.mood            :as mood]
    [sim.movement        :as movement]
    [sim.pathgrid        :as pathgrid]
@@ -72,6 +73,7 @@
 (def ^:private raiders
   [[:state        {:id :pretend/raids :fresh (constantly {:ticks 0 :deaths []})}]
    [:tick/normal  {:id :pretend/count :run (fn [w _] (update-in w [:pretend/raids :ticks] inc))}]
+   [:catch-up     {:id :pretend/count :run (fn [w missed] (update-in w [:pretend/raids :missed] (fnil + 0) missed))}]
    [:step         {:id :pretend/spoor :run (fn [w walkers] (update-in w [:pretend/raids :steps] (fnil into []) (map :name walkers)))}]
    [:event        {:id :pretend/gloat :on :pawn-died :hear gloat}]
    [:incident     {:id :pretend/raid :happen raid}]
@@ -150,6 +152,11 @@
         (is (= {:ticks 0 :deaths []} (:pretend/raids (save/load! "old"))))
         (save/save! w "new")
         (is (= 3 (get-in (save/load! "new") [:pretend/raids :ticks])) "but not in place of its own")))))
+
+(deftest it-makes-up-for-the-time-its-map-stood-still
+  (let [w (assoc (colony) :clock 500 :still-since 101)]
+    (is (= 400 (get-in (maps/awake w 500) [:pretend/raids :missed])))
+    (is (nil? (get-in (ticks (colony) 5) [:pretend/raids :missed])))))
 
 (deftest it-knows-a-good-place-for-a-present
   (doseq [seed (range 10)]
