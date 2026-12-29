@@ -21,6 +21,8 @@ saved games may stop working from one day to the next.
 - **Weather.** Rain, snow, fog, wind, and lightning that sets things alight.
 - **Work.** Building, mining, farming, hauling, research, doctoring and fighting fires, by
   priorities you set for each person.
+- **Life in the rock.** Dig a hall, cut its walls smooth and grow mushrooms on its floor. What
+  nobody has seen yet is black, and it takes a torch to find out what is in there.
 - **Roofs that fall** when you dig away what holds them, caves, ruins, and a vault shut up in the
   rock.
 - **Storytellers.** The Clerk, the Drunk and the Grandmother each decide in their own way what
@@ -52,7 +54,10 @@ It is developed on a Mac. Linux needs the LWJGL natives for it added to `deps.ed
 | Key | |
 |---|---|
 | space, `1` `2` `3` | pause, and three speeds |
-| left click, right click | choose; send the chosen person somewhere |
+| left click, right click | choose; send the chosen there |
+| left drag, `Shift`, double click | choose several: a box, one more, all of that kind in view |
+| right drag | line the chosen people up |
+| `R` `T` | draft the chosen people; have them carry a torch |
 | `W` `A` `S` `D`, middle drag, wheel | move the camera, zoom |
 | `N` | go to the next thing that needs you |
 | `F4` `F6` `F7` | roofs, where people walk, how warm it is |
