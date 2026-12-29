@@ -118,9 +118,9 @@
 (defn paint
   "Zone the rectangle from `a` to `b` as `kind`, as far as its cells can be. Whatever hangs
    together with the zone `into-id`, or else with the only zone of the kind that the rectangle
-   touches, is added to that one, if it is the same ground that both grow on; the rest becomes a new zone, with `props` on it, or several
-   when it does not hang together. Returns [world' id], the id being that of the zone added
-   to, else of the biggest new one, or nil when nothing was painted."
+   touches, is added to that one, if both grow on the same ground; the rest becomes a new zone,
+   with `props` on it, or several when it does not hang together. Returns [world' id], the id
+   being that of the zone added to, else of the biggest new one, or nil when nothing was painted."
   [world kind a b & {:keys [into-id props]}]
   (let [rect    (cells-in-rect a b)
         z       (assoc props :kind kind)

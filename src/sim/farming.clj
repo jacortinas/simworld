@@ -15,10 +15,8 @@
    [sim.derived  :as derived]
    [sim.flora    :as flora]
    [sim.research :as research]
-   [sim.roof     :as roof]
    [sim.tile     :as tile]
    [sim.text     :as text]
-   [sim.weather  :as weather]
    [sim.zone     :as zone]))
 
 (set! *warn-on-reflection* true)
