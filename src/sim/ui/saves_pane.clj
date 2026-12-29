@@ -135,14 +135,15 @@
    button to try again, and nothing else can be done before."
   [room {:keys [why left?]}]
   (let [w 456 p (long kit/pad) inner (- w p p)
-        [x] (layout/middle room w 0)
-        x (long x) y 100                          ; where a crash is told of, after which nothing is saved
-        text (kit/flow [(+ x p) (+ y p 28) inner]
+        text-at (fn [x y] (kit/flow [(+ (long x) p) (+ (long y) p 28) inner]
                        [(if left?
                           "Make room on the disk and try again. Until then the colony is only in this program, and lost once it is closed.\n"
                           "What has happened since the last save is only in this window.\n")
-                        {:s (kit/shortened why) :color :dim}])
-        h  (kit/grid (+ p 28 (long (:h text)) 8 (long kit/button-h) p))
+                        {:s (kit/shortened why) :color :dim}]))
+        h  (kit/grid (+ p 28 (long (:h (text-at 0 0))) 8 (long kit/button-h) p))
+        [x middle] (layout/middle room w h)
+        x (long x) y (if left? (long middle) 100)      ; else where a crash is told of, after which nothing is saved
+        text (text-at x y)
         by (- (+ y h) p (long kit/button-h))
         bw (kit/button-w (if left? "Let it go" "Close")) aw (kit/button-w "Try again")]
     (kit/pane :save-trouble [x y w h] {:modal? (boolean left?)}
@@ -162,5 +163,7 @@
                      :cover (if (= :main-menu screen) :night :veil))))
     :also (fn [_] [(keeping/all-saves) (foot)])}
    {:id :save-trouble :order 270 :on #{:play :main-menu :pause-menu}
-    :pane (fn [{:keys [room]}] (some->> (keeping/trouble) (notice room)))
+    :pane (fn [{:keys [room screen]}]
+            (when-let [{:keys [left?] :as trouble} (keeping/trouble)]
+              (cond-> (notice room trouble) left? (assoc :cover (if (= :main-menu screen) :night :veil)))))
     :also (fn [_] (keeping/trouble))}])
