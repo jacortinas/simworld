@@ -137,4 +137,4 @@
         (reset! last-settled {:by [teller chosen content] :terms terms})
         (get terms term)))))
 
-(plug/add! :state {:id :terms :fresh (fn [_] (dissoc (usual) :storyteller))})
+(plug/add! :state {:id :terms :of :game :fresh (fn [_] (dissoc (usual) :storyteller))})

@@ -164,7 +164,7 @@
     (is (= [[:dug-away 1]] (second (why w))) "the mountain hung on it")
     (testing "by cargo, it is nobody's doing"
       (let [w (roofed (plain (under "Bo")) :thin room)]
-        (is (= {[:roof 10 10] :nobody} (:gone (:record (@#'storyteller/land-stack w :wood [10 10] 5)))))
+        (is (= {1 {[:roof 10 10] :nobody}} (:gone (:record (@#'storyteller/land-stack w :wood [10 10] 5)))))
         (is (= [w nil] (let [w (hands/took w [:roof 10 10] :nobody)] [(hands/at-rest w) (second (hands/cause w))])))))))
 
 (deftest whoever-walks-into-the-old-house
@@ -179,5 +179,5 @@
   (let [w (look (-> (plain (person "Ana" [2 2])) (roofed :thin room) (hands/took [:holder 10 10] 1)))]
     (is (not (roof/roofed? w 12 11)))
     (is (= [] (facts w :cave-in) (facts w :dug-away)))
-    (is (= {[:holder 10 10] 1} (:gone (:record w))) "until all is at rest")
+    (is (= {1 {[:holder 10 10] 1}} (:gone (:record w))) "until all is at rest")
     (is (= {} (:gone (:record (look w)))))))

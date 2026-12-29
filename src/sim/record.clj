@@ -7,11 +7,12 @@
       :open   {[:tended 1651 1653] 19}          ; where the next one alike is counted, by its key
       :people {1653 \"Mateo Drake\"}              ; names, for they may be gone
       :stood  {[1651 1652] {:is :friends}}      ; how people last stood to each other (sim.record.system)
-      :gone   {[:holder 10 10] 1653}}           ; what roofs have lost, and to whom (sim.record.hands)
+      :gone   {1 {[:holder 10 10] 1653}}}       ; what roofs have lost on each map, and to whom (sim.record.hands)
 
    A FACT has an :id, a :kind (facts.edn), the tick :at which it was, and what there is of :who, :to
    whom (both the id of a person), the :cell and :because, the ids of the facts it came from. Any
-   other key is a detail of that kind; :by is always a person too. One that was counted has :times
+   other key is a detail of that kind; :by is always a person too. If it was not on the first map of the
+   game it says on which, :map. One that was counted has :times
    and the tick of the :last, one that went on for a while the tick :until which it did.
 
    THE RULES
@@ -31,10 +32,11 @@
    Whoever finds the id of a fact that is not there any more goes on as if there were none.
 
    A kind of fact is content, and so is all that is said of it (sim.record.words). This requires
-   nothing but sim.defs, so that whoever knows something can write it."
+   nothing but sim.defs and sim.maps, so that whoever knows something can write it."
   (:require
    [clojure.spec.alpha :as s]
-   [sim.defs           :as defs]))
+   [sim.defs           :as defs]
+   [sim.maps           :as maps]))
 
 (set! *warn-on-reflection* true)
 
@@ -57,10 +59,16 @@
   [world id]
   (get-in (all world) [:facts id]))
 
+(defn- of-this-map
+  "`key` as it stands in :now. What goes on for nobody in particular, like a cold snap, does so on one map,
+   and may on another at the same time."
+  [world [_ whom :as key]]
+  (if (or whom (= 1 (maps/here world))) key (conj key [:map (maps/here world)])))
+
 (defn now
   "The id of what is going on under `key`, [kind & what its kind is :one-for], or nil."
   [world key]
-  (get-in (all world) [:now key]))
+  (get-in (all world) [:now (of-this-map world key)]))
 
 (defn since
   "The tick at which `fact` was, or was for the last time."
@@ -153,7 +161,8 @@
               (if old
                 (update-in record [:facts id] #(assoc % :times (inc (long (:times % 1))) :last clock))
                 (cond-> (-> (assoc record :next (inc (long id)))
-                            (assoc-in [:facts id] (assoc fact :id id :at clock)))
+                            (assoc-in [:facts id] (cond-> (assoc fact :id id :at clock)
+                                                    (not= 1 (maps/here world)) (assoc :map (maps/here world)))))
                   key (assoc-in [:open key] id))))
        id])))
 
@@ -171,7 +180,7 @@
   "What goes on under `key`, [kind & what its kind is :one-for], does so no longer."
   [world key]
   (if-let [id (now world key)]
-    (cond-> (update-in world [:record :now] dissoc key)
+    (cond-> (update-in world [:record :now] dissoc (of-this-map world key))
       (by-id world id) (assoc-in [:record :facts id :until] (:clock world 0)))
     world))
 
@@ -192,7 +201,7 @@
     (if (and going (= (from fact) (from (by-id world going))))
       world
       (let [[world id] (note (over world key) fact)]
-        (cond-> world id (assoc-in [:record :now key] id))))))
+        (cond-> world id (assoc-in [:record :now (of-this-map world key)] id))))))
 
 ;; ---------------------------------------------------------------------------
 ;; How much is kept
@@ -210,10 +219,10 @@
 
 (defn- pointed-at
   "The facts that somebody outside of the record still asks for: letters that are not put away,
-   wounds that are not healed, and what weighs on somebody."
+   wounds that are not healed, and what weighs on somebody, on any map."
   [world]
   (concat (keep :fact (:letters world))
-          (mapcat #(keep :from (concat (:health %) (:thoughts %))) (vals (:entities world)))))
+          (mapcat #(keep :from (concat (:health %) (:thoughts %))) (mapcat (comp vals :entities) (maps/all world)))))
 
 (defn- with-causes
   "The set of `ids` and of all that these facts rest on."

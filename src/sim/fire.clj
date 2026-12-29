@@ -461,7 +461,7 @@
 
 (defs/add-content! "defs/fire.edn")
 
-(plug/add! :state {:id :fires :fresh (constantly {})})
+(plug/add! :state {:id :fires :fresh (constantly {}) :going-on? #(seq (:fires %))})
 (plug/add! :state {:id :burnt :fresh (constantly {})})
 (plug/add! :weather-odds {:id :fires :factor brings-rain})
 (plug/add! :shun {:id :fires :ticks shun})

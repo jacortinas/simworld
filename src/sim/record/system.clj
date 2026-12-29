@@ -6,6 +6,7 @@
    [sim.calendar       :as calendar]
    [sim.defs           :as defs]
    [sim.entity         :as entity]
+   [sim.maps           :as maps]
    [sim.plug           :as plug]
    [sim.record         :as record]
    [sim.record.death]
@@ -15,7 +16,7 @@
 
 (set! *warn-on-reflection* true)
 
-(plug/add! :state {:id :record :fresh (constantly record/blank)})
+(plug/add! :state {:id :record :of :game :fresh (constantly record/blank)})
 
 ;; ---------------------------------------------------------------------------
 ;; What events tell
@@ -79,14 +80,15 @@
             (filter #(schedule/due? clock calendar/ticks-per-day (:id %)) ours))))
 
 (defn- without-the-gone
-  "`world` without how those stood who are no longer with us."
+  "`world` without how those stood who are no longer with us, on any map."
   [world]
-  (let [ours (into #{} (map :id) (entity/colonists world))]
+  (let [ours (into #{} (map :id) (maps/colonists world))]
     (update world :record update :stood #(into {} (filter (fn [[pair _]] (every? ours pair))) %))))
 
 (defn- once-a-day [world _due]
   (cond-> (look-at-friends world)
-    (zero? (mod (long (:clock world 0)) (long calendar/ticks-per-day))) (-> record/tidied without-the-gone)))
+    (and (maps/home? world) (zero? (mod (long (:clock world 0)) (long calendar/ticks-per-day))))
+    (-> record/tidied without-the-gone)))
 
 (plug/add! :tick/normal {:id :record :order 900 :run once-a-day})
 

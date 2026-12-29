@@ -6,6 +6,7 @@
    [sim.calendar         :as calendar]
    [sim.command          :as command]
    [sim.letters          :as letters]
+   [sim.maps             :as maps]
    [sim.plug             :as plug]
    [sim.record.words     :as words]
    [sim.ui-state         :as ui]
@@ -26,9 +27,9 @@
 
 (defn- shut! [] (ui/set-open-letter! nil))
 
-(defn- button [verb {:keys [id joiner at targets]} tile-size]
+(defn- button [verb {:keys [id joiner at targets] :as letter} tile-size]
   (case verb
-    :go       ["Go there" {:do #(do (apply go/show! tile-size (cond->> targets at (cons at))) (shut!))}]
+    :go       ["Go there" {:do #(do (go/to-map! (:map letter 1)) (apply go/show! tile-size (cond->> targets at (cons at))) (shut!))}]
     :accept   ["Let them join" {:do #(command/accept-joiner! id)}]
     :reject   ["Turn them away" {:do #(command/reject-joiner! id)}]
     :put-away ["Put away" {:do #(command/dismiss-letter! id)}]
@@ -46,9 +47,11 @@
           x (long x) y (long y)
           kind   (letters/envelope l)
           then   {:clock tick}
+          from   (maps/view world (:map l 1))                  ; where it came from
           when-s (str (calendar/day-label then) ", " (calendar/clock-label then)
+                      (when-not (letters/from-here? world l) (str ", from " (:colony-name from)))
                       (when expires (str ". They wait " (calendar/span (- (long expires) (long (:clock world 0)))) " more.")))
-          spot?  (some #(go/jump-target world % tile-size) (cond->> targets at (cons at)))
+          spot?  (some #(go/jump-target from % tile-size) (cond->> targets at (cons at)))
           by     (- (+ y (long h)) p (long kit/button-h))]
       (kit/pane :letter rect {:modal? true :outside shut!}
                 (concat

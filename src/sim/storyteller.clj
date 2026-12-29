@@ -55,6 +55,7 @@
    [sim.health  :as health]
    [sim.letters :as letters]
    [sim.log     :as log]
+   [sim.maps    :as maps]
    [sim.mood    :as mood]
    [sim.pathgrid :as pathgrid]
    [sim.pawngen :as pawngen]
@@ -521,18 +522,20 @@
   "Normal-band, self-throttled to every check-interval ticks (the roof-collapse
    pattern; ignores the due list, it is world-scope). Clears away what has run out, then
    lets an incident from the common draw begin for each clock that has a beat, and with it whatever
-   comes by a rate of its own."
+   comes by a rate of its own. In a game with several maps the last two are only for the home map."
   [world _due]
   (if (zero? (mod (long (:clock world 0)) (long check-interval)))
     (let [w (end-incidents world)
           w (reduce leave-to-die (letters/lapse w) (letters/overdue w))]
-      (reduce #(begin %1 %2 1.0)
-              (reduce (fn [w beat]
-                        (if-let [id (pick-incident w beat)]
-                          (-> w (begin id (:times beat)) (note-recent id))
-                          w))
-                      w (beats w))
-              (own-beats w)))
+      (if (maps/home? w)
+        (reduce #(begin %1 %2 1.0)
+                (reduce (fn [w beat]
+                          (if-let [id (pick-incident w beat)]
+                            (-> w (begin id (:times beat)) (note-recent id))
+                            w))
+                        w (beats w))
+                (own-beats w))
+        w))
     world))
 
 ;; ---------------------------------------------------------------------------
@@ -542,7 +545,7 @@
 (defn- headcount
   "How many of us there are, in words for a letter."
   [world]
-  (let [n (count (entity/colonists world))]
+  (let [n (count (maps/colonists world))]
     (case n 0 "nobody" 1 "1 person" (str n " people"))))
 
 (defn- introduced

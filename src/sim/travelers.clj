@@ -454,7 +454,8 @@
 
 (defs/add-content! "defs/travelers.edn")
 
-(plug/add! :state {:id :travelers :fresh (constantly {:next-id 1 :parties {}})})
+(plug/add! :state {:id :travelers :fresh (constantly {:next-id 1 :parties {}})
+                    :going-on? #(seq (:parties (:travelers %)))})
 
 (plug/add-all! :incident
   [{:id :travelers-pass :happen pass  :room? plans/pass}

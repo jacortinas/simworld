@@ -38,10 +38,11 @@
 
 (def points
   "point -> [the keys an entry must have besides :id, what it is]."
-  {:state        [#{:fresh} "What a system remembers in the world, under the key :id. (fresh world) is what it starts with, in a new world or an old save"]
+  {:state        [#{:fresh} "What a system remembers in the world, under the key :id. (fresh world) is what it starts with, in a new world or an old save. It is its map's, unless the entry says :of :game (sim.maps); (going-on? world), if given, says whether a map has to go on for its sake when none of ours is there"]
    :tick/normal  [#{:run} "(run world nil) -> world, on every tick. Throttle it with schedule/due?"]
    :tick/rare    [#{:run} "(run world due) -> world, over the things of :ticker-type :rare whose turn it is"]
    :tick/long    [#{:run} "The same for :ticker-type :long"]
+   :catch-up     [#{:run} "What becomes of a map that stood still, once somebody comes back: (run world ticks) -> world, after so many ticks that it missed, with the clock as it is now. Roughly is good enough"]
    :step         [#{:run} "(run world walkers) -> world, on every tick, once everybody has gone where they go in it: walkers are the pawns who have begun a step, as they are then, by id. Looked for once, for all who care"]
    :event        [#{:on :hear} "(hear world event) -> world, for every event of type :on"]
    :incident     [#{:happen} "(happen world size) -> world: the storyteller's incident :id, whose content is an :incident def. The size of a danger is a factor, 1 being the ordinary one (sim.danger); of anything else it is 1. (room? world), if given, says whether it can happen now"]

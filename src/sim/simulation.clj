@@ -18,6 +18,7 @@
    [sim.job        :as job]
    [sim.letters    :as letters]
    [sim.log        :as log]
+   [sim.maps       :as maps]
    [sim.mental     :as mental]
    [sim.mood       :as mood]
    [sim.movement   :as movement]
@@ -323,8 +324,22 @@
 
 ;; ---------------------------------------------------------------------------
 
+(defn- tick-each
+  "The tick of a game with several maps: by their ids, whichever is in view."
+  [world]
+  (let [world (assoc world :home-map (maps/home world))
+        now   (long (:clock world))]
+    (-> (reduce (fn [w id]
+                  (if (maps/live? w id)
+                    (schedule/run (maps/awake (maps/view w id) (dec now)))
+                    (maps/asleep w id)))
+                world (maps/ids world))
+        (maps/view (maps/here world)))))
+
 (defn tick
   "Advance the world one fixed-timestep tick: bump the clock, then run the
-   staggered scheduler over everything that is plugged in."
+   staggered scheduler over everything that is plugged in. If the game has several maps, each that is
+   live has its turn, see sim.maps."
   [world]
-  (-> world advance-clock schedule/run))
+  (let [world (advance-clock world)]
+    (if (maps/several? world) (tick-each world) (schedule/run world))))

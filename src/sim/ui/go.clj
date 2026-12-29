@@ -3,6 +3,7 @@
    the names in content stands for."
   (:require
    [sim.defs     :as defs]
+   [sim.maps     :as maps]
    [sim.plug     :as plug]
    [sim.tools    :as tools]
    [sim.ui-state :as ui]
@@ -20,6 +21,14 @@
           h  (double (:height (:grid world)))]
       [(+ (* (double tx) ts) (/ ts 2.0))
        (+ (* (- h (double ty) 1.0) ts) (/ ts 2.0))])))
+
+(defn to-map!
+  "Have map `id` in view. Whatever was chosen or in hand belongs to the other one."
+  [id]
+  (when-not (= id (maps/here @world/world))
+    (world/in-turn! maps/view id)
+    (ui/put-tool-away!)
+    (ui/select! nil)))
 
 (defn show!
   "Move the camera to the first of `targets`, ids and cells, that is on the map."

@@ -36,7 +36,8 @@
 
    They are shown by severity, and within one by :order. Every detector goes through all the
    colonists, so they are asked once for each world, however many widgets want to know.
-   None walks all items: what there is of everything is kept by sim.holdings."
+   None walks all items: what there is of everything is kept by sim.holdings.
+   `everywhere` has those of the other maps of the game as well."
   (:require
    [clojure.string :as str]
    [sim.defs   :as defs]
@@ -45,6 +46,7 @@
    [sim.health :as health]
    [sim.holdings :as holdings]
    [sim.job    :as job]
+   [sim.maps   :as maps]
    [sim.mental :as mental]
    [sim.mood   :as mood]
    [sim.plug   :as plug]
@@ -347,9 +349,11 @@
    {:id :no-stockpile  :severity :advice   :sign :haul :go :zone-stockpile :detect stockpile-advice
     :says "Things lie where they fell. Food in a [stockpile](zone-stockpile) is found, counted and close by."}])
 
+(def ^:private grades {:critical 0 :warn 1 :note 2 :advice 3})
+
 (def ^:private by-severity
   "() -> the detectors, the most severe first."
-  (plug/view :alert #(vec (sort-by (comp {:critical 0 :warn 1 :note 2 :advice 3} :severity) %))))
+  (plug/view :alert #(vec (sort-by (comp grades :severity) %))))
 
 (defn- detected
   "What `detectors` find in `world`, in their order. The list of colonists is made ONCE and
@@ -380,3 +384,25 @@
       (let [found (detected world (by-severity))]
         (derived/remember! last-asked world {:from from :alerts found})
         found))))
+
+(defn- from-elsewhere
+  "What is wrong on map `id`, which is not in view."
+  [world id]
+  (let [there (maps/view world id)
+        named #(str (:colony-name there) ": " %)]
+    (for [{:keys [severity] :as a} (alerts there) :when (not= :advice severity)]
+      (-> a (assoc :map id) (update :label named) (update :shorter (partial map named))))))
+
+(defonce ^:private last-everywhere (atom nil))
+
+(defn everywhere
+  "The alerts of the map in view, and with them what is wrong on any other live one: those have the :map
+   they are about and say what it is called."
+  [world]
+  (if-not (maps/several? world)
+    (alerts world)
+    (derived/of-world last-everywhere world
+                      (fn [_ world]
+                        (let [others (filter #(and (not= % (maps/here world)) (maps/live? world %)) (maps/ids world))]
+                          (vec (sort-by (comp grades :severity)
+                                        (into (alerts world) (mapcat #(from-elsewhere world %)) others))))))))
