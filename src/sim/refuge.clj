@@ -28,6 +28,7 @@
    [sim.heat       :as heat]
    [sim.field      :as field]
    [sim.fire       :as fire]
+   [sim.food       :as food]
    [sim.job        :as job]
    [sim.movement   :as movement]
    [sim.pathgrid   :as pathgrid]
@@ -147,7 +148,7 @@
 (defn- eats-first?
   "Is `pawn` so hungry that food comes before warmth, and still well enough to go for it?"
   [pawn]
-  (and (think/very-hungry? pawn)
+  (and (food/very-hungry? pawn)
        (< (worst pawn) (double (:eats-first-below (exposure/rules))))))
 
 (def ^:const ^:private a-while
@@ -357,7 +358,7 @@
 ;; After those who bleed to death and their doctors, before food, unless they are very hungry; then food; then to sleep where it is warm,
 ;; before going to sleep anywhere; and before all work, unless it is safe outside.
 (plug/add-all! :think/reflex
-  [{:id :eat-first  :order 24 :when (fn [world pawn] (and (badly? world pawn) (eats-first? pawn))) :give think/give-eat}
+  [{:id :eat-first  :order 24 :when (fn [world pawn] (and (badly? world pawn) (eats-first? pawn))) :give (partial think/reflex :eat)}
    {:id :shelter    :order 25 :when badly? :give give-shelter}
    {:id :warm-sleep :order 35 :when (fn [world pawn] (and (out-is-harmful? world) (rest/tired? world pawn)))
     :give give-warm-sleep}

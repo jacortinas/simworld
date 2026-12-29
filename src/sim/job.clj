@@ -25,6 +25,7 @@
    [sim.events      :as events]
    [sim.farming     :as farming]
    [sim.flora       :as flora]
+   [sim.food        :as food]
    [sim.health      :as health]
    [sim.log         :as log]
    [sim.movement    :as movement]
@@ -78,21 +79,6 @@
    :phase       :go-to-item    ; :go-to-item | :pickup | :go-to-dest | :drop
    :path        nil
    :path-index  0})
-
-(defn eat
-  "A job that walks the pawn to food item `food-id`, takes a meal's worth of it and eats
-   that, refilling the pawn's :food need. Uses :item-id (like haul) so reservations cover
-   it, until the meal is in hand: then the rest of the stack is anybody's again."
-  [food-id]
-  {:type       :eat
-   :state      :pending
-   :priority   :normal
-   :source     :auto-assigned
-   :item-id    food-id
-   :phase      :go-to-food    ; :go-to-food | :pickup | :consume
-   :ticks      0
-   :path       nil
-   :path-index 0})
 
 (defn deliver
   "A job that takes material from the stack `item` to building sites, tallying it on each
@@ -181,23 +167,6 @@
    :patient-id patient-id
    :bed-id     bed-id
    :phase      :go-to-patient    ; :go-to-patient | :go-to-bed
-   :path       nil
-   :path-index 0})
-
-(defn feed
-  "A job to FEED the bedridden `patient-id`: take a meal's worth of food `food-id`, bring
-   it to the cell `stand` beside them, and feed it to them. Reserves the patient, and the
-   food until it is in hand."
-  [patient-id food-id stand]
-  {:type       :feed
-   :state      :pending
-   :priority   :normal
-   :source     :auto-assigned
-   :patient-id patient-id
-   :item-id    food-id
-   :stand      stand
-   :phase      :go-to-food    ; :go-to-food | :pickup | :go-to-patient | :feed
-   :ticks      0
    :path       nil
    :path-index 0})
 
@@ -506,7 +475,7 @@
   (td/cat-delta (drop-carried-delta world pawn)
                 (mark-state-delta pawn :failed)))
 
-(defn- chebyshev ^long [[ax ay] [bx by]]
+(defn chebyshev "Steps from one cell to the other, diagonals too." ^long [[ax ay] [bx by]]
   (max (Math/abs (- (long ax) (long bx)))
        (Math/abs (- (long ay) (long by)))))
 
@@ -664,138 +633,6 @@
         :drop
         (td/cat-delta (drop-carried-delta world pawn)
                       (mark-state-delta pawn :complete))))))
-
-;; ---------------------------------------------------------------------------
-;; Food. Eating and feeding differ only in whose mouth it is: both walk to a stack, take
-;; one meal's worth into their hands, and use it up over the time a meal takes.
-;; ---------------------------------------------------------------------------
-
-(def ^:const ^:private meal-ticks 250)       ; about 12 minutes on the colony's clock
-(def ^:const ^:private feeding-ticks 375)    ; feeding somebody takes half as long again
-(def ^:const ^:private most-at-once 20)      ; units of food in one meal, however small
-
-(defn nutrition
-  "How much of a full stomach one unit of `food` fills, 0..1."
-  ^double [food]
-  (double (:nutrition (defs/thing (:def food)) 1.0)))
-
-(defn- food-level ^double [pawn]
-  (double (get-in pawn [:needs :food] 1.0)))
-
-(defn food?
-  "Can one eat `item`?"
-  [item]
-  (some? (:nutrition (defs/thing (:def item)))))
-
-(defn edible?
-  "Is `item` food on the ground that `pawn` can reach, and that nobody else is after?
-   `claims` is `reservation/claims`."
-  [world claims pawn item]
-  (and (food? item)
-       (:pos item)
-       (reservation/reservable? claims (:id item) (:id pawn))
-       (regions/goes-to? world (:pos pawn) (:pos item))))
-
-(defn- helping
-  "How many units of `food` make a meal for `eater`: what fills them up, at least one."
-  [eater food]
-  (-> (Math/round (/ (- 1.0 (food-level eater)) (nutrition food)))
-      (max 1)
-      (min (long most-at-once))))
-
-(defn- fetch-food-delta
-  "The first two phases of :eat and :feed: walk to the food, then take a helping for
-   `eater` and go on to `next-phase`. The job forgets the stack once the helping is in
-   hand, which frees the rest of it for others."
-  [world pawn eater next-phase]
-  (let [pid  (:id pawn)
-        food (entity/entity world (:item-id (:job pawn)))]
-    (cond
-      ;; Eaten, or carried off, by someone else.
-      (nil? (:pos food))
-      (mark-state-delta pawn :failed)
-
-      (= :go-to-food (:phase (:job pawn)))
-      (walk-delta world pawn (:pos food) (next-phase-delta pid :pickup))
-
-      ;; :pickup, with the same same-tick reservation guard as :haul.
-      (not (reservation/can-reserve? world (:id food) pid))
-      (mark-state-delta pawn :failed)
-
-      :else
-      (td/cat-delta
-       (td/delta [(td/take-op pid (:id food) (helping eater food))
-                  (td/assoc-in-op pid [:job :item-id] nil)])
-       (next-phase-delta pid next-phase)))))
-
-(defn- eat-up-delta
-  "`eater` eats what `pawn` (themself, or whoever feeds them) holds, over `ticks` ticks."
-  [world pawn eater ticks]
-  (let [pid  (:id pawn)
-        food (entity/entity world (:carrying pawn))
-        done (inc (long (:ticks (:job pawn) 0)))
-        self? (= pid (:id eater))
-        after (:after-eating (defs/thing (:def food)))]
-    (cond
-      (nil? food)            (mark-state-delta pawn :failed)
-      (< done (long ticks))  (td/delta [(td/assoc-in-op pid [:job :ticks] done)])
-      :else
-      (td/cat-delta
-       ;; There are no tables yet. Somebody fed lying down does not miss one.
-       {:ops (cond-> [(td/assoc-in-op (:id eater) [:needs :food]
-                                      (min 1.0 (+ (food-level eater)
-                                                  (* (nutrition food) (long (:count food 1))))))
-                      (td/update-op pid {:carrying nil})
-                      (td/remove-op (:id food))]
-               (or self? after)
-               (conj (td/think-op (:id eater) (cond-> []
-                                                self? (conj :ate-without-table)
-                                                after (conj after)))))
-        :log [(cond-> {:type     :job/eat
-                       :pawn     (:id eater)
-                       :item     (:id food)
-                       :material (:material food)
-                       :count    (:count food 1)
-                       :at       (:pos eater)}
-                (not self?) (assoc :fed-by pid))]}
-       (mark-state-delta pawn :complete)))))
-
-(defmethod advance-delta :eat
-  [world pawn]
-  (cond
-    (done? (:job pawn))                td/empty-delta
-    (= :consume (:phase (:job pawn)))  (eat-up-delta world pawn pawn meal-ticks)
-    :else                              (fetch-food-delta world pawn pawn :consume)))
-
-(defmethod advance-delta :feed
-  [world pawn]
-  (let [job     (:job pawn)
-        pid     (:id pawn)
-        patient (entity/entity world (:patient-id job))]
-    (cond
-      (done? job) td/empty-delta
-
-      ;; Dead, or up and about: the food stays where it is.
-      (not (and patient (rest/bedridden? patient)))
-      (fail-carrying-delta world pawn)
-
-      :else
-      (case (:phase job)
-        (:go-to-food :pickup)
-        (fetch-food-delta world pawn patient :go-to-patient)
-
-        :go-to-patient
-        (let [[result d] (movement/walk-toward world pawn (:stand job))]
-          (case result
-            :arrived (td/cat-delta d (next-phase-delta pid :feed))
-            :failed  (td/cat-delta d (fail-carrying-delta world pawn))
-            :walking d))
-
-        ;; Somebody carried them to another bed meanwhile: go and look again.
-        :feed
-        (if (> (chebyshev (:pos pawn) (:pos patient)) 1)
-          (fail-carrying-delta world pawn)
-          (eat-up-delta world pawn patient feeding-ticks))))))
 
 (defn material-needs
   "What blueprint `b` still wants: material -> units (cost - delivered), positive entries
@@ -1464,27 +1301,6 @@
              td/empty-delta
              (mark-state-delta pawn :complete))))))))
 
-(def ^:const wake-to-eat-below
-  "A sleeper whose :food falls under this gets up to eat, if there is food they can have.
-   The wounded in a bed wait to be fed, and get up only once it is gone."
-  0.12)
-
-(def ^:const too-tired-to-wake
-  "Not even hunger wakes a sleeper with no more rest than this."
-  0.14)
-
-(defn- gets-up-to-eat?
-  "Is `pawn`, lying down, hungry enough to get up, and is there food for them to get up for?
-   Not while they are bleeding to death: then they wait for the doctor."
-  [world pawn rest-level]
-  (and (not (health/bleeding-out? pawn))
-       (if (rest/bedridden? pawn)
-         (<= (food-level pawn) 0.0)
-         (< (food-level pawn) (double wake-to-eat-below)))
-       (> (double rest-level) (double too-tired-to-wake))
-       (let [claims (reservation/claims world)]
-         (some #(edible? world claims pawn %) (entity/items world)))))
-
 (defmethod advance-delta :sleep
   [world pawn]
   (let [job (:job pawn)
@@ -1519,7 +1335,7 @@
                           (:awake? lain))]
             (td/cat-delta
              (lie-delta world pawn bed lain)
-             (if (or enough? (gets-up-to-eat? world pawn (:rest lain)))
+             (if (or enough? (food/gets-up-for-it? world pawn (:rest lain)))
                (td/cat-delta
                 (if (or bed (:patient? job) (not (entity/ours? pawn)))   ; a stranger teaches us nothing
                   td/empty-delta

@@ -1,0 +1,203 @@
+(ns sim.eating
+  "Eating, and feeding whoever cannot get up. The two differ only in whose mouth it is: both walk to a
+   stack, take one meal's worth into their hands, and use it up over the time a meal takes.
+
+   What food is and who is hungry is asked of sim.food."
+  (:require
+   [sim.calendar    :as calendar]
+   [sim.defs        :as defs]
+   [sim.entity      :as entity]
+   [sim.food        :as food]
+   [sim.job         :as job]
+   [sim.movement    :as movement]
+   [sim.plug        :as plug]
+   [sim.reservation :as reservation]
+   [sim.rest        :as rest]
+   [sim.think       :as think]
+   [sim.tick-delta  :as td]))
+
+(set! *warn-on-reflection* true)
+
+(def ^:const ^:private meal-ticks 250)       ; about 12 minutes on the colony's clock
+(def ^:const ^:private feeding-ticks 375)    ; feeding somebody takes half as long again
+
+;; ---------------------------------------------------------------------------
+;; The jobs
+;; ---------------------------------------------------------------------------
+
+(defn eat
+  "A job that walks the pawn to food item `food-id`, takes a meal's worth of it and eats
+   that, refilling the pawn's :food need. Uses :item-id (like haul) so reservations cover
+   it, until the meal is in hand: then the rest of the stack is anybody's again."
+  [food-id]
+  {:type       :eat
+   :state      :pending
+   :priority   :normal
+   :source     :auto-assigned
+   :item-id    food-id
+   :phase      :go-to-food    ; :go-to-food | :pickup | :consume
+   :ticks      0
+   :path       nil
+   :path-index 0})
+
+(defn feed
+  "A job to FEED the bedridden `patient-id`: take a meal's worth of food `food-id`, bring
+   it to the cell `stand` beside them, and feed it to them. Reserves the patient, and the
+   food until it is in hand."
+  [patient-id food-id stand]
+  {:type       :feed
+   :state      :pending
+   :priority   :normal
+   :source     :auto-assigned
+   :patient-id patient-id
+   :item-id    food-id
+   :stand      stand
+   :phase      :go-to-food    ; :go-to-food | :pickup | :go-to-patient | :feed
+   :ticks      0
+   :path       nil
+   :path-index 0})
+
+(defn- fetch-food-delta
+  "The first two phases of :eat and :feed: walk to the food, then take a helping for
+   `eater` and go on to `next-phase`. The job forgets the stack once the helping is in
+   hand, which frees the rest of it for others."
+  [world pawn eater next-phase]
+  (let [pid  (:id pawn)
+        food (entity/entity world (:item-id (:job pawn)))]
+    (cond
+      ;; Eaten, or carried off, by someone else.
+      (nil? (:pos food))
+      (job/mark-state-delta pawn :failed)
+
+      (= :go-to-food (:phase (:job pawn)))
+      (job/walk-delta world pawn (:pos food) (job/next-phase-delta pid :pickup))
+
+      ;; :pickup, with the same same-tick reservation guard as :haul.
+      (not (reservation/can-reserve? world (:id food) pid))
+      (job/mark-state-delta pawn :failed)
+
+      :else
+      (td/cat-delta
+       (td/delta [(td/take-op pid (:id food) (food/helping eater food))
+                  (td/assoc-in-op pid [:job :item-id] nil)])
+       (job/next-phase-delta pid next-phase)))))
+
+(defn- eat-up-delta
+  "`eater` eats what `pawn` (themself, or whoever feeds them) holds, over `ticks` ticks."
+  [world pawn eater ticks]
+  (let [pid  (:id pawn)
+        food (entity/entity world (:carrying pawn))
+        done (inc (long (:ticks (:job pawn) 0)))
+        self? (= pid (:id eater))
+        after (:after-eating (defs/thing (:def food)))]
+    (cond
+      (nil? food)            (job/mark-state-delta pawn :failed)
+      (< done (long ticks))  (td/delta [(td/assoc-in-op pid [:job :ticks] done)])
+      :else
+      (td/cat-delta
+       ;; There are no tables yet. Somebody fed lying down does not miss one.
+       {:ops (cond-> [(td/assoc-in-op (:id eater) [:needs :food]
+                                      (min 1.0 (+ (food/level eater)
+                                                  (* (food/nutrition food) (long (:count food 1))))))
+                      (td/update-op pid {:carrying nil})
+                      (td/remove-op (:id food))]
+               (or self? after)
+               (conj (td/think-op (:id eater) (cond-> []
+                                                self? (conj :ate-without-table)
+                                                after (conj after)))))
+        :log [(cond-> {:type     :job/eat
+                       :pawn     (:id eater)
+                       :item     (:id food)
+                       :material (:material food)
+                       :count    (:count food 1)
+                       :at       (:pos eater)}
+                (not self?) (assoc :fed-by pid))]}
+       (job/mark-state-delta pawn :complete)))))
+
+(defmethod job/advance-delta :eat
+  [world pawn]
+  (cond
+    (job/done? (:job pawn))                td/empty-delta
+    (= :consume (:phase (:job pawn)))  (eat-up-delta world pawn pawn meal-ticks)
+    :else                              (fetch-food-delta world pawn pawn :consume)))
+
+(defmethod job/advance-delta :feed
+  [world pawn]
+  (let [job     (:job pawn)
+        pid     (:id pawn)
+        patient (entity/entity world (:patient-id job))]
+    (cond
+      (job/done? job) td/empty-delta
+
+      ;; Dead, or up and about: the food stays where it is.
+      (not (and patient (rest/bedridden? patient)))
+      (job/fail-carrying-delta world pawn)
+
+      :else
+      (case (:phase job)
+        (:go-to-food :pickup)
+        (fetch-food-delta world pawn patient :go-to-patient)
+
+        :go-to-patient
+        (let [[result d] (movement/walk-toward world pawn (:stand job))]
+          (case result
+            :arrived (td/cat-delta d (job/next-phase-delta pid :feed))
+            :failed  (td/cat-delta d (job/fail-carrying-delta world pawn))
+            :walking d))
+
+        ;; Somebody carried them to another bed meanwhile: go and look again.
+        :feed
+        (if (> (job/chebyshev (:pos pawn) (:pos patient)) 1)
+          (job/fail-carrying-delta world pawn)
+          (eat-up-delta world pawn patient feeding-ticks))))))
+
+;; ---------------------------------------------------------------------------
+;; Who goes for what
+;; ---------------------------------------------------------------------------
+
+(def ^:const ^:private use-it-up
+  "How many cells further somebody goes for food that will spoil within half a day."
+  12)
+
+(defn food-for
+  "The food that `pawn` fetches for `eater`, who may be themself, or nil: of all they can
+   reserve AND reach, the nearest by Manhattan distance, give or take the def's :appeal
+   (ties broken by id for determinism). Nobody eats :raw? food before they are very hungry.
+   Without the reach check, walled-off food nearer than the rest is picked, fails,
+   and is picked again until the pawn starves. Pathing is deferred to job
+   execution, so this stays cheap (reachable? is O(1), no per-candidate A*)."
+  [world pawn eater ctx]
+  (let [pos    (:pos pawn)
+        claims (:claims ctx)
+        soon   (+ (long (:clock world 0)) (quot (long calendar/ticks-per-day) 2))
+        raw?   (food/very-hungry? eater)
+        walk   (fn [item]
+                 (- (long (think/manhattan pos (:pos item)))
+                    (long (:appeal (defs/thing (:def item)) 0))
+                    (if (< (long (:spoils-at item soon)) soon) (long use-it-up) 0)))]
+    (think/cheapest @(:food ctx) walk
+              #(and (or raw? (not (:raw? (defs/thing (:def %)))))
+                    (food/edible? world claims pawn %)))))
+
+(defn give-eat
+  "Go and eat."
+  [world pawn ctx]
+  (some-> (food-for world pawn pawn ctx) :id eat))
+
+(defn- give-feed
+  "The nearest hungry patient who cannot or should not get up to eat, and food for them. Like
+   treatment, it comes after a bed."
+  [world pawn ctx]
+  (some (fn [q]
+          (when-let [food (food-for world pawn q ctx)]
+            (when-let [stand (think/nearest-stand world pawn ctx (think/adjacent-passable world (:pos q)))]
+              (feed (:id q) (:id food) stand))))
+        (think/patients-for pawn ctx #(and (rest/to-feed? %)
+                                     (nil? (think/bed-to-carry-to world % ctx))))))
+
+;; The food that lies somewhere, ascending by id: a pass over many idle pawns looks for it once.
+(plug/add! :think/view
+  {:id :food :view (fn [world] (filterv #(and (:pos %) (food/food? %)) (entity/items world)))})
+;; Before sleep, however tired they are, so that hunger does not get them up again.
+(plug/add! :think/reflex {:id :eat :order 30 :when (fn [_ pawn] (food/hungry? pawn)) :give give-eat})
+(plug/add! :work/giver {:id :feed :work {:doctor 20} :give give-feed})

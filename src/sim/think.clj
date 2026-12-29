@@ -41,20 +41,6 @@
 ;; Conditions: (world, pawn) -> boolean.
 ;; ---------------------------------------------------------------------------
 
-(defn- hungry?
-  "True when the pawn's :food need is below the food def's :seek-below threshold
-   (content, from resources/defs/needs.edn). Absent threshold -> never hungry."
-  [_world pawn]
-  (let [food      (double (get-in pawn [:needs :food] 1.0))
-        threshold (double (or (:seek-below (defs/need :food)) 0.0))]
-    (< food threshold)))
-
-(defn very-hungry?
-  "Is `pawn` so hungry that they take what they would else leave, :raw? food for one (needs.edn)?"
-  [pawn]
-  (< (double (get-in pawn [:needs :food] 1.0))
-     (double (:raw-below (defs/need :food) 0.0))))
-
 (defn- in-mental-break?
   "True when the pawn is in a mental break (sim.mental sets :mental-state). The
    reflex pred that lets a break preempt all work AND eating."
@@ -127,7 +113,6 @@
      :ground     delay of what is in the way of putting things down (entity/ground)
      :storage    delay of the usable stockpile cells
      :loose      delay of the items to be brought to a stockpile, ascending by id
-     :food       delay of the food that lies somewhere, ascending by id
      :stacks     delay of material -> the items of it that lie somewhere, ascending by id
      :obstacles  delay of blueprint-id -> the trees and items on its site
      :lain-on    delay of the cells somebody lies on
@@ -166,7 +151,6 @@
       :loose      (delay (let [stored (zone/stockpile-cells world)]
                            (filterv #(and (:pos %) (not (stored (:pos %))) (not= :corpse (:def %)))
                                     (entity/items world))))
-      :food       (delay (filterv #(and (:pos %) (job/food? %)) (entity/items world)))
       :stacks     (delay (group-by :material (filter :pos (entity/items world))))
       :obstacles  (delay (obstacles world))
       :lain-on    (delay (into #{} (comp (filter health/lying?) (map :pos)) pawns))
@@ -225,35 +209,6 @@
           (filter #(regions/goes-to? world pos %))
           (sort-by (juxt #(if (clear? %) 0 1) rank #(manhattan pos %) identity))
           first))))
-
-(def ^:const ^:private use-it-up
-  "How many cells further somebody goes for food that will spoil within half a day."
-  12)
-
-(defn food-for
-  "The food that `pawn` fetches for `eater`, who may be themself, or nil: of all they can
-   reserve AND reach, the nearest by Manhattan distance, give or take the def's :appeal
-   (ties broken by id for determinism). Nobody eats :raw? food before they are very hungry.
-   Without the reach check, walled-off food nearer than the rest is picked, fails,
-   and is picked again until the pawn starves. Pathing is deferred to job
-   execution, so this stays cheap (reachable? is O(1), no per-candidate A*)."
-  [world pawn eater ctx]
-  (let [pos    (:pos pawn)
-        claims (:claims ctx)
-        soon   (+ (long (:clock world 0)) (quot (long calendar/ticks-per-day) 2))
-        raw?   (very-hungry? eater)
-        walk   (fn [item]
-                 (- (long (manhattan pos (:pos item)))
-                    (long (:appeal (defs/thing (:def item)) 0))
-                    (if (< (long (:spoils-at item soon)) soon) (long use-it-up) 0)))]
-    (cheapest @(:food ctx) walk
-              #(and (or raw? (not (:raw? (defs/thing (:def %)))))
-                    (job/edible? world claims pawn %)))))
-
-(defn give-eat
-  "Go and eat."
-  [world pawn ctx]
-  (some-> (food-for world pawn pawn ctx) :id job/eat))
 
 (defn adjacent-stand-cells
   "Passable cells 8-adjacent to building b's footprint (but not on it) where a
@@ -770,7 +725,7 @@
     (when-let [bed (bed-for world pawn ctx)]
       (job/lie-up (:id bed)))))
 
-(defn- bed-to-carry-to
+(defn bed-to-carry-to
   "The bed that the downed `patient` should be carried to, or nil when they are in one,
    somebody has them already, or there is none for them."
   [world patient ctx]
@@ -780,7 +735,7 @@
              (nil? (:mental-state patient)))
     (bed-for world patient ctx)))
 
-(defn- patients-for
+(defn patients-for
   "The patients, this pawn aside, that satisfy `wants?` and that nobody else is seeing to,
    nearest first."
   [pawn ctx wants?]
@@ -806,17 +761,6 @@
   "The nearest patient who will be dead within hours without a bandage."
   [world pawn ctx]
   (give-tend world pawn (update ctx :patients #(delay (filterv health/bleeding-out? @%)))))
-
-(defn- give-feed
-  "The nearest hungry patient who cannot or should not get up to eat, and food for them. Like
-   treatment, it comes after a bed."
-  [world pawn ctx]
-  (some (fn [q]
-          (when-let [food (food-for world pawn q ctx)]
-            (when-let [stand (nearest-stand world pawn ctx (adjacent-passable world (:pos q)))]
-              (job/feed (:id q) (:id food) stand))))
-        (patients-for pawn ctx #(and (rest/to-feed? %)
-                                     (nil? (bed-to-carry-to world % ctx))))))
 
 (defn- give-rescue
   "The nearest colonist lying where they fell, to carry to a bed."
@@ -861,6 +805,12 @@
   [world pawn ctx]
   (job/sleep (:id (bed-for world pawn ctx))))
 
+(defn reflex
+  "What the reflex `id` has for `pawn`, asked for before its time or in a state that has none, or nil."
+  [id world pawn ctx]
+  (when-let [{:keys [give]} (plug/entry :think/reflex id)]
+    (give world pawn ctx)))
+
 (def ^:private breaking-point
   "Below how much of a need somebody in a mental break sees to it after all."
   {:food 0.05 :rest 0.15})
@@ -871,7 +821,7 @@
    asleep they are over it."
   [world pawn ctx]
   (let [out-of? (fn [k] (<= (double (get-in pawn [:needs k] 1.0)) (double (breaking-point k))))]
-    (or (when (out-of? :food) (give-eat world pawn ctx))
+    (or (when (out-of? :food) (reflex :eat world pawn ctx))
         (when (out-of? :rest) (give-sleep world pawn ctx))
         (give-wander world pawn ctx (:pos pawn)))))
 
@@ -911,13 +861,11 @@
    {:id :mental-break :when in-mental-break? :give give-mental-break}])
 
 ;; A life at stake comes before food and sleep: whoever is bleeding to death lies down for the
-;; doctor, and a doctor goes to them. Eating comes before sleep, however tired they are, so
-;; that hunger does not get them up again.
+;; doctor, and a doctor goes to them. Between that and sleep comes eating, 30 (sim.eating).
 (plug/add-all! :think/reflex
   [{:id :bleeding :when bleeding-out? :give give-patient}
    {:id :on-call  :when on-call?      :give give-emergency-tend}
-   {:id :eat      :when hungry?       :give give-eat}
-   {:id :sleep    :when rest/tired?   :give give-sleep}])
+   {:id :sleep    :when rest/tired?   :give give-sleep :order 40}])
 
 (plug/add! :think/idle {:id :stroll :order last-resort :give give-wander})
 
@@ -941,7 +889,6 @@
 (plug/add-all! :work/giver
   [{:id :patient     :work {:patient 10}         :give give-patient}
    {:id :tend        :work {:doctor 10}          :give give-tend}
-   {:id :feed        :work {:doctor 20}          :give give-feed}
    {:id :rescue      :work {:doctor 30}          :give give-rescue}
    {:id :recover     :work {:bed-rest 10}        :give give-recover}
    {:id :open        :work {:basic 10}           :give give-open}

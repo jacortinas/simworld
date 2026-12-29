@@ -15,7 +15,7 @@
    [sim.derived  :as derived]
    [sim.entity   :as entity]
    [sim.holdings :as holdings]
-   [sim.job      :as job]
+   [sim.food     :as food]
    [sim.plug     :as plug]
    [sim.text     :as text]))
 
@@ -53,9 +53,9 @@
   "How many packed meals the food in `held` comes to."
   ^long [held]
   (let [fills (transduce (comp (filter (fn [[k _]] (food? k)))
-                               (map (fn [[k n]] (* (long n) (job/nutrition {:def k})))))
+                               (map (fn [[k n]] (* (long n) (food/nutrition {:def k})))))
                          + 0.0 held)]
-    (long (/ (+ (double fills) 1e-6) (double (job/nutrition {:def :food}))))))
+    (long (/ (+ (double fills) 1e-6) (double (food/nutrition {:def :food}))))))
 
 (defn- places
   "\"30 in stockpiles, 5 being carried\" for one of holdings/held."

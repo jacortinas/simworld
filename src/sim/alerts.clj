@@ -43,6 +43,7 @@
    [sim.defs   :as defs]
    [sim.derived :as derived]
    [sim.entity :as entity]
+   [sim.food   :as food]
    [sim.health :as health]
    [sim.holdings :as holdings]
    [sim.job    :as job]
@@ -261,7 +262,7 @@
    in: it may be anywhere, and the player should be told to bring it home."
   ^double [world]
   (transduce (keep (fn [[def {:keys [stored]}]]
-                     (when (job/food? {:def def}) (* (long stored) (job/nutrition {:def def})))))
+                     (when (food/food? {:def def}) (* (long stored) (food/nutrition {:def def})))))
              + 0.0 (holdings/held world)))
 
 (defn low-food-alert
@@ -271,7 +272,7 @@
   (let [colonists (count (living pawns))]
     (when (and (pos? colonists) (>= (long (:clock world 0)) (long low-food-silent)))
       (let [fills (stored-food world)
-            meals (long (/ (+ fills 1.0e-6) (job/nutrition {:def :food})))]
+            meals (long (/ (+ fills 1.0e-6) (food/nutrition {:def :food})))]
         (when (< fills (* colonists (long low-food-per-colonist)))
           {:count   1
            :pawn-id nil
