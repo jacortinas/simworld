@@ -2,10 +2,12 @@
   "What sim.render.layers.lighting draws, worked out without a graphics card: how dim it is
    where, which lights are in sight and where exactly, and who throws a shadow. PURE.
 
-   DIM comes from three things, one over the other: the shade under a roof
-   (sim.render.roof-shade), the night (sim.render.daynight), and the dark inside a mountain
-   (sim.gloom). Light takes it away again, and does nothing where nothing is dim: a fire at
-   noon does not show, and one in a cave does. Nobody has to say which is which."
+   DIM comes from two things, one over the other: the shade under a roof (sim.render.roof-shade) and
+   the night (sim.render.daynight). Light takes it away again, and does nothing where nothing is dim:
+   a fire at noon does not show. Nobody has to say which is which.
+
+   INSIDE A MOUNTAIN (sim.gloom) neither counts: there everything is known and painted by the rules
+   of sim.render.dark, or unknown and black. Near the mouth it is partly one and partly the other."
   (:require
    [sim.defs              :as defs]
    [sim.entity            :as entity]
@@ -30,54 +32,73 @@
 ;; ---------------------------------------------------------------------------
 
 (def ^:private unseen
-  "How much is hidden at each level of sim.gloom of what nobody has seen: at the deepest all of
-   it, in the color of rock nobody has seen, so that of a cave only the mouth shows."
-  [0.0 0.38 0.70 0.93 1.0])
+  "How much is black at each level of sim.gloom of what nobody has seen: all of it from where it is hidden
+   on, so that of a cave only the mouth shows."
+  [0.0 0.38 0.70 1.0 1.0])
 
-(def ^:private remembered "The same for what a light has fallen on once."
-  [0.0 0.30 0.54 0.72 0.80])
+(def ^:private seen-once "How much of what somebody has seen is painted as sim.render.dark has it."
+  [0.0 0.45 0.80 0.95 1.0])
 
 (defn made-from
   "What the dim is made from. As long as these are the same objects, so is it."
   [world]
   (conj (roof-shade/made-from world) (get-in world [:gloom :seen])))
 
-(defn gloom-of-cells
-  "How dark every cell is for being inside a mountain, 0 to 1, in tile order. Rock that nobody
-   has seen counts as much as a cave that nobody has: they have to look the same at any hour,
-   or by night the cave would show in it."
-  ^floats [world]
-  (let [levels (gloom/levels world)
-        fogs   (fog/fogged-cells (:grid world))
-        seen   (get-in world [:gloom :seen] #{})
-        dark   (float-array unseen)
-        known  (float-array remembered)
-        out    (float-array (alength levels))]
-    (dotimes [i (alength out)]
+(defn inside-of-cells
+  "How much of every cell is {:unknown :known} for being inside a mountain, each 0 to 1 and in tile
+   order; the rest of it is open. Rock that nobody has seen is as unknown as a cave that nobody has,
+   or the cave would show in it."
+  [world]
+  (let [levels  (gloom/levels world)
+        fogs    (fog/fogged-cells (:grid world))
+        seen    (get-in world [:gloom :seen] #{})
+        dark    (float-array unseen)
+        read    (float-array seen-once)
+        unknown (float-array (alength levels))
+        known   (float-array (alength levels))]
+    (dotimes [i (alength levels)]
       (let [level (aget levels i)]
-        (cond (aget fogs i)       (aset out i (float 1.0))
+        (cond (aget fogs i)       (aset unknown i (float 1.0))
               (zero? level)       nil                    ; both begin with 0
-              (contains? seen i)  (aset out i (aget known level))
-              :else               (aset out i (aget dark level)))))
+              (contains? seen i)  (aset known i (aget read level))
+              :else               (aset unknown i (aget dark level)))))
+    {:unknown unknown :known known}))
+
+(defonce ^:private unknown-cache (atom nil))
+(defonce ^:private known-cache (atom nil))
+
+(defn- blended
+  "`cells` as roof-shade/sampled: a side or a corner has the mean of the cells there."
+  [cache world ^floats cells]
+  (roof-shade/sampled cache cells [(:width (:grid world)) (:height (:grid world))]
+                      (fn [a b c d]
+                        (long (* 63.75 (+ (aget cells (int a)) (aget cells (int b))
+                                          (aget cells (int c)) (aget cells (int d))))))))
+
+(def ^:const ^:private faded
+  "How much of the paint of what is only remembered the little map leaves out: it shows its ground about
+   as light as the large one does."
+  0.4)
+
+(defn- veil-of-cells
+  "How much black the little map has over each cell, 0 to 1."
+  ^floats [{:keys [^floats unknown ^floats known]}]
+  (let [out (aclone unknown)]
+    (dotimes [i (alength out)] (aset out i (float (+ (aget out i) (* (double faded) (aget known i))))))
     out))
 
-(defonce ^:private gloom-cache (atom nil))
-
 (defn dim-map
-  "The dim of the whole map as {:width :height :shade :gloom :cells}: `gloom-of-cells`, and the
-   shade and the gloom each as roof-shade/sampled. The gloom of a side or a corner is the mean of
-   the cells there."
+  "The dim of the whole map as {:width :height :shade :unknown :known :veil}: the shade and
+   `inside-of-cells`, each as roof-shade/sampled, and the veil by the cell."
   [world]
   (let [{:keys [width height alpha]} (roof-shade/levels world)
-        cells (gloom-of-cells world)]
-    {:width  width
-     :height height
-     :shade  alpha
-     :cells  cells
-     :gloom  (roof-shade/sampled gloom-cache cells [(:width (:grid world)) (:height (:grid world))]
-                                 (fn [a b c d]
-                                   (long (* 63.75 (+ (aget cells (int a)) (aget cells (int b))
-                                                     (aget cells (int c)) (aget cells (int d)))))))}))
+        {:keys [unknown known] :as inside} (inside-of-cells world)]
+    {:width   width
+     :height  height
+     :shade   alpha
+     :unknown (blended unknown-cache world unknown)
+     :known   (blended known-cache world known)
+     :veil    (veil-of-cells inside)}))
 
 (defn obstacles
   "What light ends at, for sim.render.sight/walls: {:width :stops :edges}, in tile order. A
@@ -183,17 +204,39 @@
                     [x y half])))
           bodies)))
 
+;; ---------------------------------------------------------------------------
+;; Eyes
+;; ---------------------------------------------------------------------------
+
+(def ^:const ^:private fades-over
+  "Cells past the eyesight of somebody over which what they make out fades away."
+  0.6)
+
+(def ^:const ^:private plainly "How well people make out what is near them, 0 to 1." 0.6)
+
+(defn- by-the-dark?
+  "Is any of the dark inside a mountain within `far` cells of (x, y)? Asked of nine cells: with its
+   walls even a tunnel is wide enough to hold one of them."
+  [^bytes levels width height x y far]
+  (let [far (long far) x (long x) y (long y)]
+    (loop [k 0]
+      (when (< k 9)
+        (let [cx (+ x (* far (dec (rem k 3)))) cy (+ y (* far (dec (quot k 3))))]
+          (or (and (tile/in-bounds? width height cx cy) (pos? (aget levels (tile/idx width cx cy))))
+              (recur (inc k))))))))
+
 (defn eyes
-  "A faint light of their own for each of ours who is in the gloom, so that nobody is ever
-   lost to the player, whom it lights and nothing else: like `lights`, without shadows."
-  [world people]
-  (let [^bytes levels (gloom/levels world)
+  "Those of `people`, the ones of the frame, who make something out in the dark round them, at most
+   `most`: like `lights`, but they give none, and :sees is how well. Whoever holds a torch sees by that."
+  [world people most]
+  (let [levels (gloom/levels world)
         {:keys [width height]} (:grid world)]
     (into []
-          (keep (fn [^Person p]
-                  (let [[x y] (:pos (.-e p))]
-                    (when (and (entity/ours? (.-e p)) (tile/in-bounds? width height x y)
-                               (pos? (aget levels (tile/idx width x y))))
-                      {:id (.-id p) :at [(+ 0.5 (.-x p)) (+ 0.5 (.-y p))] :radius 1.6
-                       :shake [0.0 0.0] :rgb [0.16 0.17 0.20]}))))
+          (comp (keep (fn [^Person p]
+                        (let [{[x y] :pos :keys [id torch] :as e} (.-e p)
+                              far (gloom/eyesight e)]
+                          (when (and (pos? far) (not (:held? torch)) (by-the-dark? levels width height x y far))
+                            {:id [:eyes id] :at [(+ 0.5 (.-x p)) (+ 0.5 (.-y p))] :radius (+ far (double fades-over))
+                             :shake [0.0 0.0] :rgb [0.0 0.0 0.0] :sees plainly :carrier id}))))
+                (take most))
           people)))

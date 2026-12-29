@@ -42,7 +42,7 @@
    float openSky() {
      vec2 at = cellAt();
      if (at.x < 0.0 || at.y < 0.0 || at.x >= u_cells.x || at.y >= u_cells.y) return 0.0;
-     return (1.0 - smoothstep(0.35, 0.75, g_roof)) * (1.0 - g_gloom);
+     return (1.0 - smoothstep(0.35, 0.75, g_roof)) * g_open;
    }
    vec3 litUp(vec3 c, vec3 keep, vec3 add, float much) { return c * (keep + much * texture2D(u_light, gl_FragCoord.xy / u_size).rgb) + add; }\n")
 
@@ -112,7 +112,7 @@
           vec2 at = cellAt();
           if (at.x < 0.0 || at.y < 0.0 || at.x >= u_cells.x || at.y >= u_cells.y) discard;
           vec3 keep; vec3 add; dimAndLight(keep, add);
-          float open_ = (1.0 - 0.9 * smoothstep(0.1, 0.9, g_roof)) * (1.0 - g_gloom);
+          float open_ = (1.0 - 0.9 * smoothstep(0.1, 0.9, g_roof)) * g_open;
           float banks = 0.6 * texture2D(u_banks, (at * 0.09 - u_drift.xy) / PERIOD).r
                       + 0.4 * texture2D(u_banks, (at * vec2(0.17, 0.26) - u_drift.zw) / PERIOD).r;
           gl_FragColor = vec4(litUp(vec3(0.76, 0.80, 0.84), keep, add, 0.25),
@@ -143,7 +143,7 @@
           // and where it hits, seen from a little to the side
           glow = max(glow, exp(-0.8 * length(ground * vec2(1.0, 1.7))));
           vec3 keep; vec3 add; dimAndLight(keep, add);
-          float a = u_bright * max(core, 0.75 * glow - 0.01) * (1.0 - g_gloom);
+          float a = u_bright * max(core, 0.75 * glow - 0.01) * g_open;
           if (a < 0.01) discard;
           gl_FragColor = vec4(mix(vec3(0.62, 0.72, 1.0), vec3(1.0), core) * keep + add, a);
         }"))

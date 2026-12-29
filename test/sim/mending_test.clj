@@ -35,7 +35,7 @@
          @#'fog/cache @#'roof-support/cache @#'roof-support/joined-cache @#'roof-support/loose-cache
          @#'gloom/cache @#'roof-plan/enclosed-cache @#'light/standing
          @#'fog/fogged-cache @#'contact/terrain @#'rock/rocks-cache @#'rock/outlines @#'water/cache
-         @#'roof-shade/shaded-cache @#'roof-shade/levels-cache @#'lighting/gloom-cache @#'heat/cache
+         @#'roof-shade/shaded-cache @#'roof-shade/levels-cache @#'lighting/unknown-cache @#'lighting/known-cache @#'heat/cache
          @#'pathgrid/shunned-cache @#'pathgrid/planning-cache @#'fire/shunned @#'fire/by-cell @#'firefighting/home]))
 
 (def ^:private maps

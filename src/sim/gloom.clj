@@ -20,6 +20,7 @@
    [sim.fog          :as fog]
    [sim.light        :as light]
    [sim.plug         :as plug]
+   [sim.rest         :as rest]
    [sim.roof         :as roof]
    [sim.roof-support :as roof-support]
    [sim.schedule     :as schedule]
@@ -135,6 +136,18 @@
     (if (tile/in-bounds? width height x y)
       (long (aget (levels world) (tile/idx width x y)))
       0)))
+
+;; ---------------------------------------------------------------------------
+;; Eyes
+;; ---------------------------------------------------------------------------
+
+(def ^:const ^:private feels "Cells round them in which people make something out without any light." 3.0)
+
+(defn eyesight
+  "How many cells far `pawn` sees in the dark; 0 for whoever is asleep, and for strangers, who tell nobody.
+   The one place that says so, for the rules and for the picture."
+  ^double [pawn]
+  (if (and (:pos pawn) (entity/ours? pawn) (not (rest/asleep? pawn))) feels 0.0))
 
 ;; ---------------------------------------------------------------------------
 ;; What has been seen
