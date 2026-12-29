@@ -20,13 +20,15 @@
    ONE WITH A FAULT IS LEFT OUT WHOLE, and `left-out` says why. What it had plugged in, its content, its methods of the
    multimethods of ours and its namespaces are taken away again. Not so what it did beyond that: a var of ours that it
    changed (alter-var-root), a spec it wrote over, a file, a thread. No mod needs any of that.
-   It is a fault to take what somebody has already: an id, a method, the name of a namespace.
+   It is a fault to take what somebody has already: an id, a method, the name of a namespace. A slip in the content, such
+   as a cost of :stoen, is none: the terminal tells of it (sim.content-check), and the mod is there.
 
    A game remembers which mods it is played with. If one of them is not there when a save is opened, a letter says so."
   (:require
    [clojure.edn     :as edn]
    [clojure.java.io :as io]
    [clojure.string  :as str]
+   [sim.content-check :as content-check]
    [sim.defs        :as defs]
    [sim.letters     :as letters]
    [sim.plug        :as plug]
@@ -139,7 +141,9 @@
         (str/replace (str (.getCanonicalPath dir) File/separator) "")
         str/trim)))
 
-(defn- load-one! [^File dir]
+(defn- load-one!
+  "Load the mod in `dir`, or leave it out."
+  [^File dir]
   (let [before (as-it-is)]
     (try
       (let [{:keys [name content patches code]} (what-it-says dir)]
@@ -163,9 +167,13 @@
    came of it."
   ([] (load-all! folder))
   ([dir]
-   (doseq [^File mod (sort-by #(.getName ^File %) (.listFiles (io/file dir)))
-           :when (.isFile (io/file mod "mod.edn"))]
-     (load-one! mod))
+   (when-let [found (seq (filter #(.isFile (io/file % "mod.edn")) (sort-by #(.getName ^File %) (.listFiles (io/file dir)))))]
+     (reduce (fn [before ^File mod]
+               (load-one! mod)
+               (let [slips (content-check/problems)]
+                 (doseq [slip (remove before slips)] (println "[sim.mods] in" (str (.getName mod) ",") slip))
+                 (set slips)))
+             (set (content-check/problems)) found))
    (when-let [there (seq (names))] (println "[sim.mods] loaded:" (str/join ", " there)))
    (doseq [{:keys [name why]} (left-out)] (println "[sim.mods] left out:" (str name ",") why))))
 

@@ -136,7 +136,9 @@
 (s/def ::order     number?)                                            ; its place there
 (s/def ::by        #{:line :span})                                     ; dragging builds one on every cell, or one along all of them
 (s/def ::about string?)              ; what it is good for, for the build menu
-(s/def ::architect (s/keys :req-un [::in ::order] :opt-un [::by]))     ; the player can build it; the icon is :icon/<its id>
+(s/def ::one-of    string?)                                            ; several share a place in the menu, the name of that,
+(s/def ::choice    string?)                                            ; and what this one is called there
+(s/def ::architect (s/keys :req-un [::in ::order] :opt-un [::by ::one-of ::choice]))     ; the player can build it; the icon is :icon/<its id>
 (s/def ::from-start?   boolean?)                                       ; buildable with no research (sim.research)
 (s/def ::found-only?   boolean?)                                       ; nobody can build it: it was here before (sim.places)
 (s/def ::open-work     (s/and int? pos?))                              ; a container: ticks to open it
@@ -235,7 +237,8 @@
 (s/def ::duration (s/and int? pos?))                                   ; thought lifetime in ticks
 (s/def ::stack-limit pos-int?)                                          ; how many of it add up (absent: 1)
 (s/def ::stack-falloff (s/and number? #(<= 0.0 (double %) 1.0)))              ; what each weighs against the one before
-(s/def ::thought-entry (s/keys :req-un [::label ::mood-offset] :opt-un [::duration ::stack-limit ::stack-falloff]))
+(s/def ::says     string?)                                             ; what explains it to the player
+(s/def ::thought-entry (s/keys :req-un [::label ::mood-offset] :opt-un [::duration ::stack-limit ::stack-falloff ::says]))
 
 ;; --- bodies + hediffs (sim.health) ---
 (s/def ::coverage    (s/and number? pos?))
@@ -270,7 +273,7 @@
 (s/def ::death-letter  keyword?)
 (s/def ::hediff-entry  (s/keys :req-un [::label]
                                :opt-un [::pain-per-sev ::bleed-per-day ::on-skin ::overkill
-                                        ::per-day ::stages ::death-letter]))
+                                        ::per-day ::stages ::death-letter ::says]))
 
 ;; --- letters: stored event notifications (sim.letters) ---
 (s/def ::body     string?)
@@ -301,9 +304,10 @@
 (s/def ::settle-ticks pos-int?)
 (s/def ::wanted-by-colonists ::curve)
 (s/def ::newcomer-share      ::curve)
+(s/def ::usual?      boolean?)                                          ; the one a new game has, if the player says nothing
 (s/def ::storyteller-entry
   (s/keys :req-un [::label ::who ::rule ::clocks ::wanted-by-colonists ::newcomer-share ::settle-ticks]
-          :opt-un [::taste ::bends ::newcomer-least ::rest-after-loss ::patience ::arrives ::leaves]))
+          :opt-un [::taste ::bends ::newcomer-least ::rest-after-loss ::patience ::arrives ::leaves ::order ::usual?]))
 (s/def ::newcomer?     boolean?)
 (s/def ::min-refire    pos-int?)
 (s/def ::answer-within pos-int?)
@@ -360,7 +364,7 @@
 (s/def ::scripts   (s/coll-of (s/keys :req-un [::script ::around]) :kind vector? :min-count 1))
 (s/def ::place-entry
   (s/or :sealed (s/and #(:sealed? %)
-                       (s/keys :req-un [::sizes ::wall ::caskets ::sleepers ::crate ::scripts]))
+                       (s/keys :req-un [::sizes ::wall ::caskets ::sleepers ::crate ::scripts] :opt-un [::sealed?]))
         :ruin   (s/and #(not (:sealed? %))
                        (s/keys :req-un [::sides ::standing ::floor ::scripts]
                                :opt-un [::roofed? ::soil ::plants ::planted ::grave? ::crate]))))
@@ -377,9 +381,17 @@
 (s/def ::south  ::view)
 (s/def ::east   ::view)
 (s/def ::north  ::view)
+(s/def ::brim   number?)                                               ; a hat: how far down hair is under it
+(s/def ::grow   number?)                                               ; how much wider it is than the body,
+(s/def :sim.defs.look/from number?)                                    ; which it covers from here
+(s/def :sim.defs.look/to   number?)                                    ; to here,
+(s/def ::flare  number?)                                               ; how much wider still below the waist
+(s/def ::open   (s/map-of #{:south :east :north} string?))             ; what is cut away
+(s/def ::pattern keyword?)
 (s/def ::look-entry
   (s/keys :req-un [::layer]
-          :opt-un [::weight ::gender ::rgb ::widths ::marks ::south ::east ::north]))
+          :opt-un [::weight ::gender ::rgb ::widths ::marks ::south ::east ::north ::brim ::flare ::open ::pattern ::grow
+                   :sim.defs.look/from :sim.defs.look/to]))
 
 ;; --- research (sim.research). What one def says about ANOTHER (does the unlocked
 ;; thing exist, do prerequisites loop) is sim.research-checks' job, not a spec's.
@@ -393,8 +405,8 @@
 (s/def ::hint     string?)
 (s/def ::story    string?)
 (s/def ::how      string?)
-(s/def ::idea     (s/and (s/keys :req-un [::deed ::hint ::story])
-                         #(pos-int? (:count %))))
+(s/def ::count    pos-int?)
+(s/def ::idea     (s/keys :req-un [::deed ::hint ::story ::count]))
 (s/def ::research-entry
   (s/keys :req-un [::label ::tier ::points ::unlocks] :opt-un [::requires ::idea ::how]))
 
@@ -639,6 +651,32 @@
   (swap! added #(-> % (update :paths disj path) (update :patches (partial filterv (comp (complement #{path}) :path)))))
   (load!)
   nil)
+
+(defn spec-of
+  "The spec that each entry of `category` satisfies."
+  [category]
+  (or (entry-spec category) (get-in @added [:specs category])))
+
+(defn categories "All categories of defs there are." [] (keys @db))
+
+(defn add-keys!
+  "Let content that somebody else has the spec of have more keys: `specs`, {key spec}, in the maps at `path`, which begins
+   with the category: [:incident], [:script :does]. For whoever reads such keys. Nothing is refused for want of
+   this, but the check over all content (sim.content-check) reports a key that nobody has spoken for."
+  [path specs]
+  (swap! added update-in [:keys path] merge specs)
+  nil)
+
+(defn added-keys "{key spec} that others have added at `path`." [path] (get-in @added [:keys path]))
+
+(defn add-leads!
+  "Say what it is that `leads` lead to: {path what}, for the check over all content (sim.content-check), which reports an id
+   that leads nowhere. See there for how both are written."
+  [leads]
+  (swap! added update :leads merge leads)
+  nil)
+
+(defn added-leads [] (:leads @added))
 
 (defn add-category!
   "Let there be defs of `category`, each of which must satisfy `spec`. For a system with a

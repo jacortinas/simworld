@@ -117,6 +117,15 @@
     (is (nil? (find-ns 'bad.code)))
     (is (nil? (plug/entry :doing :bad/ok)))))
 
+(deftest a-slip-is-told-of-and-no-more
+  (mod! "lamp" {"mod.edn" {:content ["x.edn"]}
+                "x.edn" {:thing {:lamp (-> (defs/thing :torch) (dissoc :architect) (assoc :from-start? true :cost {:stoen 3}))}}})
+  (mod! "z-fine" {"mod.edn" {}})
+  (let [said (load!)]
+    (is (= 1 (count (filter #(str/includes? % "[sim.mods] in lamp, :thing :lamp :cost: there is no :thing :stoen") (str/split-lines said)))) said)
+    (is (not (str/includes? said "in z-fine")) "and only of the one that has it")
+    (is (= ["lamp" "z-fine"] (mods/names)))))
+
 (deftest what-a-faulty-mod-did-is-undone
   (let [was (there-is)]
     (mod! "a" {"mod.edn" {:content ["x.edn"] :patches ["y.edn"] :code ["x.clj" "y.clj"]}

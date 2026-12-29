@@ -43,7 +43,21 @@
 (s/def ::weight  (s/and number? #(<= 0 (double %) 100)))
 (s/def ::one-for (s/coll-of keyword? :kind vector? :min-count 1))
 
-(defs/add-category! :fact (s/keys :req-un [::weight] :opt-un [::one-for]))
+;; What is said of it, for sim.record.words.
+(s/def ::line    (s/map-of #{:who :to} string?))
+(s/def ::more    string?)
+(s/def ::in      string?)
+(s/def ::told    string?)
+(s/def ::hurts?  boolean?)
+(s/def ::known?  boolean?)
+(s/def ::goes-on? boolean?)
+(s/def ::alike-within pos-int?)
+(s/def ::says    (s/map-of keyword? (s/or :one string? :one-or-several (s/tuple string? string?))))
+(s/def ::died    (s/map-of keyword? string?))
+(s/def ::fact    (s/keys :req-un [::weight]
+                         :opt-un [::one-for ::goes-on? ::alike-within ::line ::more ::in ::hurts? ::told ::known? ::says ::died]))
+
+(defs/add-category! :fact ::fact)
 (defs/add-content! "defs/facts.edn")
 
 (def blank "The record of a colony that has just begun."

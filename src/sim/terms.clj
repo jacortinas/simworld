@@ -33,10 +33,12 @@
 (s/def ::id      keyword?)
 (s/def ::sets    (s/map-of keyword? any?))
 (s/def ::shown   #{:percent :points})
-(s/def ::term    (s/and #(contains? % :usual) (s/keys :opt-un [::label ::says ::shown ::order])))
-(s/def ::level   (s/keys :req-un [::label ::says ::order ::sets]))
+(s/def ::usual   any?)
+(s/def ::usual?  boolean?)
+(s/def ::term    (s/keys :req-un [::usual] :opt-un [::label ::says ::shown ::order]))
+(s/def ::level   (s/keys :req-un [::label ::says ::order ::sets] :opt-un [::usual?]))
 (s/def ::options (s/coll-of (s/keys :req-un [::id ::label ::says] :opt-un [::sets]) :kind vector? :min-count 2))
-(s/def ::rule    (s/and (s/keys :req-un [::label ::order ::options])
+(s/def ::rule    (s/and (s/keys :req-un [::label ::order ::options ::usual])
                         (fn [{:keys [usual options]}] (some #(= usual (:id %)) options))))
 
 (defs/add-category! :term ::term)
@@ -44,6 +46,7 @@
 (defs/add-category! :house-rule ::rule)
 (defs/add-content! "defs/terms.edn")
 (defs/add-content! "defs/difficulty.edn")
+(defs/add-leads! {[:difficulty :sets :key] :term, [:house-rule :options :sets :key] :term, [:storyteller :bends :key] :house-rule})
 
 ;; --- what there is to choose from ----------------------------------------------
 
