@@ -170,6 +170,19 @@ where we differ and why.
   the hour; at the worst of an ordinary cold snap -5 in the afternoon and -19 before dawn. Growth stops from 6 down to 0,
   nothing is sown at 0 or below, and each crop dies somewhere between -1 and -4, as real ones do (OURS; RimWorld's from -10 down): 2 to 4 hours after the letter
   (`flora/frost-system`, one letter per snap): a full snap takes the field.
+- **Groundwork (`sim.groundwork`, content in `groundwork.edn`): work turns one ground into another.** The player
+  marks cells for a kind of it, builders see to them after all else there is to build, for no material. A new floor
+  is an entry (`:makes`, `:needs-roof?`) and a terrain that says `:lay-work`; its tool, mark and button come of that,
+  and NO `if` NAMES ONE. `:smooth` makes smooth walls and floors of rock (RimWorld's work: 3,250 and 1,400 ticks);
+  whoever wakes in a room with nothing rough left in it is glad of it (OURS: there is no beauty yet).
+  Which orders can be done is asked of the world (`open-orders`), and only that is drawn, told or worked on, so no mark
+  shows what nobody has seen. An order whose cell changed is forgotten. NOT built: taking a floor up again.
+- **The field in the dark (`fungus.edn`, `sim.fungus`).** `:fungal-floor` is laid under any roof, and a zone on it grows
+  cellar caps: 6 mushrooms in 6 days, known from the start, about 32 cells a person (plan for 40). A crop with `:bed` goes by the
+  ground laid for it and not by fertility; `:needs-dark?` ones by `light/standing-glow` (a torch in a hand does not count).
+  Light and cold only STOP it, and cold is that of its own cell: a hut at -19 outside grows with one fire
+  behind a wall, and waits without. Ripe ones glow, 4x4 cells as one light, `:at-most` 0.2, less than what stops their
+  neighbours. OURS: RimWorld wants research first and light kills it there. `zone/bed` keeps soil and floor in zones apart.
 - **Items lie one stack to a cell**, at most `:stack-limit` units (75 wood or stone, 10
   meals, 1 corpse). The picture says one, some, or full (`:steps` in `graphics.edn`; a test
   keeps it equal to the limit). Put things down ONLY through `entity/place` (ops `place-op`,
@@ -1076,6 +1089,8 @@ old compiled loop body until `start!` respawns it.
   `stockpile-cells`, `label`.
 - `src/sim/farming.clj`: PURE: `crops`, `known-crops`, `first-crop`, `to-harvest`, `to-sow`,
   `in-the-way`, `wants?` (what a sower asks every tick), `summary` (for the pane).
+- `src/sim/groundwork.clj`: `becomes`, `maker` (what can be made of a cell as things are), `open-orders`, `mark`, `unmark`,
+  the job, its giver, waking. `ui/groundwork_tools.clj`: a tool for each kind. `render/layers/groundwork.clj`: the marks.
 - `src/sim/weather.clj`: PURE: `degrees` (outside), `parts`, `blend`, `coming-down`, `wind`, `odds`, `put-on`, `shown` (the
   kind to call it by), `growth-factor`. `src/sim/outdoors.clj`: `out?`, who gets wet and slow.
   `src/sim/snow.clj`: `depth`, `stage`, `snow-system` (a 167th of the cells every 5 ticks), `tread`.
