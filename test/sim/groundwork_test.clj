@@ -221,15 +221,17 @@
     (is (< (+ done 100) (get-in on [:groundwork :done [:smooth [1 3]]])))))
 
 (deftest saved-in-the-middle-of-it
-  (let [slot "groundwork-test"
+  (let [dir  (str (System/getProperty "java.io.tmpdir") "/sim-groundwork-" (System/nanoTime))
+        slot "groundwork-test"
         w    (-> a-room (groundwork/mark :smooth (everywhere a-room)) (entity/add-entity (mason [4 3])) (run 700))
         same #(dissoc % :log)]
-    (try
-      (save/save! w slot)
-      (is (= (same (run w 3000)) (same (run (save/load! slot) 3000))))
-      (save/save! (dissoc w :groundwork) slot)
-      (is (= {:orders {} :done {}} (:groundwork (save/load! slot))) "and a colony from before there was any of it")
-      (finally (.delete (java.io.File. (str "saves/" slot ".npy")))))))
+    (binding [save/*save-dir* dir]
+      (try
+        (save/save! w slot)
+        (is (= (same (run w 3000)) (same (run (save/load! slot) 3000))))
+        (save/save! (dissoc w :groundwork) slot)
+        (is (= {:orders {} :done {}} (:groundwork (save/load! slot))) "and a colony from before there was any of it")
+        (finally (.delete (java.io.File. (save/path slot))) (.delete (java.io.File. dir)))))))
 
 (deftest the-note-says-what-is-to-be-done
   (let [w     (groundwork/mark a-room :smooth [[1 3] [3 3]])

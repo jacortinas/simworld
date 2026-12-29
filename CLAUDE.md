@@ -44,6 +44,8 @@ where we differ and why.
   input-processor swap, so "program started" is not "simulation running." Screens
   live in `sim.screens.*`; `sim.core` boots at MainMenu with the clock stopped.
   See `docs/screens-design.md`.
+  A save is opened behind the same screen (`app/open-save!`), and goes past `settle!`, which places three
+  new colonists.
   Before a colony is shown, `sim.screens.rehearsal` draws it behind the loading screen at every zoom,
   by day and by night and with a dig, on copies of the world: whatever is slow the first time
   (compiling, first pictures) is slow there. So `app/settle!` makes the world ready, and `begin!` shows it.
@@ -391,6 +393,23 @@ where we differ and why.
   THE PLAYER (`sim.blaze`): a letter that stops the game and says what lit it, an alert, and a letter of
   what it took. Speed on 250x250: 400 fires 0.2 ms a tick, none 0.003.
   Try it: `(fire!)` lights what is under the mouse, `(pour! {:warmth -500 :wet 300} 2)` is a frost bomb.
+- **One game, many maps (`sim.maps`).** The atom holds the map in view and, beside it, what is the GAME's: the clock,
+  letters, research, the record, relationships, the storyteller. The other maps wait under `(:elsewhere world)`, `{id map}`. So every
+  system sees one world with one map in it, as ever, and none has to know that there are others. Every key of the world is
+  somebody's: a system says `:of :game` at `:state` if its own is the game's, else it is the map's; `sim.maps-test` asks
+  for all of them. `tick` lends the game's part to one live map after the other, by id. WHICH MAP IS IN VIEW NEVER
+  CHANGES WHAT HAPPENS. A map with nobody of ours on it stands still, and is brought up to now when somebody comes back, by the
+  point `:catch-up`: a system that goes on without people (growing, spoiling, melting) says there what so many ticks have
+  done. `maps/move` takes somebody to another map with all that they are. NOT built: ways for the player to get to another map.
+- **Seeds.** `:rng-seed` is the game's and `:ground-seed` the map's. `rng/for-game` rolls who people are and what comes to
+  them, `rng/for-map` what belongs to a place; `sim.written-rules-test` wants one of the two for every roll.
+- **Saves.** By itself once a day at dawn and whenever the player leaves (menu, window, another colony), five of these for
+  each colony; those by hand stay until deleted. `sim.save` is a world in a file, `sim.saves` the files (world, `.edn` with what the list says,
+  `.png`), `sim.keeping` when and by whom: a thread of its own, waited for only when the process ends. After a crashed
+  tick nothing is saved. ONLY `sim.core` turns it on (`keeping/turn-on!`): tests, scripts and the REPL leave nothing in the
+  player's folder, and `-Dsim.saves=...` names another one. `save/version` is raised by hand when a colony of before could
+  not go on: `sim.save-test` holds the keys that belong to it and fails when there is another. `save/open` is strict and has a sentence for
+  the player, `save/load!` makes of an old file what it can. No rule may read `:game-id`.
 - **Weather (`sim.weather`, content in `weather.edn`).** One kind at a time, each turning into the next in
   about a minute, so ask how much of something there is (`weather/blend`, `falls`, `falling`, `snowing`, `wind`), never
   which kind it is (`weather/parts` has both and their shares): NO `if` NAMES A KIND. A new one is an entry in EDN: what `:falls` and how that looks,
@@ -654,7 +673,7 @@ where we differ and why.
   `:incident`, `:place`, `:think/state|reflex|idle|view`, `:unfit-bed`, `:work/type|giver|skilled`, `:command`, `:action`,
   `:mood`, `:alert`, `:doing`, `:under-way`, `:detail-tab`, `:tile-note`, `:pane`, `:main-tab`, `:architect`, `:tool`,
   `:image`, `:minimap`, `:layer`, `:light`, `:heat`, `:weather-odds`, `:underfoot`, `:wet`, `:element`, `:reaction`, `:shun`,
-  `:stat`, `:worldgen`. The core's own parts come in by the same door. Order is a NUMBER (the core's
+  `:stat`, `:worldgen`, `:catch-up`. The core's own parts come in by the same door. Order is a NUMBER (the core's
   are 10, 20, 30...), never the order of loading; an id belongs to the file that added it.
   Where there is exactly one answer per kind of thing it is a multimethod instead:
   `job/advance-delta`, `reservation/reserved-targets`, `trigger/act`. If a system needs
@@ -1047,6 +1066,10 @@ old compiled loop body until `start!` respawns it.
   conflicts; skill labels; backstories; name pools). Edit + `(reload-defs!)` to retune.
 - `src/sim/world.clj`: the atom + initial-state shape (incl. the derived
   `:schedule` and `:kinds` indexes)
+- `src/sim/maps.clj`: PURE: whose is what (`of-core`, `owners`), `view`, `on` (do something on another map), `lend`/`own`,
+  `live?`, `awake` (catching up), `add`, `move`, `colonists` (of all maps).
+- `src/sim/save.clj`, `saves.clj`, `keeping.clj`: see Saves. `src/sim/ui/saves_pane.clj`: the page of all saves.
+  `src/sim/render/photo.clj`: the small picture of a save, read from the graphics card some frames after it was taken.
 - `src/sim/simulation.clj`: the pure tick function + the core's band systems, in their order,
   and who grieves for whom (listeners of `:pawn-died`)
 - `src/sim/schedule.clj`: tick-band scheduler: bucket math, the derived bucket
@@ -1255,7 +1278,7 @@ old compiled loop body until `start!` respawns it.
   panes lie, PURE), `signs`, `says` and `go` (explanations and links). Then one file per pane:
   `bottom_bar`, `stock_pane`, `colonist_bar`, `minimap`, `overlay_row`, `side_list`, `cell_note`,
   `build_pane`, `people_pane`, `work_pane`, `research_pane`, `colonist_pane`, `chosen_pane`, `action_row`, `zone_pane`,
-  `letter_pane`, `crash_notice`, `size_pane`, `terms_pane`, `menu_pane`.
+  `letter_pane`, `crash_notice`, `size_pane`, `terms_pane`, `saves_pane`, `menu_pane`.
 - `test/sim/ui/measure.clj`: `faults`: every pane in every room and size: nothing outside, nothing
   covered, no text cut or on other text, whole pixels. `test/sim/ui/panes_test.clj` asks it for all
   panes and proves with a planted fault that it would find one; `colony.clj` is a small colony

@@ -99,6 +99,12 @@
     (let [files (remove #(re-matches #"src/sim/(app|maps|save|saves|keeping)\.clj" (str %)) (sources "src/sim"))]
       (is (empty? (offenders files '#{:game-id}))))))
 
+(deftest no-test-writes-among-the-saves-of-the-player
+  (doseq [f (remove #(str/ends-with? (str %) "written_rules_test.clj") (sources "test/sim"))       ; it has the words in it
+          :let [text (slurp f)]
+          :when (re-find #"save/(save!|by-itself!|by-hand!)|saves/add!" text)]
+    (is (re-find #"binding \[save/\*save-dir\*" text) (str f " saves without a folder of its own"))))
+
 (deftest only-the-panel-mixes-colors
   (let [files (remove #(re-find #"/panel\.clj$" (str %)) (mapcat sources ["src/sim/ui" "src/sim/screens"]))]
     (is (< 15 (count files)))
