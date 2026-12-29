@@ -28,11 +28,10 @@
    takes only some of that away: how much of a blurred wall lies on a pixel can be told from
    the four cells nearest to it, so the shader asks for those and there is nothing to bake.
 
-   OUTSIDE OF THE MAP there is nothing: one color, that of rock nobody has seen, darker by
-   night like all the rest, and paler from afar. For the ground beside it that is a wall like any other."
+   WHAT NOBODY HAS SEEN is black, at every hour, and no light shows any of it. Neither is there anything
+   OUTSIDE OF THE MAP; for the ground beside it that is a wall like any other."
   (:require
    [sim.render.contact    :as contact]
-   [sim.render.detail     :as detail]
    [sim.render.light-tiles :as light-tiles]
    [sim.render.lighting   :as lighting]
    [sim.render.quads      :as quads]
@@ -187,7 +186,7 @@
   (str precision
        "uniform sampler2D u_light; uniform sampler2D u_dim;
         uniform vec2 u_size; uniform vec2 u_dimScale; uniform vec2 u_dimFrom;
-        uniform vec4 u_night; uniform vec3 u_rock; uniform float u_shade;
+        uniform vec4 u_night; uniform float u_shade;
         float g_light; float g_gloom; float g_roof;     // for whoever wants to know more of this pixel
         void dimAndLight(out vec3 keep, out vec3 add) {
           vec2 at = gl_FragCoord.xy;
@@ -195,16 +194,14 @@
           float a = dim.r * u_shade;
           vec3 t = vec3(0.0);
           t = mix(t, u_night.rgb, u_night.a);  a = 1.0 - (1.0 - a) * (1.0 - u_night.a);
-          t = mix(t, u_rock, dim.a);           a = 1.0 - (1.0 - a) * (1.0 - dim.a);
+          t = mix(t, vec3(0.0), dim.a);        a = 1.0 - (1.0 - a) * (1.0 - dim.a);
           vec3 sum = texture2D(u_light, at / u_size).rgb;
           vec3 s = 1.0 - exp(-2.6 * sum);
           float k = max(s.r, max(s.g, s.b));
           g_light = k; g_gloom = dim.a; g_roof = dim.r;
-          keep = 1.0 - a * (1.0 - s);
-          // the haze of the light, but none on rock that nobody has seen: it is no surface
-          // and there each color is made up for by itself, so that it stays as it is
-          float nothing = smoothstep(0.82, 0.98, dim.a);
-          add = t * mix(vec3(1.0 - k), 1.0 - s, nothing) + s * a * 0.20 * (1.0 - nothing);
+          float known = 1.0 - smoothstep(0.82, 0.98, dim.a);      // no light shows the rest
+          keep = (1.0 - a * (1.0 - s)) * known;
+          add = t * (1.0 - k) + s * a * 0.20 * known;             // and the haze of the light
         }\n"))
 
 (def ^:private screen-vertex
@@ -232,12 +229,14 @@
         }
         void main() {
           vec2 at = gl_FragCoord.xy * u_cellScale + u_cellFrom;
-          if (outside(at)) { gl_FragColor = vec4(u_rock, 1.0); return; }
+          if (outside(at)) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
           vec3 keep; vec3 add; dimAndLight(keep, add);
           // what is hidden in the dark stays hidden, and light reaches into a corner
           float dark = besideWalls(at) * (1.0 - g_gloom * (1.0 - g_light)) * (1.0 - 0.3 * g_light);
           vec3 left = 1.0 - dark * vec3(1.0, 0.98, 0.90);
           vec3 paint = texture2D(u_paint, gl_FragCoord.xy / u_size).rgb;
+          // rock is painted black where it goes on unseen: neither the night nor a fire colors that
+          add *= smoothstep(0.0, 0.07, max(paint.r, max(paint.g, paint.b)));
           gl_FragColor = vec4((paint * keep + add) * left, 1.0);
         }"))
 
@@ -384,12 +383,12 @@
     (when-not (roof-shade/same? (:made-from old) now)
       (let [{:keys [width height shade gloom cells]} (lighting/dim-map world)
             {w :width h :height} (:grid world)
-            [r g b] (rock/unseen-rgb 1.0)      ; the little map is always far away
-            rock    (bit-or (bit-shift-left (long r) 24) (bit-shift-left (long g) 16) (bit-shift-left (long b) 8))
+            [r g b] rock/fog-rgb
+            black   (bit-or (bit-shift-left (long r) 24) (bit-shift-left (long g) 16) (bit-shift-left (long b) 8))
             none    (byte-array (* (long w) (long h)))]
         (reset! dim {:made-from now
                      :samples (brought-up (:samples old) [width height] 0 [shade (byte-array (alength ^bytes shade)) gloom])
-                     :veil    (brought-up (:veil old) [w h] rock [none none (in-bytes cells)])})))))
+                     :veil    (brought-up (:veil old) [w h] black [none none (in-bytes cells)])})))))
 
 (defn- cover-of [old world]
   (let [{:keys [^bytes solid takes]} (contact/cover world)
@@ -574,15 +573,12 @@
 (defn- set-up!
   "Give `s`, a shader with dimAndLight in it, what it needs, with the light of `buffer`."
   [^ShaderProgram s ^FrameBuffer buffer]
-  (let [{[pw ph] :size [sx sy] :scale [fx fy] :from [r g b a] :night} @frame
-        [kr kg kb] (map (fn [rock night] (+ (* (/ (double rock) 255.0) (- 1.0 (double a))) (* (double night) (double a))))
-                        (rock/unseen-rgb (:afar @detail/now)) [r g b])]                      ; it gets dark there too
+  (let [{[pw ph] :size [sx sy] :scale [fx fy] :from [r g b a] :night} @frame]
     (.bind s)
     (.setUniformf s "u_size" (float pw) (float ph))
     (.setUniformf s "u_dimScale" (float sx) (float sy))
     (.setUniformf s "u_dimFrom" (float fx) (float fy))
     (.setUniformf s "u_night" (float r) (float g) (float b) (float a))
-    (.setUniformf s "u_rock" (float kr) (float kg) (float kb))
     (.setUniformf s "u_shade" (float roof-shade/strength))
     (.setUniformi s "u_light" (int 1))
     (.setUniformi s "u_dim" (int 2))

@@ -7,6 +7,7 @@
    [clojure.test :refer [deftest is testing use-fixtures]]
    [sim.defs            :as defs]
    [sim.entity          :as entity]
+   [sim.roof            :as roof]
    [sim.tile            :as tile]
    [sim.render.snapshot :as snapshot])
   (:import
@@ -39,6 +40,18 @@
       (is (= (.getWidth a) (.getWidth b)))
       (is (= (.getHeight a) (.getHeight b)))
       (is (= 2 (count (entity/buildings w))) "the world is untouched by rendering"))))
+
+(deftest what-nobody-knows-is-black-at-every-hour
+  (let [hill (reduce (fn [w [x y]] (-> w (update :grid tile/set-tile x y (if (= 5 y) :rough-stone :stone)) (roof/set-roof-in x y :thick)))
+                     (assoc (tiny-world) :grid (tile/make-grid 20 12 :grass) :roof-grid (roof/make-roof-grid 20 12))
+                     (for [x (range 11 20) y (range 12)] [x y]))
+        w    (-> hill (entity/add-entity (entity/make-built :campfire [18 5])) (entity/add-entity (entity/make-flora :glowcap [16 5] 1.0)))
+        rgb  (fn [w hour [x y]] (bit-and 0xffffff (.getRGB (snapshot/render-image w {:tile-px 8 :daynight hour}) (+ 4 (* 8 (long x))) (+ 4 (* 8 (long y))))))]
+    (doseq [hour [0.0 0.5 0.8] cell [[17 5] [16 5] [18 5] [18 9]]]
+      (is (zero? (rgb w hour cell)) [hour cell "a lamp or a mushroom in it changes nothing"]))
+    (let [known (assoc-in w [:gloom :seen] (set (range 240)))]
+      (is (pos? (rgb known 0.5 [17 5])))
+      (is (zero? (rgb known 0.5 [18 9])) "solid rock stays what it is"))))
 
 (deftest write-png!-creates-a-valid-png
   (let [tmp  (str (System/getProperty "java.io.tmpdir") "/sim-snap-test-"

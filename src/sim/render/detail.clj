@@ -57,11 +57,6 @@
    they are ready for whoever goes on zooming out."
   20.0)
 
-(def ^:private paler
-  "What nobody has seen is black from this many px a tile up, for the depth of a cave, and as pale as it gets
-   from the second number down (rock/unseen-rgb)."
-  [48.0 14.0])
-
 (defn px-a-tile
   "Real pixels across one tile at `zoom`."
   ^double [zoom density]
@@ -85,7 +80,6 @@
    :people (step people-limits px (:people was))
    :ground (step (map :from ground) px (:ground was))
    :far?   (zero? (step [far] px (when (some? (:far? was)) (if (:far? was) 0 1))))
-   :afar   (let [[from to] paler] (max 0.0 (min 1.0 (/ (- (double from) (double px)) (- (double from) (double to))))))
    :edges  (max 0.0 (min 1.0 (/ (- (double px) (double far)) (- (double soft-edges) (double far)))))})
 
 (defn ground-density

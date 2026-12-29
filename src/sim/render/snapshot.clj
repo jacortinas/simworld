@@ -17,7 +17,7 @@
   (:require
    [sim.defs          :as defs]
    [sim.entity        :as entity]
-   [sim.fog           :as fog]
+   [sim.gloom         :as gloom]
    [sim.roof          :as roof]
    [sim.tile          :as tile]
    [sim.zone          :as zone]
@@ -177,17 +177,17 @@
 
 (def ^:private fog-color (let [[r g b] rock/fog-rgb] (Color. (int r) (int g) (int b))))
 
-(defn- draw-fog
-  "Rock fog of war: paint buried-rock interiors dark (sim.fog/fogged?). No culling
-   here (the snapshot draws the whole map), so every cell is tested. Mirrors the GL
-   fog layer, drawn just above terrain."
+(defn- draw-unknown
+  "Paint every cell black that nobody has seen, shut up in the rock or in the dark
+   (sim.gloom/hidden?). The last of all that belongs to the world, so that neither the
+   night nor a light colors it. No culling here: the snapshot draws the whole map."
   [^java.awt.Graphics2D g world ts height]
-  (let [grid  (:grid world)
-        width (long (:width grid))]
+  (let [width   (long (:width (:grid world)))
+        hidden? (gloom/hider world)]
     (.setColor g fog-color)
     (dotimes [y height]
       (dotimes [x width]
-        (when (fog/fogged? grid x y)
+        (when (hidden? (tile/idx width x y))
           (let [[px py] (cell-top-left x y ts height)]
             (.fillRect g px py ts ts)))))))
 
@@ -447,7 +447,6 @@
      (draw-terrain   g world ts height grid-lines?)
      (draw-fringes   g world ts height)
      (draw-clutter   g world ts height)
-     (draw-fog       g world ts height)
      (when roofs? (draw-roof g world ts height))
      (draw-zones      g world ts height)
      (draw-items      g world ts height)
@@ -456,6 +455,7 @@
      (when daynight
        (draw-daynight g daynight (.getWidth img) (.getHeight img))
        (draw-glows    g world daynight ts height))
+     (draw-unknown    g world ts height)
      (doseq [r ui-rects] (draw-ui-rect g (.getHeight img) r))
      (.dispose g)
      img)))

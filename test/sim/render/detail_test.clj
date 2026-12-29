@@ -4,8 +4,7 @@
   (:require
    [clojure.test       :refer [deftest is testing]]
    [sim.render.detail  :as detail]
-   [sim.render.people  :as people]
-   [sim.render.rock    :as rock]))
+   [sim.render.people  :as people]))
 
 (defn- walk
   "What `k` was at each of the sizes `pxs`, one after the other."
@@ -23,7 +22,7 @@
   (is (= 0 (detail/step [10 20] 1 2))))
 
 (deftest a-notch-of-the-wheel-to-and-fro-never-flickers
-  (doseq [k     (remove #{:px :edges :afar} (keys (detail/levels 40.0 nil)))
+  (doseq [k     (remove #{:px :edges} (keys (detail/levels 40.0 nil)))
           start (range 3.0 260.0 0.37)
           :let  [pxs  (take 12 (cycle [start (* start 1.1) (* start 1.1 0.9)]))
                  seen (drop 3 (walk k pxs))]]
@@ -36,15 +35,6 @@
     (is (not-any? #(and (:far? %) (pos? (:edges %))) was))
     (is (some :far? was))
     (is (every? #(< -0.2 % 0.2) (map - (map :edges was) (map :edges (rest was)))) "never at one blow")))
-
-(deftest what-nobody-has-seen-is-black-close-up-and-pale-from-afar
-  (let [color (fn [px] (rock/unseen-rgb (:afar (detail/levels px nil))))
-        out   (map #(* 128.0 (Math/pow 0.9 %)) (range 40))]
-    (is (= (map double rock/fog-rgb) (color 128.0) (color 50.0)) "so that a cave is dark")
-    (is (= (rock/unseen-rgb 1.0) (color 12.0) (color 4.0)))
-    (is (every? #(<= 0.0 % 10.0) (map (fn [a b] (- (first (color b)) (first (color a)))) out (rest out)))
-        "bit by bit")
-    (is (< (apply max (rock/unseen-rgb 1.0)) 100) "and always darker than rock one can see")))
 
 (deftest people-are-drawn-with-enough-pixels
   (doseq [px (range 3.0 129.0)
