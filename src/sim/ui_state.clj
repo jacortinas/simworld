@@ -30,7 +30,11 @@
   "The view before anybody has touched it. The camera is a placeholder until a game starts
    (start-over!)."
   {:camera          {:x 400.0 :y 200.0 :zoom standard-zoom}
-   :selected        nil
+   :chosen          []          ; the ids of who or what is chosen; the first one leads
+   :left-out        0           ; how many more a box would have taken than there may be
+   :box             nil         ; the box being drawn, {:from [x y] :to [x y]} in cells with fractions
+   :line            nil         ; the line along which they are to stand, likewise, while it is drawn
+   :word            nil         ; what was last said at the mouse, {:says :at [x y]}
    :hover           nil
    :debug?          false
    :debug-regions?  false
@@ -58,10 +62,20 @@
 
 (defn camera [] (:camera @ui-state))
 
-(defn selected
-  "Currently selected entity id, or nil."
+(defn chosen
+  "The ids of all who are chosen, the one that leads first. One of them may be gone since the last frame."
   []
-  (:selected @ui-state))
+  (:chosen @ui-state []))
+
+(defn the-one
+  "PURE: the id of the one that is chosen in `state`, or nil if there is none or more than one."
+  [{:keys [chosen]}]
+  (when (= 1 (count chosen)) (first chosen)))
+
+(defn selected
+  "The id of the one that is chosen; nil if there is none or more than one."
+  []
+  (the-one @ui-state))
 
 (defn- shown
   "`state` with the pane of the selection in sight: there is one place for panes, so another one
@@ -69,20 +83,32 @@
   [state]
   (cond-> state (= :select (:mode state :select)) (assoc :open nil)))
 
+(defn choose!
+  "Have `ids` chosen, and nothing else. `left-out`: how many more there would have been."
+  ([ids] (choose! ids 0))
+  ([ids left-out]
+   (swap! ui-state #(cond-> (assoc % :chosen (vec (distinct ids)) :left-out left-out :selected-zone nil) (seq ids) shown))))
+
 (defn select!
-  "Set the selection to `id` (or nil to clear)."
+  "Have `id` alone chosen, or nothing if it is nil."
   [id]
-  (swap! ui-state #(cond-> (assoc % :selected id :selected-zone nil) id shown)))
+  (choose! (when id [id])))
+
+(defn forget-gone!
+  "Drop the chosen that are not among `entities`, {id entity}, any more. Once a frame."
+  [entities]
+  (when-not (every? #(contains? entities %) (chosen))
+    (swap! ui-state update :chosen #(filterv (partial contains? entities) %))))
 
 (defn selected-zone
-  "Id of the selected zone, or nil. Either an entity is selected or a zone, never both."
+  "Id of the selected zone, or nil. Either a zone is selected or something is chosen, never both."
   []
   (:selected-zone @ui-state))
 
 (defn select-zone!
   "Select zone `id`."
   [id]
-  (swap! ui-state #(shown (assoc % :selected-zone id :selected nil))))
+  (swap! ui-state #(shown (assoc % :selected-zone id :chosen []))))
 
 (defn hover
   "Tile [tx ty] currently under the cursor, or nil. May be off-map: callers
@@ -226,11 +252,37 @@
   []
   (swap! ui-state assoc :drag nil))
 
+(defn box
+  "The box being drawn to choose what is in it, {:from [x y] :to [x y]}, or nil."
+  []
+  (:box @ui-state))
+
+(defn set-box! [box] (swap! ui-state assoc :box box))
+
+(defn line
+  "The line being drawn along which the chosen are to stand, {:from [x y] :to [x y]}, or nil."
+  []
+  (:line @ui-state))
+
+(defn set-line! [line] (swap! ui-state assoc :line line))
+
+(defn say!
+  "Say something short to the player at the point [x y] of the map, in cells. sim.ui.order-labels shows it
+   for a while."
+  [says at]
+  (swap! ui-state assoc :word {:says says :at at})
+  nil)
+
+(defn word
+  "What was last said, {:says :at}, or nil. Another object each time, even if it says the same."
+  []
+  (:word @ui-state))
+
 (defn standing
   "The view without what changes with every move of the mouse or the camera: what the panes are
    made from."
   []
-  (dissoc @ui-state :camera :hover :hover-point :drag))
+  (dissoc @ui-state :camera :hover :hover-point :drag :box :line :word))
 
 ;; --- the one pane at the bottom left ----------------------------------------
 
@@ -335,7 +387,7 @@
   (cond
     (not= :select (:mode state :select)) (assoc state :mode :select :drag nil)
     (:open state)                        (assoc state :open nil)
-    (some? (:selected state))            (assoc state :selected nil)
+    (seq (:chosen state))                (assoc state :chosen [])
     (some? (:selected-zone state))       (assoc state :selected-zone nil)))
 
 (defn back-out!

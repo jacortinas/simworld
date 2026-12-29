@@ -712,6 +712,13 @@
     (first (filter #(and (for-mind? mind %) ((:when %) world pawn))
                    (plug/entries :think/state)))))
 
+(defn obeys?
+  "Does `pawn` do as they are told? Nobody does in a state they cannot help, but for one that says
+   :takes-orders?."
+  [world pawn]
+  (let [state (state-of world pawn)]
+    (or (nil? state) (boolean (:takes-orders? state)))))
+
 (defn- free-doctor?
   "Could `d` come and treat `patient`? Not in their sleep, nor while waiting for a bandage of
    their own. Somebody bandaged and resting gets up for it."

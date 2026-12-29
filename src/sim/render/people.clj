@@ -249,18 +249,20 @@
     (:face (picture (look-of pawn) :south size))))
 
 (defn draw-standing!
-  "Blit `pawn` on the cell whose bottom-left corner is world-pixel `corner`."
-  [^SpriteBatch batch pawn facing corner tile-size]
+  "Blit `pawn` on the cell whose bottom-left corner is world-pixel `corner`; `there`, from 0 to 1, is how
+   much of them one sees."
+  [^SpriteBatch batch pawn facing corner tile-size & [there]]
   ;; the picture from the west is that from the east in a mirror, see sim.art.person/image
   (when-let [r (region (look-of pawn) (if (= :west facing) :east facing))]
     (let [ts    (double tile-size)
           [x y] (body/standing-corner corner ts)
           [w h] person/draw-size
           x     (double x) w (* ts (double w)) h (* ts (double h))]
-      (.setColor batch Color/WHITE)
+      (.setColor batch (float 1) (float 1) (float 1) (float (or there 1.0)))
       (if (= :west facing)
         (.draw batch r (float (+ x w)) (float y) (float (- w)) (float h))
-        (.draw batch r (float x) (float y) (float w) (float h))))))
+        (.draw batch r (float x) (float y) (float w) (float h)))
+      (.setColor batch Color/WHITE))))
 
 (defn draw-tucked-in!
   "Blit `pawn` asleep in a bed whose bottom-left corner is world-pixel `corner`."

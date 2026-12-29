@@ -107,13 +107,13 @@
 
 ;; --- the pane --------------------------------------------------------------------------
 
-(defn- pane [{:keys [room world ui] :as frame}]
+(defn- pane [{:keys [room world] view :ui :as frame}]
   (when (= :colonist (layout/showing frame))
-    (let [pawn   (entity/entity world (:selected ui))
-          short? (:short? ui)
+    (let [pawn   (entity/entity world (ui/the-one view))
+          short? (:short? view)
           [x y w h :as rect] (layout/bottom-left room :colonist short?)
           x (long x) y (long y) w (long w) h (long h) p (long kit/pad)
-          tab    (detail/tab world pawn (:detail-tab ui))
+          tab    (detail/tab world pawn (:detail-tab view))
           top    (+ y (long kit/tabs-h))
           rx     (+ x p (long who-w) 16)]
       (kit/pane :colonist rect

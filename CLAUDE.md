@@ -110,21 +110,33 @@ where we differ and why.
   as concept lines (terrain `Grass 87%`, the walking speed there, / `Stone (impassable)`, then one line
   per selectable entity), and a world-space selection box
   (`sim.render.layers.selection`, drawn between pawns and the debug overlay).
-  Left-click cycles `:selected` through what is under the mouse (any kind,
-  not just pawns); selection is the substrate future right-click action menus
-  will read. Same pure-core / untested-`draw` split as the debug layer.
+  Left-click cycles through what is under the mouse, of any kind. Same pure-core /
+  untested-`draw` split as the debug layer.
   WHAT YOU SEE IS WHAT YOU HIT: a person is hit by their DRAWN body, never by their `:pos`
   cell. `sim.render.body` alone knows where that is, in every pose, and drawing, clicking,
   hover, the selection box and the hitbox overlay (`F5`) all ask it; `person/body-box` is
   the body in the picture, and a test holds it against what is really drawn. People come
   first in the cycle, then whatever else is on the cell, by id. OURS, not RimWorld's: it
   also takes a pawn up to a whole cell away; we allow 4 screen pixels (`ui/click-slack`).
+- **Choosing several, giving orders, drafting.** `:chosen` in `sim.ui-state` is a vector of ids, all
+  of ONE kind (`choosing/kinds`); `ui/selected` is the one id if there is exactly one, else nil. A box (left-drag), Shift and a
+  double click choose (`sim.choosing`). What can be done with them stands in a row beside the pane: the
+  point `:action` (`sim.actions`; a key per entry, and what cannot be done now says why). A right click
+  asks the point `:command`; `:for-one? true` is work for the nearest who can, `:spread? true` gives each
+  a cell of their own. A right-drag is a line, with pale figures; they come from the rule the order goes by
+  (`command/lined-up`). `sim.formation`: no two on one cell, never behind a wall, into a fire, or where
+  somebody drafted stands; the dark shows nothing, but a click there sends one in to look.
+  DRAFTED (`sim.draft`, `:drafted {:since tick}`) is a STATE after all others: it gives the job `:stand` and
+  no work, food or sleep. A reflex holds for them only if it says `:even-drafted?` (getting out of a fire).
+  It ends when they fall, break down or brawl, after 5,000 ticks without an order, and, OURS, at no food or
+  rest at all. "Are they free?" is `think/state-of`; "do they take orders?" is `think/obeys?`.
 - **Input, RimWorld grammar.** `sim.input` proxies an InputAdapter:
   left-click cycles selection through what is under the mouse (people by their drawn
   body, then the rest of the tile by id; an empty spot clears), right-click disarms an
-  active tool, else issues a forced `:go-to` to a selected PAWN, else steps back
+  active tool, else orders the chosen people, else steps back
   one level toward the default view (`ui/back-out`: tool, open pane, selection). Double-clicking a colonist chip centers the camera
-  on them at `ui/standard-zoom` (where the game starts), mouse-move records the
+  on them at `ui/standard-zoom` (where the game starts). Clicks on the map and orders wait for the button
+  to go UP, as they may become a box or a line, but what a click is meant for is settled when it goes DOWN. Mouse-move records the
   hovered tile and the point in it (`ui/set-hover!`) for the note, none over a pane, middle-drag pans, WASD/arrows pan (polled per frame), the wheel
   zooms over the map and scrolls over a pane, `N` steps through what needs the player,
   backtick (`) toggles the debug overlay. `sim.command` is the one namespace
@@ -189,8 +201,8 @@ where we differ and why.
   `drop-op`): it joins stacks and spills to the nearest cells with room. A pawn carries 75
   units times the use of their hands. `:haul` claims the item AND the destination cell.
 - **Zones + placement mode.** `:zones` is saved world state: `:kind :stockpile` (goods are
-  brought there) or `:growing`. Painted by left-DRAG with a tool of the build menu's Zones tab
-  (`Z` for stockpiles), erased with SHIFT, `Esc`/right-click puts the tool away. A stroke
+  brought there) or `:growing`. Painted by left-DRAG with a tool of the build menu's Zones tab,
+  erased with SHIFT, `Esc`/right-click puts the tool away. A stroke
   extends the selected zone if it touches that, and starts a new one if not. Every zone hangs
   together: one cut in two becomes two. A thing that `:blocks-path?` takes its cells out of
   any zone when it is ordered (`command/add-blueprint`), and none is painted under one. A click selects a zone after whatever stands on the cell
@@ -574,8 +586,9 @@ where we differ and why.
   `world->mini`/`mini->world`, `tile-center-px`, `clamp-rect`. DOTS are the point `:minimap`:
   a new layer (threats, wildlife) is one entry. A click takes the camera there.
 - **Names under people** (`sim.ui.pawn-labels`): each living colonist's drawn feet through a pure
-  `world->screen`, written with the camera of the interface, so they stay sharp at any zoom; none
-  past zoom 3. The name of the colony is rolled by worldgen from `:colony` in names.edn.
+  `world->screen`, written with the camera of the interface, so they stay sharp at any zoom, each on a
+  plate. No two cover each other: `sim.render.names` (PURE) leaves the later one out until there is room, and
+  the chosen and who is under the mouse always have theirs. Past zoom 3 only those and who is in trouble. The name of the colony is rolled by worldgen from `:colony` in names.edn.
 - **Stock and its change in a day (`sim.stock`).** Food is one line in meals, the rest one line per
   kind. The change needs counts of a day ago: thirteen small ones, two hours apart, saved under
   `:stock`; it is the only thing the interface keeps in the world.
@@ -602,7 +615,8 @@ where we differ and why.
   Points and deeds are written with the `:tally-world` op: adding commutes, so many
   pawns may add in one tick with no reservation.
 
-- **One world atom.** `defonce`'d in `sim.world`. Survives REPL reload,
+- **One world atom.** `defonce`'d in `sim.world`. A change that takes a while (a tick, an order to many) goes through
+  `world/in-turn!`, or the clock wins against it again and again and the window stands still. Survives REPL reload,
   recompile code, world state persists. The whole REPL-driven workflow
   hinges on this.
 - **Pure tick function.** `(sim.simulation/tick world) → world'`. The
@@ -637,7 +651,7 @@ where we differ and why.
   `sim.systems` (`sim.ui.systems` for what draws, `sim.art.systems` for pictures; the three
   lists merge by union). Read the docstring of `sim.plug` before you start one: it has the
   steps, the rules and the table of POINTS: `:state`, `:tick/normal|rare|long`, `:step`, `:event`,
-  `:incident`, `:place`, `:think/state|reflex|idle|view`, `:unfit-bed`, `:work/type|giver|skilled`, `:command`,
+  `:incident`, `:place`, `:think/state|reflex|idle|view`, `:unfit-bed`, `:work/type|giver|skilled`, `:command`, `:action`,
   `:mood`, `:alert`, `:doing`, `:under-way`, `:detail-tab`, `:tile-note`, `:pane`, `:main-tab`, `:architect`, `:tool`,
   `:image`, `:minimap`, `:layer`, `:light`, `:heat`, `:weather-odds`, `:underfoot`, `:wet`, `:element`, `:reaction`, `:shun`,
   `:stat`, `:worldgen`. The core's own parts come in by the same door. Order is a NUMBER (the core's
@@ -740,25 +754,22 @@ where we differ and why.
   (`:select` or the id of the tool in hand) gates input, dispatched
   through `sim.tools`;
   `sim.input` no longer hand-branches each mode. In zoning mode a left-DRAG
-  paints a rectangle (`Z` enters, `Esc`/right-click cancels), and SHIFT+left-DRAG
+  paints a rectangle (`Esc`/right-click cancels), and SHIFT+left-DRAG
   ERASES cells (`zone/remove-cells`, dropping emptied zones; preview turns red).
   The erase-ness is decided by whether Shift is held at drag-START and stored as
   `:erase?` in the drag, so it's stable for the whole gesture (RimWorld's
   pick-the-tool-then-drag feel). The in-progress rect lives in ui-state `:drag`
   (a preview, VIEW state, never saved); the
   committed result is a stockpile zone in the WORLD (`:zones`, saved). Same
-  world-vs-view split as `:selected`/`:hover`. The drag/commit core is
+  world-vs-view split as `:chosen`/`:hover`. The drag/commit core is
   payload-agnostic, `sim.zone/cells-in-rect` + the mode machinery are what a
   future building-placement tool reuses; only the "what to create" differs
   (`sim.zone/add-stockpile` filters to in-bounds/passable/unzoned cells). Pure
   model + geometry are headless-tested; the input-proxy drag and the GL fill are
   the untested edges.
-- **Selection is broader than commands.** `:selected` holds ANY selectable
-  entity id (pawn/item/tree), set by left-click cycle-select. But verbs are
-  kind-gated: `right-click!` only orders pawns, a non-pawn selection is
-  ignored, never stamped with a dead job (the move-order guard). Widening
-  `:selected` past "pawn id" is exactly why that guard exists; future context
-  actions dispatch on the selected kind. Select-then-act, RimWorld-style.
+- **Selection is broader than commands.** ANYTHING can be chosen, but verbs are
+  kind-gated: `right-click!` orders only our people, and an `:action` says whom it is `:for`.
+  A tool and a button for the same thing share its rule (`sim.orders`). Select-then-act, RimWorld-style.
 - **One assignment chokepoint.** ALL job assignment routes through
   `sim.job/assign` (pure `world → world`: sets the job + logs `:job/assigned`).
   Player clicks, REPL helpers, and future auto-assignment all call it, so the
@@ -1216,6 +1227,8 @@ old compiled loop body until `start!` respawns it.
   The world, all content and the REPL are in Celsius. Never write a degree sign by hand: `temperature/text`, and in a text
   that is content `{-2.5°}`, in Celsius, which `says` and `letters/body` fill in.
 - `src/sim/detail.clj`: PURE: what the tabs of a colonist say, as rows. Headless-tested.
+- `src/sim/choosing.clj`, `actions.clj`, `orders.clj`, `formation.clj`: PURE: what a box or a click takes; the
+  buttons for the chosen; the marks on one plant or building; places and who goes where.
 - `src/sim/command.clj`: player commands; the one bridge between the world
   and ui-state atoms. left-click = cycle-select; right-click = move order
   (ours only: the point `:command`, `:open` first and `:go` last); `can-place?`, `build!`,
@@ -1231,15 +1244,15 @@ old compiled loop body until `start!` respawns it.
   new building gets its button from its def alone. `:drag?` true is a rectangle
   gesture (`:on-commit [start current erase?]`), false a click
   (`:on-click [tx ty shift?]`). `:select` is the default fall-through, not a tool.
-- `src/sim/ui_state.clj`: camera + `:selected` (any kind) + `:hover` + `:mode` +
+- `src/sim/ui_state.clj`: camera + `:chosen` (ids of one kind) + `:hover` + `:mode` +
   `:detail-tab` + `:open` (which pane, `open-pane`/`open-pane!`) + `:debug?`/`:debug-regions?`/`:debug-pathgrid?` view-state (plain
-  data); `selected`/`select!`, `hover`/`set-hover!`, `detail-tab`/`set-detail-tab!`,
+  data); `chosen`/`choose!`, `selected`/`select!`, `hover`/`set-hover!`, `detail-tab`/`set-detail-tab!`,
   `debug?`/`toggle-debug!` (+ the region/pathgrid toggles)
 - `src/sim/ui/`: `size` (units), `kit` (the parts, PURE), `panel` (draws them; all colors), `scene`
   (which panes, the mouse, scrolling, explanations; pure but for its last part), `layout` (where
   panes lie, PURE), `signs`, `says` and `go` (explanations and links). Then one file per pane:
   `bottom_bar`, `stock_pane`, `colonist_bar`, `minimap`, `overlay_row`, `side_list`, `cell_note`,
-  `build_pane`, `people_pane`, `work_pane`, `research_pane`, `colonist_pane`, `zone_pane`,
+  `build_pane`, `people_pane`, `work_pane`, `research_pane`, `colonist_pane`, `chosen_pane`, `action_row`, `zone_pane`,
   `letter_pane`, `crash_notice`, `size_pane`, `terms_pane`, `menu_pane`.
 - `test/sim/ui/measure.clj`: `faults`: every pane in every room and size: nothing outside, nothing
   covered, no text cut or on other text, whole pixels. `test/sim/ui/panes_test.clj` asks it for all

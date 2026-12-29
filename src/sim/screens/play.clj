@@ -33,10 +33,13 @@
    [sim.plug                            :as plug]
    [sim.screens                         :as screens]
    [sim.ui-state                        :as ui]
+   [sim.ui.action-row                   :as action-row]
    [sim.ui.pawn-labels                  :as pawn-labels]
+   [sim.ui.order-labels                 :as order-labels]
    [sim.ui.scene                        :as scene]
    [sim.ui.side-list                    :as side-list]
    [sim.ui.systems]
+   [sim.world                           :as world]
    [sim.gloom                           :as gloom]
    [sim.render.ahead                    :as ahead]
    [sim.render.bodies                   :as bodies]
@@ -115,6 +118,7 @@
            tile-size
            world
            still?]}]
+  (ui/forget-gone! (:entities @world/world))   ; the one there is, not the one that is drawn
   (let [cam    (ui/camera)
         ;; Every picture that moves goes by the world's own time, so a paused world
         ;; stands still, and so do the same pictures on buttons.
@@ -227,6 +231,7 @@
     ;; Names first: they are found from the camera anew in every frame, but drawn under the UI
     ;; cam, so they are sharp at any zoom, and every pane lies over them.
     (pawn-labels/draw batch world tile-size)
+    (order-labels/draw batch world tile-size)
     (debug-hitboxes-layer/draw-labels batch world tile-size)
     (frames/draw batch)
     (if still?
@@ -254,4 +259,5 @@
     :on-toggle-pause    (fn [] (clock/toggle-pause!))
     ;; Choosing a speed lets time go on; set-speed! by itself leaves a pause alone.
     :on-set-speed       (fn [n] (clock/set-speed! n) (clock/resume!))
+    :on-letter          (fn [k] (when-not (scene/modal?) (when (action-row/press-key! k tile-size) (scene/stale!) true)))
     :on-open-pause-menu (fn [] (app/enter-pause-menu!))}))

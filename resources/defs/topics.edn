@@ -20,4 +20,8 @@
   :fire      {:title "Fire"
               :says "Sparks fly two tiles, never three, so a strip of two bare tiles stops them. Stone, water and burnt ground do not burn, and below {0°} a small fire dies by itself. Under a roof it is another matter: a [burning room](burning-room)."}
   :burning-room {:title "Burning room"
-              :says "Under a roof the heat stays in. From {176°} the air burns people, from {240°} what is in there lights by itself, wooden walls too. An open door or a hole in the wall cools it. Two stacks on fire make half the heat of four, so keep stores small and apart."}}}
+              :says "Under a roof the heat stays in. From {176°} the air burns people, from {240°} what is in there lights by itself, wooden walls too. An open door or a hole in the wall cools it. Two stacks on fire make half the heat of four, so keep stores small and apart."}
+  :orders    {:title "Giving orders"
+              :says "Drag a box to choose several people, Shift adds more, and a double click takes all of them in view. A right click sends them there, each to a cell of their own; drag with the right button to line them up. Afterwards they go back to work, unless they are [drafted](drafted)."}
+  :drafted   {:title "Drafted"
+              :says "Whoever is drafted stands where you put them and does nothing else: no work, no food, no sleep, no way out of the cold. Only from a fire do they run by themselves. It ends when you press the button again, or after four hours without an order. Read more about [orders](orders)."}}}

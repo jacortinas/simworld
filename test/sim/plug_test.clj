@@ -10,6 +10,7 @@
    [clojure.string      :as str]
    [clojure.test        :refer [deftest is testing use-fixtures]]
    [sim.alerts          :as alerts]
+   [sim.art.signs       :as signs]
    [sim.command         :as command]
    [sim.defs            :as defs]
    [sim.detail          :as detail]
@@ -86,6 +87,8 @@
                    :obey (fn [w {:keys [id]} cell]
                            (when (some #(= cell (:pos %)) (remove entity/ours? (entity/pawns w)))
                              (entity/update-entity w id assoc :taunts cell)))}]
+   [:action       {:id :pretend/bribe :sign :basic :label "Bribe" :key "B" :order 1 :for (fn [_ e] (= :pretend/raiders (:faction e)))
+                   :do (fn [w ids] (reduce #(entity/update-entity %1 %2 assoc :bribed? true) w ids))}]
    [:mood         {:id :pretend/dread
                    :thoughts (fn [w p] (when (and (entity/ours? p) (some (complement entity/ours?) (entity/pawns w)))
                                          [{:id :pretend/dread :label "Raiders are here" :offset -0.1}]))}]
@@ -236,6 +239,17 @@
       (command/right-click! 2 3)
       (is (nil? (:job (named @world/world "Grub")))))))
 
+(deftest something-can-be-done-with-its-people
+  (let [w     (entity/add-entity (colony) (raider "Grub" [1 1]))
+        grub  (:id (named w "Grub"))
+        pane  (fn [who] (colony-panes/pane (colony-panes/frame [1280 800] w {:chosen [(:id (named w who))]}) [:actions 0]))]
+    (is (str/includes? (colony-panes/words (pane "Grub")) "Bribe"))
+    (is (not (str/includes? (colony-panes/words (pane "Ana")) "Bribe")))
+    (reset! world/world w)
+    (ui/select! grub)
+    (colony-panes/click! (pane "Grub") "Bribe")
+    (is (:bribed? (named @world/world "Grub")))))
+
 (deftest its-buttons-are-there
   (let [magic (first (filter #(= :magic (:id %)) (build-pane/categories)))]
     (is (= [:build/totem :pretend/hex] (map :id (:tools magic))) "a building needs no more than its def")
@@ -319,5 +333,6 @@
     (is (= (ids :incident) (defs/ids :incident)) "an incident is content and code, under one id")
     (is (= #{} (absent (map :in (tools/tools)) (ids :architect))))
     (is (= #{} (absent (map :at (plug/entries :layer)) [:land :ground :air :marks])))
+    (is (= #{} (absent (map :sign (plug/entries :action)) signs/all)))
     (is (= #{} (absent (map :severity (plug/entries :alert)) [:critical :warn :note :advice])))
     (is (= #{} (absent (keep :tab (plug/entries :alert)) (ids :detail-tab))))))

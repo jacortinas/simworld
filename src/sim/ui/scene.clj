@@ -139,6 +139,11 @@
 
 (def ^:const ^:private look-every 100)
 
+(defn world-shown
+  "The world as the panes show it at this moment, or nil."
+  []
+  (:world (:seen @state)))
+
 (defn- world-to-see
   "The world to show: the one there is, or for a moment longer the last one. That one stays until
    all panes have seen it."
@@ -260,6 +265,11 @@
   [point]
   (let [{:keys [panes shown]} @state]
     (boolean (or (under shown point) (under panes point) (some :modal? panes)))))
+
+(defn modal?
+  "Is there something that must be answered first?"
+  []
+  (boolean (some :modal? (:panes @state))))
 
 (defn click!
   "The mouse went down at `point`, `button` :left or :right. True if that was for the

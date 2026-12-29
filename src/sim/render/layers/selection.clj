@@ -1,5 +1,5 @@
 (ns sim.render.layers.selection
-  "World-space selection marker: a box outline around the selected entity, for
+  "World-space selection marker: a box outline around each one that is chosen, of
    ANY selectable kind. Replaces the pawn-tint stopgap that lived in
    sim.render.layers.pawns.
 
@@ -64,16 +64,33 @@
         ;; taller than 1 drops its box bottom (h-1) tiles below the origin.
         [px (- (double py) (* (dec (long h)) ts)) (* (long w) ts) (* (long h) ts)]))))
 
+(defn- draw-box
+  "The box the player is drawing, its line as thick on the screen at any zoom."
+  [^SpriteBatch batch tile-size height ^Texture pixel]
+  (when-let [{[ax ay] :from [bx by] :to} (ui/box)]
+    (let [ts   (double tile-size)
+          at   (fn [x y] [(* (double x) ts) (* (- (double height) (double y)) ts)])
+          [x0 y0] (at (min (double ax) (double bx)) (max (double ay) (double by)))
+          [x1 y1] (at (max (double ax) (double bx)) (min (double ay) (double by)))
+          w (- (double x1) (double x0)) h (- (double y1) (double y0))
+          t (* 1.5 (double (:zoom (ui/camera))))
+          rect! (fn [x y w h] (.draw batch pixel (float x) (float y) (float w) (float h)))]
+      (.setColor batch (float 1) (float 1) (float 1) (float 0.10))
+      (rect! x0 y0 w h)
+      (.setColor batch (float 1) (float 1) (float 1) (float 0.85))
+      (rect! x0 y0 w t) (rect! x0 (- (double y1) t) w t)
+      (rect! x0 y0 t h) (rect! (- (double x1) t) y0 t h))))
+
 (defn draw
-  "Draw the box around the selected entity. No-op when nothing is selected, the
-   id is stale, or the entity has no :pos (e.g. a carried item). It glides with a moving
-   pawn."
+  "Draw a box around each of the chosen, but for those who are gone or have no :pos (e.g. a
+   carried item), and the one the player is drawing. It glides with a moving pawn."
   [world ^SpriteBatch batch tile-size ^Texture pixel]
-  (when-let [sel (ui/selected)]
-    (when-let [ent (entity/entity world sel)]
-      (when (:pos ent)      ; a carried item has none; somebody carried does
-        (let [[fx fy fw fh] (frame world ent tile-size)]
-          (.setColor batch box-color)
-          (doseq [[x y rw rh] (selection-box-rects [fx fy] fw fh)]
-            (.draw batch pixel (float x) (float y) (float rw) (float rh)))
-          (.setColor batch Color/WHITE))))))
+  (doseq [id   (ui/chosen)
+          :let [ent (entity/entity world id)]
+          :when (:pos ent)]      ; a carried item has none; somebody carried does
+    (let [[fx fy fw fh] (frame world ent tile-size)]
+      (.setColor batch box-color)
+      (doseq [[x y rw rh] (selection-box-rects [fx fy] fw fh)]
+        (.draw batch pixel (float x) (float y) (float rw) (float rh)))))
+  (draw-box batch tile-size (:height (:grid world)) pixel)
+  (.setColor batch Color/WHITE))
