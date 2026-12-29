@@ -73,6 +73,7 @@
    :action       [#{:sign :label :for :do} "A button for what is chosen, see sim.actions: (for world e), is it for this one, which has to be quick; (do world ids) -> world, for all who can. :key, a letter; :tip, which can have links as in sim.ui.says; (cannot world e), why not, in words, or nil. For what can be switched (on? world e), and (off world ids) -> world. (look world ids), if given, is the id of what the camera is taken to"]
 
    :mood         [#{:thoughts} "(thoughts world pawn) -> [{:id :label :offset} ...], what weighs on somebody or cheers them right now; :from can be the id of the fact in the record that it comes from, or (from world pawn) that finds it when somebody asks. What lasts is a memory instead (mood/add-thought)"]
+   :expects      [#{:expects} "What people expect of life here, and the mood that comes of it: (expects world pawn) -> {:label :offset :says}, or nil to leave it to the next. The first answer in order holds. The core's comes last: a poor colony that expects very little, +30"]
    :alert        [#{:severity :detect} "(detect world colonists) -> an alert or nil, see sim.alerts"]
    :doing        [#{:says} "What somebody with a job of type :id is doing, or who is in the state :id: a few words like \"Hauling wood\", or (says world pawn job) that gives them"]
    :under-way    [#{:look} "(look world) -> [{:key :label :sign :value :progress :lines :go} ...], work that takes a while, for the list at the right, see sim.under-way"]

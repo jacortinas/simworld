@@ -94,6 +94,8 @@
    [:mood         {:id :pretend/dread
                    :thoughts (fn [w p] (when (and (entity/ours? p) (some (complement entity/ours?) (entity/pawns w)))
                                          [{:id :pretend/dread :label "Raiders are here" :offset -0.1}]))}]
+   [:expects      {:id :pretend/greed
+                   :expects (fn [_ p] (when-not (entity/ours? p) {:label "Expects to be rich" :offset -0.2 :says "They came for it."}))}]
    [:alert        {:id :pretend/raid :severity :critical
                    :detect (fn [w _] (when (some (complement entity/ours?) (entity/pawns w))
                                        {:count 1 :pawn-id nil :label "A raid"}))}]
@@ -216,6 +218,12 @@
         (is (= #{} (recall w "Ana")))
         (is (empty? (letters/letters w)))
         (is (= ["Grub"] (get-in w [:pretend/raids :deaths])))))))
+
+(deftest its-people-expect-more-and-ours-do-not
+  (let [w      (entity/add-entity (colony) (raider "Grub" [1 1]))
+        wants  (fn [who] (some #(when (= :expectations (:id %)) ((juxt :label :offset :always?) %)) (mood/active-thoughts w (named w who))))]
+    (is (= ["Expects to be rich" -0.2 true] (wants "Grub")))
+    (is (= ["Extremely low expectations" 0.30 true] (wants "Ana")) "whom it has nothing to say of")))
 
 (deftest its-work-is-done-in-its-turn
   (let [w     (ticks (colony) 4)
