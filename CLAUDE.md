@@ -353,7 +353,7 @@ where we differ and why.
   which weakens, lays low at 62% and kills at 100. At -19 that takes about a day.
   WHERE THEY GO (`sim.refuge`): from 20% (RimWorld: 35%) they drop what they do and go to the best warm
   place, stay until they are over it (the very hungry eat first, up to 50%), leave a freezing bed for a warm floor (`:unfit-bed`), and spend
-  idle time by a fire. Warm places are looked for once per heat step for all (`refuge/havens`).
+  idle time by a fire. Warm places are looked for once per heat step for all (`refuge/havens`). A warm cave helps only those who know it: nobody flees to where none of ours has been.
   A cold snap KILLS a colony without a warm room within 2 days (in the open, by level: gentle and mild all live, lenient
   1.9 days, fair 1.4, hard 1.1, cruel 0.9), so its letter stops the game. With one fire in the house all live at every level. One campfire in a closed 7x5 room holds 23 degrees at -19 and all live.
   Seen with `F7`, in the note of a cell, on the bottom bar, in the Health tab, and by alerts.
