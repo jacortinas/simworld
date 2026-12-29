@@ -94,10 +94,10 @@
   [world]
   (let [from    [(:heat world) (pathgrid/for-walking world) (defs/content)]
         degrees (outside world)
-        had     @cache]
+        had     (derived/latest cache world)]
     (if (and had (= degrees (:outside had)) (every? true? (map identical? from (:from had))))
       (:cells had)
-      (:cells (reset! cache {:from from :outside degrees :cells (look-for-havens world)})))))
+      (:cells (derived/remember! cache world {:from from :outside degrees :cells (look-for-havens world)})))))
 
 (defn- standing-room
   "What is claimed of a cell by whoever stays there. Goods may be brought to it all the same."

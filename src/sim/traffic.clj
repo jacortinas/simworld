@@ -33,6 +33,7 @@
   (:require
    [sim.calendar :as calendar]
    [sim.defs     :as defs]
+   [sim.derived  :as derived]
    [sim.distance :as distance]
    [sim.entity   :as entity]
    [sim.job      :as job]
@@ -128,16 +129,17 @@
           (+ (double (nth today i)) (* (fading clock y) (double (nth past i)))))
        0.0))))
 
-(defonce ^:private memos (atom {}))      ; {what {:made-from [object ...] :value}}
+(defonce ^:private memos (atom nil))     ; of each map {what {:made-from [object ...] :value}}
 
 (defn- remember
-  "(make), or what it gave the last time for `what` if that was made from the same objects."
-  [what made-from make]
-  (let [m (get @memos what)]
+  "(make), or what it gave the last time for `what` on the map of `world` if that was made from the same
+   objects."
+  [world what made-from make]
+  (let [m (get (derived/latest memos world) what)]
     (if (and m (every? true? (map identical? made-from (:made-from m))))
       (:value m)
       (let [value (make)]
-        (swap! memos assoc what {:made-from made-from :value value})
+        (derived/remember! memos world (assoc (derived/latest memos world) what {:made-from made-from :value value}))
         value))))
 
 (defn- all-steps
@@ -177,7 +179,7 @@
    order, all and at work only; and what `around` asks for the visits."
   [{:keys [grid clock traffic] :as world}]
   (let [width (:width grid)]
-    (remember :heat [traffic clock width]
+    (remember world :heat [traffic clock width]
               (fn []
                 (let [work (all-steps world :work)
                       all  (all-steps world :strolls)]
@@ -243,7 +245,7 @@
   "Ticks on foot from the nearest of our `haunts` to every cell, in tile order; infinite where
    nobody can get to."
   ^doubles [world]
-  (remember :far [(:traffic world) (:clock world) (pathgrid/for-walking world) (:entities world)]
+  (remember world :far [(:traffic world) (:clock world) (pathgrid/for-walking world) (:entities world)]
             #(distance/from world (haunts world))))
 
 ;; ---------------------------------------------------------------------------

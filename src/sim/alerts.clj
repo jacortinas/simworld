@@ -40,6 +40,7 @@
   (:require
    [clojure.string :as str]
    [sim.defs   :as defs]
+   [sim.derived :as derived]
    [sim.entity :as entity]
    [sim.health :as health]
    [sim.holdings :as holdings]
@@ -364,7 +365,7 @@
                            (when-let [more (:more a)] {:says (str (:says entry) " " more)})))))
           detectors)))
 
-(defonce ^:private last-asked (atom nil))    ; {:from [world detectors content] :alerts}
+(defonce ^:private last-asked (atom nil))    ; of each map {:from [world detectors content] :alerts}
 
 (defn alerts
   "Every firing alert for `world`, the most severe first. [] for a healthy
@@ -373,9 +374,9 @@
    what is plugged in, or the content: that may be loaded anew while the game is paused."
   [world]
   (let [from [world (by-severity) (defs/content)]
-        c    @last-asked]
+        c    (derived/latest last-asked world)]
     (if (and c (every? true? (map identical? from (:from c))))
       (:alerts c)
       (let [found (detected world (by-severity))]
-        (reset! last-asked {:from from :alerts found})
+        (derived/remember! last-asked world {:from from :alerts found})
         found))))

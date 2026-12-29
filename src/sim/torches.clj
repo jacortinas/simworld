@@ -28,6 +28,7 @@
    [sim.actions  :as actions]
    [sim.curve    :as curve]
    [sim.defs     :as defs]
+   [sim.derived  :as derived]
    [sim.entity   :as entity]
    [sim.events   :as events]
    [sim.fog      :as fog]
@@ -72,7 +73,7 @@
   (when (holds-torch? pawn)
     (merge entry {:id id :pos pos :carrier id :flame? true})))
 
-(defonce ^:private in-hand (atom nil))    ; {:entry :by-pawn {id [pawn light]} :lights}
+(defonce ^:private in-hand (atom nil))    ; of each map {:entry :by-pawn {id [pawn light]} :lights}
 
 (defn- torches
   "The torches in people's hands. sim.light asks for them in every world a tick makes, and in
@@ -81,7 +82,7 @@
    is the whole list when no light changed: sim.light then knows by `=` at once that nothing did."
   [world]
   (let [entry (defs/entry :torch :in-hand)
-        c     @in-hand
+        c     (derived/latest in-hand world)
         old   (if (identical? entry (:entry c)) (:by-pawn c) {})
         ids   (get-in world [:kinds :pawn])
         ents  (:entities world)]    ; entity/entity, hoisted: this runs for everybody many times a tick
@@ -101,7 +102,7 @@
               lights (if (and c (not changed?) (= (count out) (count (:lights c)))) (:lights c) out)
               ;; who has left the map is forgotten now and then, not looked for every time
               by     (if (< (+ 32 (* 2 (count ids))) (count by)) (select-keys by ids) by)]
-          (reset! in-hand {:entry entry :by-pawn by :lights lights})
+          (derived/remember! in-hand world {:entry entry :by-pawn by :lights lights})
           lights)))))
 
 (def ^:const ^:private kept-for

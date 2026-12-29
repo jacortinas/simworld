@@ -6,6 +6,7 @@
    counts are kept beside the world, never in it, and brought up to the next one by the few
    things that are different in it (sim.differs). When the stockpiles are others it is counted anew."
   (:require
+   [sim.derived :as derived]
    [sim.differs :as differs]
    [sim.zone    :as zone]))
 
@@ -45,10 +46,10 @@
       {:entities entities :zones zones :stored? stored?
        :held (reduce (fn [held e] (counted held stored? e 1)) {} (vals entities))})))
 
-(defonce ^:private latest (atom nil))
+(defonce ^:private latest (atom nil))    ; of each map
 
 (defn held
   "{thing-def {:stored n :about n :carried n :stacks n}} of all items in `world`; no entry for what
    there is none of."
   [world]
-  (:held (reset! latest (brought-up @latest world))))
+  (:held (derived/remember! latest world (brought-up (derived/latest latest world) world))))

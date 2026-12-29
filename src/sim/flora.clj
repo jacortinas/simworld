@@ -16,6 +16,7 @@
    [sim.calendar :as calendar]
    [sim.curve    :as curve]
    [sim.defs     :as defs]
+   [sim.derived  :as derived]
    [sim.entity   :as entity]
    [sim.fog      :as fog]
    [sim.heat     :as heat]
@@ -34,7 +35,7 @@
 ;; Where it stands
 ;; ---------------------------------------------------------------------------
 
-(defonce ^:private places (atom nil))   ; {:ids :things :by-cell :climbed :under-no-roof}
+(defonce ^:private places (atom nil))   ; of each map {:ids :things :by-cell :climbed :under-no-roof}
 
 (defn- where
   "What depends only on where which plants stand. They never move, and no two share a cell, so
@@ -46,13 +47,13 @@
   [world]
   (let [ids    (get-in world [:kinds :tree])
         things (defs/all :thing)
-        c      @places]
+        c      (derived/latest places world)]
     (if (and c (some? ids) (identical? ids (:ids c)) (identical? things (:things c)))
       c
       (let [plants (entity/trees world)
             of     (fn [wanted? what]
                      (comp (filter #(wanted? (things (:def %)))) (map what)))]
-        (reset! places
+        (derived/remember! places world
                 {:ids           ids
                  :things        things
                  :by-cell       (into {} (map (juxt :pos :id)) plants)

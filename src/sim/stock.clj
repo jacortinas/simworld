@@ -12,6 +12,7 @@
    [sim.alerts   :as alerts]
    [sim.calendar :as calendar]
    [sim.defs     :as defs]
+   [sim.derived  :as derived]
    [sim.entity   :as entity]
    [sim.holdings :as holdings]
    [sim.job      :as job]
@@ -89,14 +90,14 @@
              :change  (change n (get then k 0))
              :lines   [(if (pos? (long n)) (str (text/in-words (places (where k))) ".") "None left.")]}))))
 
-(defonce ^:private latest (atom nil))    ; [world rows]
+(defonce ^:private latest (atom nil))    ; of each map [world content rows]
 
 (defn rows
   "What to show, food first: [{:id :label :graphic :count :change :low? :lines} ...]. :change is
    that of a day, nil when it is not known; :lines say where all of it is. Worked out once for each
    world and content, however often it is asked."
   [world]
-  (let [[of content made] @latest]
+  (let [[of content made] (derived/latest latest world)]
     (if (and (identical? of world) (identical? content (defs/content)))
       made
-      (nth (reset! latest [world (defs/content) (made-rows world)]) 2))))
+      (nth (derived/remember! latest world [world (defs/content) (made-rows world)]) 2))))
