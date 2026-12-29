@@ -68,7 +68,7 @@
 (def ^:private not-rules
   "What may ask the wall clock or be random: the screen, the clock itself, a new game's seed;
    and sim.rng, which defines a shuffle of its own."
-  #"src/sim/(render|ui|screens|art)/.*|src/sim/(app|clock|core|input|render|rng|screens)\.clj")
+  #"src/sim/(render|ui|screens|art)/.*|src/sim/(app|clock|core|input|keeping|render|rng|screens)\.clj")
 
 (defn- by-chance?
   "Does `form` give another answer each time the same story is played?"
@@ -86,13 +86,18 @@
       (is (empty? (offenders files by-chance?))))))
 
 (def ^:private keeps-the-seeds "Who gives a world its seeds, or says whose they are."
-  #"src/sim/(rng|world|worldgen|maps)\.clj")
+  #"src/sim/(rng|world|worldgen|maps|save)\.clj")
 
 (deftest every-roll-goes-by-the-seed-of-the-game-or-by-that-of-the-map
   (testing "rng/for-game for who people are and what comes to them, rng/for-map for what belongs to the place"
     (let [files (remove #(re-matches keeps-the-seeds (str %)) (sources "src/sim"))
           words '#{:rng-seed :ground-seed rng-seed}]
       (is (empty? (offenders files words))))))
+
+(deftest no-rule-asks-which-game-it-is
+  (testing ":game-id is drawn at random and only says which saves belong together"
+    (let [files (remove #(re-matches #"src/sim/(app|maps|save|saves|keeping)\.clj" (str %)) (sources "src/sim"))]
+      (is (empty? (offenders files '#{:game-id}))))))
 
 (deftest only-the-panel-mixes-colors
   (let [files (remove #(re-find #"/panel\.clj$" (str %)) (mapcat sources ["src/sim/ui" "src/sim/screens"]))]

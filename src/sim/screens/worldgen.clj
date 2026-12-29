@@ -1,5 +1,5 @@
 (ns sim.screens.worldgen
-  "The :worldgen screen, shown while sim.worldgen/generate runs on a future of its own. It looks at
+  "The :worldgen screen, shown while sim.worldgen/generate runs on a future of its own, or a save is read. It looks at
    (:worldgen @app) in every frame: how far that is, or what went wrong; and once there is a
    world it is rehearsed, a frame at a time behind this screen (sim.screens.rehearsal), and
    then the game begins. The dots move by the wall clock, for the
@@ -22,16 +22,17 @@
   (case phase
     :terrain "Raising mountains"
     :detail  "Planting trees"
+    :opening "Opening the colony"
     "Making a world"))
 
 (defn- dots "How many dots there are at `ms`, 1 to 4." ^long [ms] (inc (mod (quot (long ms) 300) 4)))
 
 (defn panes
   "PURE: what to show in `room` of the state `wg` of world generation, with `n` dots."
-  [room {:keys [status phase error]} n]
+  [room {:keys [status phase error save]} n]
   (let [w 400 p 16 inner (- w p p)
         failed? (= :failed status)
-        said    (when failed? (or (some-> ^Throwable error .getMessage) "No reason was given."))
+        said    (when failed? (or (:says (ex-data error)) (some-> ^Throwable error .getMessage) "No reason was given."))
         text    (fn [x y] (kit/flow [x y inner] [(str said)] {:color :dim}))
         body    (if failed? (min 200 (long (:h (text 0 0)))) 0)
         h       (kit/grid (if failed? (+ p 32 body 16 (long kit/button-h) p) (+ p 24 p)))
@@ -40,7 +41,7 @@
     (kit/pane :worldgen rect {:modal? true :cover :night}
               (if failed?
                 (concat [(kit/sign [(+ x p) (+ y p) 24 24] :alert :bad 24)
-                         (kit/text [(+ x p 32) (+ y p) (- inner 32) 24] "No world came of it" {:size 20 :bold? true})]
+                         (kit/text [(+ x p 32) (+ y p) (- inner 32) 24] (if save "It cannot be opened" "No world came of it") {:size 20 :bold? true})]
                         (kit/fitted :worldgen [(+ x p) (+ y p 32) inner (kit/grid body)]
                                     (fn [w] (kit/flow [(+ x p) (+ y p 32) w] [said] {:color :dim})))
                         (let [bw (kit/button-w "Back")]
@@ -63,7 +64,8 @@
     (screens/draw-panes! ctx :worldgen 0)
     (cond
       (not done?)              (reset! still-to-come nil)
-      (nil? @still-to-come)    (when (app/settle! (get-in app [:worldgen :result]) tile-size)
+      (nil? @still-to-come)    (when (let [{:keys [result save]} (:worldgen app)]
+                                       (if save (app/settle-saved! result save tile-size) (app/settle! result tile-size)))
                                  (let [{:keys [x y]} (ui/camera)]
                                    (reset! still-to-come (rehearsal/scenes @world/world x y))))
       (empty? @still-to-come)  (do (reset! still-to-come nil) (app/begin!)))))

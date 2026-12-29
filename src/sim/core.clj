@@ -16,7 +16,9 @@
   (:require
    [clojure.main   :as main]
    [sim.clock      :as clock]
-   [sim.render.gdx :as gdx])
+   [sim.keeping    :as keeping]
+   [sim.render.gdx :as gdx]
+   [sim.world      :as world])
   (:gen-class))
 
 (set! *warn-on-reflection* true)
@@ -39,7 +41,10 @@
    (Thread. ^Runnable
             (fn []
               (println "\n[sim] shutting down...")
-              (clock/stop!))))
+              (clock/stop!)
+              ;; Ctrl C ends it without the window being closed.
+              (keeping/close! @world/world))))
+  (keeping/turn-on!)
   (when (some #{"repl"} args)
     (start-repl-thread!))
   ;; Run the window on THIS (main) thread. Blocks until the window closes.

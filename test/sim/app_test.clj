@@ -27,6 +27,16 @@
           again   (app/next-app-state running :enter-worldgen)]
       (is (= running again)))))
 
+(deftest a-save-is-opened-on-the-same-screen
+  (let [save {:slot "a" :camera {:x 1.0 :y 2.0 :zoom 0.5}}
+        s    (app/next-app-state app/initial-app :open-save save)]
+    (is (= [:worldgen :running :opening save] ((juxt :screen (comp :status :worldgen) (comp :phase :worldgen) (comp :save :worldgen)) s)))
+    (is (= s (app/next-app-state s :open-save {:slot "b"}) (app/next-app-state s :enter-worldgen)) "one at a time")
+    (is (= save (get-in (app/next-app-state s :worldgen-done {}) [:worldgen :save])))
+    (is (= save (get-in (app/next-app-state s :worldgen-failed (Exception.)) [:worldgen :save])))
+    (is (nil? (get-in (app/next-app-state (app/next-app-state s :worldgen-done {}) :enter-play) [:worldgen :save])))
+    (is (nil? (get-in (app/next-app-state app/initial-app :enter-worldgen) [:worldgen :save])))))
+
 (deftest phase-updates-do-not-change-screen
   (testing ":phase event only updates :worldgen :phase, never :screen"
     (let [s1 (app/next-app-state app/initial-app :enter-worldgen)

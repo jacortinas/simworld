@@ -1,45 +1,115 @@
 (ns sim.save
-  "Save/load via Nippy.
+  "A world in a file, by Nippy: the data that runs the game is the save. Nothing is translated, and
+   nothing of it has to be described.
 
-   The headline pitch of building this in Clojure: the data structure that
-   runs the game is the save file. No DTOs, no schema definitions, no Unity
-   ScriptableObject dance.
+   The price is that a save is as old as the code that wrote it. So a file says of which :version it
+   is, and there are two ways to read one. `open` is for the player: a colony comes back whole, or
+   what it throws says in a sentence for them why not (:says in its data). `load!` is for scripts and the REPL,
+   and makes of an old one what it can.
 
-   Caveat the architecture notes flag: Nippy makes serialization easy; it
-   does NOT make schema migration easy. When we add or rename keys on
-   :entities or :grid, old saves will load with the old shape and the new
-   code may not handle them. What a system is missing in an old save it gets fresh
-   (sim.systems/with-state); the rest is brought up to date by hand in `load!`."
+   What is derived is left out, on every map of the game, and made again on loading. A system that
+   the save has nothing of starts as in a new world (sim.systems/with-state).
+
+   A file is written beside its place and then put there in one go, so that whatever happens in the middle
+   of it, there is the old one or the new one and never a half. Which files there are, and when they are
+   written, is the business of sim.saves and sim.keeping."
   (:require
    [sim.entity     :as entity]
+   [sim.maps       :as maps]
    [sim.research   :as research]
    [sim.roof       :as roof]
    [sim.schedule   :as schedule]
    [sim.systems    :as systems]
-   [taoensso.nippy :as nippy]))
+   [taoensso.nippy :as nippy])
+  (:import
+   (java.io File FileOutputStream)
+   (java.nio.file CopyOption Files StandardCopyOption)))
 
 (set! *warn-on-reflection* true)
 
-(def ^:dynamic *save-dir* "saves")
+(def ^:const version
+  "Raised by one, by hand, whenever a colony of before could not go on in the game of now: when a key of the
+   world gets another meaning or another shape. sim.save-test holds the keys that belong to it."
+  1)
 
-(defn- ensure-dir! []
-  (.mkdirs (java.io.File. ^String *save-dir*)))
+(def ^:dynamic *save-dir*
+  "The folder. -Dsim.saves=... names another one, for whatever plays the game without being the player."
+  (or (System/getProperty "sim.saves") "saves"))
 
 (defn path
   "The file of a slot."
   ^String [slot]
   (str *save-dir* "/" slot ".npy"))
 
+(defn put!
+  "Write `bytes` to `file` in one go: first beside it, and then into its place."
+  [^String file ^bytes bytes]
+  (let [there (File. file)
+        part  (File. (str file ".part"))]
+    (some-> (.getParentFile there) .mkdirs)
+    (with-open [out (FileOutputStream. part)]
+      (.write out bytes)
+      (.force (.getChannel out) true))
+    (Files/move (.toPath part) (.toPath there)
+                (into-array CopyOption [StandardCopyOption/ATOMIC_MOVE StandardCopyOption/REPLACE_EXISTING]))
+    file))
+
+;; ---------------------------------------------------------------------------
+;; Writing
+;; ---------------------------------------------------------------------------
+
+(defn- bare
+  "`world` without what is derived, on any of its maps."
+  [world]
+  (cond-> (reduce dissoc world (:derived maps/of-core))
+    (:elsewhere world) (update :elsewhere update-vals bare)))
+
 (defn save!
-  "Freeze the world to saves/<slot>.npy. Default slot is 'autosave'.
-   The :schedule bucket index, the :kinds id index and :item-cells are DERIVED state, stripped
-   before freezing (smaller saves, no drift) and rebuilt on load via
-   schedule/reindex and entity/reindex-kinds."
+  "Write `world` to the file of `slot`, \"autosave\" if none is named. Returns the slot."
   ([world] (save! world "autosave"))
   ([world slot]
-   (ensure-dir!)
-   (nippy/freeze-to-file (path slot) (dissoc world :schedule :kinds :item-cells))
+   (put! (path slot) (nippy/freeze {:version version :world (bare world)}))
    slot))
+
+;; ---------------------------------------------------------------------------
+;; Reading
+;; ---------------------------------------------------------------------------
+
+(defn- indexed [world] (-> world schedule/reindex entity/reindex-kinds))
+
+(defn- whole
+  "`world` as it was before it was `bare`, and with what is new since then."
+  [world]
+  (let [world (cond-> (indexed world) (:elsewhere world) (update :elsewhere update-vals indexed))]
+    (reduce #(maps/on %1 %2 systems/with-state) world (maps/ids world))))
+
+(defn- a-world? [w]
+  (and (map? w) (map? (:grid w)) (map? (:entities w)) (int? (:clock w 0))))
+
+(defn- thawed
+  "What is in the file of `slot`: {:version :world}. One from before there were versions is of version 0. Throws
+   if there is no world in it."
+  [slot]
+  (let [in  (nippy/thaw-from-file (path slot))
+        out (if (:version in) in {:version 0 :world in})]
+    (if (and (int? (:version out)) (a-world? (:world out)))
+      out
+      (throw (ex-info "There is no world in this file." {:slot slot})))))
+
+(defn- cannot [says cause] (ex-info says {:says says} cause))
+
+(defn open
+  "The world in the file of `slot`, for the player. Throws what has a sentence for them under :says in its data,
+   if it is of another version or cannot be read."
+  [slot]
+  (when-not (.exists (File. (path slot)))
+    (throw (cannot "This colony is not there any more." nil)))
+  (let [broken "The file of this colony is damaged and cannot be opened."
+        {v :version :keys [world]} (try (thawed slot) (catch Throwable t (throw (cannot broken t))))]
+    (cond
+      (< (long v) (long version))   (throw (cannot "This colony is from an older version of the game and cannot be opened." nil))
+      (> (long v) (long version))   (throw (cannot "This colony is from a newer version of the game and cannot be opened." nil))
+      :else (try (whole world) (catch Throwable t (throw (cannot broken t)))))))
 
 (defn- before-research
   "Bring a colony from before research and sleep up to date: it already builds in stone,
@@ -51,31 +121,15 @@
           (entity/pawns world)))
 
 (defn load!
-  "Thaw saves/<slot>.npy and rebuild the derived indexes (:schedule and :kinds).
-   Returns the world value (does NOT touch the WORLD atom) and has NO side effect:
-   the entity id counter now lives IN the world (:next-entity-id, mint-at-add), so
-   it round-trips through the save like any plain key, no process-global atom to
-   re-seed. An OLD save lacking the key gets it defaulted to
-   (inc (max-entity-id world)) so the next mint cannot collide with a loaded id.
-   Handles both new (stripped) saves and older saves lacking the derived indexes.
-   Throws if the file is missing or corrupt."
+  "The world in the file of `slot`, whatever its version, for scripts and the REPL; the atom is not touched.
+   What an old one has not got it gets, as well as can be. Throws if the file is missing or broken."
   ([] (load! "autosave"))
   ([slot]
-   (let [world (-> (nippy/thaw-from-file (path slot))
-                   schedule/reindex
-                   entity/reindex-kinds)]
-     (cond-> world
-       (nil? (:next-entity-id world))
-       (assoc :next-entity-id (inc (entity/max-entity-id world)))
-       ;; old saves predate the mining designation set; default it empty
-       (nil? (:mine-cells world))
-       (assoc :mine-cells #{})
-       ;; old saves predate the roof grid; seed :thick over rock from the terrain
-       (nil? (:roof-grid world))
-       roof/ensure-grid
-       ;; old saves predate research and sleep
-       (nil? (:research world))
-       before-research
-       ;; and it predates any system it has nothing of
-       true
-       systems/with-state))))
+   (let [{:keys [world]} (thawed slot)
+         world (merge {:map-id 1 :next-map-id 2 :elsewhere {} :ground-seed (:rng-seed world 0)} world)
+         world (cond-> world
+                 (nil? (:next-entity-id world)) (assoc :next-entity-id (inc (entity/max-entity-id world)))
+                 (nil? (:mine-cells world))     (assoc :mine-cells #{})
+                 (nil? (:roof-grid world))      roof/ensure-grid
+                 (nil? (:research world))       (-> indexed before-research))]
+     (whole world))))

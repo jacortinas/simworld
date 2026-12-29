@@ -1,0 +1,217 @@
+(ns sim.keeping-test
+  "The saves of the player: which there are, when the game makes one by itself, and that Continue brings back the
+   very tick in which one left, whatever the way. This plays the real app, without a window, in a folder of its own."
+  (:require
+   [clojure.java.io :as io]
+   [clojure.test    :refer [deftest is testing use-fixtures]]
+   [sim.app         :as app]
+   [sim.calendar    :as calendar]
+   [sim.clock       :as clock]
+   [sim.entity      :as entity]
+   [sim.keeping     :as keeping]
+   [sim.save        :as save]
+   [sim.saves       :as saves]
+   [sim.simulation  :as simulation]
+   [sim.systems]
+   [sim.ui-state    :as ui]
+   [sim.world       :as world]
+   [sim.worldgen    :as worldgen])
+  (:import
+   (javax.imageio ImageIO)))
+
+(defn- as-the-player
+  "`f` with an empty folder and saving turned on, and all as it was afterwards."
+  [f]
+  (let [dir   (io/file (System/getProperty "java.io.tmpdir") (str "sim-keeping-test-" (System/nanoTime)))
+        atoms [world/world app/app keeping/state ui/ui-state]
+        were  (mapv deref atoms)]
+    (try (binding [save/*save-dir* (str dir)]
+           (reset! app/app app/initial-app)
+           (swap! keeping/state merge {:on? true :game nil :kept nil :crashed? false :picture nil :saves [] :damaged #{} :trouble nil})
+           (f))
+         (finally
+           (clock/stop!)
+           (clock/pause!)
+           (keeping/wait!)
+           (run! (fn [[a was]] (reset! a was)) (map vector atoms were))
+           (run! #(io/delete-file % true) (reverse (file-seq dir)))))))
+
+(use-fixtures :each as-the-player)
+
+(def ^:private small {:width 48 :height 48 :clearing-radius 6})
+(def ^:private land (delay (worldgen/generate (world/initial-world small) (assoc small :seed 5))))
+(defn- a-new-game [id] (assoc @land :game-id id))
+
+(defn- begin-new! [id] (app/enter-play! (a-new-game id) 32))
+(defn- saved [] (keeping/wait!) (keeping/all-saves))
+
+(defn- open!
+  "What the loading screen does, without the rehearsal."
+  [save]
+  @(app/open-save! save)
+  (let [{:keys [status result save]} (:worldgen @app/app)]
+    (when (= :done status)
+      (app/settle-saved! result save 32)
+      (app/begin!))
+    status))
+
+(defn- play-to!
+  "Let the clock itself run until tick `n`, and stop there."
+  [n]
+  (clock/set-speed! 100.0)
+  (clock/resume!)
+  (loop [i 0] (when (and (< (:clock @world/world) n) (< i 4000)) (Thread/sleep 5) (recur (inc i))))
+  (clock/pause!)
+  (Thread/sleep 60)                       ; a tick that is under way
+  @world/world)
+
+;; --- leaving and coming back ---------------------------------------------------------
+
+(deftest whoever-leaves-comes-back-to-the-very-tick
+  (doseq [[way leave!] {"to the main menu"  #(app/quit-to-menu!)
+                        "by the window"     #(do (clock/stop!) (keeping/close! @world/world) (reset! app/app app/initial-app))}]
+    (testing way
+      (begin-new! way)
+      (is (= 3 (count (entity/colonists @world/world))))
+      (let [left (play-to! 60)]
+        (ui/center-camera! 700.0 300.0 0.7)
+        (is (<= 60 (:clock left)))
+        (leave!)
+        (when (= "to the main menu" way) (is (nil? (:game-id @world/world)) "it is gone from the atom"))
+        (saved)
+        (let [entry (keeping/to-continue)]
+          (is (= [way :own 1 3] ((juxt :game-id :kind :day :people) entry)))
+          (is (= :done (open! entry)))
+          (is (= left @world/world) "nobody new, nobody missing, not one tick more")
+          (is (= {:x 700.0 :y 300.0 :zoom 0.7} (ui/camera)))
+          (is (= :play (app/current-screen)))
+          (is (clock/paused?*) "and time waits for the player")
+          (app/quit-to-menu!)
+          (is (= [entry] (filter #(= way (:game-id %)) (saved))) "nothing has changed, so there is nothing to save"))))))
+
+(deftest continue-at-once-waits-for-the-file
+  (begin-new! "a")
+  (play-to! 5)
+  (keeping/by-hand! @world/world)
+  (let [entry (first (saved))
+        left  (play-to! 40)]
+    (app/open-save! entry)                 ; Load, in the middle of a game
+    (is (= :worldgen (app/current-screen)))
+    (keeping/wait!)
+    (is (= 2 (count (keeping/all-saves))) "the game that was played is saved first")
+    (is (= left (save/open (:slot (keeping/to-continue)))))))
+
+(deftest a-new-day-is-saved-and-no-other-tick
+  (let [dawn calendar/ticks-per-day]
+    (begin-new! "a")
+    (swap! world/world assoc :clock (- dawn 20))
+    (play-to! (+ dawn 30))
+    (let [[{:keys [slot day hour kind]} & more] (saved)]
+      (is (nil? more))
+      (is (= [:own 2 6] [kind day hour]))
+      (is (= dawn (:clock (save/open slot)))))))
+
+(deftest who-plays-without-being-the-player-leaves-nothing
+  (swap! keeping/state assoc :on? false)
+  (begin-new! "a")
+  (play-to! 5)
+  (app/quit-to-menu!)
+  (is (= [] (saved)))
+  (testing "nor does a world that no game was begun with"
+    (swap! keeping/state assoc :on? true)
+    (keeping/close! (a-new-game "b"))
+    (is (= [] (saved)))))
+
+(deftest a-crash-costs-no-save
+  (begin-new! "a")
+  (let [good (play-to! 10)]
+    (keeping/by-itself! good)
+    (is (= 1 (count (saved))))
+    (with-redefs [simulation/tick (fn [_] (throw (ex-info "boom" {})))]
+      (binding [*err* (java.io.StringWriter.)]
+        (clock/resume!)
+        (loop [i 0] (when (and (nil? (clock/crash)) (< i 400)) (Thread/sleep 5) (recur (inc i))))))
+    (is (some? (clock/crash)))
+    (swap! world/world assoc :log [:something])
+    (keeping/by-hand! @world/world)
+    (app/quit-to-menu!)
+    (is (= [good] (map (comp save/open :slot) (saved))) "the one before is still there, and the only one")
+    (is (some #(re-find #"^crash-\d+\.npy$" %) (.list (io/file save/*save-dir*))) "what the clock keeps is no save of the player's")
+    (testing "and another game is saved again"
+      (begin-new! "b")
+      (app/quit-to-menu!)
+      (is (= "b" (:game-id (first (saved))))))))
+
+(deftest what-cannot-be-opened-ends-on-the-title-screen
+  (begin-new! "a")
+  (app/quit-to-menu!)
+  (saved)
+  (begin-new! "b")
+  (app/quit-to-menu!)
+  (let [[b a] (saved)]
+    (is (= ["b" "a"] (map :game-id [b a])))
+    (spit (save/path (:slot b)) "nonsense")
+    (is (= b (keeping/to-continue)))
+    (is (= :failed (binding [*err* (java.io.StringWriter.)] (open! b))))
+    (is (= "The file of this colony is damaged and cannot be opened." (:says (ex-data (get-in @app/app [:worldgen :error])))))
+    (app/quit-to-menu!)
+    (is (= :main-menu (app/current-screen)))
+    (is (= a (keeping/to-continue)) "the next time it is the one before that")))
+
+(deftest a-disk-that-is-full-is-told-of
+  (begin-new! "a")
+  (binding [*err* (java.io.StringWriter.)]
+    (with-redefs [save/save! (fn [& _] (throw (java.io.IOException. "No space left on device")))]
+      (keeping/by-itself! @world/world)
+      (saved))
+    (is (= "No space left on device" (keeping/trouble)))
+    (app/quit-to-menu!)
+    (is (= 1 (count (saved))) "and tried again")
+    (is (nil? (keeping/trouble)))))
+
+;; --- the files ------------------------------------------------------------------------
+
+(defn- add! [id at & {:as opts}] (saves/add! (a-new-game id) (merge {:kind :own :at at} opts)))
+
+(deftest every-colony-keeps-its-last-five-and-all-by-hand
+  (let [oldest (add! "a" 1)]
+    (add! "a" 2 :kind :by-hand)
+    (add! "b" 3)
+    (spit (io/file save/*save-dir* "a-4.npy.part") "half")
+    (doseq [at (range 5 9)] (add! "a" at))
+    (is (= 5 (count (filter #(= [:own "a"] ((juxt :kind :game-id) %)) (saves/all)))))
+    (add! "a" 9 :spare oldest)
+    (is (some #(= oldest (:slot %)) (saves/all)) "not the one that somebody is about to open")
+    (add! "a" 10)
+    (is (= [["a" 10] ["a" 9] ["a" 8] ["a" 7] ["a" 6] ["b" 3] ["a" 2]] (map (juxt :game-id :saved-at) (saves/all))))
+    (is (not-any? #(re-find #"part$" %) (.list (io/file save/*save-dir*))))
+    (saves/delete! "a-2-by-hand")
+    (saves/delete! "../a-3")
+    (is (= [10 9 8 7 6 3] (map :saved-at (saves/all))))
+    (is (= 12 (count (.list (io/file save/*save-dir*)))) "with all that belonged to it")))
+
+(deftest the-list-opens-whatever-lies-in-the-folder
+  (is (= [] (saves/all)) "no folder at all")
+  (let [slot (add! "a" 5000)]
+    (spit (io/file save/*save-dir* "found.npy") "?")
+    (spit (io/file save/*save-dir* "odd.npy") "?")
+    (spit (io/file save/*save-dir* "odd.edn") "{:version")
+    (spit (io/file save/*save-dir* "alone.edn") (pr-str {:version 1 :saved-at 1 :name "Nobody"}))
+    (spit (io/file save/*save-dir* "crash-77.npy") "?")
+    (spit (io/file save/*save-dir* "notes.txt") "?")
+    (.mkdirs (io/file save/*save-dir* "folder.npy"))
+    (is (= #{slot "found" "odd"} (set (map :slot (saves/all)))))
+    (is (= slot (:slot (saves/latest (saves/all)))) "only one of them says that it can be opened")
+    (testing "one of another version is listed and not offered"
+      (spit (io/file save/*save-dir* (str slot ".edn")) (pr-str {:version (inc save/version) :saved-at 5000 :name "Later"}))
+      (is (some #{"Later"} (map :name (saves/all))))
+      (is (nil? (saves/latest (saves/all)))))))
+
+(deftest a-picture-lies-beside-it
+  (let [w 4 h 2
+        rgba (byte-array (mapcat (fn [i] (if (< i 4) [255 0 0 255] [0 0 255 255])) (range (* w h))))     ; red below, blue above
+        slot (add! "a" 1 :picture {:w w :h h :rgba (byte-array (map unchecked-byte rgba))})
+        img  (ImageIO/read (saves/picture-file slot))]
+    (is (= [w h] [(.getWidth img) (.getHeight img)]))
+    (is (= [0xff0000ff 0xffff0000] (map #(bit-and 0xffffffff (.getRGB img 0 %)) [0 1])) "the right way up")
+    (is (nil? (saves/picture-file (add! "a" 2))))))

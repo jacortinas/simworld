@@ -1,0 +1,132 @@
+(ns sim.saves
+  "The saves of the player: which there are, one more, one less.
+
+   A save is up to three files of one name in the folder of sim.save: the world, NAME.npy; beside it
+   NAME.edn with what a list says of it, so that nobody has to open a world for that; and NAME.png, how it looked.
+   Only the first one has to be there. Without the second it is listed by the name of the file.
+
+   A save is of :kind :own, made by the game itself, of which every colony keeps the last few, or
+   :by-hand, which stay until the player deletes them. All of a colony have its :game-id, which
+   nothing else is for: no rule of the game may read it.
+
+   Everything here works on files at once and in the thread that calls it. sim.keeping is who calls."
+  (:require
+   [clojure.edn     :as edn]
+   [clojure.java.io :as io]
+   [clojure.string  :as str]
+   [sim.calendar    :as calendar]
+   [sim.maps        :as maps]
+   [sim.save        :as save])
+  (:import
+   (java.awt.image BufferedImage)
+   (java.io ByteArrayOutputStream File)
+   (javax.imageio ImageIO)))
+
+(set! *warn-on-reflection* true)
+
+(def ^:const own-kept "So many of its own the game keeps of every colony, as RimWorld does." 5)
+
+(defn- file ^File [slot ending] (io/file save/*save-dir* (str slot ending)))
+
+(defn picture-file
+  "Where the picture of a save is, if it has one."
+  ^File [slot]
+  (let [f (file slot ".png")] (when (.exists f) f)))
+
+;; ---------------------------------------------------------------------------
+;; Which there are
+;; ---------------------------------------------------------------------------
+
+(defn- told
+  "What the small file beside `slot` says, nil if there is none that makes sense."
+  [slot]
+  (try (let [m (edn/read-string (slurp (file slot ".edn")))]
+         (when (and (map? m) (int? (:version m)) (int? (:saved-at m)) (string? (:name m))) m))
+       (catch Exception _ nil)))
+
+(defn all
+  "All saves, the newest first: [{:slot :kind :game-id :version :saved-at :name :day :hour :people :camera} ...]. One that
+   nothing is told of has only a :slot and :saved-at. What the clock keeps of a crash is not among them."
+  []
+  (->> (.listFiles (io/file save/*save-dir*))
+       (keep (fn [^File f]
+               (let [n (.getName f)]
+                 (when (and (str/ends-with? n ".npy") (not (str/starts-with? n "crash-")) (.isFile f))
+                   (let [slot (subs n 0 (- (count n) 4))]
+                     (merge {:saved-at (.lastModified f)} (told slot) {:slot slot}))))))
+       (sort-by (juxt (comp - :saved-at) :slot))
+       vec))
+
+(defn latest
+  "The save to go on with, of those in `entries`: the newest that this version of the game can open, as far as
+   one can tell without trying."
+  [entries]
+  (first (filter #(= save/version (:version %)) entries)))
+
+;; ---------------------------------------------------------------------------
+;; One more, one less
+;; ---------------------------------------------------------------------------
+
+(defn delete!
+  "Take the save `slot` away for good, if there is one."
+  [slot]
+  (when (some #(= slot (:slot %)) (all))
+    ;; The world last: as long as that is there, so is the save.
+    (doseq [ending [".png" ".edn" ".npy"]] (io/delete-file (file slot ending) true))))
+
+(defn- about
+  "What a list says of `world`."
+  [world]
+  (let [home (maps/view world (maps/home world))]
+    {:version save/version
+     :game-id (:game-id world)
+     :name    (or (:colony-name home) "A colony without a name")
+     :day     (inc (calendar/day world))
+     :hour    (calendar/hour world)
+     :people  (count (maps/colonists world))}))
+
+(defn- png
+  "The bytes of a picture file for {:w :h :rgba}, whose rows go from the foot up, as they come from the graphics card."
+  ^bytes [{:keys [w h ^bytes rgba]}]
+  (let [w (long w) h (long h)
+        image (BufferedImage. w h BufferedImage/TYPE_INT_RGB)
+        part  (fn ^long [^long i] (bit-and 0xff (aget rgba i)))
+        out   (ByteArrayOutputStream.)]
+    (dotimes [y h]
+      (dotimes [x w]
+        (let [i (* 4 (+ x (* w (- h 1 y))))]
+          (.setRGB image x y (unchecked-int (bit-or (bit-shift-left (long (part i)) 16)
+                                                    (bit-shift-left (long (part (+ i 1))) 8)
+                                                    (long (part (+ i 2)))))))))
+    (ImageIO/write image "png" out)
+    (.toByteArray out)))
+
+(defn- tidy!
+  "Of the game `id` only the last few of its own stay, and nothing half written. Never the slot `spare`."
+  [id spare]
+  (doseq [{:keys [slot]} (->> (all)
+                              (filter #(and (= id (:game-id %)) (= :own (:kind %))))
+                              (drop own-kept))
+          :when (not= slot spare)]
+    (delete! slot))
+  (doseq [^File f (.listFiles (io/file save/*save-dir*)) :let [n (.getName f)]
+          :when (and (str/starts-with? n (str id)) (str/ends-with? n ".part"))]
+    (io/delete-file f true)))
+
+(defn add!
+  "Write one more save of `world`, whose game has to have a :game-id. opts:
+     :kind    :own or :by-hand
+     :at      the time, in milliseconds
+     :camera  where the player looks
+     :picture {:w :h :rgba}, how it looks there, or nil
+     :spare   a slot that has to stay whatever its age, as somebody is about to open it
+   Returns its slot."
+  [world {:keys [kind at camera picture spare]}]
+  (let [id   (:game-id world)
+        slot (str id "-" at (when (= :by-hand kind) "-by-hand"))]
+    (save/save! world slot)
+    (save/put! (str (file slot ".edn"))
+               (.getBytes (pr-str (assoc (about world) :kind kind :saved-at at :camera camera)) "UTF-8"))
+    (when picture (save/put! (str (file slot ".png")) (png picture)))
+    (tidy! id spare)
+    slot))

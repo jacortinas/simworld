@@ -19,6 +19,7 @@
    The clock runs on a daemon thread spawned via `future`. `defonce` atoms
    hold both flags so REPL reloads don't lose track of a running clock."
   (:require
+   [sim.keeping    :as keeping]
    [sim.letters    :as letters]
    [sim.light      :as light]
    [sim.save       :as save]
@@ -84,6 +85,7 @@
         (let [[before after] (world/in-turn! (fn [w] (light/ready! (simulation/tick w))))]
           (when (letters/halts? before after)
             (reset! paused? true))
+          (keeping/new-tick! before after)
           (recur (- acc interval)))
         (rem acc interval)))))
 
@@ -114,6 +116,7 @@
    is pure, so the atom still holds the last good world, and the next tick of that one throws
    the same. :file is nil if it could not be saved."
   [e]
+  (keeping/crashed!)
   (let [world @world/world
         tick  (:clock world 0)
         file  (try (save/path (save/save! world (str "crash-" tick)))

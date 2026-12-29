@@ -23,6 +23,7 @@
   (:require
    [sim.app]           ; loaded so we can use fully-qualified sim.app/* in render
    [sim.clock         :as clock]
+   [sim.keeping       :as keeping]
    [sim.screens]       ; loaded so we can use sim.screens/draw-screen fully-qualified
    [sim.screens.play]                    ; side-effect: register :play defmethod
    [sim.screens.main-menu]              ; side-effect: register :main-menu defmethod
@@ -132,6 +133,7 @@
         (reset! batch (quads/batch))
         (reset! pixel (make-pixel))
         (settings/load!)
+        (keeping/look!)
         (measure-window!)
         (size/start!)
         (sprites/load!)                 ; pack every image (GL thread)
@@ -194,6 +196,7 @@
         ;; parked main thread (sim.core/-main) fall through so the process
         ;; exits; in the REPL it just halts ticking and leaves the session up.
         (clock/stop!)
+        (keeping/close! @world-atom)     ; the process ends with the window, so this one is waited for
         (pace/stop!)
         (sprites/dispose!)
         (people/dispose!)
