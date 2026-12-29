@@ -115,7 +115,8 @@
    :clock   (:clock world 0)
    :day     (inc (calendar/day world))
    :time    (calendar/clock-label world)
-   :people  (count (maps/colonists world))})
+   :people  (count (maps/colonists world))
+   :mods    (:mods world)})
 
 (defn- png
   "The bytes of a picture file for {:w :h :rgba}, whose rows go from the foot up, as they come from the graphics card."

@@ -491,13 +491,25 @@
 
 (defn- absolute? [path] (.isAbsolute (io/file path)))
 
+(defn- with-pictures
+  "`content` from the `file` of a mod (sim.mods), with the pictures that lie in the mod named by their full path."
+  [content ^java.io.File file]
+  (let [root  (first (filter #(.isFile (io/file % "mod.edn")) (take-while some? (iterate #(.getParentFile ^java.io.File %) (.getParentFile file)))))
+        found (fn [image] (let [f (io/file root image)] (if (and root (.isFile f)) (.getPath f) image)))
+        full  (fn [x] (cond-> x (string? (:image x)) (update :image found)))]
+    (cond-> content
+      (map? (:graphic content))
+      (update :graphic update-vals (fn [g] (cond-> (full g) (map? (:facings g)) (update :facings update-vals full)))))))
+
 (defn- read-resource
   "Read a single EDN map from a resource on the classpath, or from a file if the path is absolute. Throws if missing."
   [resource-path]
   (if-let [r (if (absolute? resource-path)
                (let [f (io/file resource-path)] (when (.exists f) f))
                (io/resource resource-path))]
-    (edn/read-string (slurp r))
+    (cond-> (try (edn/read-string (slurp r))
+                 (catch Exception e (throw (ex-info (str resource-path " cannot be read: " (ex-message e)) {:resource resource-path} e))))
+      (absolute? resource-path) (with-pictures r))
     (throw (ex-info (str "Def resource not found on classpath: " resource-path)
                     {:resource resource-path}))))
 

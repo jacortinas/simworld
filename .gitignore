@@ -14,6 +14,8 @@ node_modules/
 # Saves and runtime artifacts
 saves/
 settings.edn
+# What a player has put in beside them
+/mods/
 profiles/
 flamegraphs/
 .snapshots/

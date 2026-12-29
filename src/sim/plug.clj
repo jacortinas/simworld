@@ -130,6 +130,17 @@
   (doseq [[i entry] (map-indexed vector more)]
     (add! point (merge {:order (* 10 (inc (long i)))} entry))))
 
+(defn plugged-in
+  "All that is plugged in now, to go back to it later (`back-to!`)."
+  []
+  @plugged)
+
+(defn back-to!
+  "Let what was plugged in `before` be all there is."
+  [before]
+  (reset! plugged before)
+  nil)
+
 (defn remove!
   "Unplug `id` from `point`: for the REPL and for tests."
   [point id]

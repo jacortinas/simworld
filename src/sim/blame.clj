@@ -11,6 +11,7 @@
   (:require
    [clojure.string  :as str]
    [sim.job         :as job]
+   [sim.mods        :as mods]
    [sim.plug        :as plug]
    [sim.reservation :as reservation]
    [sim.trigger     :as trigger]))
@@ -55,6 +56,7 @@
         (some->> (map owner-of classes) (filter ours?) first (hash-map :owner)))))
 
 (defn in-words
-  "\"snow, a part of sim.snow\"; what `who` says."
+  "\"snow, a part of sim.snow\"; what `who` says. Of a mod its name."
   [{:keys [id owner]}]
-  (if id (str (name id) ", a part of " owner) (str owner)))
+  (let [whose (if-let [mod (mods/whose owner)] (str "the mod " mod) (str owner))]
+    (if id (str (name id) ", a part of " whose) whose)))

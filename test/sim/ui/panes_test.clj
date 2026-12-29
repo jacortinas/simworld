@@ -12,6 +12,7 @@
    [sim.research       :as research]
    [sim.ui.colony      :as colony]
    [sim.ui.crash-notice :as crash-notice]
+   [sim.ui.mods-notice  :as mods-notice]
    [sim.ui.kit         :as kit]
    [sim.ui.measure     :as measure]
    [sim.ui.scene       :as scene]
@@ -95,6 +96,8 @@
                    [(size-pane/page room [rw rh] :auto 100)]
                    [(size-pane/page room [4000 3000] 200 200)]
                    [(size-pane/question room 12)]
+                   [(mods-notice/notice room [{:name "Kitchen" :why "there is no file defs/kitchen.edn"}])]
+                   [(mods-notice/notice room (repeat 12 {:name "Kitchen" :why (str/join " " (repeat 60 "too bad"))}))]
                    [(making/panes room {:status :running :phase :terrain} 4)]
                    [(making/panes room {:status :failed :error (ex-info (str/join " " (repeat 200 "too bad")) {})} 1)]
                    [(crash-notice/panes room {:tick 123456 :error (apply str (repeat 40 "trouble ")) :file "saves/crash-123456.npy"

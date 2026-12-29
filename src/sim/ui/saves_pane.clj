@@ -5,6 +5,7 @@
    [clojure.string   :as str]
    [sim.app          :as app]
    [sim.keeping      :as keeping]
+   [sim.mods         :as mods]
    [sim.plug         :as plug]
    [sim.render.photo :as photo]
    [sim.save         :as save]
@@ -66,10 +67,12 @@
         (< (long version) (long save/version)) "From an older version of the game."
         (> (long version) (long save/version)) "From a newer version of the game."))
 
-(defn- warning
+(defn warning
   "What to know of a save before one opens it, or nil. It can be opened all the same."
-  [{:keys [undrawn?]}]
-  (when undrawn? "The game stopped while it drew this one."))
+  [{:keys [undrawn? mods]}]
+  (let [missing (mods/missing mods)]
+    (cond undrawn?      "The game stopped while it drew this one."
+          (seq missing) (str (if (next missing) "Mods" "Mod") " missing: " (str/join ", " missing)))))
 
 (defn- row
   "One save, `entry`, from [x y] on. `asked?` is it the one that is to be deleted?"

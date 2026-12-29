@@ -18,6 +18,7 @@
    [sim.entity     :as entity]
    [sim.gone       :as gone]
    [sim.maps       :as maps]
+   [sim.mods       :as mods]
    [sim.research   :as research]
    [sim.roof       :as roof]
    [sim.schedule   :as schedule]
@@ -104,7 +105,9 @@
   [world]
   (let [world (cond-> (update (indexed world) :once #(or % #{}))       ; from before that was noted: it has had none
                 (:elsewhere world) (update :elsewhere update-vals indexed))]
-    (systems/caught-up (reduce #(maps/on %1 %2 (comp gone/cleared systems/with-state)) world (maps/ids world)))))
+    (-> (reduce #(maps/on %1 %2 (comp gone/cleared systems/with-state)) world (maps/ids world))
+        systems/caught-up
+        mods/compared)))
 
 (defn- a-world? [w]
   (and (map? w) (map? (:entities w)) (nat-int? (:clock w 0))
