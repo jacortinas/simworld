@@ -74,10 +74,9 @@
 (defonce ^:private alight-cache (atom nil))
 
 (defn- alight
-  "Whoever is on fire, as sim.render.crowd has them."
+  "Whoever is seen to be on fire, as sim.render.crowd has them."
   [world]
-  (derived/of-world alight-cache world
-                    (fn [_ world] (filterv (fn [^Person p] (:burning (.-e p))) (crowd/all (crowd/of world))))))
+  (derived/of-world alight-cache world (fn [_ world] (crowd/shown world :burning))))
 
 (ahead/look-at! :flames (fn [world] (in-order world) (alight world)))
 

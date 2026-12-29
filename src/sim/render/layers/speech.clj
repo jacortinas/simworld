@@ -10,6 +10,7 @@
    [sim.defs           :as defs]
    [sim.derived        :as derived]
    [sim.entity         :as entity]
+   [sim.gloom          :as gloom]
    [sim.plug           :as plug]
    [sim.render.ahead   :as ahead]
    [sim.render.body    :as body]
@@ -142,10 +143,12 @@
 (defonce ^:private kept (atom nil))
 
 (defn- speakers
-  "[pawn said] for everybody who has just said something."
+  "[pawn said] for everybody in sight who has just said something."
   [world]
   (derived/of-world kept world
-                    (fn [_ world] (into [] (keep (fn [pawn] (when-let [said (said-now world pawn)] [pawn said]))) (entity/pawns world)))))
+                    (fn [_ world]
+                      (let [hides? (gloom/hides? world)]
+                        (into [] (keep (fn [pawn] (when-let [said (said-now world pawn)] (when-not (hides? pawn) [pawn said])))) (entity/pawns world))))))
 
 (ahead/look-at! :speech speakers)
 

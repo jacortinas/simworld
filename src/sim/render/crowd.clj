@@ -7,6 +7,7 @@
   (:require
    [sim.derived        :as derived]
    [sim.entity         :as entity]
+   [sim.gloom          :as gloom]
    [sim.letters        :as letters]
    [sim.render.body    :as body]
    [sim.render.graphic :as graphic]
@@ -55,6 +56,13 @@
   "Every Person, ascending by id, and after them those who wait."
   ^objects [^Crowd crowd]
   (.-all crowd))
+
+(defn shown
+  "Those of `all` in `world` who can be seen (sim.gloom/hides?) and of whom `pred` holds, asked of the pawn: for
+   whatever is drawn on people and not with them, or a flame would hang in the dark with nobody under it."
+  [world pred]
+  (let [hides? (gloom/hides? world)]
+    (filterv (fn [^Person p] (and (pred (.-e p)) (not (hides? (.-e p))))) (all (of world)))))
 
 (defn corner
   "The bottom-left corner of the cell `p` is drawn on, in world pixels, y up, for tiles of `ts` pixels on
