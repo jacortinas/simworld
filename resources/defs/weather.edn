@@ -18,7 +18,8 @@
 ;;              of one spot, if not all over the map
 ;; HOW IT LOOKS (sim.render.sky)
 ;;   :dims      how much of the daylight it takes, 0 to 1
-;;   :haze      how thick the air is, 0 to 1
+;;   :haze      how thick the air is, 0 to 1. At 1 one can hardly play: that is for something special,
+;;              and in ordinary weather, which lasts for days, everything has to stay easy to see
 ;;   :says      what the player is told about it, with links as in topics.edn
 ;; Pure content: edit + (reload-defs!).
 {:weather
@@ -26,7 +27,7 @@
   {:label "Clear" :usual? true :weight 18 :lasts [8000 80000]
    :says "Nothing falls, and the wind is as it likes."}
   :fog
-  {:label "Fog" :weight 1 :lasts [8000 80000] :wind 0.5 :dims 0.12 :haze 1.0
+  {:label "Fog" :weight 1 :lasts [8000 80000] :wind 0.5 :dims 0.12 :haze 0.4
    :says "It hides the far side of the valley and harms nobody."}
   :rain
   {:label "Rain" :weight 2 :lasts [8000 80000] :degrees [0 100]
@@ -34,7 +35,7 @@
    :says "People walk a tenth slower in it, and mind getting soaked. A [roof](shelter) keeps it off."}
   :foggy-rain
   {:label "Foggy rain" :weight 1 :lasts [8000 80000] :degrees [0 100]
-   :falls {:water 1.0} :pace 0.9 :wind 1.5 :dims 0.30 :haze 0.8
+   :falls {:water 1.0} :pace 0.9 :wind 1.5 :dims 0.30 :haze 0.35
    :says "People walk a tenth slower in it, and mind getting soaked. A [roof](shelter) keeps it off."}
   :dry-storm
   {:label "Dry thunderstorm" :weight 1 :lasts [7500 20000] :degrees [0 100] :from 240000
