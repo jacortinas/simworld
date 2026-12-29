@@ -475,6 +475,12 @@
   (td/cat-delta (drop-carried-delta world pawn)
                 (mark-state-delta pawn :failed)))
 
+(defn used-up-delta
+  "Delta by which what `pawn` holds is no more: eaten, burned or built in."
+  [pawn]
+  (td/delta [(td/update-op (:id pawn) {:carrying nil})
+             (td/remove-op (:carrying pawn))]))
+
 (defn chebyshev "Steps from one cell to the other, diagonals too." ^long [[ax ay] [bx by]]
   (max (Math/abs (- (long ax) (long bx)))
        (Math/abs (- (long ay) (long by)))))
@@ -696,8 +702,7 @@
              {:ops (into [(td/tally-op (:id site) [:delivered material] n)]
                          (if (pos? left)
                            [(td/update-op (:id item) {:count left})]
-                           [(td/update-op pid {:carrying nil})
-                            (td/remove-op (:id item))]))
+                           (:ops (used-up-delta pawn))))
               :log [{:type      :job/deliver
                      :pawn      pid
                      :item      (:id item)

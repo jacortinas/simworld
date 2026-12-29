@@ -44,6 +44,7 @@
    [sim.mood        :as mood]
    [sim.party       :as party]
    [sim.pathgrid    :as pathgrid]
+   [sim.person      :as person]
    [sim.plug        :as plug]
    [sim.record      :as record]
    [sim.regions     :as regions]
@@ -237,7 +238,7 @@
                 (let [food (double (:food needs 1.0))]
                   (if (and (< food (double hungry)) (pos? (long (:meals travel 0))))
                     (entity/update-entity w pid #(-> %
-                                                     (assoc-in [:needs :food] (min 1.0 (+ food (double a-meal))))
+                                                     (person/refresh :food a-meal)
                                                      (update-in [:travel :meals] dec)))
                     w)))
               world
@@ -473,6 +474,7 @@
 
 (defs/add-content! "defs/travelers.edn")
 
+(plug/add! :person {:id :travel :what "Which party they are of, and the meals they brought"})
 (plug/add! :state {:id :travelers :fresh (constantly {:next-id 1 :parties {}})
                     :going-on? #(seq (:parties (:travelers %)))})
 

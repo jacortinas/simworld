@@ -199,6 +199,7 @@
 
 ;; ---------------------------------------------------------------------------
 
+(plug/add! :person {:id :burning :what "How large the fire on them is"})
 (plug/add! :reaction {:id :people :order 20 :react flames-on})
 ;; By the fires of this tick.
 (plug/add! :tick/normal {:id :burning :order 159 :run burning-system})

@@ -131,10 +131,9 @@
             (job/fail-carrying-delta world pawn)
             ;; What is left over is less than the fire burned while it was brought.
             (td/cat-delta
-             {:ops [(td/update-op building-id (fed world b n))
-                    (td/update-op pid {:carrying nil})
-                    (td/remove-op (:id item))
-                    (td/event-op (events/event :refuelled {:id building-id :pawn pid}))]
+             (td/delta [(td/update-op building-id (fed world b n))])
+             (job/used-up-delta pawn)
+             {:ops [(td/event-op (events/event :refuelled {:id building-id :pawn pid}))]
               :log [{:type :job/refuelled :pawn pid :building (:def b) :count n :at (:pos b)}]}
              (job/mark-state-delta pawn :complete))))))))
 

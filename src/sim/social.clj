@@ -77,6 +77,7 @@
 (defs/add-category! :regard ::regard)
 (defs/add-content! "defs/social.edn")
 
+(plug/add! :person {:id :social :what "What they remember of others, and what was last said"})
 (plug/add! :state {:id :social :fresh (constantly {:brawls []})})
 ;; They came together wherever they go.
 (plug/add! :state {:id :founders :of :game :fresh (constantly nil)})

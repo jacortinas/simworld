@@ -22,6 +22,7 @@
    [sim.mental     :as mental]
    [sim.mood       :as mood]
    [sim.movement   :as movement]
+   [sim.person]                      ; whose is what of a person
    [sim.plug       :as plug]
    [sim.record     :as record]
    [sim.research   :as research]
