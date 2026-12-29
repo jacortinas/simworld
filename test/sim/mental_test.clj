@@ -154,6 +154,25 @@
     (is (= 7500 (:calm-left p)))
     (is (seq (log/of-type w' :mental/break-end)))))
 
+;; Close to starving even a wanderer eats, so the end may find them with food in their hands.
+(deftest what-they-hold-as-it-ends-is-put-down
+  (doseq [job [{:type :eat :state :in-progress :phase :consume :ticks 10}
+               {:type :haul :state :in-progress :phase :go-to-dest :destination [9 9]}]]
+    (testing (:type job)
+      (let [[w id] (with-pawn {:mental-state {:id :sad-wander :age 29900} :job job})
+            w      (entity/add-entity w (entity/make-item :berries [4 4] 20))
+            w      (entity/pick-up w id (:id (first (entity/items w))) 11)
+            held   (:carrying (entity/entity w id))
+            w'     (first (due-ticks w id 1))
+            p      (entity/entity w' id)]
+        (is (some? held))
+        (is (nil? (:mental-state p)))
+        (is (nil? (:job p)))
+        (is (nil? (:carrying p)))
+        (is (= {:pos [5 5] :count 11 :carried-by nil}
+               (select-keys (entity/entity w' held) [:pos :count :carried-by]))
+            "where they stand, for anybody to take")))))
+
 ;; Between two strolls there is nothing for them to do, and that is not a chance to eat.
 (deftest a-wanderer-standing-about-does-not-eat-or-go-to-bed
   (let [[w id] (with-pawn {:mental-state {:id :sad-wander :age 0} :needs {:food 0.24 :rest 0.29}})
