@@ -381,6 +381,25 @@
         world)
       world)))
 
+;; ---------------------------------------------------------------------------
+;; Breaking off
+;; ---------------------------------------------------------------------------
+
+(defn interrupt
+  "World in which pawn `id` is no longer doing what they were: they have put down whatever they
+   carried for it, goods or a friend, and look for something else in the next pass of :choose. What
+   they had reserved is free again by itself. For whoever breaks in on somebody: a blow, a fire, a
+   breakdown, an order. This is the ONE way to do that (sim.written-rules-test): written out by
+   hand it was a dozen times nearly the same, and once an item was left in the hands of somebody
+   who did not know of it any more.
+
+   `also` is what else is to be so on the pawn. {:strolled? false} if their next walk is not to
+   wait for the pause that follows a stroll; {:idle-until tick} if they stand about until then."
+  ([world id] (interrupt world id nil))
+  ([world id also]
+   (-> (entity/drop-carried world id)
+       (entity/update-entity id merge {:job nil :idle-until nil} also))))
+
 (defn assign
   "Assign `job` to pawn `pawn-id` and log a :job/assigned entry. Pure:
    world -> world. `overrides` (optional) is merged onto the job — pass
@@ -393,8 +412,8 @@
    unchanged. Forced player orders override (player is boss). go-to reserves
    nothing, so it is never blocked. See sim.reservation.
 
-   An order may come in the middle of another job: whatever the pawn was carrying for
-   that, goods or a patient, is put down first."
+   It may come in the middle of another job, as an order does: whatever the pawn was carrying
+   for that, goods or a patient, is put down first."
   ([world pawn-id job] (assign world pawn-id job nil))
   ([world pawn-id job overrides]
    (let [job     (merge job overrides)
@@ -407,7 +426,7 @@
                           :pawn     pawn-id
                           :job      (:type job)
                           :reserved (vec blocked)})
-       (-> (cond-> world forced? (entity/drop-carried pawn-id))
+       (-> (entity/drop-carried world pawn-id)
            (entity/update-entity pawn-id assoc :job job)
            (prime-path pawn-id)
            (log/append (assigned-entry pawn-id job)))))))

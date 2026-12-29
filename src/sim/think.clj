@@ -891,7 +891,7 @@
                          (not (health/bleeding-out? pawn))
                          (nil? (reservation/claimant w id))
                          (not-any? #(free-doctor? w pawn %) (entity/colonists w)))
-                  (entity/update-entity w id assoc :job nil :idle-until nil)
+                  (job/interrupt w id)
                   w)))
             world
             (get-in world [:kinds :pawn]))))

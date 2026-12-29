@@ -920,3 +920,26 @@
           w3   (step w2 (entity/entity w2 pid))]
       (is (job/failed? (:job (entity/entity w3 pid))))
       (is (seq (log/of-type w3 :job/failed)) "failure was logged"))))
+
+(deftest whoever-is-interrupted-holds-nothing-and-is-free
+  (let [w0    (world/initial-world {:width 12 :height 12})
+        [w p] (entity/spawn w0 (entity/make-pawn "p" [4 4]))
+        [w q] (entity/spawn w (entity/make-pawn "q" [4 4]))
+        [w i] (entity/spawn w (entity/make-item :wood [4 4] 7))
+        free  {:job nil :idle-until nil :carrying nil}
+        of    (fn [w] (select-keys (entity/entity w (:id p)) (keys free)))]
+    (testing "goods"
+      (let [w (-> (entity/pick-up w (:id p) (:id i) 7)
+                  (entity/update-entity (:id p) assoc :job (job/haul (:id i) [9 9]) :idle-until 99)
+                  (job/interrupt (:id p)))]
+        (is (= free (of w)))
+        (is (= [4 4] (:pos (entity/entity w (:id i)))))))
+    (testing "a friend"
+      (let [w (-> (entity/update-entity w (:id p) assoc :carrying (:id q) :job (job/rescue (:id q) 99))
+                  (entity/update-entity (:id q) assoc :carried-by (:id p))
+                  (job/interrupt (:id p) {:idle-until 50}))]
+        (is (= (assoc free :idle-until 50) (of w)) "and what else is to be so")
+        (is (nil? (:carried-by (entity/entity w (:id q)))))))
+    (testing "and a new job is no reason to hold on to the old load"
+      (let [w (-> (entity/pick-up w (:id p) (:id i) 7) (job/assign (:id p) (job/sleep nil)))]
+        (is (= [:sleep nil] [(:type (:job (entity/entity w (:id p)))) (:carrying (entity/entity w (:id p)))]))))))

@@ -21,6 +21,7 @@
    [sim.log      :as log]
    [sim.mood     :as mood]
    [sim.health   :as health]
+   [sim.job      :as job]
    [sim.record   :as record]
    [sim.rest     :as rest]
    [sim.rng      :as rng]
@@ -136,29 +137,22 @@
         [world fact] (record/note world {:kind    :breakdown :who pid :reasons (mapv :label burdens)
                                          :because (mapcat #(mood/because-of world pawn %) burdens)})]
     (-> world
-        (entity/drop-carried pid)
-        (entity/update-entity pid assoc
-                              :mental-state {:id (:id break) :age 0}
-                              :job nil
-                              :idle-until nil)
+        (job/interrupt pid)
+        (entity/update-entity pid assoc :mental-state {:id (:id break) :age 0})
         (letters/post {:def :mental-break :subject (:name pawn) :targets [pid] :fact fact})
         (log/append {:type :mental/break-start :pawn pid :break (:id break)}))))
 
 (defn- end-break
   "Pure: `pawn` is themselves again, relieved (a `:catharsis` memory) and calm for a while.
-   They put down what they hold, stop wandering and choose anew, unless they are lying down:
-   then they stay there."
-  [world {:keys [id] :as pawn}]
-  (let [up? (not (health/lying? pawn))]
-    (-> (cond-> world up? (entity/drop-carried id))
-        (entity/update-entity id
-                              (fn [p]
-                                (cond-> (-> p
-                                            (dissoc :mental-state)
-                                            (assoc :calm-left calm-after)
-                                            (update :thoughts mood/add-thought :catharsis))
-                                  up? (assoc :job nil))))
-        (log/append {:type :mental/break-end :pawn id}))))
+   They put down what they hold, stop wandering and choose anew, once they have stood about for as
+   long as they meant to. Unless they are lying down: then they stay there."
+  [world {:keys [id idle-until] :as pawn}]
+  (-> (if (health/lying? pawn) world (job/interrupt world id {:idle-until idle-until}))
+      (entity/update-entity id #(-> %
+                                    (dissoc :mental-state)
+                                    (assoc :calm-left calm-after)
+                                    (update :thoughts mood/add-thought :catharsis)))
+      (log/append {:type :mental/break-end :pawn id})))
 
 (defn- tick-break
   "Pure: `pawn`'s break is one rare tick older. It ends when they fall or fall asleep, by

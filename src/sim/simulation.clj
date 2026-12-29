@@ -146,8 +146,7 @@
                   (entity/update-entity w id assoc-in [:job :awake?] false)
 
                   :else
-                  (-> (entity/drop-carried w id)
-                      (job/assign id (job/sleep nil))
+                  (-> (job/assign w id (job/sleep nil))
                       (record/noted {:kind :fell-asleep :who id})
                       (log/append {:type :rest/collapsed :pawn id})))
                 w))

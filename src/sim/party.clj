@@ -122,9 +122,7 @@
   "Everybody of `party` who is on their feet lets go of what they were doing, wakes up, and
    looks at the plan again."
   [world party]
-  (reduce (fn [w {:keys [id]}]
-            (entity/update-entity (entity/drop-carried w id) id
-                                  assoc :job nil :idle-until nil :strolled? false))
+  (reduce (fn [w {:keys [id]}] (job/interrupt w id {:strolled? false}))
           world
           (able world party)))
 

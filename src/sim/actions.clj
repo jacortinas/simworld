@@ -76,9 +76,7 @@
 (defn stop
   "World in which `pawn` has let go of their job and of what they carried for it."
   [world {:keys [id]}]
-  (-> world
-      (entity/drop-carried id)
-      (entity/update-entity id assoc :job nil :strolled? false :idle-until (+ (long (:clock world 0)) (long breath)))))
+  (job/interrupt world id {:strolled? false :idle-until (+ (long (:clock world 0)) (long breath))}))
 
 (defn- idle? [{:keys [job]}] (or (nil? job) (:idle? job) (job/done? job)))
 

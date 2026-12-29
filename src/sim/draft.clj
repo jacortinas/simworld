@@ -49,9 +49,7 @@
 (defn- let-go
   "`world` in which `pawn` is free to choose what to do."
   [world {:keys [id]}]
-  (-> world
-      (entity/drop-carried id)
-      (entity/update-entity id assoc :job nil :idle-until nil :strolled? false)))
+  (job/interrupt world id {:strolled? false}))
 
 (defn draft [world {:keys [id drafted] :as pawn}]
   (if drafted

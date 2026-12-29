@@ -297,7 +297,7 @@
                          (nil? (think/state-of w pawn))
                          (exposure/harmful? (heat/degrees w (:pos pawn)))
                          (best-haven w pawn @ctx))
-                  (entity/update-entity w id assoc :job nil :idle-until nil)
+                  (job/interrupt w id)
                   w)))
             world
             (get-in world [:kinds :pawn]))))
