@@ -94,3 +94,42 @@
           (deliver gate true)
           (is (apply identical? (take 2 (map deref all))))
           (is (= 1 (count (distinct (map deref all))))))))))
+
+(deftest maps-that-take-turns-are-each-mended-from-their-own
+  (let [cache (atom nil)
+        made  (atom [])
+        ask   (fn [v] (derived/kept cache [v]
+                                    (fn [_] (swap! made conj :full) v)
+                                    (fn [old cells was]
+                                      (swap! made conj (.cardinality ^BitSet cells))
+                                      (is (identical? old (first was)))
+                                      v)))
+        here  (vec (repeat 2000 :grass))
+        there (vec (repeat 2000 :stone))
+        quiet (vec (repeat 2000 :water))]
+    (ask quiet)
+    (reduce (fn [[a b] i]
+              (let [a (assoc a i :dug) b (assoc b i :dug)]
+                (is (= [a b] [(ask a) (ask b)]))
+                [a b]))
+            [here there] (range 40))
+    (is (= (concat [:full :full :full] (repeat 78 1)) @made) "each in full once, and then only what was dug")
+    (testing "one where nothing happens is not driven out by those where much does"
+      (is (identical? quiet (ask quiet)))
+      (is (= 81 (count @made)))))
+  (testing "of one map no more are kept than when there was only one"
+    (let [cache (atom nil)
+          ask   (fn [v] (derived/kept cache [v] (fn [_] v) (fn [_ _ _] v)))]
+      (reduce (fn [v i] (ask (assoc v i :dug))) (vec (repeat 2000 :grass)) (range 40))
+      (is (= 4 (count @cache))))))
+
+(deftest what-is-remembered-is-remembered-for-each-map
+  (let [cache (atom nil)]
+    (is (nil? (derived/latest cache {:map-id 1})))
+    (is (= :a (derived/remember! cache {:map-id 1} :a)))
+    (derived/remember! cache {:map-id 2} :b)
+    (derived/remember! cache {} :of-none)
+    (is (= [:a :b :of-none] (map #(derived/latest cache %) [{:map-id 1} {:map-id 2} {}])))
+    (doseq [i (range 100)] (derived/remember! cache {:map-id i} i))
+    (is (>= 12 (count @cache)) "but not for all there ever were")
+    (is (= 99 (derived/latest cache {:map-id 99})))))
