@@ -34,6 +34,7 @@
   (:require
    [sim.calendar          :as calendar]
    [sim.defs              :as defs]
+   [sim.gloom             :as gloom]
    [sim.render.cull       :as cull]
    [sim.render.daynight   :as daynight]
    [sim.render.ground     :as ground]
@@ -160,7 +161,7 @@
 (defn- draw-smoke
   "The smoke of every light in sight that says :smoke: one rising column for a campfire, and for
    more smoke more of them, higher, wider and darker. They come from the same list as the light
-   itself, so a fire that is out does neither."
+   itself, so a fire that is out does neither; and none tells of a fire that nobody has seen."
   [world ^SpriteBatch batch tile-size bounds now-ms]
   (let [ts     (double tile-size)
         h      (double (:height (:grid world)))
@@ -168,7 +169,7 @@
         ;; a puff is half a tile at scale 1; the pure core's scale grows it
         size   (* 0.5 ts)
         [wx wy] (weather/wind world)]
-    (doseq [{:keys [smoke id] [cx cy] :pos} (filter :smoke (light/lights world bounds))
+    (doseq [{:keys [smoke id] [cx cy] :pos} (filter #(and (:smoke %) (not (gloom/hidden? world (:pos %)))) (light/lights world bounds))
             :let  [smoke   (double smoke)
                    wind    (if (roof/roofed? world cx cy) [0.0 0.0] [wx (- (double wy))])
                    columns (long (Math/ceil smoke))

@@ -11,6 +11,7 @@
   (:require
    [sim.ui-state      :as ui]
    [sim.entity        :as entity]
+   [sim.gloom         :as gloom]
    [sim.render.body   :as body]
    [sim.render.interp :as interp])
   (:import
@@ -87,7 +88,8 @@
   [world ^SpriteBatch batch tile-size ^Texture pixel]
   (doseq [id   (ui/chosen)
           :let [ent (entity/entity world id)]
-          :when (:pos ent)]      ; a carried item has none; somebody carried does
+          ;; a carried item has no :pos, somebody carried does; a stranger may have gone out of sight
+          :when (and (:pos ent) (not (gloom/out-of-sight? world ent)))]
     (let [[fx fy fw fh] (frame world ent tile-size)]
       (.setColor batch box-color)
       (doseq [[x y rw rh] (selection-box-rects [fx fy] fw fh)]
