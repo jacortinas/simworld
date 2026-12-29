@@ -330,6 +330,34 @@
     (is (= [10 9 8 7 6 3] (map :saved-at (saves/all))))
     (is (= 12 (count (.list (io/file save/*save-dir*)))) "with all that belonged to it")))
 
+;; What this guards: a colony of day 61, whose save of day 3 is opened to look at it, five times over.
+(deftest whoever-goes-back-to-an-old-save-still-has-the-colony-of-today
+  (let [on-day (fn [day save!] (swap! world/world assoc :clock (* (dec day) calendar/ticks-per-day)) (save! @world/world) (keeping/wait!))
+        there? (fn [slot] (some #(= slot (:slot %)) (saved)))]
+    (begin-new! "a")
+    (on-day 3 keeping/by-hand!)
+    (doseq [day [57 58 59 60]] (on-day day keeping/by-itself!))
+    (swap! world/world assoc :clock (* 60 calendar/ticks-per-day))
+    (app/quit-to-menu!)
+    (let [[today :as all] (saved)
+          day-3 (last all)]
+      (is (= [61 60 59 58 57 3] (map :day all)))
+      (open! day-3)
+      (dotimes [i 5]
+        (let [left (play-to! (+ 3 (:clock @world/world)))]
+          (app/quit-to-menu!)
+          (is (there? (:slot today)) (str "left " (inc i) " times"))
+          (is (= left (save/open (:slot (keeping/to-continue)))) "and Continue goes on with what was played last")
+          (is (= [61 60 59 58 57 3 3] (sort > (map :day (saved)))) "the five, the last, and the one by hand")
+          (open! nil)))
+      (app/quit-to-menu!)
+      (testing "though the files are from before they told the tick"
+        (doseq [f (file-seq (io/file save/*save-dir*)) :when (re-find #"\.edn$" (str f))]
+          (spit f (pr-str (dissoc (read-string (slurp f)) :clock))))
+        (open! (last (saved)))
+        (dotimes [_ 7] (play-to! (+ 3 (:clock @world/world))) (app/quit-to-menu!) (saved) (open! nil))
+        (is (there? (:slot today)))))))
+
 (deftest a-computer-whose-clock-was-ahead-loses-nothing
   (let [later (+ (System/currentTimeMillis) 900000000)]
     (dotimes [i 5] (add! "a" (+ later i)))

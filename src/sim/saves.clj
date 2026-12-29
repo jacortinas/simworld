@@ -5,7 +5,7 @@
    NAME.edn with what a list says of it, so that nobody has to open a world for that; and NAME.png, how it looked.
    Only the first one has to be there. Without the second it is listed by the name of the file.
 
-   A save is of :kind :own, made by the game itself, of which every colony keeps the last few, or
+   A save is of :kind :own, made by the game itself, of which every colony keeps a few (`tidy!`), or
    :by-hand, which stay until the player deletes them. All of a colony have its :game-id, which
    nothing else is for: no rule of the game may read it.
 
@@ -24,7 +24,7 @@
 
 (set! *warn-on-reflection* true)
 
-(def ^:const own-kept "So many of its own the game keeps of every colony, as RimWorld does." 5)
+(def ^:const own-kept "So many of its own the game keeps of every colony, as RimWorld does. See `tidy!`." 5)
 
 (defn- file ^File [slot ending] (io/file save/*save-dir* (str slot ending)))
 
@@ -103,6 +103,7 @@
   {:version save/version
    :game-id (:game-id world)
    :name    (colony-name world)
+   :clock   (:clock world 0)
    :day     (inc (calendar/day world))
    :time    (calendar/clock-label world)
    :people  (count (maps/colonists world))})
@@ -123,11 +124,23 @@
     (ImageIO/write image "png" out)
     (.toByteArray out)))
 
+(defn- game-time
+  "How far the colony of `entry` had come, in ticks. Those from before that was written down have the day and the hour."
+  ^long [{:keys [clock day time]}]
+  (let [[_ h m] (when (string? time) (re-matches #"(\d\d?):(\d\d)" time))]
+    (cond (int? clock) (long clock)
+          (int? day)   (calendar/tick-of (dec (max 0 (min (long day) 1000000))) (if h (+ (double (parse-long h)) (/ (double (parse-long m)) 60.0)) 0))
+          :else        0)))
+
 (defn- tidy!
-  "Of the game `id` only the last few of its own stay, and nothing half written. Never those in `spared`."
+  "Of the game `id` only a few of its own stay, those in which the colony had come furthest, and nothing half written.
+   Never those in `spared`, and the one just written has to be of them: it is what the player was at last.
+   OURS: RimWorld keeps those written last. There whoever goes back to an old save to look at it, and leaves it
+   five times, has lost the colony they were at."
   [id spared]
   (doseq [{:keys [slot]} (->> (all)
                               (filter #(and (= id (:game-id %)) (= :own (:kind %))))
+                              (sort-by game-time >)
                               (drop own-kept))
           :when (not (contains? spared slot))]
     (delete! slot))
