@@ -6,8 +6,9 @@
    middle, the map with its list down the right side, one bar along the bottom, and ONE place
    for whatever is open, at the bottom left over the bar. The middle of the map stays free."
   (:require
-   [sim.ui.kit :as kit]
-   [sim.zone   :as zone]))
+   [sim.ui-state :as ui]
+   [sim.ui.kit   :as kit]
+   [sim.zone     :as zone]))
 
 (set! *warn-on-reflection* true)
 
@@ -21,15 +22,16 @@
 
 (def ^:private pane-w
   "How wide what is open at the bottom left is. Everything is `kit/pane-h` high."
-  {:build 752 :people 848 :work 848 :research 688 :zone 560 :colonist 480})
+  {:build 752 :people 848 :work 848 :research 688 :zone 560 :colonist 480 :chosen 480})
 
 (defn showing
   "What is open at the bottom left in this frame: what the player opened, else what goes with the
-   selection, :colonist or :zone; nil if there is nothing."
-  [{:keys [world ui]}]
-  (or (:open ui)
-      (when (= :pawn (:kind (get (:entities world) (:selected ui)))) :colonist)
-      (when (some->> (:selected-zone ui) (zone/zone world)) :zone)))
+   selection, :colonist, :chosen (several) or :zone; nil if there is nothing."
+  [{:keys [world] view :ui}]
+  (or (:open view)
+      (when (= :pawn (:kind (get (:entities world) (ui/the-one view)))) :colonist)
+      (when (next (filter (:entities world) (:chosen view))) :chosen)
+      (when (some->> (:selected-zone view) (zone/zone world)) :zone)))
 
 (defn- size-of [id short?]
   [(pane-w id 480) (if (and short? (= :colonist id)) short-h kit/pane-h)])
@@ -49,6 +51,25 @@
   (- (long rh) (long bar-h) edge (long kit/pane-h) gap (long stock-top)))
 
 (defn right "x of the column at the right." ^long [[rw _]] (- (long rw) edge (long column-w)))
+
+(def ^:const action-w 76)
+(def ^:const action-h 64)
+(def ^:const ^:private action-gap 4)
+
+(defn actions
+  "The places of `n` buttons beside `id`, which is open, or in its place if that is nothing: a list of
+   rows, the lowest first. A row ends at the column on the right, and the next one stands on it."
+  [[_ rh :as room] id short? n]
+  (let [x0   (if id (let [[x _ w] (bottom-left room id short?)] (+ (long x) (long w) gap)) edge)
+        step (+ (long action-w) (long action-gap))
+        fits (max 1 (quot (+ (- (right room) gap x0) (long action-gap)) step))
+        foot (- (long rh) (long bar-h) edge)]
+    (map-indexed (fn [row is]
+                   (mapv (fn [i] [(+ x0 (* step (long i)))
+                                  (- foot (long action-h) (* (long row) (+ (long action-h) (long action-gap))))
+                                  action-w action-h])
+                         (range (count is))))
+                 (partition-all fits (range n)))))
 
 (defn little-map [room] [(right room) edge column-w map-h])
 
@@ -76,10 +97,14 @@
 
 (defn note-corner
   "[x y] of what is told of the cell under the mouse, `h` units high: over what is open at the
-   bottom left, and beside the stock, which ends at `stock-foot`, where that is in the way."
-  [[_ rh :as room] id short? stock-foot h]
+   bottom left, or over the `n` actions if they are all there is, and beside the stock, which ends at
+   `stock-foot`, where that is in the way."
+  [[_ rh :as room] id short? n stock-foot h]
   (let [foot (if (or (nil? id) (and short? (= :colonist id)))
-               (- (long rh) (long bar-h) edge (if id (+ (long short-h) gap) 0))
+               (- (long rh) (long bar-h) edge
+                  (cond id                (+ (long short-h) gap)
+                        (pos? (long n)) (+ (* (count (actions room id short? n)) (+ (long action-h) (long action-gap))) 4)
+                        :else             0))
                (- (long (second (bottom-left room id short?))) gap))
         y    (- (long foot) (long h))]
     [(if (< y (+ (long stock-foot) gap)) (+ edge (long stock-w) gap) edge) y]))

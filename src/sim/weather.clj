@@ -112,10 +112,15 @@
   "From this many degrees on, plants grow as fast as they can; from 0 down, not at all."
   6.0)
 
+(defn growth-at
+  "What is left at so many `degrees` of the speed at which plants grow, 0..1."
+  ^double [degrees]
+  (-> (/ (double degrees) (double warm-enough)) (max 0.0) (min 1.0)))
+
 (defn growth-factor
-  "What the cold leaves of the speed at which plants grow, 0..1."
+  "What the cold outside leaves of the speed at which plants grow, 0..1."
   ^double [world]
-  (-> (/ (degrees world) (double warm-enough)) (max 0.0) (min 1.0)))
+  (growth-at (degrees world)))
 
 ;; ---------------------------------------------------------------------------
 ;; What the weather is

@@ -81,7 +81,7 @@
       (if (and (>= acc interval)
                (go?)
                (neg? (- (System/nanoTime) deadline)))
-        (let [[before after] (swap-vals! world/world (fn [w] (light/ready! (simulation/tick w))))]
+        (let [[before after] (world/in-turn! (fn [w] (light/ready! (simulation/tick w))))]
           (when (letters/halts? before after)
             (reset! paused? true))
           (recur (- acc interval)))

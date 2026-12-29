@@ -23,10 +23,9 @@
 (defonce ^:private kept (atom nil))
 
 (defn- bearers
-  "Whoever has a torch in their hand, each as sim.render.crowd has them."
+  "Whoever is seen with a torch in their hand, each as sim.render.crowd has them."
   [world]
-  (derived/of-world kept world
-                    (fn [_ world] (filterv (fn [^Person p] (torches/holds-torch? (.-e p))) (crowd/all (crowd/of world))))))
+  (derived/of-world kept world (fn [_ world] (crowd/shown world torches/holds-torch?))))
 
 (ahead/look-at! :torches bearers)
 

@@ -6,6 +6,7 @@
    [sim.inspect       :as inspect]
    [sim.plug          :as plug]
    [sim.ui-state      :as ui]
+   [sim.ui.action-row :as action-row]
    [sim.ui.kit        :as kit]
    [sim.ui.layout     :as layout]
    [sim.ui.stock-pane :as stock-pane]))
@@ -20,7 +21,8 @@
     (when-let [lines (inspect/describe-tile world cell (ui/hover-point) (ui/click-slack tile-size))]
       (let [lines    (vec (take most-lines lines))
             h        (* (long line-h) (count lines))
-            [x y]    (layout/note-corner room (layout/showing frame) (:short? ui) (stock-pane/foot room world) h)
+            [x y]    (layout/note-corner room (layout/showing frame) (:short? ui) (count (action-row/buttons frame))
+                                         (stock-pane/foot room world) h)
             widths   (map #(kit/width-of (str/trim %)) lines)
             w        (kit/grid (+ 12 (long (reduce max 1 widths))))]
         (kit/pane :note [x y w h] {:frame kit/bare :through? true}

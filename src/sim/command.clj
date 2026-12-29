@@ -9,14 +9,18 @@
   (:require
    [sim.world    :as world]
    [sim.ui-state :as ui]
+   [sim.actions  :as actions]
+   [sim.choosing :as choosing]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
    [sim.farming  :as farming]
    [sim.flora    :as flora]
+   [sim.formation :as formation]
    [sim.gloom    :as gloom]
    [sim.inspect  :as inspect]
    [sim.job      :as job]
    [sim.letters  :as letters]
+   [sim.orders   :as orders]
    [sim.plug     :as plug]
    [sim.research :as research]
    [sim.settings :as settings]
@@ -76,31 +80,67 @@
       [[(min sx cx) sy] [(inc dx) 1]]      ; horizontal line at row sy
       [[sx (min sy cy)] [1 (inc dy)]])))   ; vertical line at column sx
 
+(defn there
+  "What a click at `point` in the tile [tx ty] is meant for: {:ids :zone :letter}. :ids are the entities
+   under the mouse, people by their drawn body and the rest by tile (inspect/selectable-at), :zone the one
+   the tile lies in. Somebody who is waiting for an answer is not of the colony yet: a click on them is
+   for their :letter. `slack` is how close a miss still counts, in tiles. It is asked when the button goes
+   down: until it is up again, whoever was under the mouse may have walked on."
+  [tx ty point slack]
+  (let [w     @world/world
+        found (inspect/selectable-at w [tx ty] point slack)]
+    {:ids    (mapv :id found)
+     :zone   (:id (zone/zone-at w [tx ty]))
+     :letter (when-not (= :pawn (:kind (first found)))
+               (:id (inspect/asker-at w point slack)))}))
+
+(defn choose-next!
+  "RimWorld left-click on what was `there`: cycle the selection through it, the zone last. Repeated clicks
+   on one spot advance and wrap; where the current selection isn't present it starts at the first; an empty
+   spot clears. Returns the id of the entity that this click was on, for a second one that follows at once:
+   the one that was chosen, if it is there, else the one that is now. Nil if there is none."
+  [{:keys [ids zone letter]}]
+  (let [w         @world/world
+        was       (ui/selected)
+        all       (cond-> (mapv (fn [e] [:entity (:id e)]) (choosing/entities w ids))
+                    (some #(= zone (:id %)) (zone/zones w)) (conj [:zone zone]))
+        now       (if-let [z (ui/selected-zone)] [:zone z] [:entity was])
+        idx       (.indexOf ^java.util.List all now)          ; -1 when absent / nil
+        [kind id] (cond
+                    (empty? all) nil
+                    (neg? idx)   (first all)             ; new tile or nothing selected yet
+                    :else        (nth all (mod (inc idx) (count all))))]
+    (if letter
+      (do (ui/set-open-letter! letter) nil)
+      (do (if (= :zone kind) (ui/select-zone! id) (ui/select! id))
+          (if (and was (some #{was} ids)) was (ui/selected))))))
+
 (defn left-click!
-  "RimWorld left-click: cycle the selection through what is under the mouse, people by their
-   drawn body and the rest by tile (inspect/selectable-at), and last the zone the tile lies
-   in. Repeated clicks on one spot advance and wrap; where the current selection isn't
-   present it starts at the first; an empty spot clears. `point` is where in the tile the
-   click fell, by default the middle, and `slack` how close a miss still counts, in tiles.
-   Somebody who is waiting for an answer is not of the colony yet: a click on them opens
-   their letter."
+  "A click on tile [tx ty], pressed and let go at once: see `there` and `choose-next!`. `point` is by default
+   the middle of the tile."
   ([tx ty] (left-click! tx ty [(+ 0.5 (double tx)) (+ 0.5 (double ty))] 0.0))
   ([tx ty point slack]
-   (let [w    @world/world
-         zone (zone/zone-at w [tx ty])
-         all  (cond-> (mapv (fn [e] [:entity (:id e)]) (inspect/selectable-at w [tx ty] point slack))
-                zone (conj [:zone (:id zone)]))
-         now  (if-let [z (ui/selected-zone)] [:zone z] [:entity (ui/selected)])
-         idx  (.indexOf ^java.util.List all now)          ; -1 when absent / nil
-         [kind id] (cond
-                     (empty? all) nil
-                     (neg? idx)   (first all)             ; new tile or nothing selected yet
-                     :else        (nth all (mod (inc idx) (count all))))]
-     (if-let [letter (when-not (= :pawn (:kind (first (inspect/selectable-at w [tx ty] point slack))))
-                       (inspect/asker-at w point slack))]
-       (ui/set-open-letter! (:id letter))
-       (if (= :zone kind) (ui/select-zone! id) (ui/select! id))))
+   (choose-next! (there tx ty point slack))
    nil))
+
+(defn- toggle-chosen!
+  "Of those that lie `there`, the topmost first, one comes to the chosen or goes: see choosing/toggled."
+  [there]
+  (let [ids  (ui/chosen)
+        ids' (choosing/toggled @world/world ids there)]
+    (when (not= ids ids') (ui/choose! ids')))
+  nil)
+
+(defn add-to-chosen!
+  "Entity `id` comes to the chosen, or goes if it is one of them."
+  [id]
+  (toggle-chosen! (choosing/entities @world/world [id])))
+
+(defn shift-click!
+  "A left click with Shift held on what was `there`: it comes to the chosen, or goes. Where there is
+   nothing, nothing happens."
+  [{:keys [ids]}]
+  (toggle-chosen! (choosing/entities @world/world ids)))
 
 (defn- open-there
   "The world after `pawn` was told to open the sealed container on `cell`, or nil if there is
@@ -114,41 +154,115 @@
             (job/assign id open job/forced-by-player))))))
 
 (defn- go-there
-  "The world after `pawn` was told to go to the cell, or nil if nobody can stand there."
-  [w {:keys [id]} [x y :as cell]]
-  (let [grid (:grid w)]
-    (when (and (in-bounds? grid x y) (tile/passable? (tile/tile-at grid x y)))
-      (job/assign w id (job/go-to cell) job/forced-by-player))))
+  "The world after `pawn` was told to go to the cell."
+  [w {:keys [id]} cell]
+  (job/assign w id (job/go-to cell) job/forced-by-player))
 
 (plug/add-all! :command
-  [{:id :open :obey open-there}
-   {:id :go   :obey go-there :order think/last-resort}])
+  [{:id :open :obey open-there :for-one? true}
+   {:id :go   :obey go-there :spread? true :order think/last-resort}])
 
-(defn- order-to
-  "World after pawn `id` was told to see to `cell`: the first order that it can mean."
-  [w id cell]
-  (let [pawn (entity/entity w id)]
-    (or (some (fn [{:keys [obey]}] (obey w pawn cell)) (plug/entries :command))
-        w)))
+(defn- those-who-obey
+  "Those of ours among `ids` who take orders now."
+  [w ids]
+  (filterv #(and (= :ours (choosing/kind-of %)) (:pos %) (think/obeys? w %)) (choosing/entities w ids)))
+
+(defn- to-each
+  "[world' left]: `w` after each of the `people`, or only the first who can if it is `for-one?`, was given the
+   order `obey`, each for the cell that `cells` has for them. `left` are those it is not for."
+  [w people obey cells for-one?]
+  (reduce (fn [[w left done?] {:keys [id] :as pawn}]
+            (let [cell (cells id)
+                  w'   (when (and cell (not (and for-one? done?))) (obey w (entity/entity w id) cell))]
+              (if w' [w' left true] [w (conj left pawn) done?])))
+          [w [] false] people))
+
+(defn- order-all
+  "`w` after the people with these ids were told to see to `cell`: the first order that it can mean for each
+   of them. The same `w` if there is nobody who can."
+  [w ids cell]
+  (let [near (sort-by (juxt #(think/manhattan (:pos %) cell) :id) (those-who-obey w ids))]
+    (first
+     (reduce (fn [[w left] {:keys [obey spread? for-one?]}]
+               (if (empty? left)
+                 [w left]
+                 (let [told  (remove (into #{} (map :id) left) (map :id near))
+                       taken (into #{} (map #(formation/bound-for (entity/entity w %))) told)
+                       cells (if spread? (formation/gather w left cell taken) (constantly cell))]
+                   (to-each w left obey cells for-one?))))
+             [w near] (plug/entries :command)))))
+
+(defn- say-why-not!
+  "Tell the player at the mouse, over `point`, why none of `ids` goes."
+  [w ids point]
+  (when-let [why (if (empty? (those-who-obey w ids))
+                   (some #(actions/refuses w %) (choosing/entities w ids))
+                   "Nobody can get there.")]
+    (ui/say! why point)))
+
+(defn- order!
+  "Give the chosen an order: (give world ids) -> world, the same one if nobody can."
+  [give point]
+  (let [ids      (ui/chosen)
+        [was is] (world/in-turn! give ids)]
+    (when (identical? was is) (say-why-not! was ids point))
+    nil))
+
+(defn orders?
+  "Is the right button for sending people somewhere: are any of ours chosen, and no tool in hand?"
+  []
+  (and (= :select (ui/mode)) (= :ours (choosing/kind @world/world (ui/chosen)))))
+
+(defn lined-up
+  "PURE: {id cell}: where those of `ids` who take orders go when they are to stand along the line between two
+   points."
+  [w ids from to]
+  (let [people (those-who-obey w ids)]
+    (formation/spread w people (formation/line from to (count people)))))
+
+(defn line-up!
+  "Send the chosen to stand along the line between two points, in cells. Nothing, if they are not people of
+   ours any more: they may have died while the line was drawn, or something else was chosen."
+  [from to]
+  (when (orders?)
+    (order! (fn [w ids]
+              (reduce-kv (fn [w id cell] (go-there w {:id id} cell)) w (into (sorted-map) (lined-up w ids from to))))
+            to)))
+
+(defn take-box!
+  "Choose what is in the box between two points, in cells with fractions: see choosing/boxed. An empty one
+   leaves nothing chosen, unless it is to `add?`."
+  [from to add?]
+  (let [[ids left-out] (choosing/boxed @world/world (ui/chosen) from to add?)]
+    (ui/choose! ids left-out))
+  nil)
+
+(defn double-click!
+  "Choose all that are like entity `id` and in view, that is between two points."
+  [id from to]
+  (when-let [[ids left-out] (choosing/alike @world/world id from to)]
+    (ui/choose! ids left-out))
+  nil)
 
 (defn right-click!
-  "RimWorld right-click. With a tool armed it only disarms the tool. With a PAWN
-   of ours selected it is an order: the first of those plugged in at the point :command that
-   the tile can be meant for, and in the end to go there. When none can, nothing happens and
-   the pawn stays selected. Somebody in a state they cannot help (think/state-of: down, or
-   breaking down) takes no orders. With neither, there is nobody to order, so it steps back
+  "RimWorld right-click. With a tool armed it only disarms the tool. With PEOPLE
+   of ours chosen it is an order to each of them: the first of those plugged in at the point :command that
+   the tile can be meant for, and in the end to go there, each to a cell of their own (sim.formation).
+   When none can, a word at the mouse says why and they stay chosen. Somebody in a state they cannot
+   help, down or breaking down, takes no orders (think/obeys?). With neither, there is nobody to order, so it steps back
    toward the default view (ui/back-out!): deselect the stranger, tree, item or zone, then
    close the build menu."
   [tx ty]
-  (let [w    @world/world
-        sel  (ui/selected)
-        ent  (entity/entity w sel)]
-    (if (and (= :select (ui/mode))
-             (= :pawn (:kind ent))
-             (entity/ours? ent))
-      (when-not (think/state-of w ent)
-        (swap! world/world order-to sel [tx ty]))
-      (ui/back-out!)))
+  (if (orders?)
+    (order! #(order-all %1 %2 [tx ty]) [(+ 0.5 (double tx)) (+ 0.5 (double ty))])
+    (ui/back-out!))
+  nil)
+
+(defn act!
+  "Do action `id` (point :action) with the chosen."
+  [id]
+  (let [ids (ui/chosen)]
+    (swap! world/world actions/act id ids))
   nil)
 
 (defn- deselect-gone-zone!
@@ -162,9 +276,15 @@
   "Zone the dragged rectangle (tile coords `start`..`current`) as `kind`, see zone/paint, and
    select the zone it went to, so that its pane shows what can be set. It is added to the
    selected zone if it touches that one, and starts a new zone if not, as in RimWorld; with
-   none selected, to one that it touches. One click on a zone of the kind selects that."
+   none selected, to one that it touches. One click on a zone of the kind selects that.
+   There is one of `props` for each ground that is painted, and the zone on the first of them is selected."
   [kind start current props]
-  (let [paint    #(zone/paint % kind start current :into-id (ui/selected-zone) :props props)
+  (let [into-id  (ui/selected-zone)
+        paint    (fn [w]
+                   (reduce (fn [[w id] props]
+                             (let [[w new] (zone/paint w kind start current :into-id into-id :props props)]
+                               [w (or id new)]))
+                           [w nil] props))
         [before] (swap-vals! world/world #(first (paint %)))
         [_ id]   (paint before)
         clicked  (when (= start current) (zone/zone-at before start))]
@@ -175,14 +295,13 @@
 (defn commit-stockpile!
   "Make the dragged rectangle a stockpile, or part of one: see paint-zone!."
   [start current]
-  (paint-zone! :stockpile start current nil))
+  (paint-zone! :stockpile start current [nil]))
 
 (defn commit-growing!
   "Make the dragged rectangle a growing zone, or part of one: see paint-zone!. Nothing
-   happens before the colony knows how to grow anything."
+   happens where the colony does not know how to grow anything on that ground."
   [start current]
-  (when-let [crop (farming/first-crop @world/world)]
-    (paint-zone! :growing start current {:crop crop})))
+  (paint-zone! :growing start current (for [crop (farming/first-crops @world/world)] {:crop crop})))
 
 (defn erase-zone!
   "Take the dragged rectangle out of the zones of `kind`: the shift-drag twin of painting.
@@ -193,12 +312,12 @@
   nil)
 
 (defn grow!
-  "Have growing zone `id` sown with `crop`, if the colony knows how. What else grows there
-   is cleared."
+  "Have growing zone `id` sown with `crop`, if the colony knows how and it would grow there. What
+   else grows there is cleared."
   [id crop]
   (swap! world/world
          (fn [w]
-           (if (some #{crop} (farming/known-crops w))
+           (if (some #{crop} (some->> (zone/zone w id) (farming/choices w)))
              (zone/change w id {:crop crop})
              w)))
   nil)
@@ -287,22 +406,9 @@
                w))))
   nil)
 
-(defn- take-down
-  "World `w` with building `b` ordered gone. A BLUEPRINT vanishes at once and all that was
-   brought to it lies there, one stack per material. A finished building is only marked: a
-   colonist takes it apart (sim.job :deconstruct), and opens it first if it is sealed."
-  [w b]
-  (if (entity/blueprint? b)
-    (reduce-kv (fn [w material n]
-                 (entity/place w (entity/make-item material (:pos b) n) (:pos b)))
-               (entity/remove-entity w (:id b))
-               (:delivered b {}))
-    (entity/update-entity w (:id b) merge
-                          (cond-> {:deconstruct? true} (entity/sealed? b) (assoc :open? true)))))
-
 (defn take-down-span
   "Pure: world `wd` with every building intersecting the dragged line (start..current)
-   ordered down, see take-down. building-at is footprint-aware, so a multi-cell building is
+   ordered down, see orders/take-down. building-at is footprint-aware, so a multi-cell building is
    found from any cell the line touches. One nobody can see is left alone, or a drag across
    the mountain would find it."
   [wd start current]
@@ -310,10 +416,9 @@
         ox (long ox) oy (long oy)
         cells (for [dy (range h) dx (range w)] [(+ ox (long dx)) (+ oy (long dy))])]
     (reduce (fn [wd' [x y]]
-              (let [b (building-at wd' x y)]
-                (if (and b (not (gloom/out-of-sight? wd' b)))
-                  (take-down wd' b)
-                  wd')))
+              (if-let [b (building-at wd' x y)]
+                (orders/take-down wd' b)
+                wd'))
             wd
             cells)))
 
@@ -325,7 +430,7 @@
   nil)
 
 (defn deconstruct-building!
-  "Order down the building at tile [tx ty], if any (wall or door alike). See take-down."
+  "Order down the building at tile [tx ty], if any (wall or door alike). See orders/take-down."
   [tx ty]
   (deconstruct-span! [tx ty] [tx ty]))
 
@@ -335,24 +440,18 @@
   [tx ty]
   (swap! world/world
          (fn [w]
-           (let [b (building-at w tx ty)]
-             (if (:deconstruct? b)
-               (entity/update-entity w (:id b) dissoc :deconstruct? :open?)
-               w))))
+           (if-let [b (building-at w tx ty)] (orders/leave-standing w b) w)))
   nil)
 
 (defn mark-containers
   "Pure: set (`on?` true) or clear the :open? mark on every sealed container that the
-   rectangle spanned by `start`..`current` touches. One that is left shut is not taken down
-   either: it would have to be opened first."
+   rectangle spanned by `start`..`current` touches, see orders/open-up."
   [w start current on?]
   (let [cells (zone/cells-in-rect start current)]
     (reduce (fn [w b]
-              (cond
-                (not (and (entity/sealed? b) (some cells (entity/footprint b)))) w
-                (gloom/out-of-sight? w b) w     ; or a drag across the mountain would find it
-                on?   (entity/update-entity w (:id b) assoc :open? true)
-                :else (entity/update-entity w (:id b) dissoc :open? :deconstruct?)))
+              (if (and (entity/sealed? b) (some cells (entity/footprint b)))
+                (orders/open-up w b on?)
+                w))
             w
             (entity/buildings w))))
 
@@ -372,18 +471,13 @@
 (defn mark-plants
   "Pure: set (`on?` true) or clear (`on?` false) the :chop? mark on every plant in the
    rectangle spanned by `start`..`current` that `order` is for (flora/order: :chop fells
-   trees, :harvest picks bushes); one too young to give anything is passed over. A marked
-   plant is what give-chop offers; the mark is plain plant state, so it saves for free, and
-   goes when the work is done."
+   trees, :harvest picks bushes), see orders/plant."
   [w order start current on?]
   (let [cells (zone/cells-in-rect start current)]
     (reduce (fn [w t]
-              (cond
-                (not (and (cells (:pos t)) (= order (flora/order t)))) w
-                (gloom/out-of-sight? w t) w
-                (not on?)       (entity/update-entity w (:id t) dissoc :chop?)
-                (flora/ripe? t) (entity/update-entity w (:id t) assoc :chop? true)
-                :else           w))
+              (if (and (cells (:pos t)) (= order (flora/order t)))
+                (orders/plant w t on?)
+                w))
             w
             (entity/trees w))))
 

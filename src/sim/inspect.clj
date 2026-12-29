@@ -82,7 +82,7 @@
   (let [terrain-key (tile/tile-at grid x y)
         ticks (double (:move-ticks (defs/thing :colonist)))
         more  (max (double (tile/path-cost terrain-key)) (movement/footing world cell))
-        nm    (str/capitalize (str/replace (name terrain-key) "-" " "))]
+        nm    (or (:label (tile/terrain-info terrain-key)) (str/capitalize (str/replace (name terrain-key) "-" " ")))]
     (if (tile/passable? terrain-key)
       (str nm " " (Math/round (/ (* 100.0 ticks) (+ ticks more))) "%")
       (str nm " (impassable)"))))
@@ -157,6 +157,7 @@
                            :dark ["  Too dark to grow"]
                            :cold ["  Too cold to grow"]
                            :roof ["  Grows only in the dark"]
+                           :light ["  Too light to grow"]
                            nil))
       (and (= :harvest (flora/order ent)) (flora/mature? ent)) (conj "  Ready to harvest")
       (:chop? ent) (conj (str "  Marked: " (name (flora/order ent)))))))

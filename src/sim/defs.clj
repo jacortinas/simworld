@@ -54,6 +54,8 @@
 (s/def ::waves          (s/and number? #(<= 0.0 (double %) 1.0)))   ; moving water, and how strong its waves are
 (s/def ::wears          (s/and number? #(<= 0.0 (double %) 1.0)))   ; how much of a trail shows on it (sim.trails)
 (s/def ::dirties?       boolean?)               ; boots get dirty on it (sim.dirt)
+(s/def ::lay-work       (s/and int? pos?))      ; ticks of labor to make another ground into it (sim.groundwork)
+(s/def ::bed            keyword?)               ; terrain: what grows on it, and nothing else does; crop: the ground it wants
 (s/def ::holds-snow?    boolean?)               ; does snow stay on it (sim.snow), true if not given
 (s/def ::density        (s/and number? #(<= 0.0 (double %) 1.0)))   ; expected decals per cell
 (s/def ::graphics       (s/coll-of keyword? :kind vector? :min-count 1))
@@ -62,7 +64,7 @@
                                 :opt-un [::path-cost ::avoid-cost ::char ::color ::graphic ::mine-work ::yield ::drop-chance ::mine-floor ::opaque?
                                          ::known? ::hides? ::underground? ::holds-roof? ::fertility
                                          ::mottle? ::blend-priority ::clutter ::waves ::wears ::dirties? ::holds-snow?
-                                         ::reacts ::soaked?]))
+                                         ::reacts ::soaked? ::lay-work ::bed ::label]))
 (s/def ::material-entry (s/keys :opt-un [::weight ::char ::reacts]))
 (s/def ::seek-below-night ::seek-below)          ; rest: the threshold after dark
 (s/def ::feed-below     ::seek-below)            ; food: others bring it to the bedridden from here
@@ -99,6 +101,7 @@
 (s/def ::wild           (s/keys :req-un [::share] :opt-un [::cluster-radius ::cluster-weight]))
 ;; --- crops: sown by hand (sim.farming, sim.job :sow) ---
 (s/def ::sow-work       (s/and int? pos?))                             ; ticks of labor to sow one cell
+(s/def ::needs-dark?    boolean?)                                      ; it grows under a roof, and only while it is dark there
 (s/def ::sow-min-skill  (s/int-in 0 21))                               ; the Plants level it takes
 (s/def ::frost-kills    (s/and (s/tuple number? number?) #(<= (double (first %)) (double (second %)))))
 (s/def ::blocks-sowing? boolean?)                                      ; nothing can be sown beside it
@@ -143,7 +146,8 @@
 (s/def ::intensity (s/and number? #(< 0.0 (double %) 2.0)))       ; additive strength at full darkness
 (s/def ::flame?    boolean?)                                      ; a fire: it flickers
 (s/def ::smoke     (s/and number? pos?))                          ; how thickly it smokes, 1 = a campfire
-(s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity ::flame? ::smoke]))
+(s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity ::flame? ::smoke ::at-most]))
+(s/def ::glow      ::light)                                         ; of a field that is ripe, many plants together (sim.fungus)
 ;; --- warmth (sim.heat): so many :degrees on its cell every 10 ticks, while the cells round it are
 ;; colder than :until.
 (s/def ::degrees   number?)
@@ -167,7 +171,7 @@
                              :opt-un [::label ::about ::architect ::from-start? ::found-only? ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
                                       ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::heat ::wet ::reacts ::fuel ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
                                       ::holds-out ::holds-roof? ::blocks-roof? ::blocks-sowing?
-                                      ::sow-work ::sow-min-skill ::frost-kills
+                                      ::sow-work ::sow-min-skill ::frost-kills ::bed ::needs-dark? ::glow
                                       ::grow-days ::fertility-min ::fertility-sensitivity ::wild ::cave ::yield ::harvest-from ::regrows-from ::delicate? ::work-to-chop ::standable?]))
 
 ;; --- graphic defs: sprite selection as content (the render-side axis) ---

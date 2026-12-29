@@ -21,7 +21,7 @@
             (+ x (* 0.25 w)) (- y h) (+ x (/ w 2)) (- y (* 0.75 h)) (+ x (/ w 2)) y
             x (+ y (* 0.24 h)) (- x (/ w 2)) y)))
 
-(defn- mushroom!
+(defn mushroom!
   "One with its foot at [x y], `s` times full size, in color `rgb`; `ripe?` ones have spots
    that shine."
   [g [x y s] rgb wide tall ripe?]

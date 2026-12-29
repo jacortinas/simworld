@@ -3,13 +3,15 @@
    their mood is. Who has a trouble has ONE color and its sign, that of the worst
    (sim.alerts/trouble).
 
-   A click selects, and a second one right after it takes the camera there at the usual
-   distance. The chips go on in further rows; what does not fit in the upper third of the window
+   A click chooses, and a second one right after it takes the camera there at the usual
+   distance. With Shift they come to those who are chosen, or go. The chips go on in further rows; what does not fit in the upper third of the window
    is counted in a last one, which opens the table of all."
   (:require
    [sim.alerts    :as alerts]
+   [sim.command   :as command]
    [sim.entity    :as entity]
    [sim.health    :as health]
+   [sim.keys      :as keys]
    [sim.mood      :as mood]
    [sim.people    :as people]
    [sim.plug      :as plug]
@@ -40,13 +42,15 @@
   (boolean (and was (= id (:id was)) (<= 0 (- (long now-ms) (long (:ms was))) (long double-click-ms)))))
 
 (defn- click! [id tile-size]
-  (let [now (System/currentTimeMillis)]
-    (ui/select! id)
-    (if (double-click? @last-click id now)
-      (do (reset! last-click nil)
-          (when-let [[wx wy] (go/jump-target @world/world id tile-size)]
-            (ui/center-camera! wx wy ui/standard-zoom)))
-      (reset! last-click {:id id :ms now}))))
+  (if (keys/shift?)
+    (command/add-to-chosen! id)
+    (let [now (System/currentTimeMillis)]
+      (ui/select! id)
+      (if (double-click? @last-click id now)
+        (do (reset! last-click nil)
+            (when-let [[wx wy] (go/jump-target @world/world id tile-size)]
+              (ui/center-camera! wx wy ui/standard-zoom)))
+        (reset! last-click {:id id :ms now})))))
 
 (defn places
   "PURE: where `n` chips go: [[x y] ...], centered in the band at the top, row by row, as many as
@@ -67,13 +71,15 @@
   (let [x (long x) y (long y) id (:id pawn)
         {:keys [severity sign says]} (alerts/trouble world pawn)
         tone (tones severity)
-        on?  (= id (:selected ui))
+        on?  (boolean (some #{id} (:chosen ui)))
         rect [x y chip-w chip-h]]
     (kit/pane [:chip id] rect
               {:frame {:line (if on? :pick :edge) :thick? on? :over? true}}
               (concat [(kit/face [(+ x 4) (+ y 4) 28 28] pawn)
                        (when tone (kit/box [(+ x 20) (+ y 20) 12 12] {:fill :sunk}))
                        (when tone (kit/sign [(+ x 20) (+ y 20) 12 12] sign tone 12))
+                       (when (:drafted pawn) (kit/box [(+ x 4) (+ y 4) 12 12] {:fill :sunk}))
+                       (when (:drafted pawn) (kit/sign [(+ x 4) (+ y 4) 12 12] :guard :ink 12))
                        (kit/text [(+ x 40) (+ y 4) (- (long chip-w) 44) 28] (people/first-name pawn) {:size 14 :bold? true})]
                       (kit/bar [(+ x 4) (+ y 34) (- (long chip-w) 8) 4] (mood/mood world pawn) (or tone :calm))
                       [(kit/press rect #(click! id tile-size)

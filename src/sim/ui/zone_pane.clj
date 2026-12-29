@@ -20,22 +20,23 @@
 (defn crop-tip
   "PURE: what `crop` would do in the soil of zone `z`."
   [world z crop]
-  (let [{:keys [yield sow-min-skill]} (defs/thing crop)]
+  (let [{:keys [yield sow-min-skill needs-dark?]} (defs/thing crop)]
     {:title (defs/thing-label crop)
-     :lines (cond-> [[(str "Ripe in " (text/many (Math/round (farming/days world z crop)) "day" "days") " in this soil.")]
+     :lines (cond-> [[(str "Ripe in " (text/many (Math/round (farming/days world z crop)) "day" "days")
+                           (if needs-dark? " in the dark." " in this soil."))]
                      [(str "One plant gives " (text/in-words (map (fn [[k n]] (str n " " (name k))) yield)) ".")]]
+              needs-dark?   (conj ["Light and cold stop it, and do it no harm. A wall keeps the light of a fire off it, and lets the warmth round the corner."])
               sow-min-skill (conj [(str "It takes Plants " sow-min-skill " to sow.")]))}))
 
 (defn state-of-things
   "PURE: how the zone does, as [s tone]."
   [world z]
   (if (= :growing (:kind z))
-    (let [{:keys [cells dark held-up]} (farming/summary world z)]
+    (let [{:keys [held-up] :as field} (farming/summary world z)]
       (cond (= :off held-up)                      ["Nothing new is being sown." nil]
             (not (think/sower? world (:crop z)))  ["Nobody here can sow this. It takes [Grow](work) work, and skill." :warn]
             (= :cold held-up)                     ["Too cold to sow." :warn]
-            (pos? (long dark))                    [(if (= dark cells) "All of it lies under a roof, where nothing grows."
-                                                       (str (text/many dark "cell lies" "cells lie") " under a roof, where nothing grows.")) :warn]
+            (farming/misplaced field)             [(farming/misplaced field) :warn]
             :else                                 ["Sown and harvested without orders." nil]))
     ["Loose things are brought here, by somebody with [Haul](work) work." nil]))
 
@@ -58,7 +59,7 @@
           inner (- w p p)
           field? (= :growing (:kind z))
           [s tone] (state-of-things world z)
-          crops (when field? (farming/known-crops world))
+          crops (when field? (farming/choices world z))
           dw (kit/button-w "Delete")]
       (kit/pane :zone rect
                 (concat

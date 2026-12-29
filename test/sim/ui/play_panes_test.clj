@@ -126,17 +126,17 @@
 (deftest the-pane-of-a-colonist-goes-with-the-selection
   (let [w  (colony/busy 2)
         id (:id (first (entity/colonists w)))]
-    (is (str/includes? (colony/words (pane w {:selected id} :colonist)) "Mira"))
+    (is (str/includes? (colony/words (pane w {:chosen [id]} :colonist)) "Mira"))
     (is (nil? (pane w {} :colonist)))
-    (is (nil? (pane w {:selected id :open :work} :colonist)) "there is one place for both")
+    (is (nil? (pane w {:chosen [id] :open :work} :colonist)) "there is one place for both")
     (playing w (fn []
-                 (colony/click! (pane w {:selected id :short? true} :colonist) "Health")
+                 (colony/click! (pane w {:chosen [id] :short? true} :colonist) "Health")
                  (is (= :health (ui/detail-tab)) "a tab makes the short one long again")))))
 
 (deftest strangers-show-no-needs
   (let [w (colony/busy 1)
         them (:id (first (remove entity/ours? (entity/pawns w))))
-        said (colony/words (pane w {:selected them} :colonist))]
+        said (colony/words (pane w {:chosen [them]} :colonist))]
     (is (str/includes? said "Caspian"))
     (is (not (str/includes? said "Rest")))))
 
@@ -169,7 +169,7 @@
     (is (= "Nothing new is being sown." (says w (assoc z :sow? false))))
     (is (str/starts-with? (says w z) "Nobody here can sow this."))
     (is (= "Sown and harvested without orders." (says able z)))
-    (is (= "1 cell lies under a roof, where nothing grows." (says (roof/set-roof-in able 1 1 :thin) z)))
+    (is (= "1 cell lies under a roof, where this does not grow." (says (roof/set-roof-in able 1 1 :thin) z)))
     (is (str/starts-with? (says (reduce (fn [w [x y]] (roof/set-roof-in w x y :thin)) able (:cells z)) z) "All of it"))
     (is (str/starts-with? (says able (assoc z :crop :strawberry-plant)) "Nobody here"))))
 

@@ -69,7 +69,7 @@
 
 (defn- fields [world]
   (for [z (zone/zones world :growing)
-        :let [{:keys [cells sown growth dark held-up]} (farming/summary world z)
+        :let [{:keys [cells sown growth held-up] :as field} (farming/summary world z)
               days (Math/ceil (* (farming/days world z (:crop z)) (- 1.0 (double growth))))]
         :when (pos? (long sown))]
     {:key      [:field (:id z)]
@@ -82,7 +82,7 @@
      :progress growth
      :lines    [(str sown " of " cells " cells sown.")
                 (cond (= :cold held-up)   "Nothing grows in this cold."
-                      (pos? (long dark))  (str (text/many dark "cell lies" "cells lie") " under a roof, where nothing grows.")
+                      (farming/misplaced field) (farming/misplaced field)
                       :else               "Harvested by itself when it is ripe, by somebody with [Grow](work) work.")]
      :go       [:zone (:id z)]}))
 

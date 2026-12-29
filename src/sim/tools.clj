@@ -43,7 +43,7 @@
           (marquee command/commit-stockpile! (partial command/erase-zone! :stockpile)))
    ;; What grows there is chosen in the zone's pane.
    (merge {:id :zone-growing :in :zone :label "Growing" :icon :icon/grow-zone
-           :about "A field. It is sown, harvested and sown again without orders."
+           :about "A field. It is sown, harvested and sown again without orders. Soil takes Planting first. A fungal floor takes nothing but the dark."
            :locked-by farming/locked-by}
           (marquee command/commit-growing! (partial command/erase-zone! :growing)))
    ;; Cells to roof beyond the rooms, which are roofed by themselves; and cells to leave open.

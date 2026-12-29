@@ -89,9 +89,9 @@
       (is (str/starts-with? (letters/body (first (letters/letters (storyteller/change (assoc-in (colony 3) [:storyteller :def] :nobody) (by {:storyteller :clerk})))))
                             "The Clerk has opened"))))
   (testing "and none is sent for less"
-    (let [w (storyteller/change (assoc (colony 3) :clock 600) (by {:difficulty :hard :house {:skills :never-fade}}))]
+    (let [w (storyteller/change (assoc (colony 3) :clock 600) (by {:difficulty :hard :house {:skills :never-fade :torches :always}}))]
       (is (empty? (letters/letters w)))
-      (is (= {:difficulty :hard :house {:skills :never-fade}} (:terms w)))
+      (is (= {:difficulty :hard :house {:skills :never-fade :torches :always}} (:terms w)))
       (is (= 0 (get-in w [:storyteller :since])) "nor does it start any clock again")))
   (doseq [[id {:keys [arrives leaves label]}] (defs/all :storyteller)]
     (is (and arrives leaves) (str id " has something to say"))

@@ -149,7 +149,9 @@
                     (job/assign who (assoc (job/deconstruct 3 (if (= 1 who) [11 5] [9 5])) :priority :forced :source :player))))))
 
 (def ^:private hit-on-the-head
-  {:health (for [[part most] [[:head 24.0] [:jaw 14.0]]] {:def :bruise :part part :severity most :age 0 :tended? true})})
+  "Whatever falls on them now lands on the head, and that is the end."
+  {:health (cons {:def :bruise :part :head :severity 24.0 :age 0 :tended? true}
+                 (for [part [:jaw :left-eye :right-eye]] {:def :missing :part part :severity 0.0 :age 0 :tended? true}))})
 
 (deftest under-a-roof
   (is (= ["Ana Holt bled to death." "A roof had come down on day 1. Bo had taken away what held it up."]

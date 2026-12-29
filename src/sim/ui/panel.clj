@@ -170,6 +170,30 @@
     (text! batch s (+ (double x) d) (- (double y) d) size bold? (color :shadow))
     (text! batch s x y size bold? c)))
 
+(defonce ^:private paler (Color.))
+
+(defn- faint
+  "The color `id` with only `much` of it, 0 to 1. Good until the next one is asked for."
+  ^Color [id much]
+  (let [^Color c paler]
+    (.set c (color id))
+    (set! (.a c) (float (* (.a c) (double much))))
+    c))
+
+(defn name-plate!
+  "The name `s` on a plate over the map, its bottom-left corner at [x y], y UP. how: :fill and :ink, the
+   colors of the plate and the name; :under? a line under it; :much how much of it one sees, 0 to 1."
+  [^SpriteBatch batch s [x y w h] beside {:keys [fill ink under? much]}]
+  ;; its size does not hang on where it is, or the plate would tremble under somebody who walks
+  (let [x (snap x) y (snap y) w (snap w) h (snap h)]
+    (.setColor batch (faint fill much))
+    (fill! batch x y w h)
+    (text! batch s (+ x (double beside)) (+ y (* 0.5 h)) 14 false (faint ink much))
+    (when under?
+      (.setColor batch (faint ink much))
+      (fill! batch (snap (+ x (double beside))) (snap (+ y 1.0)) (- w (* 2.0 (double beside))) (snap 1.0)))
+    (.setColor batch Color/WHITE)))
+
 (defn- draw-text!
   [^SpriteBatch batch {:keys [rect ^String s size bold? align under? on-map?] c :color}]
   (let [[x y w h] rect

@@ -1,31 +1,45 @@
 (ns sim.torches
-  "Torches: whoever is up and about in the dark lights one, if they have a hand free.
+  "Torches: who lights one, and what the dark does to those without.
 
    Darkness is RimWorld's (sim.light says what is dark): people walk and work a fifth slower
-   in it, and mind it after a while. There one builds lamps. OURS is the torch in the hand, which costs nothing and is
-   lit without an order, because it is what makes a cave worth walking into. It is no
-   substitute for a lamp:
+   in it, and mind it after a while. There one builds lamps. OURS is the torch in the hand, which costs
+   nothing. It is there to find out what is in a cave (sim.gloom), and no substitute for a lamp:
      - a hand that holds a torch does not work, so work goes a tenth slower
      - who carries something, or somebody, has no hand for a torch, and walks in the dark
    A torch that stands (the building :torch) lets everybody work at full speed, and burns for
    ever, where RimWorld's needs wood. Of ours only the campfire does (sim.fuel).
 
-   Who goes down with one in hand drops it (:torch-fell).
+   WHO LIGHTS ONE is for the player to say, with a rule of the house, the term :torches:
+     :unknown   whoever is in the dark, and whose way leads on to a cell that nobody knows. So known
+                ground is walked in the dark, and dug in the dark: rock is no reason
+     :always    whoever is in the dark
+     :never     nobody
+   Above that stands what somebody was told (the action Torch), and strangers always carry theirs,
+   so one sees them come. Who goes down with one in hand drops it (:torch-fell).
 
-   On a pawn: (:torch pawn) is {:lit? is it burning, :held? was it in the hand at the last look, :lit-until the last tick it was light
-   about them}. Travelers carry torches too, so one sees them come."
+   On a pawn: (:torch pawn) is
+     {:lit?      is it burning
+      :held?     was it in the hand at the last look
+      :lit-until the last tick it was light about them
+      :needed    the tick until which they need one for what they do not know, absent when that is over
+      :told      :lit or :out, absent if they were told nothing
+      :gloomy    how much of their work of late was in the dark, 0 to 1, absent if hardly any was}"
   (:require
+   [sim.actions  :as actions]
    [sim.curve    :as curve]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
    [sim.events   :as events]
    [sim.fog      :as fog]
+   [sim.gloom    :as gloom]
    [sim.health   :as health]
    [sim.light    :as light]
    [sim.plug     :as plug]
    [sim.rest     :as rest]
    [sim.roof     :as roof]
-   [sim.schedule :as schedule]))
+   [sim.schedule :as schedule]
+   [sim.terms    :as terms]
+   [sim.tile     :as tile]))
 
 (set! *warn-on-reflection* true)
 
@@ -35,6 +49,9 @@
    they would keep doing both at the edge of a fire's light."
   0.4)
 
+(defn- able-hand? "Are the hands of `pawn` good enough for a torch?" [pawn]
+  (< 0.3 (health/capacity pawn :manipulation)))
+
 (defn- hand-free?
   "Could `pawn` hold up a torch?"
   [pawn]
@@ -42,7 +59,7 @@
        (not (:carrying pawn))
        (not (:carried-by pawn))
        (not (health/lying? pawn))
-       (< 0.3 (health/capacity pawn :manipulation))))
+       (able-hand? pawn)))
 
 (defn holds-torch?
   "Has `pawn` a burning torch in their hand?"
@@ -87,32 +104,130 @@
           (reset! in-hand {:entry entry :by-pawn by :lights lights})
           lights)))))
 
+(def ^:const ^:private kept-for
+  "Ticks a torch burns on after the last cell that nobody knows was on their way, or it would go on and
+   off between one such cell and the next."
+  250)
+
+(defn- into-the-unknown?
+  "Does the way of `pawn` lead on over, or to, a cell that is `hidden?`? Not one that they will make out by
+   themselves in a moment, or everybody who digs would light a torch at every stone."
+  [world hidden? {:keys [pos job] :as pawn}]
+  (let [{:keys [path path-index]} job
+        [px py] pos
+        far     (gloom/eyesight pawn)
+        width   (:width (:grid world))]
+    (boolean (and path
+                  (some (fn [[x y]] (and (hidden? (tile/idx width x y))
+                                         (< far (Math/hypot (- (double x) (double px)) (- (double y) (double py))))))
+                        (subvec path (min (count path) (long (or path-index 0)))))))))
+
+(defn- wants-one?
+  "Does `pawn`, who is in the dark, want a torch? By the `rule` of the house, unless they were told."
+  [world rule {:keys [torch] :as pawn} needed]
+  (case (:told torch)
+    :lit true
+    :out false
+    (or (not (entity/ours? pawn))
+        (= :always rule)
+        (and (= :unknown rule) (some? needed) (<= (long (:clock world 0)) (long needed))))))
+
+;; ---------------------------------------------------------------------------
+;; Whether a lamp would help
+;; ---------------------------------------------------------------------------
+
+(def ^:const ^:private of-late
+  "Ticks of work that `:gloomy` looks back over: a good third of a waking day."
+  8000)
+
+(def ^:const ^:private forgotten-in "Ticks in which it wears off for whoever has no such work any more." 30000)
+
+(defn- workplace
+  "Where `pawn` is at work with their hands right now: :dark, if a lamp that stands would help there, :light, or
+   nil if they are not. Out of doors none would, for long, and in a field of what grows in the dark it
+   would do harm."
+  [world {:keys [pos job]} dark?]
+  (let [skilled (when job (plug/entry :work/skilled (:type job)))]
+    (when (and skilled (= (:phase job) (:phase skilled)))
+      (let [[x y] pos
+            plant (defs/thing (or (:crop job) (:def (entity/entity world (:tree-id job)))))]
+        (if (and dark? (roof/roofed? world x y) (not (:needs-dark? plant)) (not (:cave plant)))
+          :dark
+          :light)))))
+
+(defn- gloomier
+  "`gloomy` one look later."
+  [gloomy workplace]
+  (let [gloomy (double (or gloomy 0.0))
+        to     (if (= :dark workplace) 1.0 0.0)
+        over   (double (if workplace of-late forgotten-in))]
+    (+ gloomy (* (/ (double look-every) over) (- to gloomy)))))
+
+(def ^:const ^:private too-gloomy "So much work in the dark is worth a word to the player." 0.6)
+
+(defn lamp-advice
+  "Those who have worked in the dark for much of the day, where a lamp would help."
+  [_world pawns]
+  (let [ids (into [] (comp (filter #(< (double too-gloomy) (double (:gloomy (:torch %) 0.0)))) (map :id)) pawns)]
+    (when (seq ids)
+      {:count (count ids) :pawn-id (first ids) :pawn-ids ids :label "Light a workplace"})))
+
 (defn- see-to-torch
   "What becomes of `pawn`'s torch. `world` is as it was before anybody lit theirs this tick."
-  [world {:keys [pos torch] :as pawn}]
-  (let [glow (light/standing-glow world pos)
-        lit? (cond (health/downed? pawn) false
-                   (:lit? torch)         (< glow lit-enough)
-                   :else                 (< glow light/dark-below))
-        held? (boolean (and lit? (hand-free? pawn)))
-        dark? (and (not held?) (light/dark? world pos))]
-    {:lit?      lit?
-     :held?     held?
-     :lit-until (if dark? (:lit-until torch (:clock world 0)) (:clock world 0))}))
+  [world rule hidden? {:keys [pos torch] :as pawn}]
+  (let [clock  (long (:clock world 0))
+        dark?  (< (light/standing-glow world pos) (double (if (:lit? torch) lit-enough light/dark-below)))
+        down?  (health/downed? pawn)
+        ;; whoever was told to have none has forgotten it once it is light, and in their sleep all is forgotten
+        told   (when-not (or down? (rest/asleep? pawn) (and (not dark?) (= :out (:told torch)))) (:told torch))
+        torch  (if told (assoc torch :told told) (dissoc torch :told))
+        pawn   (assoc pawn :torch torch)
+        needed (if (and dark? (= :unknown rule) (not down?) (entity/ours? pawn) (into-the-unknown? world @hidden? pawn))
+                 (+ clock (long kept-for))
+                 (:needed torch))
+        lit?   (and dark? (not down?) (wants-one? world rule pawn needed))
+        held?  (boolean (and lit? (hand-free? pawn)))
+        gloomy (when (entity/ours? pawn) (gloomier (:gloomy torch) (workplace world pawn dark?)))]
+    (cond-> (assoc (dissoc torch :gloomy :needed)
+                   :lit?      lit?
+                   :held?     held?
+                   :lit-until (if (and (not held?) (light/dark? world pos)) (:lit-until torch clock) clock))
+      (and needed (<= clock (long needed)))    (assoc :needed needed)
+      (and gloomy (< 0.001 (double gloomy)))   (assoc :gloomy gloomy))))
 
 (defn torch-system
   "Normal-band system: everybody looks every half a second whether they need a torch."
   [world _due]
-  (let [clock (:clock world 0)]
+  (let [clock   (:clock world 0)
+        rule    (terms/value world :torches)
+        hidden? (delay (gloom/hider world))]
     (reduce (fn [w {:keys [id torch] :as pawn}]
               (if (and (:pos pawn) (schedule/due? clock look-every id))
-                (let [now (see-to-torch world pawn)]
+                (let [now (see-to-torch world rule hidden? pawn)]
                   (cond-> w
                     (not= now torch)                         (entity/update-entity id assoc :torch now)
                     (and (health/downed? pawn) (:held? torch)) (events/enqueue (events/event :torch-fell {:at (:pos pawn) :name (:name pawn)}))))
                 w))
             world
             (entity/pawns world))))
+
+;; ---------------------------------------------------------------------------
+;; The button
+;; ---------------------------------------------------------------------------
+
+(defn- tell
+  "The :do of an action that tells people what to do with their torch, :lit or :out."
+  [what]
+  (actions/each (fn [world {:keys [id]}] (entity/update-entity world id assoc-in [:torch :told] what))))
+
+(defn- has-one?
+  "Has `pawn` one burning, or will they light one as soon as it is dark?"
+  [_world {:keys [torch] :as pawn}]
+  (case (:told torch) :lit true, :out false, (holds-torch? pawn)))
+
+(defn- cannot-hold-one [world pawn]
+  (or (actions/refuses world pawn)
+      (when-not (able-hand? pawn) "Has no hand that could hold one.")))
 
 ;; ---------------------------------------------------------------------------
 ;; What the dark does
@@ -159,4 +274,15 @@
 (plug/add! :tick/normal {:id :torches :order 152 :run torch-system})
 (plug/add! :stat {:id :darkness :stats #{:move-speed :work-speed-global} :factor in-the-dark})
 (plug/add! :stat {:id :one-handed :stats #{:work-speed-global} :factor one-handed})
+(plug/add! :alert
+           {:id :lamp :order 200 :severity :advice :sign :torch :go :build/torch :detect lamp-advice
+            :says "They have worked in the dark for much of the day. That is slower, and nobody likes it. A [standing torch](build/torch) where they work puts it right. Do not light a field of cellar caps: it only grows in the dark."})
+(plug/add! :action
+           {:id :torch :order 15 :sign :torch :label "Torch" :key "T"
+            :tip    "Carry a [torch](torch-in-hand) wherever it is dark, until you say otherwise or they sleep."
+            :for    actions/one-of-ours?
+            :on?    has-one?
+            :cannot cannot-hold-one
+            :do     (tell :lit)
+            :off    (tell :out)})
 (plug/add! :mood {:id :darkness :thoughts dislikes-the-dark})

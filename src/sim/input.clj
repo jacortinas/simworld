@@ -8,14 +8,20 @@
    see sim.render.gdx.
 
    RimWorld mapping:
-     left-click   → the panes first; if there is none, select who or what is
-                    under the mouse (people by their drawn body), or use the tool in hand
-     right-click  → the panes first; else disarm the active tool; else order the selected
-                    pawn; else step back to the default view (sim.command/right-click!)
+     left-click   → the panes first; if there is none, use the tool in hand; else choose who or
+                    what is under the mouse (people by their drawn body), when the button is up
+                    again. With Shift they come to those who are chosen, or go. A second click
+                    right after it takes all that are like it in view
+     left-drag    → a box: choose all of the best kind in it (sim.choosing), with Shift more
+     right-click  → the panes first; else disarm the active tool; else order the chosen
+                    people, when the button is up again; else step back to the default view
+                    (sim.command/right-click!)
+     right-drag   → a line along which the chosen people are to stand (sim.formation)
      middle-drag  → pan
      wheel        → scrolls the pane under the mouse, zooms over the map
      space        → toggle pause
      1 / 2 / 3    → set sim speed (slow / medium / fast)
+     a letter     → the button with that key, beside what is chosen (sim.ui.action-row)
      N            → go to the next of all that needs the player
      Esc          → one step back to the default view; else open the pause menu
      mouse-move   → record hovered tile (sim.ui-state/set-hover!), none over a pane
@@ -27,11 +33,12 @@
    safe with no extra coordination."
   (:require
    [sim.command  :as command]
+   [sim.keys     :as keys]
    [sim.tools    :as tools]
    [sim.ui-state :as ui]
    [sim.ui.size  :as size])
   (:import
-   (com.badlogic.gdx Gdx InputAdapter Input$Buttons Input$Keys)
+   (com.badlogic.gdx InputAdapter Input$Buttons Input$Keys)
    (com.badlogic.gdx.graphics OrthographicCamera)
    (com.badlogic.gdx.math Vector3)))
 
@@ -43,13 +50,6 @@
    (sim.ui.build-pane). The map and the lookup in keyDown are the seam for giving one a
    key later (one entry, no new branch)."
   {})
-
-(defn- shift-down?
-  "Is either Shift key currently held? Polled from live libGDX input — used to
-   pick the erase variant of a zoning drag at the moment it begins."
-  []
-  (or (.isKeyPressed Gdx/input (int Input$Keys/SHIFT_LEFT))
-      (.isKeyPressed Gdx/input (int Input$Keys/SHIFT_RIGHT))))
 
 (defn- screen->point
   "Unproject a screen click through the world camera to a point [x y] in tiles, y down.
@@ -71,6 +71,17 @@
 (defn- screen->tile [camera tile-size height screen-x screen-y]
   (point->tile (screen->point camera tile-size height screen-x screen-y)))
 
+(defn far-enough?
+  "PURE: has the mouse moved so far, [dx dy] pixels, that this is no click any more? From half a cell on
+   or 8 units, whichever is less, but never less than 4 units: far away a cell is smaller than the hand
+   trembles. `cell` is how many pixels a cell has, `scale` a unit."
+  [dx dy cell scale]
+  (let [scale (double scale)]
+    (<= (max (* 4.0 scale) (min (* 0.5 (double cell)) (* 8.0 scale)))
+        (Math/hypot (double dx) (double dy)))))
+
+(def ^:const ^:private double-click-ms 400)
+
 (defn make-processor
   "Build the InputProcessor from an opts map:
      :camera-fn            -> live world OrthographicCamera (to unproject clicks)
@@ -85,13 +96,40 @@
      :on-next-need         -> (fn []) invoked on the N key
      :on-toggle-pause      -> (fn []) invoked on the space key
      :on-set-speed         -> (fn [mult]) invoked on the 1/2/3 keys
+     :on-letter            -> (fn [letter] -> consumed?), any other key that is a letter, \"R\"
      :on-open-pause-menu   -> (fn []) invoked on Escape when there is nothing to step back from
+     :now-ms               -> (fn []) the time of the player
 
    They are injected (rather than required) so this namespace stays decoupled from the
    clock, the panes, and the game loop: easy to test with stub fns. Each may be left out."
   [{:keys [camera-fn tile-size world-fn on-pane? on-pane-click on-pane-drag on-release on-pane-wheel
-           on-next-need on-toggle-pause on-set-speed on-open-pause-menu]}]
-  (let [drag (atom nil)]            ; {:button b :x sx :y sy}
+           on-next-need on-toggle-pause on-set-speed on-letter on-open-pause-menu now-ms]
+    :or {now-ms #(System/currentTimeMillis)}}]
+  (let [;; {:button b :x sx :y sy}; with the left button on the map and no tool in hand also :press, the
+        ;; point where it went down, :from, the same in pixels, and :there, what lay under the mouse then.
+        ;; With the right one and people to be sent :press and :from too, and :order? true
+        drag       (atom nil)
+        last-click (atom nil)       ; {:ms :at [sx sy] :id whom-or-what-it-was-on}
+        point-at   (fn [sx sy] (screen->point (camera-fn) tile-size (:height (:grid (world-fn))) sx sy))
+        moved?     (fn [[x y] sx sy]
+                     (far-enough? (- (long sx) (long x)) (- (long sy) (long y))
+                                  (/ (double tile-size) (double (:zoom (ui/camera)))) (:scale @size/now)))
+        give-up!   (fn [] (ui/set-box! nil) (ui/set-line! nil) (swap! drag dissoc :press))
+        click!     (fn [there [sx sy :as at]]
+                     (let [now (long (now-ms))
+                           {:keys [ms id] was :at} @last-click]
+                       (cond
+                         (keys/shift?)
+                         (command/shift-click! there)
+
+                         ;; by the first click alone: whoever walks is not there any more for the second
+                         (and id (<= 0 (- now (long ms)) (long double-click-ms)) (not (moved? was sx sy)))
+                         (let [[w h] (size/window)]
+                           (reset! last-click nil)
+                           (command/double-click! id (point-at 0 0) (point-at w h)))
+
+                         :else
+                         (reset! last-click {:ms now :at at :id (command/choose-next! there)}))))]
     (proxy [InputAdapter] []
       (scrolled [_amount-x amount-y]
         (when-not (and on-pane-wheel (on-pane-wheel (size/mouse) amount-y))
@@ -137,17 +175,28 @@
               ;; Escape goes back one step at a time: a new size on trial, a letter, then
               ;; sim.ui-state/back-out; only with nothing of that open the pause menu.
               Input$Keys/ESCAPE (do (cond
+                                      (or (ui/box) (ui/line)) (give-up!)
                                       @size/trial             (size/back!)
                                       (ui/open-letter)        (ui/set-open-letter! nil)
                                       (ui/back-out @ui/ui-state) (ui/back-out!)
-                                      :else                   (when on-open-pause-menu (on-open-pause-menu)))
+                                      ;; a button that is down now goes up over the menu, unheard here
+                                      :else                   (do (reset! drag nil)
+                                                                  (when on-open-pause-menu (on-open-pause-menu))))
                                     true)
-              false))))
+              (boolean (when (and on-letter (<= Input$Keys/A kc Input$Keys/Z))
+                         (on-letter (Input$Keys/toString kc))))))))
 
       (touchDown [screen-x screen-y _pointer button]
-        (if (when-let [side (condp = (int button) Input$Buttons/LEFT :left Input$Buttons/RIGHT :right nil)]
+        (cond
+          ;; another button while one is choosing: that is called off
+          (and (:press @drag) (not= (int button) (int (:button @drag))))
+          (give-up!)
+
+          (when-let [side (condp = (int button) Input$Buttons/LEFT :left Input$Buttons/RIGHT :right nil)]
               (and on-pane-click (on-pane-click (size/at-px screen-x screen-y) side)))
           (reset! drag {:button button :pane? true :x screen-x :y screen-y})
+
+          :else
           (do
             (reset! drag {:button button :x screen-x :y screen-y})
             (let [height  (long (:height (:grid (world-fn))))
@@ -157,25 +206,33 @@
                 ;; Left press: if a placement tool owns this mode, a drag tool
                 ;; begins a rectangle and a click tool fires immediately; with no
                 ;; tool active it is the default select command. Right press backs
-                ;; out of any active tool, else orders the selected pawn.
+                ;; out of any active tool; as an order it waits, like a choice, for the button to go up.
                 Input$Buttons/LEFT
                 (if-let [t (tools/tool (ui/mode))]
                   (if (:drag? t)
                     ;; Shift held at drag-start makes this an ERASE drag; the flag
                     ;; sticks for the whole drag (drives preview color + commit).
-                    (ui/set-drag! {:start [tx ty] :current [tx ty] :erase? (shift-down?)})
-                    ((:on-click t) tx ty (shift-down?)))
-                  (command/left-click! tx ty point (ui/click-slack tile-size)))
+                    (ui/set-drag! {:start [tx ty] :current [tx ty] :erase? (keys/shift?)})
+                    ((:on-click t) tx ty (keys/shift?)))
+                  ;; what this is, a click or more, shows only when the button is up again
+                  (swap! drag assoc :press point :from [screen-x screen-y]
+                         :there (command/there tx ty point (ui/click-slack tile-size))))
 
                 Input$Buttons/RIGHT
-                (command/right-click! tx ty)
+                (if (command/orders?)
+                  (swap! drag assoc :press point :from [screen-x screen-y] :order? true)
+                  (command/right-click! tx ty))
 
                 nil))))
         true)
 
       (touchDragged [screen-x screen-y _pointer]
-        (when-let [{:keys [button x y pane?]} @drag]
+        (when-let [{:keys [button x y pane? press from order?]} @drag]
           (cond
+            ;; the box is held on to by the map: it stays where it began if the camera moves
+            press (when (or (ui/box) (ui/line) (moved? from screen-x screen-y))
+                    ((if order? ui/set-line! ui/set-box!) {:from press :to (point-at screen-x screen-y)}))
+
             pane? (when (and on-pane-drag (= (int button) Input$Buttons/LEFT))
                     (on-pane-drag (size/at-px screen-x screen-y)))
 
@@ -199,16 +256,33 @@
         true)
 
       (touchUp [_screen-x _screen-y _pointer _button]
-        (let [{:keys [button pane?]} @drag
+        (let [{:keys [button pane? press from there order?]} @drag
+              {to :to :as box} (ui/box)
+              line (ui/line)
               t (tools/tool (ui/mode))]
           (reset! drag nil)
           (when on-release (on-release))
-          (if (and button (not pane?)
-                   (= (int button) Input$Buttons/LEFT)
-                   (:drag? t)
-                   (ui/drag))
+          (cond
+            (and press order?)
+            (do (ui/set-line! nil)
+                (cond
+                  (not (command/orders?)) nil       ; something else has been chosen meanwhile, or they are dead
+                  line  (command/line-up! press (:to line))
+                  :else (let [[tx ty] (point->tile press)] (command/right-click! tx ty)))
+                true)
+
+            press
+            (do (ui/set-box! nil)
+                (if box (command/take-box! press to (keys/shift?)) (click! there from))
+                true)
+
+            (and button (not pane?)
+                 (= (int button) Input$Buttons/LEFT)
+                 (:drag? t)
+                 (ui/drag))
             (let [{:keys [start current erase?]} (ui/drag)]
               ((:on-commit t) start current erase?)
               (ui/clear-drag!)
               true)
-            false))))))
+
+            :else false))))))

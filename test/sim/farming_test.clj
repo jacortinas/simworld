@@ -243,11 +243,11 @@
     (is (= [nil #{}] (eats 0.2 (entity/make-item :potatoes [6 6] 30))) "nobody touches it for a mere appetite")))
 
 (deftest crops-are-content
-  (is (= [:rice-plant :potato-plant :corn-plant :strawberry-plant] (farming/crops)))
+  (is (= [:rice-plant :potato-plant :cellar-cap :corn-plant :strawberry-plant] (farming/crops)))
   (doseq [crop (farming/crops)
           [material _] (:yield (defs/thing crop))]
     (is (job/food? {:def material}) (str crop " is grown to be eaten")))
-  (testing "all of them wait for one idea"
+  (testing "all that want soil wait for one idea"
     (let [w (world/initial-world {:width 4 :height 4})]
       (is (= :planting (farming/locked-by w)))
       (is (nil? (farming/first-crop w)))

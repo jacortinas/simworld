@@ -168,7 +168,7 @@
        (not= :forced (:priority job))
        (not (:carried-by pawn))
        (in-it? world pawn)
-       (nil? (think/state-of world pawn))))
+       (think/obeys? world pawn)))
 
 (defn- leave-it
   "`world` with `pawn` free to do something about where they are."
@@ -208,7 +208,7 @@
 (plug/add! :reaction {:id :people :order 20 :react flames-on})
 ;; By the fires of this tick.
 (plug/add! :tick/normal {:id :burning :order 159 :run burning-system})
-(plug/add! :think/state {:id :on-fire :order 15 :minds :all :when (fn [_ pawn] (some? (:burning pawn))) :give roll-about})
-(plug/add! :think/reflex {:id :get-out :order 5 :minds :all :when in-it? :give way-out})
+(plug/add! :think/state {:id :on-fire :order 15 :minds :all :stays-drafted? true :when (fn [_ pawn] (some? (:burning pawn))) :give roll-about})
+(plug/add! :think/reflex {:id :get-out :order 5 :minds :all :even-drafted? true :when in-it? :give way-out})
 (plug/add! :doing {:id :on-fire :says "On fire"})
 (plug/add! :doing {:id :get-out :says "Getting out of the fire"})

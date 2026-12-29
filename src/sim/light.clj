@@ -12,6 +12,8 @@
       :intensity 0 to 1
       :flame?    it is a fire, so it flickers
       :smoke     how thickly it smokes, 1 for a campfire; none if it does not say
+      :at-most   it lights no cell more than that, 0 to 1, however close; for a glow that is there to
+                 be seen and not to see by
       :carrier   the id of the pawn who has it in their hand: it moves as they do, and they
                  throw no shadow in it}
    The core's own entry is for buildings whose def says :light, `shining` finds them.
@@ -160,11 +162,11 @@
 
 (defn strength
   "How much `light` gives a cell `d` cells away that it can see."
-  ^double [{:keys [radius color intensity]} d]
+  ^double [{:keys [radius color intensity at-most]} d]
   (let [d (double d) r (double radius)]
     (if (< r d)
       0.0
-      (min most-from-a-lamp
+      (min (double (or at-most most-from-a-lamp))
            (* 3.6 (double intensity) (double (reduce max color))
               (+ (* 0.6 (- 1.0 (/ d r))) (/ 0.4 (max 0.01 (* d d)))))))))
 

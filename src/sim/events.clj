@@ -9,6 +9,7 @@
      :joined     {:pawn}                      somebody became a colonist (sim.storyteller)
      :tended     {:pawn :patient}             a wound was dressed (sim.job)
      :rescued    {:pawn :patient}             somebody was carried to a bed (sim.job)
+     :slept      {:pawn :at}                  somebody has slept long enough to call it a night; again every hour until they are up (sim.job)
      :opened     {:id :pawn}                  a container was opened (sim.job)
      :refuelled  {:id :pawn}                  somebody brought a fire what it burns (sim.fuel)
      :destroyed  {:thing}                     a thing had all it could take and is gone (sim.damage)

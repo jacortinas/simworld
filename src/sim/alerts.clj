@@ -129,13 +129,25 @@
 
 ;; --- detectors -------------------------------------------------------------
 
+(defn- with-the-drafted
+  "`alert`, with a word about those in it who are drafted: they do not lie down, so no doctor can see to them."
+  [alert pawns]
+  (let [hit?    (set (:pawn-ids alert))
+        drafted (filterv #(and (:drafted %) (hit? (:id %))) pawns)]
+    (cond-> alert
+      (seq drafted)
+      (assoc :more (if (next drafted)
+                     (str (count drafted) " of them are [drafted](drafted) and do not lie down for a doctor.")
+                     (str (pawn-name (first drafted)) " is [drafted](drafted) and does not lie down for a doctor."))))))
+
 (defn bleeding-alert
   "Those who will bleed to death within the day unless somebody dresses their wounds."
   [_world pawns]
-  (aggregate (living pawns)
-             health/bleeding-out?
-             #(str (pawn-name %) " is bleeding to death")
-             #(str % " are bleeding to death")))
+  (-> (aggregate (living pawns)
+                 health/bleeding-out?
+                 #(str (pawn-name %) " is bleeding to death")
+                 #(str % " are bleeding to death"))
+      (with-the-drafted pawns)))
 
 (defn downed-alert
   "Colonists on the ground: alive but unable to act. A downed pawn cannot feed or tend itself."
@@ -149,10 +161,11 @@
   "Undressed wounds, defined by health/needs-tending? and nowhere else. Those who are bleeding to
    death are spoken of already."
   [_world pawns]
-  (aggregate (living pawns)
-             #(and (health/needs-tending? %) (not (health/bleeding-out? %)))
-             #(str (pawn-name %) " is hurt")
-             #(str % " are hurt")))
+  (-> (aggregate (living pawns)
+                 #(and (health/needs-tending? %) (not (health/bleeding-out? %)))
+                 #(str (pawn-name %) " is hurt")
+                 #(str % " are hurt"))
+      (with-the-drafted pawns)))
 
 (defn starving-alert
   "Starvation, defined by sim.mood's situational detector and nowhere else. Once it is about
@@ -347,7 +360,8 @@
                   (when-let [a (detect world colonists)]
                     (merge {:pawn-ids (if-let [id (:pawn-id a)] [id] [])}
                            (select-keys entry [:id :severity :tab :sign :says :go])
-                           a))))
+                           (dissoc a :more)
+                           (when-let [more (:more a)] {:says (str (:says entry) " " more)})))))
           detectors)))
 
 (defonce ^:private last-asked (atom nil))    ; {:from [world detectors content] :alerts}

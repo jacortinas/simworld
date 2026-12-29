@@ -17,7 +17,11 @@
    HOW A PIXEL IS MADE: `a` is how dim it is there and `t` the color of that dimness, the light
    is `s`. Then what was painted is multiplied by 1 - a(1 - s), and t(1 - s) is added, so where
    there is no light it is a plain tint, and at full light there is none. A little of the light
-   itself comes on top, the haze round a fire.
+   itself comes on top, the haze round a fire. Inside a mountain sim.render.dark paints instead, as far
+   as it is known there, and what is left is black.
+
+   EYES go through the shader like lights. They give none: what somebody makes out in the dark comes
+   into the fourth number of a pixel of light, the best of them all.
 
    SOFT SHADOWS. The fire is a disc and not a point. A shader looks for what stands in the way
    near its line, works out from how far off that is how wide the half-shadow has to be, and
@@ -28,11 +32,11 @@
    takes only some of that away: how much of a blurred wall lies on a pixel can be told from
    the four cells nearest to it, so the shader asks for those and there is nothing to bake.
 
-   OUTSIDE OF THE MAP there is nothing: one color, that of rock nobody has seen, darker by
-   night like all the rest, and paler from afar. For the ground beside it that is a wall like any other."
+   OUTSIDE OF THE MAP it is as black as what nobody has seen. For the ground beside it that is a wall like
+   any other."
   (:require
    [sim.render.contact    :as contact]
-   [sim.render.detail     :as detail]
+   [sim.render.dark       :as dark]
    [sim.render.light-tiles :as light-tiles]
    [sim.render.lighting   :as lighting]
    [sim.render.quads      :as quads]
@@ -54,9 +58,8 @@
 
 (set! *warn-on-reflection* true)
 
-(def ^:const ^:private most-lights 128)
+(def ^:const ^:private most-lights "Lights and eyes together: each has a row of its own." 128)
 (def ^:const ^:private most-eyes 32)
-(def ^:private most-of-both (+ most-lights most-eyes))
 
 ;; ---------------------------------------------------------------------------
 ;; Shaders
@@ -65,12 +68,12 @@
 (def ^:private precision "#ifdef GL_ES\nprecision highp float;\n#endif\n")
 
 (def ^:private light-fragment
-  "u_at has of each light where it is, how far it reaches, and where in u_rows it has its row, below
-   0 if nothing is ever in its way. The bytes of a row, and of the one half a texture further on that says how far off
+  "u_at has of each light where it is, how far it reaches, and where in u_rows it has its row; u_rgb its
+   color, and in the fourth place how well it sees, if it is an eye. The bytes of a row, and of the one half a texture further on that says how far off
    the nearest thing in the way is, are explained in sim.render.sight.
    It writes both buffers at once: what comes to the ground, and to the bodies."
   (str precision
-       "const int MOST = " most-of-both ";
+       "const int MOST = " most-lights ";
         uniform sampler2D u_rows; uniform sampler2D u_heads; uniform sampler2D u_list;
         uniform vec4 u_at[MOST]; uniform vec4 u_rgb[MOST];
         uniform vec2 u_cellScale; uniform vec2 u_cellFrom; uniform vec2 u_tiles; uniform float u_side; uniform float u_listRows;
@@ -151,7 +154,7 @@
           vec4 head = floor(texture2D(u_heads, (floor(gl_FragCoord.xy / u_side) + 0.5) / u_tiles) * 255.0 + 0.5);
           float begin = head.r + 256.0 * head.g;
           int many = int(head.b);
-          vec3 ground = vec3(0.0); vec3 bodies = vec3(0.0);
+          vec3 ground = vec3(0.0); vec3 bodies = vec3(0.0); float sight = 0.0;
           vec4 four = vec4(0.0);
           int in4 = 4;
           for (int i = 0; i < MOST; i++) {
@@ -167,44 +170,53 @@
             float d = length(from);
             float t = 1.0 - d / light.z;
             if (t <= 0.0) continue;
+            float eye = u_rgb[n].a;
+            if (eye > 0.0) {                          // walls end what it sees, bodies do not
+              if (d > 0.05) { g_row = light.w; g_radius = light.z; eye *= smoothstep(0.0, 0.35, t) * seen(from, d).y; }
+              sight = max(sight, eye);
+              continue;
+            }
             float s = t * t * (3.0 - 2.0 * t);
             vec3 rgb = u_rgb[n].rgb * pow(s, 1.35);
             // less than half of the smallest step of the buffer: spare the shadows
             if (max(rgb.r, max(rgb.g, rgb.b)) < 0.00195) continue;
-            vec2 lit = vec2(light.w < 0.0 ? 0.0 : 1.0, 1.0);      // eyes light nobody but who has them
-            if (light.w >= 0.0 && d > 0.05) { g_row = light.w; g_radius = light.z; lit = seen(from, d); }
+            vec2 lit = vec2(1.0);
+            if (d > 0.05) { g_row = light.w; g_radius = light.z; lit = seen(from, d); }
             ground += rgb * lit.x; bodies += rgb * lit.y;
-            // more than all is no more: the buffer ends at 1
+            // more than all is no more: the buffer ends at 1, and nobody needs their eyes there
             vec3 less = min(ground, bodies);
             if (min(less.r, min(less.g, less.b)) >= 1.0) break;
           }
-          gl_FragData[0] = vec4(ground, 1.0);
-          gl_FragData[1] = vec4(bodies, 1.0);
+          gl_FragData[0] = vec4(ground, sight);
+          gl_FragData[1] = vec4(bodies, sight);
         }"))
 
 (def ^:private dim-and-light
-  "What the ground and the bodies share: `keep` is what is left of the paint, `add` comes on top."
-  (str precision
+  "What the ground and the bodies share. `keep` is what is left of the paint and `add` comes on top, of
+   what is open; `shown` puts that together with what is known in the dark. u_dim has the shade in red,
+   how much is known in green, and how much unknown in alpha."
+  (str precision dark/shader
        "uniform sampler2D u_light; uniform sampler2D u_dim;
         uniform vec2 u_size; uniform vec2 u_dimScale; uniform vec2 u_dimFrom;
-        uniform vec4 u_night; uniform vec3 u_rock; uniform float u_shade;
-        float g_light; float g_gloom; float g_roof;     // for whoever wants to know more of this pixel
+        uniform vec4 u_night; uniform float u_shade;
+        float g_light; float g_roof; float g_open; float g_known;     // for whoever wants to know more of this pixel
+        vec4 g_lit;
         void dimAndLight(out vec3 keep, out vec3 add) {
           vec2 at = gl_FragCoord.xy;
           vec4 dim = texture2D(u_dim, at * u_dimScale + u_dimFrom);
           float a = dim.r * u_shade;
           vec3 t = vec3(0.0);
           t = mix(t, u_night.rgb, u_night.a);  a = 1.0 - (1.0 - a) * (1.0 - u_night.a);
-          t = mix(t, u_rock, dim.a);           a = 1.0 - (1.0 - a) * (1.0 - dim.a);
-          vec3 sum = texture2D(u_light, at / u_size).rgb;
-          vec3 s = 1.0 - exp(-2.6 * sum);
+          vec4 sum = texture2D(u_light, at / u_size);
+          vec3 s = 1.0 - exp(-2.6 * sum.rgb);
           float k = max(s.r, max(s.g, s.b));
-          g_light = k; g_gloom = dim.a; g_roof = dim.r;
+          g_light = k; g_roof = dim.r; g_known = dim.g; g_open = max(0.0, 1.0 - dim.g - dim.a); g_lit = vec4(s, sum.a);
           keep = 1.0 - a * (1.0 - s);
-          // the haze of the light, but none on rock that nobody has seen: it is no surface
-          // and there each color is made up for by itself, so that it stays as it is
-          float nothing = smoothstep(0.82, 0.98, dim.a);
-          add = t * mix(vec3(1.0 - k), 1.0 - s, nothing) + s * a * 0.20 * (1.0 - nothing);
+          add = t * (1.0 - k) + s * a * 0.20;             // and the haze of the light
+        }
+        vec3 shown(vec3 paint, vec3 keep, vec3 add, float body) {
+          vec3 c = (paint * keep + add) * g_open;
+          return g_known > 0.0 ? c + g_known * inTheDark(paint, g_lit.rgb, g_lit.a, body) : c;
         }\n"))
 
 (def ^:private screen-vertex
@@ -232,13 +244,14 @@
         }
         void main() {
           vec2 at = gl_FragCoord.xy * u_cellScale + u_cellFrom;
-          if (outside(at)) { gl_FragColor = vec4(u_rock, 1.0); return; }
+          if (outside(at)) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
           vec3 keep; vec3 add; dimAndLight(keep, add);
-          // what is hidden in the dark stays hidden, and light reaches into a corner
-          float dark = besideWalls(at) * (1.0 - g_gloom * (1.0 - g_light)) * (1.0 - 0.3 * g_light);
+          float dark = besideWalls(at) * (1.0 - 0.3 * g_light);          // light reaches into a corner
           vec3 left = 1.0 - dark * vec3(1.0, 0.98, 0.90);
           vec3 paint = texture2D(u_paint, gl_FragCoord.xy / u_size).rgb;
-          gl_FragColor = vec4((paint * keep + add) * left, 1.0);
+          // rock is painted black where it goes on unseen: neither the night nor a fire colors that
+          add *= smoothstep(0.0, 0.07, max(paint.r, max(paint.g, paint.b)));
+          gl_FragColor = vec4(shown(paint, keep, add, 0.0) * left, 1.0);
         }"))
 
 (def ^:private body-vertex
@@ -250,7 +263,10 @@
         void main() { // half a halving sharper, as the pictures of blocks have been made small once
                       vec4 c = v_color * paint(u_blocks > 0.5 ? -0.5 : 0.0);
                       vec3 keep; vec3 add; dimAndLight(keep, add);
-                      gl_FragColor = vec4(c.rgb * keep + (u_blocks > 0.5 ? add * c.a : add), c.a); }"))
+                      // who stands beside the unknown is not cut off where their head is over it
+                      g_known = 1.0 - g_open;
+                      gl_FragColor = u_blocks > 0.5 ? vec4(shown(c.rgb / max(c.a, 0.004), keep, add, 1.0) * c.a, c.a)
+                                                    : vec4(shown(c.rgb, keep, add, 1.0), c.a); }"))
 
 ;; ---------------------------------------------------------------------------
 ;; What is kept on the graphics card. Everything here is for the GL thread only.
@@ -382,14 +398,14 @@
   (let [now (lighting/made-from world)
         old @dim]
     (when-not (roof-shade/same? (:made-from old) now)
-      (let [{:keys [width height shade gloom cells]} (lighting/dim-map world)
+      (let [{:keys [width height shade known unknown veil]} (lighting/dim-map world)
             {w :width h :height} (:grid world)
-            [r g b] (rock/unseen-rgb 1.0)      ; the little map is always far away
-            rock    (bit-or (bit-shift-left (long r) 24) (bit-shift-left (long g) 16) (bit-shift-left (long b) 8))
+            [r g b] rock/fog-rgb
+            black   (bit-or (bit-shift-left (long r) 24) (bit-shift-left (long g) 16) (bit-shift-left (long b) 8))
             none    (byte-array (* (long w) (long h)))]
         (reset! dim {:made-from now
-                     :samples (brought-up (:samples old) [width height] 0 [shade (byte-array (alength ^bytes shade)) gloom])
-                     :veil    (brought-up (:veil old) [w h] rock [none none (in-bytes cells)])})))))
+                     :samples (brought-up (:samples old) [width height] 0 [shade known unknown])
+                     :veil    (brought-up (:veil old) [w h] black [none none (in-bytes veil)])})))))
 
 (defn- cover-of [old world]
   (let [{:keys [^bytes solid takes]} (contact/cover world)
@@ -485,38 +501,38 @@
     (reset! rows {:by-id by-id :sent now})))
 
 (defn- numbers-of
-  "[places colors] of `lights` and after them `eyes`, four numbers each, for the shader. Eyes have no
-   row and nothing in their way."
-  [lights eyes]
-  (let [n (count lights) all (into (vec lights) eyes)
-        at (float-array (* 4 (count all))) rgb (float-array (* 4 (count all)))]
-    (dotimes [i (count all)]
-      (let [{[x y] :at [dx dy] :shake [r g b] :rgb :keys [radius]} (nth all i)
+  "[places colors] of `lights`, four numbers each, for the shader."
+  [lights]
+  (let [n (count lights)
+        at (float-array (* 4 n)) rgb (float-array (* 4 n))]
+    (dotimes [i n]
+      (let [{[x y] :at [dx dy] :shake [r g b] :rgb :keys [radius sees]} (nth lights i)
             k (* 4 i)]
         (aset at k       (float (+ (double x) (double dx))))
         (aset at (+ k 1) (float (+ (double y) (double dy))))
         (aset at (+ k 2) (float radius))
-        (aset at (+ k 3) (float (if (< i n) (/ (+ 0.5 i) (* 2.0 (double most-lights))) -1.0)))
+        (aset at (+ k 3) (float (/ (+ 0.5 i) (* 2.0 (double most-lights)))))
         (aset rgb k       (float r))
         (aset rgb (+ k 1) (float g))
-        (aset rgb (+ k 2) (float b))))
+        (aset rgb (+ k 2) (float b))
+        (aset rgb (+ k 3) (float (or sees 0.0)))))
     [at rgb]))
 
 (defn- add-up!
-  "Fill `buffer`, both of its pictures, with the light of `lights` and `eyes`. A pixel of the screen
+  "Fill `buffer`, both of its pictures, with the light of `lights` and what the eyes among them see. A pixel of the screen
    lies at `from` + `scale` times its place, in cells."
-  [{:keys [^ShaderProgram light ^Mesh screen ^Texture rows-texture heads list]} ^FrameBuffer buffer [sx sy] from lights eyes]
+  [{:keys [^ShaderProgram light ^Mesh screen ^Texture rows-texture heads list]} ^FrameBuffer buffer [sx sy] from lights]
   (.begin buffer)
   (.glClearColor Gdx/gl 0.0 0.0 0.0 0.0)
   (.glClear Gdx/gl GL20/GL_COLOR_BUFFER_BIT)
-  (when (or (seq lights) (seq eyes))
+  (when (seq lights)
     (let [w     (.getWidth buffer) h (.getHeight buffer)
           sx    (* (double sx) (/ (double (.getBackBufferWidth Gdx/graphics)) w))
           sy    (* (double sy) (/ (double (.getBackBufferHeight Gdx/graphics)) h))
           side  (light-tiles/side (/ 1.0 (Math/abs sx)))
           [fx fy] from
-          {:keys [across down used] :as tiles} (light-tiles/tiles (into (vec lights) eyes) [w h] side [sx sy] from)
-          [^floats at ^floats rgb] (numbers-of lights eyes)
+          {:keys [across down used] :as tiles} (light-tiles/tiles lights [w h] side [sx sy] from)
+          [^floats at ^floats rgb] (numbers-of lights)
           rows  (max 1 (quot (+ (long used) (dec (long light-tiles/list-side))) (long light-tiles/list-side)))]
       (.glDisable Gdx/gl GL20/GL_BLEND)
       (.bind light)
@@ -549,8 +565,8 @@
         {:keys [width height]} (:grid world)
         ts     (double tile-size)
         cells  (if (behind? busy?) (:cells @stops) (do (ensure-dim! world) (ensure-stops! world)))
-        lights (lighting/lights world bounds now-ms most-lights)
-        eyes   (take most-eyes (lighting/eyes world people))]
+        eyes   (lighting/eyes world people most-eyes)
+        lights (into (lighting/lights world bounds now-ms (- (long most-lights) (count eyes))) eyes)]
     (send-rows! t world cells (lighting/bodies people) lights)
     ;; from a pixel of the window to a point of the dim texture
     (let [pw    (double (.getBackBufferWidth Gdx/graphics))
@@ -569,20 +585,17 @@
                      :cell-from  [left (- (double height) low)]
                      :from  [(/ (+ 0.5 (* 2.0 left)) n) (/ (+ 0.5 (* 2.0 (- (double height) low))) m)]
                      :night (sky/tint world)})
-      (add-up! t ground (:cell-scale @frame) (:cell-from @frame) lights eyes))))
+      (add-up! t ground (:cell-scale @frame) (:cell-from @frame) lights))))
 
 (defn- set-up!
   "Give `s`, a shader with dimAndLight in it, what it needs, with the light of `buffer`."
   [^ShaderProgram s ^FrameBuffer buffer]
-  (let [{[pw ph] :size [sx sy] :scale [fx fy] :from [r g b a] :night} @frame
-        [kr kg kb] (map (fn [rock night] (+ (* (/ (double rock) 255.0) (- 1.0 (double a))) (* (double night) (double a))))
-                        (rock/unseen-rgb (:afar @detail/now)) [r g b])]                      ; it gets dark there too
+  (let [{[pw ph] :size [sx sy] :scale [fx fy] :from [r g b a] :night} @frame]
     (.bind s)
     (.setUniformf s "u_size" (float pw) (float ph))
     (.setUniformf s "u_dimScale" (float sx) (float sy))
     (.setUniformf s "u_dimFrom" (float fx) (float fy))
     (.setUniformf s "u_night" (float r) (float g) (float b) (float a))
-    (.setUniformf s "u_rock" (float kr) (float kg) (float kb))
     (.setUniformf s "u_shade" (float roof-shade/strength))
     (.setUniformi s "u_light" (int 1))
     (.setUniformi s "u_dim" (int 2))

@@ -1,0 +1,55 @@
+;; Work that turns one ground into another (sim.groundwork). Content, not code: a new floor is an
+;; entry here and a terrain, and the order for it, its mark on the map and its button come of that.
+;;
+;; :makes is what becomes of which terrain; :makes-any is what becomes of any other ground that one
+;; can walk on and that is no water. What is in neither stays as it is. How long it takes is said by
+;; the ground that comes of it, :lay-work in its terrain, in ticks of an ordinary builder.
+;; :needs-roof? true is for ground that is only laid under a roof, of any kind.
+;; :waking is the memory of whoever wakes in a room with a wall made by this work, and nothing rough
+;; left in it: neither rock, nor anything else that this work would make something of.
+;; For the player: :in is the category of the build menu and :order its place there, :icon and :about what
+;; the button shows and says, :color how the marked cells look on the map.
+{:groundwork
+ {:smooth
+  {:label "Smooth" :doing "Smoothing"
+   :in :orders :order 75 :icon :icon/smooth :color [0.62 0.80 0.95]
+   :about "Rock walls and floors, worked smooth and even. People walk faster there, and wake up happier."
+   :makes {:stone :smooth-rock, :rough-stone :smooth-floor}
+   :waking :woke-in-smooth-room}
+
+  ;; A bed for what grows without light (sim.fungus). There are two of it, which look the same: that inside
+  ;; a mountain is as dark as the rock floor it was, and that in a house is not.
+  :fungal-floor
+  {:label "Fungal floor" :doing "Laying a fungal floor"
+   :in :zone :order 25 :icon :icon/fungal-floor :color [0.70 0.58 0.95]
+   :about "A floor for mushrooms, laid under any roof. Then drag Growing over it. Nothing else grows there."
+   :needs-roof? true
+   :makes {:rough-stone :deep-fungal-floor, :smooth-floor :deep-fungal-floor, :vault-floor :deep-fungal-floor}
+   :makes-any :fungal-floor}}
+
+ ;; :underground? as rock floor is, for both are only found inside a mountain: it is dark there.
+ ;; Smoothed rock is dug, and holds the roof, as rock does. RimWorld's numbers for the work, in our
+ ;; ticks: 6500 and 2800.
+ :terrain
+ {:smooth-rock  {:char \# :label "Smooth rock" :passable? false :hides? true :holds-roof? true
+                 :color [0.49 0.47 0.46] :graphic :smooth-rock :lay-work 3250
+                 :mine-work 350 :yield {:stone 20} :drop-chance 0.25 :mine-floor :rough-stone}
+  :smooth-floor {:char \_ :label "Smooth floor" :passable? true :underground? true :path-cost 0
+                 :color [0.47 0.45 0.44] :graphic :smooth-floor :lay-work 1400}
+  ;; OURS. :bed is what grows on it (fungus.edn), and nothing else does.
+  :fungal-floor      {:char \_ :label "Fungal floor" :passable? true :path-cost 1 :holds-snow? false
+                      :color [0.33 0.28 0.31] :graphic :fungal-floor :blend-priority 25 :bed :fungus :lay-work 500}
+  :deep-fungal-floor {:char \_ :label "Fungal floor" :passable? true :path-cost 1 :underground? true
+                      :color [0.33 0.28 0.31] :graphic :fungal-floor :blend-priority 25 :bed :fungus :lay-work 500}}
+
+ :graphic
+ {:smooth-rock  {:image "graphics/wall-smooth.png"  :grid [4 4] :pick :links}
+  :smooth-floor {:image "graphics/smooth-floor.png" :grid [8 1] :pick :seed}
+  :fungal-floor {:image "graphics/fungal-floor.png" :grid [8 1] :pick :seed}
+  :icon/smooth       {:image "graphics/icon-smooth.png"}
+  :icon/fungal-floor {:image "graphics/icon-fungal-floor.png"}}
+
+ ;; OURS: in RimWorld smooth stone makes a room more beautiful, and there is no beauty here yet.
+ :thought
+ {:woke-in-smooth-room {:label "Woke up in a fine room" :mood-offset 0.03 :duration 30000
+                        :says "Smooth walls all round, and not a rough stone in sight."}}}

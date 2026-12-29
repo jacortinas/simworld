@@ -41,10 +41,10 @@
           (colony/click! (shown :main-menu) "Begin")
           (is (= 1 @begun))
           (terms-pane/open!)
-          (doseq [word ["The Drunk" "Mild" "Never fade" "Begin"]] (colony/click! (shown :main-menu) word))
+          (doseq [word ["The Drunk" "Mild" "Never fade" "Always" "Begin"]] (colony/click! (shown :main-menu) word))
           (is (= 2 @begun))
           (terms-pane/open!)
-          (is (= {:storyteller :drunk :difficulty :mild :house {:skills :never-fade}} (:terms @ui/ui-state))))))))
+          (is (= {:storyteller :drunk :difficulty :mild :house {:skills :never-fade :torches :always}} (:terms @ui/ui-state))))))))
 
 (deftest in-a-game-it-is-a-draft-until-it-is-confirmed
   (with-settings

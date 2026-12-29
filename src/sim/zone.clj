@@ -48,6 +48,11 @@
   [world cell]
   (some? (zone-at world cell)))
 
+(defn bed
+  "The ground that is grown on in zone `z`, by the :bed its crop wants (fungus.edn), nil being soil."
+  [z]
+  (:bed (defs/thing (:crop z))))
+
 (defn stockpile-cells
   "Union of every stockpile's cells."
   [world]
@@ -67,15 +72,17 @@
         (entity/buildings world)))
 
 (defn- zonable?
-  "Can `cell` join a zone of `kind`: walkable ground in sight, in no zone yet, not one of the
-   `blocked` cells, and for growing, soil that crops grow in."
-  [world kind blocked [x y :as cell]]
+  "Can `cell` join a zone like `z`: walkable ground in sight, in no zone yet, not one of the
+   `blocked` cells, and for growing, soil that crops grow in, or the bed that its crop wants."
+  [world z blocked [x y :as cell]]
   (let [{:keys [width height] :as grid} (:grid world)]
     (and (tile/in-bounds? width height x y)
          (tile/passable? (tile/tile-at grid x y))
          (not (blocked cell))
-         (or (not= :growing kind)
-             (>= (tile/fertility (tile/tile-at grid x y)) (double (defs/rule :farm-fertility))))
+         (or (not= :growing (:kind z))
+             (if-let [wanted (bed z)]
+               (= wanted (:bed (tile/terrain-info (tile/tile-at grid x y))))
+               (>= (tile/fertility (tile/tile-at grid x y)) (double (defs/rule :farm-fertility)))))
          (not (gloom/hidden? world cell))
          (not (cell-zoned? world cell)))))
 
@@ -111,14 +118,15 @@
 (defn paint
   "Zone the rectangle from `a` to `b` as `kind`, as far as its cells can be. Whatever hangs
    together with the zone `into-id`, or else with the only zone of the kind that the rectangle
-   touches, is added to that one; the rest becomes a new zone, with `props` on it, or several
-   when it does not hang together. Returns [world' id], the id being that of the zone added
-   to, else of the biggest new one, or nil when nothing was painted."
+   touches, is added to that one, if both grow on the same ground; the rest becomes a new zone,
+   with `props` on it, or several when it does not hang together. Returns [world' id], the id
+   being that of the zone added to, else of the biggest new one, or nil when nothing was painted."
   [world kind a b & {:keys [into-id props]}]
   (let [rect    (cells-in-rect a b)
+        z       (assoc props :kind kind)
         blocked (blocked-cells world)
-        cells   (into #{} (filter #(zonable? world kind blocked %)) rect)
-        same    (zones world kind)
+        cells   (into #{} (filter #(zonable? world z blocked %)) rect)
+        same    (filter #(= (bed z) (bed %)) (zones world kind))
         touched (filter #(some (:cells %) rect) same)
         old     (or (first (filter #(= into-id (:id %)) same))
                     (when (= 1 (count touched)) (first touched)))
@@ -128,7 +136,7 @@
        (seq more)
        (update :zones (fn [zs] (mapv #(if (= (:id old) (:id %)) (update % :cells into more) %) zs)))
        (seq fresh)
-       (add-zones (assoc props :kind kind) (pieces fresh)))
+       (add-zones z (pieces fresh)))
      (cond (seq more)  (:id old)
            (seq fresh) (:next-zone-id world 1))]))
 

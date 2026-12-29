@@ -1259,7 +1259,8 @@
                     (cond-> []
                       (nil? bed)                        (conj :slept-on-ground)
                       (rest/outside? world (:pos pawn)) (conj :slept-outside))
-                    sleep-thoughts)])))
+                    sleep-thoughts)
+       (td/event-op (events/event :slept {:pawn pid :at (:pos pawn)}))])))
 
 (defn- lie-delta
   "One rare tick of lying in `bed` (nil: on the ground), with `lain` from

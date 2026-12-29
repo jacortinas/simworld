@@ -8,7 +8,7 @@
  {:free-bed  {:title "Free bed"
               :says "{beds}, {people}. Everybody keeps the bed they lay down in last. [Build one](build/bed)"}
   :food      {:title "Food"
-              :says "{meals} in stockpiles. Berries grow wild: [mark them](harvest) to be picked. A [field](planting) feeds more people, some days later."}
+              :says "{meals} in stockpiles. Berries grow wild: [mark them](harvest) to be picked. A [field](planting) feeds more people, some days later, and on a [fungal floor](fungal-floor) under any roof mushrooms grow in the dark."}
   :treatment {:title "Treatment"
               :says "{doctors} with Doctor work, by day or night. A wound that was dressed stops bleeding and closes faster, and faster still in a [free bed](free-bed)."}
   :breaking  {:title "Breaking down"
@@ -20,4 +20,10 @@
   :fire      {:title "Fire"
               :says "Sparks fly two tiles, never three, so a strip of two bare tiles stops them. Stone, water and burnt ground do not burn, and below {0°} a small fire dies by itself. Under a roof it is another matter: a [burning room](burning-room)."}
   :burning-room {:title "Burning room"
-              :says "Under a roof the heat stays in. From {176°} the air burns people, from {240°} what is in there lights by itself, wooden walls too. An open door or a hole in the wall cools it. Two stacks on fire make half the heat of four, so keep stores small and apart."}}}
+              :says "Under a roof the heat stays in. From {176°} the air burns people, from {240°} what is in there lights by itself, wooden walls too. An open door or a hole in the wall cools it. Two stacks on fire make half the heat of four, so keep stores small and apart."}
+  :torch-in-hand {:title "Torch in hand"
+              :says "It shows what nobody has seen yet, some five cells round. It takes a hand, so they work a tenth slower, and who carries something has none for it. When they light one by themselves is one of the house rules (Menu). Where people work, a [standing torch](build/torch) is better."}
+  :orders    {:title "Giving orders"
+              :says "Drag a box to choose several people, Shift adds more, and a double click takes all of them in view. A right click sends them there, each to a cell of their own; drag with the right button to line them up. Afterwards they go back to work, unless they are [drafted](drafted)."}
+  :drafted   {:title "Drafted"
+              :says "Whoever is drafted stands where you put them and does nothing else: no work, no food, no sleep, no way out of the cold. Only from a fire do they run by themselves. It ends when you press the button again, or after four hours without an order. Read more about [orders](orders)."}}}
