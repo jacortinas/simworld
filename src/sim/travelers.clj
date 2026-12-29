@@ -16,7 +16,9 @@
    What we remember, under :travelers: {:next-id n :parties {id party}}, and in a party
      :errand  :pass or :visit
      :stage   :coming to :spot, then (a visit only) :staying around it, then :leaving, by :out
-     :way     the stops that are left on the way to the :spot
+     :way     the stops that are left on the way to the :spot; nil while nobody can get there, for
+              fire lies across it, say
+     :halt    then, where they wait and look again
      :since   when the stage began, and :until, when it is over at the latest
      :fire    the building they sit at, if any
      :letter  the letter that says they are here. It goes when they do
@@ -107,6 +109,13 @@
     (change (letters/dismiss world letter) id k nil)
     world))
 
+(defn- route
+  "What a party keeps of the way to `spot` that `leader` would take: the :way, or their :halt."
+  [world leader spot]
+  (if-let [way (party/way world leader spot)]
+    {:way way}
+    {:way nil :halt (:pos leader)}))
+
 (defn- names [people] (text/in-words (map :name people)))
 
 (defn- set-out
@@ -123,8 +132,8 @@
         (assoc-in [:travelers :next-id] (inc id))
         (assoc-in [:travelers :parties id]
                   (merge {:faction people :members ids :stage :coming
-                          :way   (party/way w (entity/entity w (first ids)) (:spot plan))
                           :since (clock world) :until (+ (clock world) (long lost-after))}
+                         (route w (entity/entity w (first ids)) (:spot plan))
                          plan))
         (tell id :letter {:def     letter
                           :subject plural
@@ -248,9 +257,18 @@
   "Party `id` goes to the `place` {:fire :spot} from where it is."
   [world id {:keys [fire spot]}]
   (let [party (party-of world id)]
-    (-> (change world id :fire fire :spot spot
-                :way (party/way world (first (party/able world party)) spot))
+    (-> (update-in world [:travelers :parties id] merge
+                   {:fire fire :spot spot}
+                   (route world (first (party/able world party)) spot))
         (party/call-off party))))
+
+(defn- on-the-way-again
+  "Party `id` knows no way to where it is going: it sets out as soon as there is one."
+  [world id]
+  (let [{:keys [spot] :as party} (party-of world id)]
+    (if-let [way (party/way world (first (party/able world party)) spot)]
+      (party/call-off (change world id :way way) party)
+      world)))
 
 (defn- another-place
   "Party `id` goes somewhere else: the fire they were at is out, there is one now, or what
@@ -349,6 +367,7 @@
       (>= (clock world) (long until))  (if (= :staying stage) (say-goodbye world id) (go-home world id))
       (place-gone? world party)        (another-place world id)
       (= :staying stage)               (tell-a-tale world id)
+      (empty? way)                     (on-the-way-again world id)
       ;; the way is shut, but there is another
       (not (regions/reachable? world (:pos (first up)) (first way))) (head-for world id party)
       (party/gathered? world party (first way) together) (next-stop world id)
@@ -429,12 +448,12 @@
    again as soon as they look for something to do, as RimWorld's do. So does somebody whose
    party is not known any more."
   [world pawn ctx]
-  (let [{:keys [stage way spot fire] :as party} (plan-of world pawn)
+  (let [{:keys [stage way halt spot fire] :as party} (plan-of world pawn)
         wait (fn [spot] (if (rest/tired? world pawn)
                           (lie-down world pawn ctx)
                           (think/give-wander world pawn ctx spot)))]
     (case stage
-      :coming  (party/give-walk world pawn (first way))
+      :coming  (if (seq way) (party/give-walk world pawn (first way)) (wait halt))
       :staying (if (and fire (not (rest/tired? world pawn)))
                  (give-seat world pawn ctx spot)
                  (wait spot))

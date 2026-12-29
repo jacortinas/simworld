@@ -175,6 +175,22 @@
     (is (some? there))
     (is (= (:spot (the-party w)) (:spot (the-party there))) "to where they were going all the same")))
 
+(deftest a-fire-across-their-way-keeps-them-where-they-are
+  ;; the walls are open, so somebody can be asked to come, and yet nobody goes through a fire
+  (let [round (mapcat #(ring [22 28] %) [4 5 6])        ; deep, as the one or other goes out for a tick
+        lit   (fn [w] (assoc w :fires (zipmap round (repeat 1.0))))]
+    (doseq [seed [1 2 3 4]]
+      (let [w     (-> (first (with-fire (meadow seed) [22 28])) lit (happen :visitors))
+            from  (:pos (first (strangers w)))
+            waits (vec (take 1500 (iterate (comp simulation/tick lit) w)))]
+        (is (nil? (:way (the-party w))))
+        (is (< (apply max (for [w (take-nth 20 waits), who (strangers w)] (party/distance from (:pos who)))) 15.0)
+            "they stay where they came in")
+        (testing "and leave again when it goes on for too long"
+          (is (= :leaving (:stage (the-party (nth (iterate (comp simulation/tick lit) (set-party (peek waits) :until 0)) 101))))))
+        (testing "but come as soon as it is out"
+          (is (some? (run-until (dissoc (peek waits) :fires) 9000 (stage? :staying)))))))))
+
 (deftest with-no-way-through-nobody-comes
   (let [room? (fn [w incident] (boolean ((:room? (plug/entry :incident incident)) w)))
         w     (meadow)
