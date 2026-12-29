@@ -498,7 +498,7 @@
   "Nobody ends a stroll on a cell that a route planner counts more than this for."
   10.0)
 
-(def ^:private stroll-salt {:spot 7001 :wall 7002 :side 7003 :person 7004 :cell 7005 :pause 7006})
+(def ^:private stroll-salt {:spot 7001 :wall 7002 :side 7003 :person 7004 :cell 7005 :pause 7006 :pastime 7007})
 
 (defn- draws
   "`n` seeded picks from the vector `v`, lazily; nothing from an empty one."
@@ -566,6 +566,31 @@
    (when (or (not (:strolled? pawn))
              (< 1 (long (get @(:taken ctx) (:pos pawn) 0))))
      (some-> (stroll-goal world pawn ctx (or spot (colony-spot world pawn ctx))) job/stroll))))
+
+(defn pastime
+  "How `pawn` spends some free time, as a job that says which :pastime it is, or nil if there is nothing:
+   one of all there are (point :pastime), drawn by how likely each is just now, and the next draw if
+   that one has nothing for them. `factor`, if given, is asked how much likelier each entry is to be
+   the one than it says itself, 0 for not at all."
+  ([world pawn ctx] (pastime world pawn ctx (constantly 1.0)))
+  ([world pawn ctx factor]
+   (loop [left  (into [] (keep (fn [{:keys [odds] :as entry}]
+                                 (let [n (* (double (odds world pawn)) (double (factor entry)))]
+                                   (when (pos? n) [entry n]))))
+                      (plug/entries :pastime))
+          state (rng/for-game world (:clock world 0) (:id pawn) (:pastime stroll-salt))]
+     (when (seq left)
+       (let [[[{:keys [id give] :as entry}] state] (rng/pick-weighted state left second)]
+         (if-let [job (give world pawn ctx)]
+           (assoc job :pastime id)
+           (recur (filterv #(not= entry (first %)) left) state)))))))
+
+(defn- give-free-time
+  "Nothing to do. After a stroll they stand about for a while before anything else."
+  [world pawn ctx]
+  (if (:strolled? pawn)
+    (give-wander world pawn ctx)
+    (pastime world pawn ctx)))
 
 (defn- places-for
   "The storage cells that take some of `item`, best first: where the whole load fits, then
@@ -873,7 +898,8 @@
    {:id :on-call  :when on-call?      :give give-emergency-tend}
    {:id :sleep    :when rest/tired?   :give give-sleep :order 40}])
 
-(plug/add! :think/idle {:id :stroll :order last-resort :give give-wander})
+(plug/add! :think/idle {:id :free-time :order last-resort :give give-free-time})
+(plug/add! :pastime    {:id :stroll :kind :walk :odds (constantly 1.0) :give give-wander})
 
 ;; First be treated, treat others, then stay in bed until healed, then what takes a moment and
 ;; no skill (Basic: opening things), all before building. Research is what is left to do when

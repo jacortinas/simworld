@@ -88,6 +88,9 @@
    [:work/giver   {:id :pretend/dance :work {:pretend/party 10}
                    :give (fn [_ _ ctx] (when (empty? @(:pretend/raiders ctx))
                                          {:type :pretend/dance :state :pending :phase :dance}))}]
+   [:pastime      {:id :pretend/dice :kind :games
+                   :odds (fn [w _] (get-in w [:pretend/raids :dice] 0.0))
+                   :give (fn [_ {:keys [name]} _] (when (= "Ana" name) {:type :pretend/dance :state :pending :phase :dance}))}]
    [:command      {:id :pretend/taunt
                    :obey (fn [w {:keys [id]} cell]
                            (when (some #(= cell (:pos %)) (remove entity/ours? (entity/pawns w)))
@@ -267,6 +270,26 @@
     (testing "what every giver may ask is worked out once for all"
       (let [w (entity/add-entity (colony) (raider "Grub" [1 1]))]
         (is (not= :pretend/dance (:type (think/deliberate w (named w "Ana")))))))))
+
+(deftest its-game-is-played-in-free-time
+  (let [colony (entity/add-entity (colony) (raider "Grub" [1 1]))        ; whom ours do not dance with
+        free   (fn [w who] (think/deliberate w (named w who)))
+        likely (fn [n] (assoc-in colony [:pretend/raids :dice] n))]
+    (is (= [:go-to :stroll] ((juxt :type :pastime) (free colony "Ana"))) "at odds of nothing they do what they always did")
+    (is (= [:pretend/dance :pretend/dice] ((juxt :type :pastime) (free (likely 1.0e9) "Ana"))))
+    (is (= :stroll (:pastime (free (likely 1.0e9) "Bo"))) "what has nothing for somebody is passed over")
+    (testing "three times as likely as a stroll is three times out of four"
+      (let [w (likely 3.0)
+            n (count (filter #(= :pretend/dice (:pastime (free (assoc w :clock %) "Ana"))) (range 1000)))]
+        (is (< 700 n 800) (str n))))
+    (testing "whoever asks for some can be bored of a kind"
+      (let [w (likely 3.0), ana (named w "Ana")
+            of (fn [factor] (set (map #(:pastime (think/pastime (assoc w :clock %) ana (think/context w) factor)) (range 40))))]
+        (is (= #{:stroll} (of #(if (= :games (:kind %)) 0.0 1.0))))
+        (is (= #{:pretend/dice} (of #(if (= :walk (:kind %)) 0.0 1.0))))
+        (is (= #{nil} (of (constantly 0.0))))))
+    (testing "and nobody goes from a stroll straight to a game"
+      (is (nil? (free (entity/update-entity (likely 1.0e9) (:id (named colony "Ana")) assoc :strolled? true) "Ana"))))))
 
 (deftest it-has-a-word-to-say-about-a-cell
   (is (some #{"  Smells of raiders"} (inspect/describe-tile (colony) [9 9])))
