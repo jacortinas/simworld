@@ -151,7 +151,9 @@
     (let [missed (- (inc (long now)) (long since))
           world  (dissoc world :still-since)]
       (if (pos? missed)
-        (reduce (fn [w {:keys [run]}] (run w missed)) world (plug/entries :catch-up))
+        ;; In a tick the clock is one further already, and that one has not been missed.
+        (-> (reduce (fn [w {:keys [run]}] (run w missed)) (assoc world :clock now) (plug/entries :catch-up))
+            (assoc :clock (:clock world)))
         world))
     world))
 

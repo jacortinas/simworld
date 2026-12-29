@@ -251,15 +251,34 @@
      (seed-colony!)
      (look-at-the-middle! world' tile-size))))
 
+(defn- camera-on
+  "`camera`, as a file has it, if one can look through it at a map of `w` by `h` world units, else nil."
+  [camera w h]
+  (when (map? camera)
+    (let [{:keys [x y zoom]} camera
+          within (fn [v least most] (-> (double v) (max (double least)) (min (double most))))]
+      (when (every? #(and (number? %) (Double/isFinite (double %))) [x y zoom])
+        {:x (within x (- (long w)) (* 2 (long w))) :y (within y (- (long h)) (* 2 (long h))) :zoom (within zoom ui/min-zoom ui/max-zoom)}))))
+
+(defn not-opened!
+  "The world of `save` was read and is no good after all, as `t` says: tell so, on the screen that is open."
+  [{:keys [slot]} ^Throwable t]
+  (binding [*out* *err*]
+    (println "[sim.app]" slot "could not be opened:")
+    (.printStackTrace t))
+  (keeping/damaged! slot)
+  (reset! world/world (world/initial-world {}))
+  (swap! app next-app-state :worldgen-failed (ex-info (str (.getMessage t)) {:says save/damaged} t))
+  nil)
+
 (defn settle-saved!
-  "Install the world of `save`, just as it was, and look where the player looked. False if that went wrong. GL thread."
-  [world' {:keys [camera]} tile-size]
-  (or-to-menu
-   (fn []
-     (reset! world/world world')
-     (look-at-the-middle! world' tile-size)
-     (let [{:keys [x y zoom]} camera]
-       (when (and x y zoom) (ui/center-camera! x y zoom))))))
+  "Install the world of `save`, just as it was, and look where the player looked. GL thread."
+  [{:keys [grid] :as world'} {:keys [camera]} tile-size]
+  (reset! world/world world')
+  (look-at-the-middle! world' tile-size)
+  (when-let [{:keys [x y zoom]} (camera-on camera (* (long (:width grid)) (long tile-size)) (* (long (:height grid)) (long tile-size)))]
+    (ui/center-camera! x y zoom))
+  true)
 
 (defn begin!
   "Let the game of the world that has been settled begin: start clock (paused, at normal
@@ -267,7 +286,7 @@
   []
   (or-to-menu
    (fn []
-     (keeping/begin! @world/world (some? (get-in @app [:worldgen :save])))
+     (keeping/begin! @world/world (get-in @app [:worldgen :save]))
      (clock/pause!)
      (clock/set-speed! 1.0)
      (clock/start!)
@@ -322,16 +341,19 @@
       (set-processor! :worldgen)
       (future
         (keeping/wait!)
-        (let [{:keys [slot] :as save} (or save (keeping/to-continue))]
+        (let [last?                   (nil? save)
+              {:keys [slot] :as save} (or save (keeping/to-continue))]
           (try
             (when-not save (throw (ex-info "Nothing is saved." {:says "Nothing is saved that could be opened."})))
+            (when (and last? (:left? (keeping/trouble)))
+              (throw (ex-info "Not saved." {:says "The colony you left could not be saved, so it cannot be opened again yet."})))
             (swap! app next-app-state :save-found save)
             (let [world' (save/open slot)]
               (swap! app next-app-state :worldgen-done world'))
             (catch Throwable t
               (binding [*out* *err*]
                 (println "[sim.app]" slot "could not be opened:" (ex-message (or (ex-cause t) t))))
-              (when slot (keeping/damaged! slot))
+              (when (and slot (not (:left? (keeping/trouble)))) (keeping/damaged! slot))
               (swap! app next-app-state :worldgen-failed t))))))))
 
 (defn quit-game!

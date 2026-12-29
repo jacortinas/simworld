@@ -131,20 +131,28 @@
 ;; --- what went wrong ------------------------------------------------------------------
 
 (defn notice
-  "PURE: says in `room` that the last save came to nothing, and `why`."
-  [room why]
+  "PURE: says in `room` that the last save came to nothing, and `why`. If the colony has been left, `left?`, there is a
+   button to try again, and nothing else can be done before."
+  [room {:keys [why left?]}]
   (let [w 456 p (long kit/pad) inner (- w p p)
         [x] (layout/middle room w 0)
         x (long x) y 100                          ; where a crash is told of, after which nothing is saved
-        text (kit/flow [(+ x p) (+ y p 28) inner] ["What has happened since the last save is only in this window.\n" {:s (kit/shortened why) :color :dim}])
+        text (kit/flow [(+ x p) (+ y p 28) inner]
+                       [(if left?
+                          "Make room on the disk and try again. Until then the colony is only in this program, and lost once it is closed.\n"
+                          "What has happened since the last save is only in this window.\n")
+                        {:s (kit/shortened why) :color :dim}])
         h  (kit/grid (+ p 28 (long (:h text)) 8 (long kit/button-h) p))
-        bw (kit/button-w "Close")]
-    (kit/pane :save-trouble [x y w h]
+        by (- (+ y h) p (long kit/button-h))
+        bw (kit/button-w (if left? "Let it go" "Close")) aw (kit/button-w "Try again")]
+    (kit/pane :save-trouble [x y w h] {:modal? (boolean left?)}
               (concat [(kit/mark [x y 4 h] :bad)
                        (kit/sign [(+ x p) (+ y p) 16 24] :alert :bad)
-                       (kit/text [(+ x p 24) (+ y p) (- inner 24) 24] "The colony could not be saved" {:size 20 :bold? true})]
+                       (kit/text [(+ x p 24) (+ y p) (- inner 24) 24] (if left? "The colony you left is not saved" "The colony could not be saved") {:size 20 :bold? true})]
                       (:parts text)
-                      (kit/button [(- (+ x w) p bw) (- (+ y h) p (long kit/button-h)) bw kit/button-h] "Close" {:do #(keeping/forget-trouble!)})))))
+                      (when left? (kit/button [(- (+ x w) p bw 8 aw) by aw kit/button-h] "Try again" {:on? true :do #(keeping/try-again!)}))
+                      (kit/button [(- (+ x w) p bw) by bw kit/button-h] (if left? "Let it go" "Close")
+                                  (cond-> {:do #(keeping/forget-trouble!)} left? (assoc :delete? true)))))))
 
 (plug/add-all! :pane
   [{:id :saves :order 250 :on #{:main-menu :pause-menu}
@@ -153,6 +161,6 @@
               (assoc (page room (keeping/all-saves) keeping/damaged? (:deleting ui) (foot) wall-ms)
                      :cover (if (= :main-menu screen) :night :veil))))
     :also (fn [_] [(keeping/all-saves) (foot)])}
-   {:id :save-trouble :order 270
+   {:id :save-trouble :order 270 :on #{:play :main-menu :pause-menu}
     :pane (fn [{:keys [room]}] (some->> (keeping/trouble) (notice room)))
     :also (fn [_] (keeping/trouble))}])

@@ -116,7 +116,6 @@
    is pure, so the atom still holds the last good world, and the next tick of that one throws
    the same. :file is nil if it could not be saved."
   [e]
-  (keeping/crashed!)
   (let [world @world/world
         tick  (:clock world 0)
         file  (try (save/path (save/save! world (str "crash-" tick)))
@@ -133,13 +132,15 @@
   "Start the simulation clock on a background thread. Idempotent: does nothing
    if already running."
   []
-  (let [{:keys [alive? done] :as handle} {:alive? (atom true) :done (promise)}]
+  (let [{:keys [alive? done] :as handle} {:alive? (atom true) :done (promise)}
+        sitting (keeping/sitting)]
     (when (compare-and-set! clock-thread nil handle)
       (reset! last-crash nil)
       (future
         (try (run-loop! alive?)
              (catch Throwable e
                (tell! e)                       ; first, so that nothing below can hide it
+               (keeping/crashed! sitting)
                ;; A clock that was stopped in its last tick has no world any more: the one in
                ;; the atom may be the next game.
                (when @alive? (black-box! e)))

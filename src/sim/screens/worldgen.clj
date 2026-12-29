@@ -64,10 +64,13 @@
     (screens/draw-panes! ctx :worldgen 0)
     (cond
       (not done?)              (reset! still-to-come nil)
-      (nil? @still-to-come)    (when (let [{:keys [result save]} (:worldgen app)]
-                                       (if save (app/settle-saved! result save tile-size) (app/settle! result tile-size)))
-                                 (let [{:keys [x y]} (ui/camera)]
-                                   (reset! still-to-come (rehearsal/scenes @world/world x y))))
+      (nil? @still-to-come)    (let [{:keys [result save]} (:worldgen app)
+                                     scenes #(let [{:keys [x y]} (ui/camera)]
+                                               (reset! still-to-come (vec (rehearsal/scenes @world/world x y))))]
+                                 (if save
+                                   (try (app/settle-saved! result save tile-size) (scenes)
+                                        (catch Throwable t (app/not-opened! save t)))
+                                   (when (app/settle! result tile-size) (scenes))))
       (empty? @still-to-come)  (do (reset! still-to-come nil) (app/begin!)))))
 
 (defn make-processor []

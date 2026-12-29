@@ -27,7 +27,7 @@
         were  (mapv deref atoms)]
     (try (binding [save/*save-dir* (str dir)]
            (reset! app/app app/initial-app)
-           (swap! keeping/state merge {:on? true :game nil :writing 0 :kept nil :crashed? false :picture nil :saves [] :damaged #{} :trouble nil})
+           (swap! keeping/state merge {:on? true :game nil :writing 0 :kept nil :crashed? false :picture nil :saves [] :damaged #{} :by-hand nil :sitting nil :unsaved nil})
            (f))
          (finally
            (clock/stop!)
@@ -87,7 +87,7 @@
           (is (= :play (app/current-screen)))
           (is (clock/paused?*) "and time waits for the player")
           (app/quit-to-menu!)
-          (is (= [entry] (filter #(= way (:game-id %)) (saved))) "nothing has changed, so there is nothing to save"))))))
+          (is (= [entry] (map #(dissoc % :opened-at) (filter #(= way (:game-id %)) (saved)))) "nothing has changed, so there is nothing to save"))))))
 
 (deftest continue-at-once-waits-for-the-file
   (begin-new! "a")
@@ -180,10 +180,89 @@
     (with-redefs [save/save! (fn [& _] (throw (java.io.IOException. "No space left on device")))]
       (keeping/by-itself! @world/world)
       (saved))
-    (is (= "No space left on device" (keeping/trouble)))
+    (is (= {:why "No space left on device" :left? false} (keeping/trouble)))
     (app/quit-to-menu!)
     (is (= 1 (count (saved))) "and tried again")
     (is (nil? (keeping/trouble)))))
+
+(defmacro ^:private with-a-full-disk [& body]
+  `(binding [*err* (java.io.StringWriter.)]
+     (with-redefs [save/save! (fn [& _#] (throw (java.io.IOException. "No space left on device")))] ~@body)))
+
+(deftest a-colony-that-was-left-and-not-saved-is-not-lost
+  (begin-new! "a")
+  (play-to! 5)
+  (keeping/by-hand! @world/world)
+  (saved)
+  (let [left (play-to! 40)]
+    (with-a-full-disk
+      (app/quit-to-menu!)
+      @(app/open-save! nil))
+    (is (= {:why "No space left on device" :left? true} (keeping/trouble)))
+    (is (re-find #"could not be saved" (:says (ex-data (get-in @app/app [:worldgen :error])))) "and Continue does not go back to the one before")
+    (app/quit-to-menu!)
+    (is (some? (keeping/to-continue)) "which is not to blame")
+    (with-a-full-disk (keeping/try-again!) (saved))
+    (is (:left? (keeping/trouble)))
+    (testing "another game does not make one forget it"
+      (begin-new! "b")
+      (app/quit-to-menu!)
+      (saved)
+      (is (:left? (keeping/trouble))))
+    (keeping/try-again!)
+    (is (= left (save/open (:slot (first (saved))))))
+    (is (nil? (keeping/trouble)))))
+
+(deftest the-window-tries-once-more-as-it-closes
+  (begin-new! "a")
+  (with-a-full-disk (app/quit-to-menu!) (saved))
+  (keeping/close! @world/world)
+  (is (= ["a"] (map :game-id (saves/all)))))
+
+(deftest whoever-deletes-the-last-save-and-leaves-still-has-the-colony
+  (begin-new! "a")
+  (let [w (play-to! 10)]
+    (keeping/by-hand! w)
+    (let [[entry] (saved)]
+      (is (= :saved (keeping/by-hand w)))
+      (keeping/delete! (:slot entry))
+      (is (= [] (saved)))
+      (is (nil? (keeping/by-hand w)) "it can be saved again")
+      (app/quit-to-menu!)
+      (is (= [w] (map (comp save/open :slot) (saved)))))))
+
+(deftest one-comes-back-to-the-game-one-left-and-not-to-the-newest-file
+  (begin-new! "a")
+  (app/quit-to-menu!)
+  (begin-new! "b")
+  (app/quit-to-menu!)
+  (let [[b a] (saved)]
+    (is (= "b" (:game-id (keeping/to-continue))))
+    (open! a)
+    (app/quit-to-menu!)
+    (is (= 2 (count (saved))))
+    (is (= (:slot a) (:slot (keeping/to-continue))) "opened, looked at, and left as it was")
+    (is (= (:slot a) (:slot (saves/latest (saves/all)))) "in the next run too")
+    (is (= [(:slot b) (:slot a)] (map :slot (keeping/all-saves))) "the list goes by when they were saved")))
+
+(deftest a-crash-in-the-last-tick-counts-too
+  (begin-new! "a")
+  (let [ticking (promise) go (promise)]
+    (binding [*err* (java.io.StringWriter.)]
+      (with-redefs [simulation/tick (fn [_] (deliver ticking true) (deref go 3000 nil) (throw (ex-info "boom" {})))]
+        (clock/resume!)
+        (deref ticking 3000 nil)
+        (let [leaving (future (app/quit-to-menu!))]
+          (Thread/sleep 50)
+          (deliver go true)
+          @leaving))))
+  (is (= [] (saved))))
+
+(deftest odd-cameras-do-no-harm
+  (doseq [camera [nil {} {:x "a" :y 1.0 :zoom 1.0} '(1 2 3) {:x 1e300 :y -1e300 :zoom 1e300} {:x 1.0 :y 1.0 :zoom 0} {:x ##NaN :y 1.0 :zoom ##Inf} 7]]
+    (app/settle-saved! @land {:slot "a" :camera camera} 32)
+    (let [{:keys [x y zoom]} (ui/camera)]
+      (is (and (<= -1536 x 3072) (<= -1536 y 3072) (<= ui/min-zoom zoom ui/max-zoom)) (pr-str camera)))))
 
 ;; --- the files ------------------------------------------------------------------------
 
@@ -205,6 +284,25 @@
     (saves/delete! "../a-3")
     (is (= [10 9 8 7 6 3] (map :saved-at (saves/all))))
     (is (= 12 (count (.list (io/file save/*save-dir*)))) "with all that belonged to it")))
+
+(deftest a-computer-whose-clock-was-ahead-loses-nothing
+  (let [later (+ (System/currentTimeMillis) 900000000)]
+    (dotimes [i 5] (add! "a" (+ later i)))
+    (let [slot (add! "a" 1000)]
+      (is (= slot (:slot (first (saves/all))) (:slot (saves/latest (saves/all)))))
+      (is (= 5 (count (saves/all)))))))
+
+(deftest odd-small-files-do-no-harm
+  (let [slot (add! "a" 5000)
+        put  (fn [n s] (spit (io/file save/*save-dir* (str n ".npy")) "?") (spit (io/file save/*save-dir* (str n ".edn")) s))]
+    (put "least" (pr-str {:version 1 :saved-at Long/MIN_VALUE :name "x"}))
+    (put "most" (pr-str {:version 1 :saved-at Long/MAX_VALUE :name "x"}))
+    (put "opened" (pr-str {:version 1 :saved-at 1 :opened-at Long/MAX_VALUE :name "x"}))
+    (put "deep" (apply str (repeat 200000 "[")))
+    (put "types" (pr-str {:version 1 :saved-at 2 :name "x" :day "Monday" :people :many :time 7 :kind 4 :game-id [1] :camera "here"}))
+    (is (= 6 (count (saves/all))))
+    (is (= slot (:slot (saves/latest (saves/all)))))
+    (is (= (add! "a" 6) (:slot (first (saves/all)))) "and one more can be saved")))
 
 (deftest the-list-opens-whatever-lies-in-the-folder
   (is (= [] (saves/all)) "no folder at all")

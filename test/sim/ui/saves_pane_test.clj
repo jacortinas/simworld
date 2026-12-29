@@ -27,7 +27,7 @@
   "`f` while `entries` are what is saved, and `more` is so too of sim.keeping."
   [entries more f]
   (let [was @keeping/state]
-    (try (swap! keeping/state merge {:on? true :game nil :writing 0 :kept nil :by-hand nil :crashed? false :saves entries :damaged #{} :trouble nil} more)
+    (try (swap! keeping/state merge {:on? true :game nil :writing 0 :kept nil :by-hand nil :crashed? false :saves entries :damaged #{} :sitting nil :unsaved nil} more)
          (colony/with-atoms f)
          (finally (reset! keeping/state was)))))
 
@@ -115,6 +115,17 @@
     (with-saves [] nil (fn [] (is (= ["Save" false] [(label) (can?)]) "no game that was begun")))
     (is (some? w))))
 
+(deftest a-colony-that-is-not-saved-is-told-of-on-the-title-screen
+  (with-saves saved {:unsaved {:world {} :sitting (Object.) :why "No space left on device"}}
+    (fn []
+      (let [tried (atom 0) notice #(look :main-menu :save-trouble)]
+        (is (:modal? (notice)))
+        (is (some #{"The colony you left is not saved"} (lines (notice))))
+        (with-redefs [keeping/try-again! #(swap! tried inc)] (colony/click! (notice) "Try again"))
+        (is (= 1 @tried))
+        (colony/click! (notice) "Let it go")
+        (is (nil? (notice)))))))
+
 (deftest the-page-fits-every-window
   (doseq [[room percent] measure/rooms
           [saves asked foot] [[[] nil nil]
@@ -126,7 +137,7 @@
                #(measure/faults room [(saves-pane/page room saves #{"c"} asked foot noon)]
                                 {:may-cut? (fn [s] (or (str/starts-with? s "Barth") (str/starts-with? s "0123")))})))
         (str room " at " percent "%, " (count saves)))
-    (is (= [] (measure/at-real-pixels percent #(measure/faults room [(saves-pane/notice room (str/join " " (repeat 60 "No space left")))]))))))
+    (is (= [] (measure/at-real-pixels percent #(measure/faults room [(saves-pane/notice room {:why (str/join " " (repeat 60 "No space left")) :left? (boolean foot)})]))))))
 
 (deftest when-it-was
   (is (str/starts-with? (saves-pane/when-saved noon noon) "Today, "))

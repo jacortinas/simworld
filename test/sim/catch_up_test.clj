@@ -10,6 +10,7 @@
    [sim.fuel        :as fuel]
    [sim.heat        :as heat]
    [sim.maps        :as maps]
+   [sim.plug        :as plug]
    [sim.record      :as record]
    [sim.simulation  :as simulation]
    [sim.snow        :as snow]
@@ -120,3 +121,12 @@
     (is (> (at 0) (at 2) (at 5) 0.0))
     (is (= (:traffic (after w 5)) (:traffic (empty-days 5))) "to the last step as if we had been there and had sat still")
     (is (= 0.0 (at 90)))))
+
+(deftest what-is-made-up-for-in-a-tick-ends-with-the-tick-before-it
+  (let [seen (atom [])]
+    (try
+      (plug/add! :catch-up {:id ::looks :run (fn [w missed] (swap! seen conj [(:clock w) missed]) w)})
+      ;; stood still since tick 100, and tick 150 is the first it lives through again
+      (is (= 150 (:clock (maps/awake (assoc (world/initial-world {:width 12 :height 12}) :clock 150 :still-since 100) 149))))
+      (is (= [[149 50]] @seen) "100 to 149")
+      (finally (plug/remove! :catch-up ::looks)))))

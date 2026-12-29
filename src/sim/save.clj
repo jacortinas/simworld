@@ -23,7 +23,8 @@
    [taoensso.nippy :as nippy])
   (:import
    (java.io File FileOutputStream)
-   (java.nio.file CopyOption Files StandardCopyOption)))
+   (java.nio.file CopyOption Files StandardCopyOption)
+   (java.util.zip CRC32)))
 
 (set! *warn-on-reflection* true)
 
@@ -71,11 +72,23 @@
   (cond-> (reduce dissoc world (:derived maps/of-core))
     (:elsewhere world) (update :elsewhere update-vals bare)))
 
+(defn- sum
+  "A number that is another one when anything in `frozen` or the version is."
+  [version ^bytes frozen]
+  (.getValue (doto (CRC32.) (.update frozen) (.update (.getBytes (str version))))))
+
+(defn sealed
+  "What a file holds for a `world` of `version`. A single wrong bit in a packed world may well be unpacked to another
+   world without a complaint, so there is a sum to hold it against."
+  [version world]
+  (let [frozen (nippy/freeze world)]
+    {:version version :sum (sum version frozen) :frozen frozen}))
+
 (defn save!
   "Write `world` to the file of `slot`, \"autosave\" if none is named. Returns the slot."
   ([world] (save! world "autosave"))
   ([world slot]
-   (put! (path slot) (nippy/freeze {:version version :world (bare world)}))
+   (put! (path slot) (nippy/freeze (sealed version (bare world))))
    slot))
 
 ;; ---------------------------------------------------------------------------
@@ -91,18 +104,25 @@
     (reduce #(maps/on %1 %2 systems/with-state) world (maps/ids world))))
 
 (defn- a-world? [w]
-  (and (map? w) (map? (:grid w)) (map? (:entities w)) (int? (:clock w 0))
+  (and (map? w) (map? (:entities w)) (nat-int? (:clock w 0))
+       (let [{:keys [width height tiles]} (when (map? (:grid w)) (:grid w))]
+         (and (pos-int? width) (pos-int? height) (vector? tiles) (= (count tiles) (* (long width) (long height)))))
+       (every? (fn [[id e]] (and (map? e) (= id (:id e)))) (:entities w))
        (or (nil? (:game-id w)) (plain? (:game-id w)))))       ;; the names of its saves begin with it
 
 (defn- thawed
-  "What is in the file of `slot`: {:version :world}. One from before there were versions is of version 0. Throws
-   if there is no world in it."
+  "What is in the file of `slot`: {:version :world}. One from before there were versions is of version 0, and of one
+   from a later version nobody knows how to read it: it has no :world. Throws if there is no world in it."
   [slot]
-  (let [in  (nippy/thaw-from-file (path slot))
-        out (if (:version in) in {:version 0 :world in})]
-    (if (and (int? (:version out)) (a-world? (:world out)))
-      out
-      (throw (ex-info "There is no world in this file." {:slot slot})))))
+  (let [{v :version :keys [frozen] :as in} (nippy/thaw-from-file (path slot))
+        no-world #(throw (ex-info % {:slot slot}))]
+    (cond
+      (and (int? v) (< (long version) (long v))) {:version v}
+      (and v (not (and (int? v) (bytes? frozen) (= (:sum in) (sum v frozen))))) (no-world "This file is not as it was written.")
+      :else (let [world (if v (nippy/thaw frozen) in)]
+              (if (a-world? world) {:version (or v 0) :world world} (no-world "There is no world in this file."))))))
+
+(def damaged "What the player reads of a file that cannot be read." "The file of this colony is damaged and cannot be opened.")
 
 (defn- cannot [says cause] (ex-info says {:says says} cause))
 
@@ -112,12 +132,11 @@
   [slot]
   (when-not (.exists (File. (path slot)))
     (throw (cannot "This colony is not there any more." nil)))
-  (let [broken "The file of this colony is damaged and cannot be opened."
-        {v :version :keys [world]} (try (thawed slot) (catch Throwable t (throw (cannot broken t))))]
+  (let [{v :version :keys [world]} (try (thawed slot) (catch Throwable t (throw (cannot damaged t))))]
     (cond
       (< (long v) (long version))   (throw (cannot "This colony is from an older version of the game and cannot be opened." nil))
       (> (long v) (long version))   (throw (cannot "This colony is from a newer version of the game and cannot be opened." nil))
-      :else (try (whole world) (catch Throwable t (throw (cannot broken t)))))))
+      :else (try (whole world) (catch Throwable t (throw (cannot damaged t)))))))
 
 (defn- before-research
   "Bring a colony from before research and sleep up to date: it already builds in stone,

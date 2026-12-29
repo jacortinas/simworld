@@ -20,7 +20,8 @@
      :picture  how it looked a moment ago, {:w :h :rgba}, from sim.render.photo
      :saves    all saves there are (sim.saves/all), looked for again after every change
      :damaged  the slots that could not be opened
-     :trouble  why the last one could not be saved, a sentence, until the player has read it"
+     :unsaved  what could not be saved, until the player has read of it or it is saved after all:
+               {:world :kind :camera :picture :sitting :why}"
   (:require
    [sim.calendar :as calendar]
    [sim.saves    :as saves]
@@ -29,7 +30,7 @@
 (set! *warn-on-reflection* true)
 
 (def ^:private at-first
-  {:on? false :game nil :sitting nil :writing 0 :kept nil :by-hand nil :crashed? false :picture nil :saves [] :damaged #{} :trouble nil})
+  {:on? false :game nil :sitting nil :writing 0 :kept nil :by-hand nil :crashed? false :picture nil :saves [] :damaged #{} :unsaved nil})
 
 (defonce state (atom at-first))
 (defonce ^:private writer (agent nil :error-mode :continue))
@@ -69,6 +70,8 @@
 (defn delete!
   "Take the save `slot` away for good."
   [slot]
+  ;; It may be the one that the game as it is now is in: then that is not saved any more.
+  (swap! state assoc :kept nil :by-hand nil)
   (send-off writer (fn [_] (try (saves/delete! slot) (finally (look!))) nil))
   nil)
 
@@ -77,16 +80,25 @@
 ;; ---------------------------------------------------------------------------
 
 (defn begin!
-  "The player plays `world` now. If it comes from a save, `from-save?`, it is saved already."
-  [world from-save?]
-  (swap! state assoc :game (:game-id world) :sitting (Object.) :kept (when from-save? world) :by-hand nil :crashed? false :picture nil :trouble nil)
+  "The player plays `world` now. If it comes from `save` (sim.saves/all) it is saved already, and that is the one to
+   go on with, though there may be newer ones."
+  [world {:keys [slot]}]
+  (swap! state assoc :game (:game-id world) :sitting (Object.) :kept (when slot world) :by-hand nil :crashed? false :picture nil)
+  (when (and slot (on?))
+    (let [at (System/currentTimeMillis)]
+      (send-off writer (fn [_] (try (saves/opened! slot at) (finally (look!))) nil))))
   nil)
 
 (defn end! "The player plays nothing any more." [] (swap! state assoc :game nil :sitting nil :kept nil :by-hand nil :picture nil) nil)
 
-(defn crashed! "A tick has thrown." [] (swap! state assoc :crashed? true) nil)
-
 (defn sitting "Another object for each time that somebody sat down to play, nil if nobody does." [] (:sitting @state))
+
+(defn crashed!
+  "A tick has thrown, of what was played in the `sitting`."
+  [sitting]
+  (swap! state #(cond-> % (identical? sitting (:sitting %)) (assoc :crashed? true)))
+  nil)
+
 (defn playing? "Is there a game that can be saved?" [] (some? (:game @state)))
 (defn crashed? [] (:crashed? @state))
 
@@ -96,30 +108,47 @@
   (swap! state #(cond-> % (:game %) (assoc :picture picture)))
   nil)
 
-(defn trouble [] (:trouble @state))
-(defn forget-trouble! [] (swap! state assoc :trouble nil) nil)
+(defn trouble
+  "What could not be saved: {:why a sentence, :left? is it a game that is not played any more, so that nothing but this
+   program knows of it?}, or nil."
+  []
+  (let [{:keys [unsaved sitting]} @state]
+    (when unsaved {:why (:why unsaved) :left? (not (identical? sitting (:sitting unsaved)))})))
+
+(defn forget-trouble! [] (swap! state assoc :unsaved nil) nil)
 
 (defn- write!
-  "Have the thread save `world`."
+  "Have the thread save what `job` has, see :unsaved. `spare` as in sim.saves/add!."
+  [{:keys [world kind camera picture] :as job} spare]
+  (swap! state #(cond-> (update % :writing inc) (= :by-hand kind) (assoc :by-hand {:world world :done? false})))
+  (send-off writer
+            (fn [_]
+              (try (saves/add! world {:kind kind :at (System/currentTimeMillis) :camera camera :picture picture :spare spare})
+                   (swap! state #(cond-> %
+                                   (identical? (:sitting job) (:sitting (:unsaved %))) (assoc :unsaved nil)
+                                   (identical? world (:world (:by-hand %)))            (assoc-in [:by-hand :done?] true)))
+                   (catch Throwable t
+                     (binding [*out* *err*]
+                       (println "[sim.keeping] the colony could not be saved:")
+                       (.printStackTrace t))
+                     (swap! state #(cond-> (assoc % :unsaved (assoc job :why (or (.getMessage t) (str t))))
+                                     (identical? world (:kept %))             (assoc :kept nil)
+                                     (identical? world (:world (:by-hand %))) (assoc :by-hand nil))))
+                   (finally (try (look!) (finally (swap! state update :writing dec)))))
+              nil))
+  nil)
+
+(defn- write-this!
+  "Have the thread save `world`, which is played now."
   [world kind spare]
-  (let [{:keys [picture]} @state
-        camera (ui/camera)]
-    (swap! state #(cond-> (update (assoc % :kept world) :writing inc) (= :by-hand kind) (assoc :by-hand {:world world :done? false})))
-    (send-off writer
-              (fn [_]
-                (try (saves/add! world {:kind kind :at (System/currentTimeMillis) :camera camera :picture picture :spare spare})
-                     (swap! state #(cond-> (assoc % :trouble nil)
-                                     (and (= :by-hand kind) (identical? world (:world (:by-hand %)))) (assoc-in [:by-hand :done?] true)))
-                     (catch Throwable t
-                       (binding [*out* *err*]
-                         (println "[sim.keeping] the colony could not be saved:")
-                         (.printStackTrace t))
-                       (swap! state #(cond-> (assoc % :trouble (or (.getMessage t) (str t)))
-                                       (identical? world (:kept %))             (assoc :kept nil)
-                                       (identical? world (:world (:by-hand %))) (assoc :by-hand nil))))
-                     (finally (look!) (swap! state update :writing dec)))
-                nil))
-    nil))
+  (let [{:keys [picture sitting]} (swap! state assoc :kept world)]
+    (write! {:world world :kind kind :camera (ui/camera) :picture picture :sitting sitting} spare)))
+
+(defn try-again!
+  "Have the thread save once more what could not be saved."
+  []
+  (when-let [{:keys [unsaved]} @state]
+    (when unsaved (write! (dissoc unsaved :why) nil))))
 
 (defn- ours?
   "Is `world` of the game that is played, and sound?"
@@ -132,12 +161,12 @@
   ([world spare]
    (let [{:keys [on? kept] :as now} @state]
      (when (and on? (ours? now world) (not (identical? world kept)))
-       (write! world :own spare)))))
+       (write-this! world :own spare)))))
 
 (defn by-hand!
   "Save `world` because the player wants it, in any case."
   [world]
-  (when (ours? @state world) (write! world :by-hand nil)))
+  (when (ours? @state world) (write-this! world :by-hand nil)))
 
 (defn by-hand
   "Has the player saved `world`, as it is: :saving, :saved or nil."
@@ -148,7 +177,8 @@
 (defn close!
   "Save `world` if that is worth it, and wait until it is done: the program is about to end."
   [world]
-  (try (by-itself! world)
+  (try (when (:left? (trouble)) (try-again!))
+       (by-itself! world)
        (wait!)
        (catch java.util.concurrent.RejectedExecutionException _ false)))    ; it has ended already
 

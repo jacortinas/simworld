@@ -74,10 +74,13 @@
     (.get buf out)
     (keeping/picture! {:w wide :h high :rgba out})))
 
+(declare let-go!)
+
 (defn look!
   "Called in every frame once the world is on the screen and nothing of the interface yet. `still?`: is the menu open, from
    which one leaves? Then one is taken at once."
   [still?]
+  (let-go!)
   (when-let [now-at (keeping/sitting)]
     (let [{:keys [sitting at read-in] was-still? :still?} @last-one
           now (System/currentTimeMillis)]
@@ -108,6 +111,18 @@
                :none))
     (reset! last-read (System/nanoTime)))
   (let [t (get @of-saves slot)] (when (instance? Texture t) t)))
+
+(defonce ^:private there-were (atom nil))        ; the saves when `let-go!` looked last
+
+(defn- let-go!
+  "Give back the pictures of saves that are gone. Never while something is drawn: a batch may still want them."
+  []
+  (let [saves (keeping/all-saves)]
+    (when-not (identical? saves @there-were)
+      (reset! there-were saves)
+      (doseq [[slot t] (apply dissoc @of-saves (map :slot saves))]
+        (when (instance? Texture t) (.dispose ^Texture t))
+        (swap! of-saves dissoc slot)))))
 
 (defn draw-saved!
   "Draw the picture of the save `slot` into `rect`, y up, if it has one."

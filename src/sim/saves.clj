@@ -37,12 +37,15 @@
 ;; Which there are
 ;; ---------------------------------------------------------------------------
 
+(defn- a-time? [ms] (and (int? ms) (<= 0 (long ms) 4102444800000)))       ; up to the year 2100
+
 (defn- told
   "What the small file beside `slot` says, nil if there is none that makes sense."
   [slot]
   (try (let [m (edn/read-string (slurp (file slot ".edn")))]
-         (when (and (map? m) (int? (:version m)) (int? (:saved-at m)) (string? (:name m))) m))
-       (catch Exception _ nil)))
+         (when (and (map? m) (int? (:version m)) (a-time? (:saved-at m)) (string? (:name m)))
+           (cond-> m (not (a-time? (:opened-at m))) (dissoc :opened-at))))
+       (catch Throwable _ nil)))             ; an error too: one that is nested without end overflows the stack
 
 (defn all
   "All saves, the newest first: [{:slot :kind :game-id :version :saved-at :name :day :time :people :camera} ...]. One that
@@ -54,14 +57,18 @@
                  (when (and (str/ends-with? n ".npy") (not (str/starts-with? n "crash-")) (.isFile f))
                    (let [slot (subs n 0 (- (count n) 4))]
                      (merge {:saved-at (.lastModified f)} (told slot) {:slot slot}))))))
-       (sort-by (juxt (comp - :saved-at) :slot))
+       (sort-by :slot)
+       (sort-by :saved-at >)
        vec))
 
+(defn- played-at "When the player was last in the game of `entry`, as far as it knows." ^long [{:keys [saved-at opened-at]}]
+  (max (long saved-at) (long (or opened-at 0))))
+
 (defn latest
-  "The save to go on with, of those in `entries`: the newest that this version of the game can open, as far as
-   one can tell without trying."
+  "The save to go on with, of those in `entries`: the one that was written or opened last, if this version of the game
+   can open it, as far as one can tell without trying."
   [entries]
-  (first (filter #(= save/version (:version %)) entries)))
+  (->> entries (filter #(= save/version (:version %))) (sort-by played-at >) first))
 
 ;; ---------------------------------------------------------------------------
 ;; One more, one less
@@ -73,6 +80,12 @@
   (when (some #(= slot (:slot %)) (all))
     ;; The world last: as long as that is there, so is the save.
     (doseq [ending [".png" ".edn" ".npy"]] (io/delete-file (file slot ending) true))))
+
+(defn opened!
+  "Write down that the save `slot` was gone on with, at the time `at`: whoever leaves it as it was wants to come back to it."
+  [slot at]
+  (when-let [m (told slot)]
+    (save/put! (str (file slot ".edn")) (.getBytes (pr-str (assoc m :opened-at at)) "UTF-8"))))
 
 (defn- about
   "What a list says of `world`."
@@ -102,12 +115,12 @@
     (.toByteArray out)))
 
 (defn- tidy!
-  "Of the game `id` only the last few of its own stay, and nothing half written. Never the slot `spare`."
-  [id spare]
+  "Of the game `id` only the last few of its own stay, and nothing half written. Never those in `spared`."
+  [id spared]
   (doseq [{:keys [slot]} (->> (all)
                               (filter #(and (= id (:game-id %)) (= :own (:kind %))))
                               (drop own-kept))
-          :when (not= slot spare)]
+          :when (not (contains? spared slot))]
     (delete! slot))
   (doseq [^File f (.listFiles (io/file save/*save-dir*)) :let [n (.getName f)]
           :when (and (str/starts-with? n (str id)) (str/ends-with? n ".part"))]
@@ -116,17 +129,19 @@
 (defn add!
   "Write one more save of `world`, whose game has to have a :game-id. opts:
      :kind    :own or :by-hand
-     :at      the time, in milliseconds
+     :at      the time, in milliseconds. If the clock of this computer was ever ahead it is a little later than that:
+              a new save is always the newest
      :camera  where the player looks
      :picture {:w :h :rgba}, how it looks there, or nil
      :spare   a slot that has to stay whatever its age, as somebody is about to open it
    Returns its slot."
   [world {:keys [kind at camera picture spare]}]
   (let [id   (:game-id world)
+        at   (transduce (map (comp inc played-at)) max (long at) (all))
         slot (str id "-" at (when (= :by-hand kind) "-by-hand"))]
     (save/save! world slot)
     (save/put! (str (file slot ".edn"))
                (.getBytes (pr-str (assoc (about world) :kind kind :saved-at at :camera camera)) "UTF-8"))
     (when picture (save/put! (str (file slot ".png")) (png picture)))
-    (tidy! id spare)
+    (tidy! id #{slot spare})
     slot))

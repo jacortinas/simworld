@@ -41,7 +41,8 @@
   (let [w (ticks @two 700)]
     (is (= w (there-and-back w)) "on both maps, with all that is derived")
     (testing "and the file holds nothing that is derived"
-      (let [{:keys [version world]} (nippy/thaw-from-file (save/path "a"))]
+      (let [{:keys [version frozen]} (nippy/thaw-from-file (save/path "a"))
+            world (nippy/thaw frozen)]
         (is (= save/version version))
         (doseq [m (maps/all world)]
           (is (empty? (set/intersection (:derived maps/of-core) (set (keys m))))))))))
@@ -79,7 +80,7 @@
     (testing "older and newer ones"
       (nippy/freeze-to-file (doto (file "old") io/make-parents) (dissoc w :kinds :schedule :item-cells))
       (is (= "This colony is from an older version of the game and cannot be opened." (says "old")) "from before there were versions")
-      (nippy/freeze-to-file (file "new") {:version (inc save/version) :world w})
+      (nippy/freeze-to-file (file "new") (save/sealed (inc save/version) w))
       (is (= "This colony is from a newer version of the game and cannot be opened." (says "new"))))
     (testing "half of one, none of it, another file, something else that is frozen"
       (save/save! w "whole")
@@ -89,14 +90,27 @@
       (spit-bytes "empty" (byte-array 0))
       (spit-bytes "text" (.getBytes "Dear diary, today I dug a hole."))
       (nippy/freeze-to-file (file "list") [1 2 3])
-      (nippy/freeze-to-file (file "odd") {:version save/version :world {:clock "noon"}})
+      (nippy/freeze-to-file (file "odd") (save/sealed save/version {:clock "noon"}))
       (nippy/freeze-to-file (file "none") {:version save/version})
-      (doseq [slot ["half" "last" "empty" "text" "list" "odd" "none"]]
+      (nippy/freeze-to-file (file "hollow") (save/sealed save/version (assoc w :grid {})))
+      (nippy/freeze-to-file (file "short") (save/sealed save/version (update-in w [:grid :tiles] pop)))
+      (nippy/freeze-to-file (file "strangers") (save/sealed save/version (assoc-in w [:entities 1] 5)))
+      (doseq [slot ["half" "last" "empty" "text" "list" "odd" "none" "hollow" "short" "strangers"]]
         (is (= damaged (says slot)) slot)))))
+
+(deftest one-wrong-bit-is-found
+  (save/save! @two "whole")
+  (let [all (java.nio.file.Files/readAllBytes (.toPath (file "whole"))) r (java.util.Random. 4)]
+    (dotimes [_ 150]
+      (let [bad (aclone all) i (.nextInt r (alength all))]
+        (aset-byte bad i (unchecked-byte (bit-xor (aget all i) (bit-shift-left 1 (.nextInt r 8)))))
+        (with-open [o (io/output-stream (file "bad"))] (.write o ^bytes bad))
+        (let [w (try (save/open "bad") (catch clojure.lang.ExceptionInfo e (:says (ex-data e))))]
+          (is (or (string? w) (= @two w)) (str "byte " i " and it opens as another world")))))))
 
 (deftest nothing-in-a-file-says-where-to-write
   (doseq [id ["../../elsewhere" "/tmp/x" "a/b" "a\\b" ".." "" 7]]
-    (nippy/freeze-to-file (doto (file "strange") io/make-parents) {:version save/version :world (assoc @two :game-id id)})
+    (nippy/freeze-to-file (doto (file "strange") io/make-parents) (save/sealed save/version (assoc @two :game-id id)))
     (is (= "The file of this colony is damaged and cannot be opened."
            (try (save/open "strange") nil (catch clojure.lang.ExceptionInfo e (:says (ex-data e)))))
         (pr-str id))
