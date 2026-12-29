@@ -672,17 +672,19 @@ where we differ and why.
 - **Light, the dark, caves, torches.** Three questions, one namespace each, all pure.
   `sim.light`: how light a cell is for the RULES (RimWorld's numbers: dark under 0.3, a lamp at
   most 0.5, straight lines of sight). `sim.gloom`: whether anybody KNOWS what is inside a
-  mountain (a cell 3 or more steps from daylight is `hidden?` until a light has fallen on it;
-  that is kept in `(:seen (:gloom world))`). `sim.fog`: what is shut up in rock altogether.
+  mountain (a cell 3 or more steps from daylight is `hidden?` until one of ours, awake, has had it in sight
+  with a light on it, or been within 3 cells of it, `gloom/eyesight`; a light alone or a stranger's torch tells nobody
+  anything; that is kept in `(:seen (:gloom world))`). `sim.fog`: what is shut up in rock altogether.
   Every tool, click, label and dot asks `gloom/hidden?` or `out-of-sight?`, which cover the fog
   too: ask only the fog, and a dragged plan shows a cave by the hole in it.
   ANYTHING MAY SHINE: plug `{:id :lights (fn [world] [light ...])}` in at the point `:light`
-  (a building needs only `:light` in its def). It is then drawn, throws shadows, shows the dark
+  (a building needs only `:light` in its def). It is then drawn, throws shadows, shows the dark to who looks
   and counts for speed, without a word to any of them. `:carrier` makes it go with a pawn.
   `sim.torches` (`torches.edn`): in the dark people walk and work a fifth slower and mind it after
-  a while (RimWorld). OURS: whoever has a hand free lights a torch, unasked and for nothing, and
-  works a tenth slower for it; who carries something walks in the dark. `:torch` is a lamp that
-  stands. `sim.caves` (`caves.edn`): tunnels in every mountain with room, roofed but for the
+  a while (RimWorld). OURS: a torch in a free hand, for nothing, that makes work a tenth slower and shows what nobody knows.
+  Who lights one is the term `:torches`, a rule of the house: never, always, or, as is usual, when in the dark with a
+  way that leads on to a cell nobody knows, so known ground is walked and dug in the dark. The action Torch goes before it, until
+  they sleep; strangers always carry theirs. `:torch` is a lamp that stands, advised where much work is done in the dark. `sim.caves` (`caves.edn`): tunnels in every mountain with room, roofed but for the
   mouth, with mushrooms that glow until picked and a crate at the end of the longest.
   A factor on speed is the point `:stat` (`stats/stat-now`); a pass of worldgen is `:worldgen`.
 - **Sides and minds.** `:faction` on a pawn is its side, absent for ours; `:mind` decides
@@ -1275,8 +1277,7 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/sprites.clj`: every graphic image, cut into cells and packed into an
   atlas with repeated edges (no seams between joined walls); `draw-graphic!` is the
   one blit, taking a map of what the caller knows (`:seed :links :count :now-ms ...`)
-- `src/sim/render/detail.clj`: PURE: `levels`, by the pixels a tile covers (`:afar` makes what nobody has seen paler from far
-  off, `rock/unseen-rgb`, or the whole map seems to get darker on the way out); `now`, those of this frame.
+- `src/sim/render/detail.clj`: PURE: `levels`, by the pixels a tile covers; `now`, those of this frame.
 - `src/sim/render/blocks.clj`: PURE: what lies and stands where, by blocks of 16 cells, brought up to each
   new world by `differs`: `each-on` (a shelf, in some cells), `everywhere`. A block that is the same
   object holds the same things. Whoever draws asks this and never walks over all entities.
@@ -1393,8 +1394,10 @@ old compiled loop body until `start!` respawns it.
   `layers/standing.clj` is its GL edge.
 - `src/sim/render/sight.clj`: PURE: how far a light gets in 1024 directions, as the bytes of one
   row of a texture (wall, its thickness, body); a mountain ends where it is DRAWN to
-  (`rock/outline`), not at the side of a cell, or its shadow comes loose. `lighting.clj`: PURE: the dim map (shade + gloom),
-  the lights and bodies of a frame. `layers/lighting.clj`: the shaders and buffers. The light
+  (`rock/outline`), not at the side of a cell, or its shadow comes loose. `dark.clj`: PURE: how the inside of a mountain looks: a pixel is so much open,
+  known and unknown, which make 1; unknown is black at any zoom and hour, known is grey, pale and cool where one of ours makes it out, or lit, and
+  people are lifted from the floor. `lighting.clj`: PURE: the dim map (shade, known, unknown),
+  the lights, bodies and eyes of a frame. `layers/lighting.clj`: the shaders and buffers. The light
   is worked out ONCE for each pixel: `light_tiles.clj` (PURE) says which lights reach a small square of the
   screen, the strongest first, and the shader adds up those, until the pixel is as bright as it can get. Of
   each it asks the row (soft shadows, sharp at the feet), and only where

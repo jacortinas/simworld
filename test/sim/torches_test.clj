@@ -251,3 +251,8 @@
 (deftest a-torch-that-stands-can-be-built-from-the-start
   (is (command/can-place? (night) :torch [5 5]))
   (is (= 20 (:wood (:cost (defs/thing :torch))))))
+
+(deftest the-same-game-twice
+  (let [w    (sent (hill (entity/make-pawn "Ana" [5 10]) (entity/make-pawn "Bo" [4 4])) [26 10])
+        play (fn [] (last (live w 600)))]
+    (is (= (play) (play)))))

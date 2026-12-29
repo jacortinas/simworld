@@ -21,7 +21,7 @@
      {:lit?      is it burning
       :held?     was it in the hand at the last look
       :lit-until the last tick it was light about them
-      :needed    the tick until which they need one for what they do not know, absent if they never did
+      :needed    the tick until which they need one for what they do not know, absent when that is over
       :told      :lit or :out, absent if they were told nothing
       :gloomy    how much of their work of late was in the dark, 0 to 1, absent if hardly any was}"
   (:require
@@ -188,12 +188,12 @@
         lit?   (and dark? (not down?) (wants-one? world rule pawn needed))
         held?  (boolean (and lit? (hand-free? pawn)))
         gloomy (when (entity/ours? pawn) (gloomier (:gloomy torch) (workplace world pawn dark?)))]
-    (cond-> (assoc (dissoc torch :gloomy)
+    (cond-> (assoc (dissoc torch :gloomy :needed)
                    :lit?      lit?
                    :held?     held?
                    :lit-until (if (and (not held?) (light/dark? world pos)) (:lit-until torch clock) clock))
-      needed                                     (assoc :needed needed)
-      (and gloomy (< 0.001 (double gloomy))) (assoc :gloomy gloomy))))
+      (and needed (<= clock (long needed)))    (assoc :needed needed)
+      (and gloomy (< 0.001 (double gloomy)))   (assoc :gloomy gloomy))))
 
 (defn torch-system
   "Normal-band system: everybody looks every half a second whether they need a torch."
