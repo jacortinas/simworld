@@ -23,6 +23,7 @@
    [sim.ui.systems]
    [sim.ui.zone-pane :as zone-pane]
    [sim.under-way    :as under-way]
+   [sim.weather      :as weather]
    [sim.world        :as world]
    [sim.zone         :as zone]))
 
@@ -103,6 +104,40 @@
       (is (= :cold (:held-up (farming/summary w (first (:zones w))))))
       (is (empty? (farming/to-sow cellar #{}))))
     (is (= 6 (count (farming/to-sow cellar #{}))))))
+
+(defn- hut
+  "A wooden hut with a field in it on the last night of a hard frost, twelve hours before dawn. With a `fire?`
+   there is a campfire in its corner, and a wall between that and the field which leaves a way round."
+  [fire?]
+  (let [all    (cells-of 10 10 18 16)
+        inside (set (cells-of 11 11 17 15))
+        clock  (- (* 5 day) (quot day 2))
+        wall   (fn [w cell] (entity/add-entity w (entity/make-built (if (= cell [14 16]) :door :wood-wall) cell)))
+        w      (-> (world/initial-world {:width 30 :height 28 :seed 4})
+                   (assoc :storyteller {:def :nobody} :clock clock
+                          :active-incidents [{:def :cold-snap :since (- clock day) :until (+ clock day)}])
+                   (set-roof all :thin)
+                   (set-ground (cells-of 14 11 17 15) :fungal-floor)
+                   (zone/paint :growing [14 11] [17 15] :props {:crop :cellar-cap}) first
+                   (planted 0.3))]
+    (reduce wall (cond-> w fire? (entity/add-entity (entity/make-built :campfire [11 11])))
+            (concat (remove inside all) (when fire? (cells-of 13 11 13 14))))))
+
+(deftest a-hut-in-a-hard-frost
+  (let [night (quot day 2) state #(:held-up (farming/summary % (first (:zones %))))]
+    (testing "one fire keeps the field growing"
+      (let [w (run (hut true) night)]
+        (is (< (weather/degrees w) -18.0) "outside")
+        (is (every? #(< 0.0 (heat/degrees w (:pos %))) (growing w)))
+        (is (nil? (state w)))
+        (is (every? #(< 0.32 (:growth %)) (growing w)))))
+    (testing "without one it waits, and nothing is lost"
+      (let [w (run (hut false) night)]
+        (is (every? #(< (heat/degrees w (:pos %)) -10.0) (growing w)))
+        (is (= :cold (state w)))
+        (is (= 20 (count (growing w))))
+        (is (zero? (grown-by w 500)))
+        (is (pos? (grown-by (run (assoc w :active-incidents []) (* 2 night)) 500)) "it goes on after the frost")))))
 
 (deftest soil-takes-planting-and-this-does-not
   (let [grass (world/initial-world {:width 12 :height 12})
