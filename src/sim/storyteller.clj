@@ -54,6 +54,7 @@
    [sim.fog     :as fog]
    [sim.health  :as health]
    [sim.letters :as letters]
+   [sim.first-names :as first-names]
    [sim.log     :as log]
    [sim.maps    :as maps]
    [sim.mood    :as mood]
@@ -350,7 +351,7 @@
 (defn- fire-wanderer
   "Somebody who has come to the edge of the map asks to join."
   [world _size]
-  (ask-to-join world (first (pawngen/pawn (seed-for world fire-salt) nil)) {:def :wanderer-joins}))
+  (ask-to-join world (first (pawngen/pawn (seed-for world fire-salt) nil (first-names/taken world))) {:def :wanderer-joins}))
 
 (defn- where-they-lay
   "The cell nearest to `at` where somebody can be: `at` itself, unless there is a wall now, or

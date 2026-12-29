@@ -135,7 +135,7 @@
 
 (def ^:private keys-of-version
   "What a world consists of, by the version of the saves."
-  {1 #{:active-incidents :blaze :burnt :clock :colony-name :dirt :elsewhere :entities :events :field-glow :fires
+  {1 #{:active-incidents :blaze :burnt :clock :colony-name :dead-names :dirt :elsewhere :entities :events :field-glow :fires
        :founders :game-id :gloom :grid :ground-seed :groundwork :heat :home-map :lightning :log :letters :made-with :map-id :mine-cells
        :mine-progress :next-entity-id :next-letter-id :next-map-id :next-zone-id :no-roof-cells :record :research
        :rng-seed :roof-cells :roof-grid :snow :social :sparked :still-since :stock :storyteller :terms :traffic

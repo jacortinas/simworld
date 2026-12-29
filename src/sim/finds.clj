@@ -18,6 +18,7 @@
    [sim.entity      :as entity]
    [sim.health      :as health]
    [sim.letters     :as letters]
+   [sim.first-names :as first-names]
    [sim.text :as text]
    [sim.pawngen     :as pawngen]
    [sim.plug        :as plug]
@@ -110,7 +111,7 @@
    tells of all the caskets, or nil when they were empty."
   [world {:keys [holds] :as c} at]
   (let [{:keys [sleeper seed]} holds
-        [who seed] (pawngen/pawn seed at)
+        [who seed] (pawngen/pawn seed at (first-names/taken world))
         clock      (long (:clock world 0))]
     (case sleeper
       :well [(storyteller/ask-to-join world who {:def :sleeper-asks :at at :targets [at]})

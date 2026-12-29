@@ -8,6 +8,7 @@
    When/if contention shows up, partition by *aspect* — never by entity."
   (:require
    [sim.entity   :as entity]
+   [sim.first-names :as first-names]
    [sim.log      :as log]
    [sim.maps     :as maps]
    [sim.pawngen  :as pawngen]
@@ -150,7 +151,7 @@
   (loop [w world, i 0, s (long seed)]
     (if (>= i (count tiles))
       w
-      (let [[p s'] (pawngen/pawn s (nth tiles i))
+      (let [[p s'] (pawngen/pawn s (nth tiles i) (first-names/taken w))
             [w p]  (entity/spawn w p)]
         (recur (research/bring-ideas w (:id p)) (inc i) (long s'))))))
 
