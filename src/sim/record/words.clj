@@ -12,6 +12,7 @@
    [sim.derived     :as derived]
    [sim.letters     :as letters]
    [sim.record      :as record]
+   [sim.remembered  :as remembered]
    [sim.temperature :as temperature]
    [sim.text        :as text]))
 
@@ -235,6 +236,7 @@
      [(of-people world :death :liked liked {:who (name-of world who)})
       (of-people world :death :hated hated {:who (name-of world who)})
       (when left (if (zero? (long left)) (sentence :death :nobody-left) (sentence :death :left {:n left} left)))]
+     (take remembered/in-a-letter (remembered/lines world who))
      (when (first-of-its-kind? world fact) [(:advice (defs/letter (:def letter)))])]))
 
 (defmethod paragraphs :breakdown [world _letter {:keys [id who reasons] :as fact}]

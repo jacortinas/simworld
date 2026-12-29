@@ -32,6 +32,7 @@
    [sim.plug            :as plug]
    [sim.record          :as record]
    [sim.record.words    :as words]
+   [sim.remembered      :as remembered]
    [sim.research        :as research]
    [sim.save            :as save]
    [sim.simulation      :as simulation]
@@ -99,6 +100,9 @@
    [:expects      {:id :pretend/greed
                    :expects (fn [_ p] (when-not (entity/ours? p) {:label "Expects to be rich" :offset -0.2 :says "They came for it."}))}]
    [:learns       {:id :pretend/practice :factor (fn [pawn skill] (if (and (= :melee skill) (not (entity/ours? pawn))) 2.0 1.0))}]
+   [:remembered   {:id :pretend/robbed :lines (fn [w id] (when (get-in w [:pretend/raids :robbed id])
+                                                           [{:says "Was robbed of a hat." :weight 0.2} {:says "Was robbed of everything." :weight 0.9}]))}]
+   [:remembered   {:id :pretend/feared :lines (fn [w id] (when (get-in w [:pretend/raids :robbed id]) [{:says "Feared nobody." :weight 0.5}]))}]
    [:deed         {:id :pretend/was-robbed :needs #{:chest}}]
    [:alert        {:id :pretend/raid :severity :critical
                    :detect (fn [w _] (when (some (complement entity/ours?) (entity/pawns w))
@@ -234,6 +238,19 @@
         learnt (fn [pawn skill] (get-in (skill/gain-xp (merge pawn skills) skill 10.0) [:skills skill :xp]))]
     (is (= [20.0 10.0] (map #(learnt (raider "Grub" [1 1]) %) [:melee :mining])))
     (is (= 10.0 (learnt (entity/make-pawn "Ana" [1 1]) :melee)))))
+
+(deftest it-has-something-to-say-of-somebody
+  (let [w    (colony)
+        bo   (:id (named w "Bo"))
+        w    (assoc-in w [:pretend/raids :robbed bo] true)
+        all  ["Was robbed of everything." "Feared nobody." "Was robbed of a hat."]
+        life (fn [w id] (map :label (detail/rows w (entity/entity w id) :life)))]
+    (is (= all (remembered/lines w bo)) "the weightiest first, whoever says it")
+    (is (= all (take 3 (life w bo))))
+    (is (not-any? (set all) (life w (:id (named w "Ana")))))
+    (testing "and of the dead, in their letter"
+      (let [w (ticks (health/kill w (named w "Bo")) 2)]
+        (is (str/includes? (words/said w (last (letters/letters w))) (str/join " " all)))))))
 
 (deftest its-deed-can-give-an-idea
   (is (= #{:chest} (:needs ((research/deeds) :pretend/was-robbed))))

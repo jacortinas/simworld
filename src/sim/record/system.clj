@@ -11,6 +11,7 @@
    [sim.record         :as record]
    [sim.record.death]
    [sim.record.words   :as words]
+   [sim.remembered     :as remembered]
    [sim.schedule       :as schedule]
    [sim.social.opinion :as opinion]))
 
@@ -97,7 +98,8 @@
 ;; ---------------------------------------------------------------------------
 
 (defn- rows [world {:keys [id]}]
-  (or (seq (words/life world id))
+  (or (seq (concat (for [s (take remembered/in-a-life (remembered/lines world id))] {:type :line :label s})
+                   (words/life world id)))
       [{:type :note :s "Nothing worth telling yet."}]))
 
 (plug/add! :detail-tab {:id :life :label "Life" :order 40 :rows rows
