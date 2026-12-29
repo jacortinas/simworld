@@ -37,7 +37,8 @@
 ;; Which there are
 ;; ---------------------------------------------------------------------------
 
-(defn- a-time? [ms] (and (int? ms) (<= 0 (long ms) 4102444800000)))       ; up to the year 2100
+(def ^:private ^:const the-end 4102444800000)                               ; the year 2100
+(defn- a-time? [ms] (and (int? ms) (<= 0 (long ms) (long the-end))))
 
 (defn- told
   "What the small file beside `slot` says, nil if there is none that makes sense."
@@ -56,7 +57,7 @@
                (let [n (.getName f)]
                  (when (and (str/ends-with? n ".npy") (not (str/starts-with? n "crash-")) (.isFile f))
                    (let [slot (subs n 0 (- (count n) 4))]
-                     (merge {:saved-at (.lastModified f)} (told slot) {:slot slot}))))))
+                     (merge {:saved-at (let [ms (.lastModified f)] (if (a-time? ms) ms 0))} (told slot) {:slot slot}))))))
        (sort-by :slot)
        (sort-by :saved-at >)
        vec))
@@ -81,22 +82,30 @@
     ;; The world last: as long as that is there, so is the save.
     (doseq [ending [".png" ".edn" ".npy"]] (io/delete-file (file slot ending) true))))
 
+(defn- after-all
+  "The time `at`, or a little later if there are saves from after it, as the clock of this computer was ahead once: the
+   last is always the last. A date in the very last year there is was no clock, and nothing could come after it."
+  [at]
+  (transduce (comp (map played-at) (filter #(< (long %) (- (long the-end) 31536000000))) (map inc)) max (long at) (all)))
+
 (defn opened!
-  "Write down that the save `slot` was gone on with, at the time `at`: whoever leaves it as it was wants to come back to it."
+  "Write down that the save `slot` was gone on with, at the time `at` (see `after-all`): whoever leaves it as it was wants to come back to it."
   [slot at]
   (when-let [m (told slot)]
-    (save/put! (str (file slot ".edn")) (.getBytes (pr-str (assoc m :opened-at at)) "UTF-8"))))
+    (save/put! (str (file slot ".edn")) (.getBytes (pr-str (assoc m :opened-at (after-all at))) "UTF-8"))))
+
+(defn colony-name [world]
+  (or (:colony-name (maps/view world (maps/home world))) "A colony without a name"))
 
 (defn- about
   "What a list says of `world`."
   [world]
-  (let [home (maps/view world (maps/home world))]
-    {:version save/version
-     :game-id (:game-id world)
-     :name    (or (:colony-name home) "A colony without a name")
-     :day     (inc (calendar/day world))
-     :time    (calendar/clock-label world)
-     :people  (count (maps/colonists world))}))
+  {:version save/version
+   :game-id (:game-id world)
+   :name    (colony-name world)
+   :day     (inc (calendar/day world))
+   :time    (calendar/clock-label world)
+   :people  (count (maps/colonists world))})
 
 (defn- png
   "The bytes of a picture file for {:w :h :rgba}, whose rows go from the foot up, as they come from the graphics card."
@@ -129,15 +138,14 @@
 (defn add!
   "Write one more save of `world`, whose game has to have a :game-id. opts:
      :kind    :own or :by-hand
-     :at      the time, in milliseconds. If the clock of this computer was ever ahead it is a little later than that:
-              a new save is always the newest
+     :at      the time, in milliseconds, see `after-all`
      :camera  where the player looks
      :picture {:w :h :rgba}, how it looks there, or nil
      :spare   a slot that has to stay whatever its age, as somebody is about to open it
    Returns its slot."
   [world {:keys [kind at camera picture spare]}]
   (let [id   (:game-id world)
-        at   (transduce (map (comp inc played-at)) max (long at) (all))
+        at   (after-all at)
         slot (str id "-" at (when (= :by-hand kind) "-by-hand"))]
     (save/save! world slot)
     (save/put! (str (file slot ".edn"))

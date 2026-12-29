@@ -133,11 +133,11 @@
 (defn notice
   "PURE: says in `room` that the last save came to nothing, and `why`. If the colony has been left, `left?`, there is a
    button to try again, and nothing else can be done before."
-  [room {:keys [why left?]}]
+  [room {:keys [name why left?]}]
   (let [w 456 p (long kit/pad) inner (- w p p)
         text-at (fn [x y] (kit/flow [(+ (long x) p) (+ (long y) p 28) inner]
                        [(if left?
-                          "Make room on the disk and try again. Until then the colony is only in this program, and lost once it is closed.\n"
+                          (str "Make room on the disk and try again. Until then " name " is only in this program, and lost once it is closed.\n")
                           "What has happened since the last save is only in this window.\n")
                         {:s (kit/shortened why) :color :dim}]))
         h  (kit/grid (+ p 28 (long (:h (text-at 0 0))) 8 (long kit/button-h) p))

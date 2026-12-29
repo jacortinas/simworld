@@ -335,7 +335,7 @@
    written is written: it may be the very one, and only then is it known which the last one is. What goes wrong is
    said there."
   [save]
-  (when (keeping/playing?) (quit-to-menu! (:slot save)))
+  (when (keeping/sitting) (quit-to-menu! (:slot save)))
   (let [[old _] (swap-vals! app next-app-state :open-save save)]
     (when (not= :running (get-in old [:worldgen :status]))
       (set-processor! :worldgen)
@@ -353,7 +353,7 @@
             (catch Throwable t
               (binding [*out* *err*]
                 (println "[sim.app]" slot "could not be opened:" (ex-message (or (ex-cause t) t))))
-              (when (and slot (not (:left? (keeping/trouble)))) (keeping/damaged! slot))
+              (when (and slot (not (and last? (:left? (keeping/trouble))))) (keeping/damaged! slot))
               (swap! app next-app-state :worldgen-failed t))))))))
 
 (defn quit-game!

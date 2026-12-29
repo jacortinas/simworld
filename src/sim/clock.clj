@@ -141,9 +141,9 @@
              (catch Throwable e
                (tell! e)                       ; first, so that nothing below can hide it
                (keeping/crashed! sitting)
-               ;; A clock that was stopped in its last tick has no world any more: the one in
-               ;; the atom may be the next game.
-               (when @alive? (black-box! e)))
+               ;; A clock that was stopped in its last tick may have no world any more: the one in
+               ;; the atom is still its own only as long as the same game is sat at.
+               (when (or @alive? (and sitting (identical? sitting (keeping/sitting)))) (black-box! e)))
              (finally
                ;; a crash leaves the clock stopped; a no-op if stop! already
                ;; cleared the handle (or a newer clock owns the slot)

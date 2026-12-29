@@ -406,8 +406,8 @@ where we differ and why.
 - **Saves.** By itself once a day at dawn and whenever the player leaves (menu, window, another colony), five of these for
   each colony; those by hand stay until deleted. `sim.save` is a world in a file, `sim.saves` the files (world, `.edn` with what the list says,
   `.png`), `sim.keeping` when and by whom: a thread of its own, waited for only when the process ends. After a crashed
-  tick nothing is saved. ONLY `sim.core` turns it on (`keeping/turn-on!`): tests, scripts and the REPL leave nothing in the
-  player's folder, and `-Dsim.saves=...` names another one. `save/version` is raised by hand when a colony of before could
+  tick nothing is saved. What could not be written (a full disk) is kept for every game that was left, and can be tried again. ONLY
+  `sim.core` turns it on (`keeping/turn-on!`), under `:run` and `:repl` alike: tests and scripts leave nothing in the player's folder, and `-Dsim.saves=...` names another one. `save/version` is raised by hand when a colony of before could
   not go on: `sim.save-test` holds the keys that belong to it and fails when there is another. `save/open` is strict and has a sentence for
   the player, `save/load!` makes of an old file what it can. No rule may read `:game-id`.
 - **Weather (`sim.weather`, content in `weather.edn`).** One kind at a time, each turning into the next in

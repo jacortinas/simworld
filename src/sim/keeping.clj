@@ -6,8 +6,8 @@
    whatever way (sim.app, sim.render.gdx). Not when it is the same as in the last save, and not once a
    tick has crashed: the world of before would only crash again.
 
-   Nothing of this happens unless `turn-on!` was called, which only sim.core does. Tests, scripts and the
-   REPL play without leaving anything among the saves of the player.
+   Nothing of this happens unless `turn-on!` was called, which only sim.core does, the real program, with a REPL beside
+   it or not. Tests and scripts play without leaving anything among the saves of the player.
 
    What it knows is in `state`:
      :on?      see above
@@ -20,8 +20,8 @@
      :picture  how it looked a moment ago, {:w :h :rgba}, from sim.render.photo
      :saves    all saves there are (sim.saves/all), looked for again after every change
      :damaged  the slots that could not be opened
-     :unsaved  what could not be saved, until the player has read of it or it is saved after all:
-               {:world :kind :camera :picture :sitting :why}"
+     :unsaved  what could not be saved, until the player has read of it or it is saved after all, the last of each
+               :sitting: [{:world :name :kind :camera :picture :sitting :why} ...]"
   (:require
    [sim.calendar :as calendar]
    [sim.saves    :as saves]
@@ -30,7 +30,7 @@
 (set! *warn-on-reflection* true)
 
 (def ^:private at-first
-  {:on? false :game nil :sitting nil :writing 0 :kept nil :by-hand nil :crashed? false :picture nil :saves [] :damaged #{} :unsaved nil})
+  {:on? false :game nil :sitting nil :writing 0 :kept nil :by-hand nil :crashed? false :picture nil :saves [] :damaged #{} :unsaved []})
 
 (defonce state (atom at-first))
 (defonce ^:private writer (agent nil :error-mode :continue))
@@ -85,8 +85,7 @@
   [world {:keys [slot]}]
   (swap! state assoc :game (:game-id world) :sitting (Object.) :kept (when slot world) :by-hand nil :crashed? false :picture nil)
   (when (and slot (on?))
-    (let [at (System/currentTimeMillis)]
-      (send-off writer (fn [_] (try (saves/opened! slot at) (finally (look!))) nil))))
+    (send-off writer (fn [_] (try (saves/opened! slot (System/currentTimeMillis)) (finally (look!))) nil)))
   nil)
 
 (defn end! "The player plays nothing any more." [] (swap! state assoc :game nil :sitting nil :kept nil :by-hand nil :picture nil) nil)
@@ -108,14 +107,24 @@
   (swap! state #(cond-> % (:game %) (assoc :picture picture)))
   nil)
 
-(defn trouble
-  "What could not be saved: {:why a sentence, :left? is it a game that is not played any more, so that nothing but this
-   program knows of it?}, or nil."
-  []
-  (let [{:keys [unsaved sitting]} @state]
-    (when unsaved {:why (:why unsaved) :left? (not (identical? sitting (:sitting unsaved)))})))
+(defn- left? [{:keys [sitting]} job] (not (identical? sitting (:sitting job))))
+(defn- in-trouble [{:keys [unsaved] :as now}] (or (first (filter #(left? now %) unsaved)) (first unsaved)))
+(defn- without "`now` with nothing unsaved of `sitting`." [now sitting]
+  (update now :unsaved (fn [jobs] (into [] (remove #(identical? sitting (:sitting %))) jobs))))
 
-(defn forget-trouble! [] (swap! state assoc :unsaved nil) nil)
+(defn trouble
+  "What could not be saved: {:name of the colony, :why a sentence, :left? is it a game that is not played any more, so
+   that nothing but this program knows of it?}, or nil. Of several one that was left comes first."
+  []
+  (let [now @state]
+    (when-let [{:keys [name why] :as job} (in-trouble now)]
+      {:name name :why why :left? (left? now job)})))
+
+(defn forget-trouble!
+  "The player has read of what `trouble` says, and lets it be."
+  []
+  (swap! state #(cond-> % (in-trouble %) (without (:sitting (in-trouble %)))))
+  nil)
 
 (defn- write!
   "Have the thread save what `job` has, see :unsaved. `spare` as in sim.saves/add!."
@@ -124,14 +133,13 @@
   (send-off writer
             (fn [_]
               (try (saves/add! world {:kind kind :at (System/currentTimeMillis) :camera camera :picture picture :spare spare})
-                   (swap! state #(cond-> %
-                                   (identical? (:sitting job) (:sitting (:unsaved %))) (assoc :unsaved nil)
-                                   (identical? world (:world (:by-hand %)))            (assoc-in [:by-hand :done?] true)))
+                   (swap! state #(cond-> (without % (:sitting job))
+                                   (identical? world (:world (:by-hand %))) (assoc-in [:by-hand :done?] true)))
                    (catch Throwable t
                      (binding [*out* *err*]
                        (println "[sim.keeping] the colony could not be saved:")
                        (.printStackTrace t))
-                     (swap! state #(cond-> (assoc % :unsaved (assoc job :why (or (.getMessage t) (str t))))
+                     (swap! state #(cond-> (update (without % (:sitting job)) :unsaved conj (assoc job :why (or (.getMessage t) (str t))))
                                      (identical? world (:kept %))             (assoc :kept nil)
                                      (identical? world (:world (:by-hand %))) (assoc :by-hand nil))))
                    (finally (try (look!) (finally (swap! state update :writing dec)))))
@@ -142,13 +150,15 @@
   "Have the thread save `world`, which is played now."
   [world kind spare]
   (let [{:keys [picture sitting]} (swap! state assoc :kept world)]
-    (write! {:world world :kind kind :camera (ui/camera) :picture picture :sitting sitting} spare)))
+    (write! {:world world :name (saves/colony-name world) :kind kind :camera (ui/camera) :picture picture :sitting sitting} spare)))
 
 (defn try-again!
-  "Have the thread save once more what could not be saved."
+  "Have the thread save once more every game that was left and could not be saved. Not while it still writes: it may be
+   at that already."
   []
-  (when-let [{:keys [unsaved]} @state]
-    (when unsaved (write! (dissoc unsaved :why) nil))))
+  (when-not (writing?)
+    (let [{:keys [unsaved] :as now} @state]
+      (doseq [job unsaved :when (left? now job)] (write! (dissoc job :why) nil)))))
 
 (defn- ours?
   "Is `world` of the game that is played, and sound?"
@@ -177,7 +187,7 @@
 (defn close!
   "Save `world` if that is worth it, and wait until it is done: the program is about to end."
   [world]
-  (try (when (:left? (trouble)) (try-again!))
+  (try (when (or (writing?) (trouble)) (wait!) (try-again!))
        (by-itself! world)
        (wait!)
        (catch java.util.concurrent.RejectedExecutionException _ false)))    ; it has ended already

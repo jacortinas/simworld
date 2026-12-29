@@ -27,7 +27,7 @@
         were  (mapv deref atoms)]
     (try (binding [save/*save-dir* (str dir)]
            (reset! app/app app/initial-app)
-           (swap! keeping/state merge {:on? true :game nil :writing 0 :kept nil :crashed? false :picture nil :saves [] :damaged #{} :by-hand nil :sitting nil :unsaved nil})
+           (swap! keeping/state merge {:on? true :game nil :writing 0 :kept nil :crashed? false :picture nil :saves [] :damaged #{} :by-hand nil :sitting nil :unsaved []})
            (f))
          (finally
            (clock/stop!)
@@ -180,7 +180,7 @@
     (with-redefs [save/save! (fn [& _] (throw (java.io.IOException. "No space left on device")))]
       (keeping/by-itself! @world/world)
       (saved))
-    (is (= {:why "No space left on device" :left? false} (keeping/trouble)))
+    (is (= {:why "No space left on device" :left? false} (dissoc (keeping/trouble) :name)))
     (app/quit-to-menu!)
     (is (= 1 (count (saved))) "and tried again")
     (is (nil? (keeping/trouble)))))
@@ -198,7 +198,7 @@
     (with-a-full-disk
       (app/quit-to-menu!)
       @(app/open-save! nil))
-    (is (= {:why "No space left on device" :left? true} (keeping/trouble)))
+    (is (= {:why "No space left on device" :left? true} (dissoc (keeping/trouble) :name)))
     (is (re-find #"could not be saved" (:says (ex-data (get-in @app/app [:worldgen :error])))) "and Continue does not go back to the one before")
     (app/quit-to-menu!)
     (is (some? (keeping/to-continue)) "which is not to blame")
@@ -212,6 +212,49 @@
     (keeping/try-again!)
     (is (= left (save/open (:slot (first (saved))))))
     (is (nil? (keeping/trouble)))))
+
+(deftest two-colonies-that-could-not-be-saved-are-both-kept
+  (doseq [[way after!] {"try again" #(do (app/quit-to-menu!) (saved) (keeping/try-again!) (keeping/try-again!))
+                        "close"     #(keeping/close! @world/world)}]
+    (testing way
+      (with-a-full-disk
+        (begin-new! (str way 1))
+        (app/quit-to-menu!)
+        (begin-new! (str way 2))
+        (keeping/by-itself! @world/world)
+        (saved)
+        (is (:left? (keeping/trouble)) "the one that was left is told of first"))
+      (after!)
+      (is (= [(str way 1) (str way 2)] (sort (filter #(.startsWith ^String % way) (map :game-id (saved))))) "each once, though pressed twice")
+      (is (nil? (keeping/trouble)))
+      (keeping/end!)))
+  (testing "letting one go keeps the other"
+    (with-a-full-disk
+      (doseq [id ["c" "d"]] (begin-new! id) (app/quit-to-menu!))
+      (saved))
+    (keeping/forget-trouble!)
+    (keeping/try-again!)
+    (is (= ["d"] (filter #{"c" "d"} (map :game-id (saved)))))))
+
+(deftest a-damaged-save-is-marked-though-another-colony-is-unsaved
+  (begin-new! "a")
+  (app/quit-to-menu!)
+  (let [[a] (saved)]
+    (spit (save/path (:slot a)) "rubbish")
+    (with-a-full-disk (begin-new! "b") (app/quit-to-menu!) (saved))
+    (binding [*err* (java.io.StringWriter.)] @(app/open-save! a))
+    (is (keeping/damaged? (:slot a)))))
+
+(deftest a-game-without-an-id-is-left-too
+  (begin-new! nil)
+  (is (not (keeping/playing?)))
+  (let [slot (saves/add! (a-new-game "a") {:kind :own :at 1000})]
+    (is (= :done (open! {:slot slot})))
+    (binding [*err* (java.io.StringWriter.)]
+      (with-redefs [simulation/tick (fn [_] (throw (ex-info "boom" {})))]
+        (clock/resume!)
+        (loop [i 0] (when (and (nil? (clock/crash)) (< i 600)) (Thread/sleep 5) (recur (inc i))))))
+    (is (keeping/crashed?) "the clock is that of the game now played")))
 
 (deftest the-window-tries-once-more-as-it-closes
   (begin-new! "a")
@@ -256,7 +299,8 @@
           (Thread/sleep 50)
           (deliver go true)
           @leaving))))
-  (is (= [] (saved))))
+  (is (= [] (saved)))
+  (is (.exists (io/file (save/path "crash-0"))) "but the world it was in is there to be looked at"))
 
 (deftest odd-cameras-do-no-harm
   (doseq [camera [nil {} {:x "a" :y 1.0 :zoom 1.0} '(1 2 3) {:x 1e300 :y -1e300 :zoom 1e300} {:x 1.0 :y 1.0 :zoom 0} {:x ##NaN :y 1.0 :zoom ##Inf} 7]]
@@ -291,6 +335,26 @@
     (let [slot (add! "a" 1000)]
       (is (= slot (:slot (first (saves/all))) (:slot (saves/latest (saves/all)))))
       (is (= 5 (count (saves/all)))))))
+
+(deftest a-save-opened-counts-as-the-last-though-the-clock-was-ahead
+  (let [later (+ (System/currentTimeMillis) 900000000)
+        slot  (add! "a" 1000)]
+    (add! "b" later)
+    (open! (first (filter #(= slot (:slot %)) (saves/all))))
+    (app/quit-to-menu!)
+    (is (= slot (:slot (saves/latest (saved)))))))
+
+(deftest a-date-at-the-end-of-time-spoils-nothing
+  (let [put (fn [n edn] (spit (io/file save/*save-dir* (str n ".npy")) "?")
+              (when edn (spit (io/file save/*save-dir* (str n ".edn")) (pr-str edn))))]
+    (add! "a" 1000)
+    (put "last" {:version 99 :saved-at 4102444800000 :name "x"})
+    (put "undated" nil)
+    (.setLastModified (io/file save/*save-dir* "undated.npy") 5000000000000)
+    (let [slot (add! "a" 2000)
+          mine (first (filter #(= slot (:slot %)) (saves/all)))]
+      (is (= ["a" :own save/version] ((juxt :game-id :kind :version) mine)) "it can still be read what it is")
+      (is (= slot (:slot (saves/latest (saves/all))))))))
 
 (deftest odd-small-files-do-no-harm
   (let [slot (add! "a" 5000)
