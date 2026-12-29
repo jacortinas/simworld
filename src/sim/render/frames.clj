@@ -58,9 +58,15 @@
   (format "%.0f frames a second, %.1f ms of work each, at most %.1f. Late: %d of %d, the longest %.0f ms"
           (double a-second) (double work) (double most-work) (long late) (long of) (double longest)))
 
+(defn whole
+  "Which frames there is all to say of while frame `n` is being drawn, the oldest first. That one has
+   begun already, in the place of the oldest."
+  [n]
+  (let [n (long n)]
+    (range (max 0 (- n (dec (long kept)))) n)))
+
 (defn- last-ones [^longs a]
-  (let [n (long @n)]
-    (mapv #(aget a (at %)) (range (max 0 (- n (long kept))) n))))
+  (mapv #(aget a (at %)) (whole @n)))
 
 (defonce ^:private said (atom nil))     ; [the frame it was made in, words]
 
