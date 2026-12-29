@@ -564,8 +564,14 @@
   (fn [_world pawn] (get-in pawn [:job :type])))
 
 (defmethod advance-delta :default
-  [_world _pawn]
-  td/empty-delta)
+  ;; A job that nobody knows any more: the mod that brought it is gone from an old colony, or a
+  ;; giver has a slip in it. It fails and is cleared away at once, so that whoever has it puts down
+  ;; what they carry and thinks again in this very tick, and does not stand there for ever.
+  [world {:keys [id job] :as pawn}]
+  (if (or (nil? job) (done? job))
+    td/empty-delta
+    (td/cat-delta (fail-carrying-delta world pawn)
+                  (td/delta [(td/update-op id {:job nil :idle-until nil})]))))
 
 (defmethod advance-delta :go-to
   [world pawn]
