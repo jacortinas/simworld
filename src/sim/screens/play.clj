@@ -68,6 +68,7 @@
    [sim.render.water                    :as water]
    [sim.render.layers.selection         :as selection-layer]
    [sim.render.frames                   :as frames]
+   [sim.render.photo                    :as photo]
    [sim.render.layers.debug             :as debug-layer]
    [sim.render.layers.debug-regions     :as debug-regions-layer]
    [sim.render.layers.debug-pathgrid    :as debug-pathgrid-layer]
@@ -224,6 +225,7 @@
     ;; placement preview is never obscured.
     (build-cursor-layer/draw world batch tile-size pixel)
     (.end batch)
+    (photo/look! still?)
 
     ;; --- The camera of the interface, which ignores pan and zoom ---
     (.setProjectionMatrix batch (.combined ui-cam))

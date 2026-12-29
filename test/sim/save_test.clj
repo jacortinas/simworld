@@ -94,6 +94,14 @@
       (doseq [slot ["half" "last" "empty" "text" "list" "odd" "none"]]
         (is (= damaged (says slot)) slot)))))
 
+(deftest nothing-in-a-file-says-where-to-write
+  (doseq [id ["../../elsewhere" "/tmp/x" "a/b" "a\\b" ".." "" 7]]
+    (nippy/freeze-to-file (doto (file "strange") io/make-parents) {:version save/version :world (assoc @two :game-id id)})
+    (is (= "The file of this colony is damaged and cannot be opened."
+           (try (save/open "strange") nil (catch clojure.lang.ExceptionInfo e (:says (ex-data e)))))
+        (pr-str id))
+    (is (thrown? clojure.lang.ExceptionInfo (save/save! @two id)) (pr-str id))))
+
 (deftest a-write-that-fails-leaves-the-old-one
   (save/save! @two "a")
   (is (thrown? Throwable (save/save! (assoc @two :log (proxy [java.io.InputStream] [] (read [] -1))) "a")))

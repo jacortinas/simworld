@@ -55,7 +55,8 @@
    :people          {:tab :everyone :sort :mood}
    :folded          #{}         ; groups of the list at the right that are shut
    :last-need       nil         ; where `N` led last
-   :menu-page       nil         ; the page of the menu that is open, :interface or :terms, or nil
+   :menu-page       nil         ; the page of the menu that is open, :interface, :terms or :saves, or nil
+   :deleting        nil         ; the save that is to be deleted there, once the player has said so twice
    :terms           nil})       ; what is chosen on the page :terms, and holds only once it is confirmed
 
 (defonce ui-state (atom at-first))
@@ -346,7 +347,8 @@
 (defn look-at-node! "Show research node `id`." [id] (swap! ui-state assoc :node id))
 
 (defn menu-page [] (:menu-page @ui-state))
-(defn open-menu-page! "Open page `id` of the menu, or none." [id] (swap! ui-state assoc :menu-page id) id)
+(defn open-menu-page! "Open page `id` of the menu, or none." [id] (swap! ui-state assoc :menu-page id :deleting nil) id)
+(defn ask-to-delete! "Ask whether the save `slot` is to go for good; nil takes the question back." [slot] (swap! ui-state assoc :deleting slot))
 
 (defn open-terms! "Open the page of the menu where one chooses what to play by, with `choice` chosen." [choice]
   (swap! ui-state assoc :menu-page :terms :terms choice))

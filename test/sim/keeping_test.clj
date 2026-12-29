@@ -27,7 +27,7 @@
         were  (mapv deref atoms)]
     (try (binding [save/*save-dir* (str dir)]
            (reset! app/app app/initial-app)
-           (swap! keeping/state merge {:on? true :game nil :kept nil :crashed? false :picture nil :saves [] :damaged #{} :trouble nil})
+           (swap! keeping/state merge {:on? true :game nil :writing 0 :kept nil :crashed? false :picture nil :saves [] :damaged #{} :trouble nil})
            (f))
          (finally
            (clock/stop!)
@@ -101,14 +101,30 @@
     (is (= 2 (count (keeping/all-saves))) "the game that was played is saved first")
     (is (= left (save/open (:slot (keeping/to-continue)))))))
 
+(deftest continue-at-once-is-the-last-one-and-not-the-one-before
+  (begin-new! "a")
+  (play-to! 5)
+  (keeping/by-hand! @world/world)
+  (saved)
+  (let [left (play-to! 40) go (promise) save! save/save!]
+    (with-redefs [save/save! (fn [& more] (deref go 5000 nil) (apply save! more))]      ; a slow disk
+      (app/quit-to-menu!)
+      (is (keeping/writing?))
+      (let [opening (app/open-save! nil)]
+        (deliver go true)
+        @opening))
+    (is (= left (get-in @app/app [:worldgen :result])))
+    (is (= (first (keeping/all-saves)) (get-in @app/app [:worldgen :save])))
+    (is (not (keeping/writing?)))))
+
 (deftest a-new-day-is-saved-and-no-other-tick
   (let [dawn calendar/ticks-per-day]
     (begin-new! "a")
     (swap! world/world assoc :clock (- dawn 20))
     (play-to! (+ dawn 30))
-    (let [[{:keys [slot day hour kind]} & more] (saved)]
+    (let [[{:keys [slot day time kind]} & more] (saved)]
       (is (nil? more))
-      (is (= [:own 2 6] [kind day hour]))
+      (is (= [:own 2 "6:00"] [kind day time]))
       (is (= dawn (:clock (save/open slot)))))))
 
 (deftest who-plays-without-being-the-player-leaves-nothing

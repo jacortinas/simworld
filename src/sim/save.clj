@@ -36,9 +36,16 @@
   "The folder. -Dsim.saves=... names another one, for whatever plays the game without being the player."
   (or (System/getProperty "sim.saves") "saves"))
 
+(defn plain?
+  "Can `s` be the name of a file, and of nothing but a file in the folder it is put in? What is read from a save may
+   have been written by anybody."
+  [s]
+  (and (string? s) (boolean (re-matches #"[A-Za-z0-9 _-][A-Za-z0-9 ._-]{0,199}" s))))
+
 (defn path
-  "The file of a slot."
+  "The file of a slot, which is always one in the folder."
   ^String [slot]
+  (when-not (plain? slot) (throw (ex-info "This is no name for a save." {:slot slot})))
   (str *save-dir* "/" slot ".npy"))
 
 (defn put!
@@ -84,7 +91,8 @@
     (reduce #(maps/on %1 %2 systems/with-state) world (maps/ids world))))
 
 (defn- a-world? [w]
-  (and (map? w) (map? (:grid w)) (map? (:entities w)) (int? (:clock w 0))))
+  (and (map? w) (map? (:grid w)) (map? (:entities w)) (int? (:clock w 0))
+       (or (nil? (:game-id w)) (plain? (:game-id w)))))       ;; the names of its saves begin with it
 
 (defn- thawed
   "What is in the file of `slot`: {:version :world}. One from before there were versions is of version 0. Throws

@@ -41,7 +41,7 @@
     (kit/pane :worldgen rect {:modal? true :cover :night}
               (if failed?
                 (concat [(kit/sign [(+ x p) (+ y p) 24 24] :alert :bad 24)
-                         (kit/text [(+ x p 32) (+ y p) (- inner 32) 24] (if save "It cannot be opened" "No world came of it") {:size 20 :bold? true})]
+                         (kit/text [(+ x p 32) (+ y p) (- inner 32) 24] (if save "The colony was not opened" "No world came of it") {:size 20 :bold? true})]
                         (kit/fitted :worldgen [(+ x p) (+ y p 32) inner (kit/grid body)]
                                     (fn [w] (kit/flow [(+ x p) (+ y p 32) w] [said] {:color :dim})))
                         (let [bw (kit/button-w "Back")]

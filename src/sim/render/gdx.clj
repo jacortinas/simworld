@@ -41,6 +41,7 @@
    [sim.render.frames    :as frames]
    [sim.render.nap       :as nap]
    [sim.render.pace      :as pace]
+   [sim.render.photo     :as photo]
    [sim.render.quads     :as quads]
    [sim.render.people    :as people]
    [sim.render.far       :as far]
@@ -204,6 +205,7 @@
         (water-layer/dispose!)
         (sharp/dispose!)
         (far/dispose!)
+        (photo/dispose!)
         (doseq [{:keys [dispose!]} (plug/entries :layer)] (when dispose! (dispose!)))
         (fonts/dispose!)
         (when-let [b @batch] (.dispose ^SpriteBatch b))

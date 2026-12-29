@@ -45,7 +45,7 @@
        (catch Exception _ nil)))
 
 (defn all
-  "All saves, the newest first: [{:slot :kind :game-id :version :saved-at :name :day :hour :people :camera} ...]. One that
+  "All saves, the newest first: [{:slot :kind :game-id :version :saved-at :name :day :time :people :camera} ...]. One that
    nothing is told of has only a :slot and :saved-at. What the clock keeps of a crash is not among them."
   []
   (->> (.listFiles (io/file save/*save-dir*))
@@ -82,7 +82,7 @@
      :game-id (:game-id world)
      :name    (or (:colony-name home) "A colony without a name")
      :day     (inc (calendar/day world))
-     :hour    (calendar/hour world)
+     :time    (calendar/clock-label world)
      :people  (count (maps/colonists world))}))
 
 (defn- png

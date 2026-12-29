@@ -35,4 +35,5 @@
    [sim.ui.letter-pane]
    [sim.ui.size-pane]
    [sim.ui.terms-pane]
+   [sim.ui.saves-pane]
    ))

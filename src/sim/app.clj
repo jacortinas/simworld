@@ -57,7 +57,8 @@
 
    Events:
      :enter-worldgen           (no args)
-     :open-save                [save]
+     :open-save                [save], nil if it is still to be found out which
+     :save-found               [save]
      :phase                    [phase-kw]
      :worldgen-done            [world]
      :worldgen-failed          [throwable]
@@ -82,7 +83,11 @@
         (assoc app
                :screen   :worldgen
                :worldgen {:status :running :phase :opening
-                          :result nil      :error nil :save save})))
+                          :result nil      :error nil :save (or save {})})))
+
+    :save-found
+    (let [[save] args]
+      (assoc-in app [:worldgen :save] save))
 
     :phase
     (let [[phase] args]
@@ -306,24 +311,28 @@
    (transition! :quit-to-menu)))
 
 (defn open-save!
-  "Go on with the game of `save`, an entry of sim.saves/all. A game that is being played is left first, as if one
+  "Go on with the game of `save`, an entry of sim.saves/all, or of the last one if that is nil. A game that is being played is left first, as if one
    quit it. The file is read on a future, behind the same screen as a new world is made, once all that was still to be
-   written is written: it may be the very one. What goes wrong is said there."
-  [{:keys [slot] :as save}]
-  (when (keeping/playing?) (quit-to-menu! slot))
+   written is written: it may be the very one, and only then is it known which the last one is. What goes wrong is
+   said there."
+  [save]
+  (when (keeping/playing?) (quit-to-menu! (:slot save)))
   (let [[old _] (swap-vals! app next-app-state :open-save save)]
     (when (not= :running (get-in old [:worldgen :status]))
       (set-processor! :worldgen)
       (future
-        (try
-          (keeping/wait!)
-          (let [world' (save/open slot)]
-            (swap! app next-app-state :worldgen-done world'))
-          (catch Throwable t
-            (binding [*out* *err*]
-              (println "[sim.app]" slot "could not be opened:" (str (or (ex-cause t) t))))
-            (keeping/damaged! slot)
-            (swap! app next-app-state :worldgen-failed t)))))))
+        (keeping/wait!)
+        (let [{:keys [slot] :as save} (or save (keeping/to-continue))]
+          (try
+            (when-not save (throw (ex-info "Nothing is saved." {:says "Nothing is saved that could be opened."})))
+            (swap! app next-app-state :save-found save)
+            (let [world' (save/open slot)]
+              (swap! app next-app-state :worldgen-done world'))
+            (catch Throwable t
+              (binding [*out* *err*]
+                (println "[sim.app]" slot "could not be opened:" (ex-message (or (ex-cause t) t))))
+              (when slot (keeping/damaged! slot))
+              (swap! app next-app-state :worldgen-failed t))))))))
 
 (defn quit-game!
   "Ask libGDX to exit. The window's dispose then runs (which stops the clock and has
