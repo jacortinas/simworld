@@ -73,6 +73,7 @@
 (def ^:private raiders
   [[:state        {:id :pretend/raids :fresh (constantly {:ticks 0 :deaths []})}]
    [:tick/normal  {:id :pretend/count :run (fn [w _] (update-in w [:pretend/raids :ticks] inc))}]
+   [:once         {:id :pretend/scars :person (fn [_ pawn] (cond-> pawn (entity/ours? pawn) (update :scars (fnil inc 0))))}]
    [:catch-up     {:id :pretend/count :run (fn [w missed] (update-in w [:pretend/raids :missed] (fnil + 0) missed))}]
    [:step         {:id :pretend/spoor :run (fn [w walkers] (update-in w [:pretend/raids :steps] (fnil into []) (map :name walkers)))}]
    [:event        {:id :pretend/gloat :on :pawn-died :hear gloat}]
@@ -152,6 +153,24 @@
         (is (= {:ticks 0 :deaths []} (:pretend/raids (save/load! "old"))))
         (save/save! w "new")
         (is (= 3 (get-in (save/load! "new") [:pretend/raids :ticks])) "but not in place of its own")))))
+
+(deftest people-of-an-old-save-get-what-they-lack-and-only-once
+  (binding [save/*save-dir* (str (System/getProperty "java.io.tmpdir") "/sim-plug-test")]
+    (let [w     (entity/add-entity (colony) (raider "Grub" [1 1]))
+          again (fn [w] (save/save! w "once") (save/open "once"))
+          scars (fn [w] (map #(:scars (named w %)) ["Ana" "Bo" "Grub"]))
+          there (assoc (entity/make-pawn "Cy" [5 5]) :id 900)
+          old   (-> (maps/add w (entity/add-entity (world/another-map w {:width 12 :height 12}) there))
+                    (letters/post {:def :wanderer-joins :joiner (entity/make-pawn "Dee" [0 0])})
+                    (dissoc :once))
+          w'    (again old)]
+      (is (= [nil nil nil] (scars (again w))) "a game that began with it needs none")
+      (is (= [1 1 nil] (scars w')))
+      (is (= [1 1] [(get-in w' [:elsewhere 2 :entities 900 :scars]) (:scars (:joiner (first (letters/letters w'))))])
+          "on every map, and whoever waits for an answer")
+      (is (= [1 1 nil] (scars (again w')) (scars (again (again w')))))
+      (is (= [1 nil nil] (scars (again (update w' :entities (fn [es] (update-vals es #(cond-> % (= "Bo" (:name %)) (dissoc :scars))))))))
+          "whoever lost it since then does not get it back"))))
 
 (deftest it-makes-up-for-the-time-its-map-stood-still
   (let [w (assoc (colony) :clock 500 :still-since 101)]

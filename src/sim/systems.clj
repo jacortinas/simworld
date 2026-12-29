@@ -7,6 +7,8 @@
    crate or casket holds is asked of it by sim.places (core) and sim.caves. What a system draws
    may require the system itself."
   (:require
+   [sim.entity :as entity]
+   [sim.maps :as maps]
    [sim.plug :as plug]
    ;; one to a line, with nothing else on it: git then merges two new ones by itself
    [sim.finds]                           ; crates and caskets, and what is in them
@@ -49,3 +51,24 @@
             (if (contains? w id) w (assoc w id (fresh w))))
           world
           (plug/entries :state)))
+
+;; What of the point :once this game has had. A new one needs none of it.
+(plug/add! :state {:id :once :of :game :fresh (fn [_] (into #{} (map :id) (plug/entries :once)))})
+
+(defn- everybody
+  "`world` with everybody in it as (f world pawn) says, on whatever map, and those too who ask in a letter to join."
+  [world f]
+  (let [on-this-map (fn [w] (reduce (fn [w {:keys [id]}] (entity/update-entity w id #(f w %))) w (entity/pawns w)))]
+    (cond-> (reduce #(maps/on %1 %2 on-this-map) world (maps/ids world))
+      (:letters world) (update :letters (partial mapv (fn [letter] (cond-> letter (:joiner letter) (update :joiner #(f world %)))))))))
+
+(defn caught-up
+  "`world`, as it comes out of a save, once everybody in it has had what is plugged in at :once and was not there yet
+   when it was written. That is noted, so it happens once in the life of a game."
+  [world]
+  (let [had (:once world #{})
+        new (remove (comp had :id) (plug/entries :once))]
+    (if (empty? new)
+      world
+      (assoc (everybody world (fn [w pawn] (reduce (fn [pawn {:keys [person]}] (person w pawn)) pawn new)))
+             :once (into had (map :id) new)))))

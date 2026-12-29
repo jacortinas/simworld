@@ -102,8 +102,9 @@
 (defn- whole
   "`world` as it was before it was `bare`, with what is new since then, and without what is gone (sim.gone)."
   [world]
-  (let [world (cond-> (indexed world) (:elsewhere world) (update :elsewhere update-vals indexed))]
-    (reduce #(maps/on %1 %2 (comp gone/cleared systems/with-state)) world (maps/ids world))))
+  (let [world (cond-> (update (indexed world) :once #(or % #{}))       ; from before that was noted: it has had none
+                (:elsewhere world) (update :elsewhere update-vals indexed))]
+    (systems/caught-up (reduce #(maps/on %1 %2 (comp gone/cleared systems/with-state)) world (maps/ids world)))))
 
 (defn- a-world? [w]
   (and (map? w) (map? (:entities w)) (nat-int? (:clock w 0))
