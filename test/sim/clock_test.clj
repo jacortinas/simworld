@@ -122,7 +122,7 @@
       (fn [told]
         (is (not (clock/running?*)))
         (is (clock/paused?*) "and whoever starts it again finds it paused, as ever")
-        (is (= {:tick 42 :file (str dir "/crash-42.npy")} (dissoc (clock/crash) :error)))
+        (is (= {:tick 42 :file (str dir "/crash-42.npy")} (dissoc (clock/crash) :error :who)))
         (is (re-find #"boom" (:error (clock/crash))))
         (is (re-find #"boom" told))
         (let [loaded (save/load! "crash-42")]

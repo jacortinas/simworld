@@ -97,7 +97,8 @@
                    [(size-pane/question room 12)]
                    [(making/panes room {:status :running :phase :terrain} 4)]
                    [(making/panes room {:status :failed :error (ex-info (str/join " " (repeat 200 "too bad")) {})} 1)]
-                   [(crash-notice/panes room {:tick 123456 :error (apply str (repeat 40 "trouble ")) :file "saves/crash-123456.npy"})]]]
+                   [(crash-notice/panes room {:tick 123456 :error (apply str (repeat 40 "trouble ")) :file "saves/crash-123456.npy"
+                                                              :who {:what :tick/normal :id :somebody-with-a-very-long-name :owner 'somebody.with.a-long.name}})]]]
       (is (seq panes))
       (is (= [] (measure/faults room panes {:may-cut? #(str/starts-with? % "trouble")})) (str room)))))
 

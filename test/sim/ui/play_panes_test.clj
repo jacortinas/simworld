@@ -234,4 +234,5 @@
   (let [said (fn [crash] (str/join " " (crash-notice/lines crash)))]
     (is (every? #(str/includes? (said {:tick 42 :error "boom" :file "saves/crash-42.npy"}) %) ["42" "boom" "saves/crash-42.npy"]))
     (is (str/includes? (said {:tick 42 :error "boom" :file nil}) "could not be saved"))
+    (is (str/includes? (said {:tick 42 :error "boom" :who {:what :tick/rare :id :orchard :owner 'mod.orchard}}) "It was in orchard, a part of mod.orchard."))
     (is (< (count (said {:tick 1 :error (apply str (repeat 5000 "x")) :file nil})) 400) "an endless message is cut")))
