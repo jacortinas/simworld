@@ -32,6 +32,7 @@
    [sim.plug            :as plug]
    [sim.record          :as record]
    [sim.record.words    :as words]
+   [sim.research        :as research]
    [sim.save            :as save]
    [sim.simulation      :as simulation]
    [sim.skill           :as skill]
@@ -98,6 +99,7 @@
    [:expects      {:id :pretend/greed
                    :expects (fn [_ p] (when-not (entity/ours? p) {:label "Expects to be rich" :offset -0.2 :says "They came for it."}))}]
    [:learns       {:id :pretend/practice :factor (fn [pawn skill] (if (and (= :melee skill) (not (entity/ours? pawn))) 2.0 1.0))}]
+   [:deed         {:id :pretend/was-robbed :needs #{:chest}}]
    [:alert        {:id :pretend/raid :severity :critical
                    :detect (fn [w _] (when (some (complement entity/ours?) (entity/pawns w))
                                        {:count 1 :pawn-id nil :label "A raid"}))}]
@@ -232,6 +234,12 @@
         learnt (fn [pawn skill] (get-in (skill/gain-xp (merge pawn skills) skill 10.0) [:skills skill :xp]))]
     (is (= [20.0 10.0] (map #(learnt (raider "Grub" [1 1]) %) [:melee :mining])))
     (is (= 10.0 (learnt (entity/make-pawn "Ana" [1 1]) :melee)))))
+
+(deftest its-deed-can-give-an-idea
+  (is (= #{:chest} (:needs ((research/deeds) :pretend/was-robbed))))
+  (let [w (colony)]
+    (is (= 1 (research/deed-count (research/count-deed w :pretend/was-robbed (:id (named w "Ana"))) :pretend/was-robbed))))
+  (is (thrown? AssertionError (research/deed-op :pretend/nobody-counts-this 1))))
 
 (deftest its-work-is-done-in-its-turn
   (let [w     (ticks (colony) 4)

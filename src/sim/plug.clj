@@ -74,6 +74,7 @@
 
    :mood         [#{:thoughts} "(thoughts world pawn) -> [{:id :label :offset} ...], what weighs on somebody or cheers them right now; :from can be the id of the fact in the record that it comes from, or (from world pawn) that finds it when somebody asks. What lasts is a memory instead (mood/add-thought)"]
    :expects      [#{:expects} "What people expect of life here, and the mood that comes of it: (expects world pawn) -> {:label :offset :says}, or nil to leave it to the next. The first answer in order holds. The core's comes last: a poor colony that expects very little, +30"]
+   :deed         [#{} "Something the colony can do or suffer that gives an idea: a node of research.edn names it by its :id, and whoever sees it happen counts it (research/deed-op in a job, research/count-deed elsewhere). :needs, if any, are the things it cannot be done without"]
    :learns       [#{:factor} "What makes somebody learn faster or slower: (factor pawn skill) -> a number that all they learn is multiplied by. No world: it is asked where there is none. It is asked in every tick of work, so it has to be quick"]
    :alert        [#{:severity :detect} "(detect world colonists) -> an alert or nil, see sim.alerts"]
    :doing        [#{:says} "What somebody with a job of type :id is doing, or who is in the state :id: a few words like \"Hauling wood\", or (says world pawn job) that gives them"]
