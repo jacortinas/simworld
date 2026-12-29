@@ -4,7 +4,7 @@ A colony simulation in the spirit of RimWorld, written in Clojure and drawn enti
 A few people land in the wild with some food and wood. They look after themselves, more or less.
 You decide what gets built, who does what, and whom to let in.
 
-![Three colonists by a campfire at night, beside a lake](docs/pictures/night-by-the-lake.jpg)
+![Three colonists with torches in a cave with glowing mushrooms; what they have not seen yet is black](docs/pictures/into-the-dark.jpg)
 
 This is a fun open source project in the middle of being built. It can be played, it changes every week, and
 saved games may stop working from one day to the next.
@@ -32,9 +32,12 @@ saved games may stop working from one day to the next.
 
 | | |
 |---|---|
-| ![A thunderstorm over the camp](docs/pictures/thunderstorm.jpg) | ![A first timber house at night](docs/pictures/first-house.jpg) |
-
-![A letter that tells how a colonist froze to death, and their life](docs/pictures/death-letter.jpg)
+| ![Five colonists round a campfire at night, beside a lake](docs/pictures/night-by-the-lake.jpg) | ![Lightning strikes beside the camp and sets the grass alight](docs/pictures/thunderstorm.jpg) |
+| The first night | Lightning beside the camp |
+| ![A timber house in the snow at night; two are asleep in it, one is outside and freezing](docs/pictures/first-house.jpg) | ![A hall dug into the rock, full of mushrooms, beside a room with a fire](docs/pictures/mushroom-hall.jpg) |
+| A house, a cold snap, and no fire inside | Mushrooms in a hall dug into the rock |
+| ![Four of five people chosen and drafted, with a row of things they can be told to do](docs/pictures/drafted.jpg) | ![A letter that tells how a colonist froze to death, and their life](docs/pictures/death-letter.jpg) |
+| Four people drafted | How Greer Quill died, and lived |
 
 Not built yet: fighting off raiders, animals, cooking, clothes, medicine, trade, and a world beyond
 the one map.
