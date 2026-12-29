@@ -22,7 +22,9 @@
    [sim.gloom       :as gloom]
    [sim.job         :as job]
    [sim.mood        :as mood]
+   [sim.pathgrid    :as pathgrid]
    [sim.plug        :as plug]
+   [sim.regions     :as regions]
    [sim.reservation :as reservation]
    [sim.roof        :as roof]
    [sim.rooms       :as rooms]
@@ -201,17 +203,39 @@
                        (td/dissoc-world-op done [id cell])])
             (job/mark-state-delta pawn :complete))))))))
 
+(defn- stands
+  "Where one can stand to work on `cell`: beside it, or on it if it is a floor."
+  [world [x y :as cell]]
+  (cond-> (think/adjacent-passable world cell)
+    (tile/passable? (tile/tile-at (:grid world) x y)) (conj cell)))
+
+(defonce ^:private parts-cache (atom nil))
+
+(defn- parts
+  "The open orders by the parts of the map they are worked on from, as [[a cell there, {cell order}] ...], so
+   that somebody who can get to none of them knows it at once. One between two parts is in both."
+  [world]
+  (let [orders (open-orders world)]
+    (derived/kept parts-cache [orders (pathgrid/for-world world)]
+                  (fn [_]
+                    (reduce (fn [found [cell order]]
+                              (reduce (fn [found stand]
+                                        (if-let [i (first (keep-indexed (fn [i [there _]] (when (regions/reachable? world there stand) i)) found))]
+                                          (assoc-in found [i 1 cell] order)
+                                          (cond-> found
+                                            (regions/reachable? world stand stand) (conj [stand {cell order}]))))
+                                      found (stands world cell)))
+                            [] orders)))))
+
 (defn- give-groundwork
   "The nearest cell that wants work done on it."
   [world pawn ctx]
-  (->> (open-orders world)
+  (->> (parts world)
+       (some (fn [[there orders]] (when (regions/reachable? world (:pos pawn) there) orders)))
        (filter (fn [[cell _]] (reservation/reservable? (:claims ctx) cell (:id pawn))))
-       (sort-by (fn [[cell _]] (think/manhattan (:pos pawn) cell)))   ; equals stay in the order of their cells
-       (some (fn [[[x y :as cell] [id _]]]
-               (when-let [stand (think/nearest-stand
-                                 world pawn ctx
-                                 (cond-> (think/adjacent-passable world cell)
-                                   (tile/passable? (tile/tile-at (:grid world) x y)) (conj cell)))]
+       (sort-by (fn [[cell _]] [(think/manhattan (:pos pawn) cell) cell]))
+       (some (fn [[cell [id _]]]
+               (when-let [stand (think/nearest-stand world pawn ctx (stands world cell))]
                  (groundwork id cell stand))))))
 
 ;; ---------------------------------------------------------------------------

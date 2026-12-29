@@ -97,6 +97,23 @@
         job (think/deliberate w (first (entity/pawns w)))]
     (is (= [:groundwork [1 1] [2 2]] ((juxt :type :cell :stand) job)))))
 
+(deftest each-works-where-they-can-get-to
+  (let [w    (reduce (fn [w y] (entity/add-entity w (entity/make-built :wall [4 y])))
+                     (lit (drawn "###########"
+                                 "###########"
+                                 "##.......##"
+                                 "##.......##"
+                                 "##.......##"
+                                 "###########"
+                                 "###########"))
+                     [2 3 4])
+        w    (groundwork/mark w :smooth [[2 2] [4 1]])
+        cell (fn [w at] (let [w (entity/add-entity w (mason at))] (:cell (think/deliberate w (first (entity/pawns w))))))]
+    (is (= [2 2] (cell w [2 3])))
+    (is (= [4 1] (cell w [8 4])) "past what is out of reach")
+    (is (= [4 1] (cell (groundwork/unmark w [[2 2]]) [3 2])) "rock over the end of a wall is worked on from either side")
+    (is (nil? (cell (groundwork/unmark w [[4 1]]) [8 4])))))
+
 (deftest how-long-it-takes
   (doseq [[cell work] [[[1 3] 3250] [[3 3] 1400]]]
     (let [w     (-> a-room (groundwork/mark :smooth [cell]) (entity/add-entity (mason [2 3])))
