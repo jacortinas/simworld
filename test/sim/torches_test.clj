@@ -3,6 +3,7 @@
   (:require
    [clojure.test   :refer [deftest is testing]]
    [sim.actions    :as actions]
+   [sim.alerts     :as alerts]
    [sim.command    :as command]
    [sim.curve      :as curve]
    [sim.defs       :as defs]
@@ -145,6 +146,27 @@
     (testing "not without a hand to hold it"
       (let [hurt (entity/update-entity w id assoc :health (for [hand [:left-arm :right-arm]] {:def :missing :part hand :severity 30.0 :age 0 :tended? true}))]
         (is (= "Has no hand that could hold one." (:cannot (some #(when (= :torch (:id %)) %) (actions/row hurt [id])))))))))
+
+(defn- at-work
+  "The torch of Ana after `n` ticks at the bench, or at what `job` says, in a room that is dark but for `lamps`."
+  [n job & lamps]
+  (let [w (apply night (assoc (entity/make-pawn "Ana" [5 5]) :job (merge {:type :research :phase :work} job)) lamps)
+        w (reduce (fn [w [x y]] (roof/set-roof-in w x y :thin)) w (for [x (range 12) y (range 12)] [x y]))]
+    (pass (by-the-rule w :unknown) n)))
+
+(defn- advised [w] (torches/lamp-advice w (entity/colonists w)))
+
+(deftest a-lamp-is-advised-where-much-work-is-done-in-the-dark
+  (let [w (at-work 9000 {})]
+    (is (nil? (advised (at-work 3000 {}))) "not for an hour or two of it")
+    (is (= [(:id (ana w))] (:pawn-ids (advised w))))
+    (is (nil? (advised (at-work 9000 {} (entity/make-built :torch [6 6])))) "there is one")
+    (is (nil? (advised (at-work 9000 {:phase :go-to-bench}))) "on the way they are not at work")
+    (is (nil? (advised (at-work 9000 {:type :sow :phase :sow :crop :cellar-cap}))) "it would stop the mushrooms")
+    (is (some? (advised (at-work 9000 {:type :mine :phase :mine}))))
+    (is (nil? (advised (pass (entity/add-entity w (entity/make-built :torch [6 6])) 4000))) "it is gone some hours after the lamp is there")
+    (is (nil? (advised (pass (entity/update-entity w (:id (ana w)) dissoc :job) 15000))) "or when they have other things to do")
+    (is (some #(= :lamp (:id %)) (alerts/alerts w)))))
 
 (deftest it-takes-a-hand
   (let [free (pass (night (entity/make-pawn "Ana" [5 5])) 20)

@@ -22,7 +22,8 @@
       :held?     was it in the hand at the last look
       :lit-until the last tick it was light about them
       :needed    the tick until which they need one for what they do not know, absent if they never did
-      :told      :lit or :out, absent if they were told nothing}"
+      :told      :lit or :out, absent if they were told nothing
+      :gloomy    how much of their work of late was in the dark, 0 to 1, absent if hardly any was}"
   (:require
    [sim.actions  :as actions]
    [sim.curve    :as curve]
@@ -131,6 +132,46 @@
         (= :always rule)
         (and (= :unknown rule) (some? needed) (<= (long (:clock world 0)) (long needed))))))
 
+;; ---------------------------------------------------------------------------
+;; Whether a lamp would help
+;; ---------------------------------------------------------------------------
+
+(def ^:const ^:private of-late
+  "Ticks of work that `:gloomy` looks back over: a good third of a waking day."
+  8000)
+
+(def ^:const ^:private forgotten-in "Ticks in which it wears off for whoever has no such work any more." 30000)
+
+(defn- workplace
+  "Where `pawn` is at work with their hands right now: :dark, if a lamp that stands would help there, :light, or
+   nil if they are not. Out of doors none would, for long, and in a field of what grows in the dark it
+   would do harm."
+  [world {:keys [pos job]} dark?]
+  (let [skilled (when job (plug/entry :work/skilled (:type job)))]
+    (when (and skilled (= (:phase job) (:phase skilled)))
+      (let [[x y] pos
+            plant (defs/thing (or (:crop job) (:def (entity/entity world (:tree-id job)))))]
+        (if (and dark? (roof/roofed? world x y) (not (:needs-dark? plant)) (not (:cave plant)))
+          :dark
+          :light)))))
+
+(defn- gloomier
+  "`gloomy` one look later."
+  [gloomy workplace]
+  (let [gloomy (double (or gloomy 0.0))
+        to     (if (= :dark workplace) 1.0 0.0)
+        over   (double (if workplace of-late forgotten-in))]
+    (+ gloomy (* (/ (double look-every) over) (- to gloomy)))))
+
+(def ^:const ^:private too-gloomy "So much work in the dark is worth a word to the player." 0.6)
+
+(defn lamp-advice
+  "Those who have worked in the dark for much of the day, where a lamp would help."
+  [_world pawns]
+  (let [ids (into [] (comp (filter #(< (double too-gloomy) (double (:gloomy (:torch %) 0.0)))) (map :id)) pawns)]
+    (when (seq ids)
+      {:count (count ids) :pawn-id (first ids) :pawn-ids ids :label "Light a workplace"})))
+
 (defn- see-to-torch
   "What becomes of `pawn`'s torch. `world` is as it was before anybody lit theirs this tick."
   [world rule hidden? {:keys [pos torch] :as pawn}]
@@ -145,12 +186,14 @@
                  (+ clock (long kept-for))
                  (:needed torch))
         lit?   (and dark? (not down?) (wants-one? world rule pawn needed))
-        held?  (boolean (and lit? (hand-free? pawn)))]
-    (cond-> (assoc torch
+        held?  (boolean (and lit? (hand-free? pawn)))
+        gloomy (when (entity/ours? pawn) (gloomier (:gloomy torch) (workplace world pawn dark?)))]
+    (cond-> (assoc (dissoc torch :gloomy)
                    :lit?      lit?
                    :held?     held?
                    :lit-until (if (and (not held?) (light/dark? world pos)) (:lit-until torch clock) clock))
-      needed (assoc :needed needed))))
+      needed                                     (assoc :needed needed)
+      (and gloomy (< 0.001 (double gloomy))) (assoc :gloomy gloomy))))
 
 (defn torch-system
   "Normal-band system: everybody looks every half a second whether they need a torch."
@@ -231,6 +274,9 @@
 (plug/add! :tick/normal {:id :torches :order 152 :run torch-system})
 (plug/add! :stat {:id :darkness :stats #{:move-speed :work-speed-global} :factor in-the-dark})
 (plug/add! :stat {:id :one-handed :stats #{:work-speed-global} :factor one-handed})
+(plug/add! :alert
+           {:id :lamp :order 200 :severity :advice :sign :torch :go :build/torch :detect lamp-advice
+            :says "They have worked in the dark for much of the day. That is slower, and nobody likes it. A [standing torch](build/torch) where they work puts it right. Do not light a field of cellar caps: it only grows in the dark."})
 (plug/add! :action
            {:id :torch :order 15 :sign :torch :label "Torch" :key "T"
             :tip    "Carry a [torch](torch-in-hand) wherever it is dark, until you say otherwise or they sleep."
