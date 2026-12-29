@@ -146,17 +146,19 @@
 
 (defn- end-break
   "Pure: `pawn` is themselves again, relieved (a `:catharsis` memory) and calm for a while.
-   They stop wandering and choose anew, unless they are lying down: then they stay there."
-  [world pawn]
-  (-> world
-      (entity/update-entity (:id pawn)
-                            (fn [p]
-                              (cond-> (-> p
-                                          (dissoc :mental-state)
-                                          (assoc :calm-left calm-after)
-                                          (update :thoughts mood/add-thought :catharsis))
-                                (not (health/lying? p)) (assoc :job nil))))
-      (log/append {:type :mental/break-end :pawn (:id pawn)})))
+   They put down what they hold, stop wandering and choose anew, unless they are lying down:
+   then they stay there."
+  [world {:keys [id] :as pawn}]
+  (let [up? (not (health/lying? pawn))]
+    (-> (cond-> world up? (entity/drop-carried id))
+        (entity/update-entity id
+                              (fn [p]
+                                (cond-> (-> p
+                                            (dissoc :mental-state)
+                                            (assoc :calm-left calm-after)
+                                            (update :thoughts mood/add-thought :catharsis))
+                                  up? (assoc :job nil))))
+        (log/append {:type :mental/break-end :pawn id}))))
 
 (defn- tick-break
   "Pure: `pawn`'s break is one rare tick older. It ends when they fall or fall asleep, by
