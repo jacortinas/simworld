@@ -173,7 +173,7 @@
 (defn- together
   "The marks of having been among those who began the colony, for two who both were."
   [world a b]
-  (let [founders (:founders (:social world) #{})]
+  (let [founders (or (:founders world) #{})]
     (when (and (founders (:id a)) (founders (:id b))) [[0 1.0]])))
 
 (defn- parts

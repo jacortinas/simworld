@@ -12,7 +12,7 @@
    grateful, a tale is remembered, and a death weighs on everybody by what they thought of the dead. That comes on
    top of what the whole colony feels at a death (sim.simulation).
 
-   State: under :social in the world {:brawls :lost who died last :founders ids}, and under
+   State: under :social in the world {:brawls :lost who died last}, their :founders, ids, and under
    :social on a pawn {:last tick of the last talk, :wants? to talk, :about what they remember,
    :log what was said}. An opinion is never stored."
   (:require
@@ -78,6 +78,8 @@
 (defs/add-content! "defs/social.edn")
 
 (plug/add! :state {:id :social :fresh (constantly {:brawls []})})
+;; They came together wherever they go.
+(plug/add! :state {:id :founders :of :game :fresh (constantly nil)})
 
 ;; ---------------------------------------------------------------------------
 ;; Gratitude.
@@ -141,12 +143,12 @@
   "Those who are there when it all begins came together (opinion/reasons counts it for them).
    Settled once; in a save from before there were relationships nobody can say any more."
   [world _due]
-  (if (:founders (:social world))
+  (if (:founders world)
     world
     (let [founders (when (< (long (:clock world 0)) (long calendar/ticks-per-day))
                      (map :id (entity/colonists world)))]
       (reduce #(record/noted %1 {:kind :founded :who %2})
-              (assoc-in world [:social :founders] (set founders))
+              (assoc world :founders (set founders))
               founders))))
 
 (defn- forget-system

@@ -280,7 +280,7 @@
 
 (deftest friends-and-rivals-are-news-once
   (let [day     (fn [w] (reduce #(plugged %1 %2) w (range (inc (:clock w)) (+ (:clock w) 30001))))
-        start   (assoc-in (camp (pawn "Ana" 5) (pawn "Bo" 6)) [:social :founders] #{})
+        start   (assoc (camp (pawn "Ana" 5) (pawn "Bo" 6)) :founders #{})
         like    (fn [w worth] (-> w (think 1 2 :rescued-me worth) (think 2 1 :rescued-me worth)))
         told    (fn [w] (concat (written w :friends) (written w :rivals)))
         first-look (day (like start 9.0))

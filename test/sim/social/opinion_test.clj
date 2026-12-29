@@ -103,7 +103,7 @@
 (deftest those-who-began-together-have-that
   (let [w  (camp (pawn "Ana" 5) (pawn "Bo" 6) (pawn "Cy" 7))
         [a b c] (people w)
-        w  (assoc-in w [:social :founders] #{(:id a) (:id b)})
+        w  (assoc w :founders #{(:id a) (:id b)})
         together (fn [p q days] (some #(when (= "the first days" (:label %)) (:points %))
                                       (opinion/reasons (assoc w :clock (* days day)) p q)))]
     (is (= 15 (together a b 1)))
