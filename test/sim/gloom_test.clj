@@ -31,15 +31,53 @@
                        (world/initial-world {:width 24 :height 20}) (for [x (range 3 9) y (range 3 9)] [x y]))]
       (is (= 0 (gloom/level room 6 6))))))
 
+(defn- known-in-the-tunnel
+  "The columns of the tunnel from 13 on that are known after one look about."
+  [w]
+  (let [w (gloom/look-about w nil)] (remove #(gloom/hidden? w [% 10]) (range 13 21))))
+
+(deftest it-takes-one-of-ours-to-find-out
+  (let [ana   (entity/make-pawn "Ana" [13 10])
+        fire  (entity/make-built :campfire [18 10])
+        torch {:lit? true :held? true :lit-until 0}
+        mo    (assoc (entity/make-pawn "Mo" [18 10]) :faction :someone :torch torch)]
+    (is (= [] (known-in-the-tunnel (hill fire))) "a light that nobody sees tells nobody anything")
+    (is (= [] (known-in-the-tunnel (hill mo))) "nor does a stranger with a torch")
+    (is (= [13 14 15 16] (known-in-the-tunnel (hill ana))) "without a light it is three cells")
+    (is (= (range 13 21) (known-in-the-tunnel (hill ana fire)) (known-in-the-tunnel (hill ana mo)))
+        "with one it is all that this shows, whoever's it is")
+    (is (= [] (known-in-the-tunnel (hill (assoc ana :job {:type :sleep :phase :asleep}) fire))) "nobody sees in their sleep")
+    (is (= [13] (filter #{13} (known-in-the-tunnel (hill (assoc ana :pos [9 10]) (assoc fire :pos [14 10])))))
+        "they can stand outside and look in")
+    (testing "a wall in between hides it"
+      (let [shut (fn [w] (update w :grid tile/set-tile 16 10 :stone))]
+        (is (= [13 14 15 16] (known-in-the-tunnel (shut (hill ana fire)))))))
+    (testing "the walls are known with the floor, corners and all"
+      (let [w (gloom/look-about (hill ana fire) nil)]
+        (is (not-any? #(gloom/hidden? w %) [[13 9] [15 11] [21 10] [21 9] [21 11]]))))))
+
+(deftest a-stranger-is-seen-by-light-or-from-close-by
+  (let [mo  (assoc (entity/make-pawn "Mo" [16 10]) :faction :someone)
+        out (fn [& entities]
+              (let [w (assoc-in (apply hill mo entities) [:gloom :seen] (set (range (* 24 20))))]
+                (gloom/out-of-sight? w (first (filter #(= "Mo" (:name %)) (entity/pawns w))))))]
+    (is (out))
+    (is (out (entity/make-pawn "Ana" [12 10])))
+    (is (not (out (entity/make-pawn "Ana" [13 10]))) "near enough to make them out")
+    (is (not (out (entity/make-built :campfire [18 10]))))
+    (testing "but not in a place that nobody knows, whatever light they carry"
+      (let [w (hill (assoc mo :torch {:lit? true :held? true}))]
+        (is (gloom/out-of-sight? w (first (entity/pawns w))))))))
+
 (deftest what-was-lit-is-remembered
-  (let [w     (hill (entity/make-built :campfire [14 10]) (entity/make-item :wood [15 10]) (entity/make-item :wood [20 10]))
+  (let [w     (hill (entity/make-pawn "Ana" [9 10]) (entity/make-built :campfire [13 10]) (entity/make-item :wood [15 10]) (entity/make-item :wood [20 10]))
         after (gloom/look-about w nil)
         fire  (first (entity/buildings after))
         out   (entity/remove-entity after (:id fire))]
     (is (gloom/hidden? w [15 10]))
     (is (not (gloom/hidden? w [11 10])) "where the daylight reaches there is nothing to find out")
     (is (not (gloom/hidden? after [15 10])))
-    (is (gloom/hidden? after [21 10]) "a light shows no more than two thirds of what it reaches")
+    (is (gloom/hidden? after [20 10]) "a light shows no more than two thirds of what it reaches")
     (is (identical? (get-in after [:gloom :seen])
                     (get-in (gloom/look-about after nil) [:gloom :seen]))
         "when a light shows nothing new the set stays the same object, or the dim map is drawn again")
