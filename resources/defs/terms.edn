@@ -23,7 +23,9 @@
   ;; when the xp is as far below zero as :level-lost-at; without that it stops at zero.
   :fading   {:usual {:from 10
                      :per-day [30 60 120 180 300 540 840 1200 1800 2400 3600]
-                     :level-lost-at -1000}}}
+                     :level-lost-at -1000}}
+  ;; When somebody lights a torch by themselves (sim.torches): :never, :unknown or :always.
+  :torches  {:usual :unknown}}
 
  ;; What the player settles for themselves, whoever tells the story and however hard it is.
  ;;   :usual     the option that holds when neither they nor the storyteller say otherwise
@@ -38,4 +40,11 @@
                      {:id :keep-level :label "Keep their level" :sets {:fading {:level-lost-at nil}}
                       :says "They get rusty, but a level once reached is never lost."}
                      {:id :never-fade :label "Never fade" :sets {:fading {:per-day []}}
-                      :says "Nobody forgets anything they have learned."}]}}}
+                      :says "Nobody forgets anything they have learned."}]}
+  :torches {:order 20 :label "Torches" :usual :unknown
+            :options [{:id :never :label "Never" :sets {:torches :never}
+                       :says "Nobody lights one by themselves. You can still tell them to."}
+                      {:id :unknown :label "Into the unknown" :sets {:torches :unknown}
+                       :says "They light one where their way leads into the dark and nobody has seen what is there."}
+                      {:id :always :label "Always" :sets {:torches :always}
+                       :says "Whoever has a hand free lights one wherever it is dark. They walk faster for it and work a little slower."}]}}}

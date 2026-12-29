@@ -59,11 +59,11 @@
          (finally (reset! world/world saved) (reset! ui/ui-state shown)))))
 
 (deftest a-field-in-the-dark-is-worked-without-orders
-  (let [w0    (entity/add-entity cellar (farmer [4 6]))
+  (let [w0    (assoc-in (entity/add-entity cellar (farmer [4 6])) [:terms :house :torches] :always)
         lit?  (volatile! false)
         sown  (until w0 (fn [w] (when (seq (filter :carrier (light/lights w))) (vreset! lit? true)) (= 6 (count (growing w)))) 4000)]
     (is (= 6 (count (growing sown))))
-    (is @lit? "and whoever sowed it had a torch in their hand")
+    (is @lit? "and whoever sowed it had a torch in their hand, as the house has it here")
     (is (< (:clock sown) (* 6 400)) "nobody was sent away by their own light and came back")
     (testing "harvested when it is ripe, and sown again"
       (let [ripe  (reduce (fn [w {:keys [id]}] (entity/update-entity w id assoc :growth 1.0)) sown (growing sown))

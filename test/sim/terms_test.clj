@@ -45,7 +45,7 @@
 
 (deftest a-choice-from-a-file-is-made-sound
   (is (= (terms/usual) (terms/sound nil) (terms/sound 7) (terms/sound {:storyteller :nobody :difficulty "x" :house {:skills :gone}})))
-  (let [mine (assoc (terms/usual) :difficulty :cruel :house {:skills :never-fade})]
+  (let [mine (assoc (terms/usual) :difficulty :cruel :house {:skills :never-fade :torches :always})]
     (is (= mine (terms/sound mine) (terms/sound (assoc-in mine [:house :luck] :good))))))
 
 ;; --- who has the last word ------------------------------------------------------------
@@ -59,6 +59,12 @@
     (is (= [true false] (map #(loses? % :as-told) [:nobody :soft])))
     (is (= [true true] (map #(loses? % :fade) [:nobody :soft])) "and the player may bend it back")
     (is (= [false false] (map #(loses? % :never-fade) [:nobody :soft])))))
+
+(deftest who-has-chosen-nothing-has-the-usual
+  (is (= {:skills :as-told :torches :unknown} (:house (terms/usual)))
+      "what the storyteller may decide is left to them, and all else is as the rule has it")
+  (doseq [{:keys [id usual]} (terms/rules)]
+    (is (= usual (:id (terms/in-force (terms/usual) id))) id)))
 
 (deftest what-changes-holds-from-then-on
   (let [w (meadow)]

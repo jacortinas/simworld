@@ -7,10 +7,13 @@
    [sim.defs       :as defs]
    [sim.entity     :as entity]
    [sim.fog        :as fog]
+   [sim.gloom      :as gloom]
+   [sim.job        :as job]
    [sim.light      :as light]
    [sim.mood       :as mood]
    [sim.plug       :as plug]
    [sim.roof       :as roof]
+   [sim.simulation :as simulation]
    [sim.stats      :as stats]
    [sim.tile       :as tile]
    [sim.torches    :as torches]
@@ -18,8 +21,12 @@
 
 (def ^:private midnight 22500)
 
-(defn- night [& entities]
-  (reduce entity/add-entity (assoc (world/initial-world {:width 30 :height 30}) :clock midnight) entities))
+(defn- by-the-rule [w rule] (assoc-in w [:terms :house :torches] rule))
+
+(defn- night
+  "Everybody lights a torch in the dark, by the rule of the house."
+  [& entities]
+  (reduce entity/add-entity (by-the-rule (assoc (world/initial-world {:width 30 :height 30}) :clock midnight) :always) entities))
 
 (defn- pass
   "`n` ticks go by, in which nobody does anything but see to their torch."
@@ -36,6 +43,76 @@
   (testing "not beside a fire, nor does one flicker on and off at the edge of its light"
     (let [w (pass (night (entity/make-pawn "Ana" [5 5]) (entity/make-built :campfire [6 5])) 20)]
       (is (not (torches/holds-torch? (ana w)))))))
+
+;; --- who lights one, and when --------------------------------------------------
+
+(defn- hill
+  "Rock under a mountain from column 10 on, with a tunnel along row 10 up to column 26, by night. Nobody
+   has been in there."
+  [& entities]
+  (let [rock (reduce (fn [w [x y]] (-> w (update :grid tile/set-tile x y :stone) (update :roof-grid roof/set-roof x y :thick)))
+                     (assoc (world/initial-world {:width 30 :height 20}) :clock midnight)
+                     (for [x (range 10 30) y (range 20)] [x y]))]
+    (reduce entity/add-entity
+            (reduce (fn [w x] (update w :grid tile/set-tile x 10 :rough-stone)) rock (range 10 27))
+            entities)))
+
+(defn- all-known [w] (assoc-in w [:gloom :seen] (set (range (count (:tiles (:grid w)))))))
+
+(defn- sent
+  "`w` with Ana on their way to `cell`."
+  [w cell]
+  (job/assign w (:id (ana w)) (merge (job/go-to cell) job/forced-by-player)))
+
+(defn- live
+  "The worlds of `n` ticks of the whole game, without hunger or tiredness."
+  [w n]
+  (take (inc n) (iterate #(simulation/tick (entity/update-entity % (:id (ana %)) assoc :needs {:food 1.0 :rest 1.0 :recreation 1.0})) w)))
+
+(defn- changes
+  "Whether Ana holds a torch, each time that is different: (false true false)."
+  [worlds]
+  (map first (partition-by identity (map (comp boolean torches/holds-torch? ana) worlds))))
+
+(deftest into-the-unknown-they-take-a-torch
+  (let [w (hill (entity/make-pawn "Ana" [5 10]))]
+    (testing "sent into a cave that nobody knows they light one, once, and put it out when all is known"
+      (let [worlds (live (sent w [26 10]) 1500)
+            lit    (first (filter (comp torches/holds-torch? ana) worlds))]
+        (is (= [false true false] (changes worlds)) "it does not flicker")
+        (is (some #(= [26 10] (:pos (ana %))) worlds))
+        (is (light/dark? w (:pos (ana lit))))
+        (is (not-any? #(gloom/hidden? (last worlds) [% 10]) (range 10 27)))))
+    (testing "by day not before they are inside"
+      (let [worlds (live (sent (assoc w :clock 7500) [26 10]) 1000)]
+        (is (= [false true false] (changes worlds)))
+        (is (<= 10 (first (:pos (ana (first (filter (comp torches/holds-torch? ana) worlds)))))))))
+    (testing "on ground that is known they go without, by night and by day"
+      (is (= [false] (changes (live (sent (all-known w) [26 10]) 1000))))
+      (is (= [false] (changes (live (sent (all-known (assoc w :clock 7500)) [26 10]) 1000))))
+      (is (= [false] (changes (live (sent w [2 2]) 300)))))))
+
+(deftest rock-is-no-reason-for-a-torch
+  (let [w  (all-known (hill (entity/make-pawn "Ana" [24 10])))
+        w  (reduce #(update-in %1 [:gloom :seen] disj (tile/idx 30 (first %2) (second %2))) w (for [x (range 28 30) y (range 20)] [x y]))
+        w  (assoc w :mine-cells #{[27 10] [28 10]})
+        ws (live w 4000)]
+    (is (= :rough-stone (tile/tile-at (:grid (last ws)) 27 10)) "it was dug")
+    (is (= [false] (changes ws)))))
+
+(deftest the-house-says-who-lights-one
+  (let [w    (hill (entity/make-pawn "Ana" [5 10]) (assoc (entity/make-pawn "Mo" [3 3]) :faction :someone))
+        held (fn [w] (set (map :name (filter torches/holds-torch? (entity/pawns w)))))
+        by   (fn [w rule] (held (pass (by-the-rule w rule) 20)))]
+    (is (= #{"Mo"} (by w :unknown) (by w :never)) "strangers carry theirs, whatever the house says")
+    (is (= #{"Ana" "Mo"} (by w :always)))
+    (is (= #{"Mo"} (held (pass w 20))) "and nobody has to choose: into the unknown it is")
+    (testing "also from the middle of a game on"
+      (let [lit (first (filter (comp torches/holds-torch? ana) (live (sent w [26 10]) 1500)))]
+        (is (= #{"Mo"} (by lit :never)))
+        (is (= #{"Ana" "Mo"} (by lit :unknown)))
+        (is (= #{"Ana" "Mo"} (by (pass (by-the-rule lit :never) 20) :always)))))
+    (is (= [false] (changes (live (sent (by-the-rule w :never) [26 10]) 1000))) "then they feel their way, and find out all the same")))
 
 (deftest it-takes-a-hand
   (let [free (pass (night (entity/make-pawn "Ana" [5 5])) 20)

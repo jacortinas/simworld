@@ -64,7 +64,9 @@
   []
   {:storyteller (usual-of :storyteller)
    :difficulty  (usual-of :difficulty)
-   :house       (into {} (map (fn [{:keys [id options]}] [id (:id (first options))])) (rules))})
+   :house       (into {} (for [{:keys [id options] :as rule} (rules)]
+                           ;; whoever has said nothing leaves it to the storyteller, where a rule can be
+                           [id (or (some #(when-not (:sets %) (:id %)) options) (:usual rule))]))})
 
 (defn sound
   "`choice` without what there is not: that is as `usual`. For what comes out of a file."

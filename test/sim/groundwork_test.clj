@@ -118,7 +118,7 @@
   (doseq [[cell work] [[[1 3] 3250] [[3 3] 1400]]]
     (let [w     (-> a-room (groundwork/mark :smooth [cell]) (entity/add-entity (mason [2 3])))
           w'    (until w #(empty? (marks %)) 6000)]
-      (is (< (- (:clock w') 60) (/ work 0.9) (:clock w')) (str cell " by an ordinary builder with a torch in one hand"))
+      (is (< (- (:clock w') 60) (/ work 0.8) (:clock w')) (str cell " by an ordinary builder in the dark"))
       (is (pos? (get-in (first (entity/pawns w')) [:skills :construction :xp])) "and it teaches"))))
 
 (deftest smoothed-rock-is-still-rock-to-dig
@@ -216,9 +216,9 @@
         done (get-in w [:groundwork :done [:smooth [1 3]]])
         off  (run (groundwork/unmark w [[1 3]]) 200)
         on   (run (groundwork/mark off :smooth [[1 3]]) 500)]
-    (is (< 400 done 600))
+    (is (< 350 done 500))
     (is (= done (get-in off [:groundwork :done [:smooth [1 3]]])))
-    (is (< (+ done 150) (get-in on [:groundwork :done [:smooth [1 3]]])))))
+    (is (< (+ done 100) (get-in on [:groundwork :done [:smooth [1 3]]])))))
 
 (deftest saved-in-the-middle-of-it
   (let [slot "groundwork-test"
