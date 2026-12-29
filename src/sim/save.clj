@@ -8,13 +8,15 @@
    and makes of an old one what it can.
 
    What is derived is left out, on every map of the game, and made again on loading. A system that
-   the save has nothing of starts as in a new world (sim.systems/with-state).
+   the save has nothing of starts as in a new world (sim.systems/with-state). Things that the game no longer
+   knows are taken out (sim.gone).
 
    A file is written beside its place and then put there in one go, so that whatever happens in the middle
    of it, there is the old one or the new one and never a half. Which files there are, and when they are
    written, is the business of sim.saves and sim.keeping."
   (:require
    [sim.entity     :as entity]
+   [sim.gone       :as gone]
    [sim.maps       :as maps]
    [sim.research   :as research]
    [sim.roof       :as roof]
@@ -98,10 +100,10 @@
 (defn- indexed [world] (-> world schedule/reindex entity/reindex-kinds))
 
 (defn- whole
-  "`world` as it was before it was `bare`, and with what is new since then."
+  "`world` as it was before it was `bare`, with what is new since then, and without what is gone (sim.gone)."
   [world]
   (let [world (cond-> (indexed world) (:elsewhere world) (update :elsewhere update-vals indexed))]
-    (reduce #(maps/on %1 %2 systems/with-state) world (maps/ids world))))
+    (reduce #(maps/on %1 %2 (comp gone/cleared systems/with-state)) world (maps/ids world))))
 
 (defn- a-world? [w]
   (and (map? w) (map? (:entities w)) (nat-int? (:clock w 0))
