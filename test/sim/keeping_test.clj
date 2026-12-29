@@ -56,14 +56,17 @@
     status))
 
 (defn- play-to!
-  "Let the clock itself run until tick `n`, and stop there."
+  "Tick by hand until tick `n`, so that it is the same game on a busy machine too: the clock's own thread stands by,
+   paused, and only the one that saves is at work."
   [n]
-  (clock/set-speed! 100.0)
-  (clock/resume!)
-  (loop [i 0] (when (and (< (:clock @world/world) n) (< i 4000)) (Thread/sleep 5) (recur (inc i))))
-  (clock/pause!)
-  (Thread/sleep 60)                       ; a tick that is under way
+  (while (< (:clock @world/world) n) (clock/one-tick!))
   @world/world)
+
+(defn- until-it-crashes!
+  "Let the clock itself run until a tick has thrown."
+  []
+  (clock/resume!)
+  (loop [i 0] (when (and (nil? (clock/crash)) (< i 6000)) (Thread/sleep 5) (recur (inc i)))))
 
 ;; --- leaving and coming back ---------------------------------------------------------
 
@@ -75,7 +78,7 @@
       (is (= 3 (count (entity/colonists @world/world))))
       (let [left (play-to! 60)]
         (ui/center-camera! 700.0 300.0 0.7)
-        (is (<= 60 (:clock left)))
+        (is (= 60 (:clock left)))
         (leave!)
         (when (= "to the main menu" way) (is (nil? (:game-id @world/world)) "it is gone from the atom"))
         (saved)
@@ -107,7 +110,7 @@
   (keeping/by-hand! @world/world)
   (saved)
   (let [left (play-to! 40) go (promise) save! save/save!]
-    (with-redefs [save/save! (fn [& more] (deref go 5000 nil) (apply save! more))]      ; a slow disk
+    (with-redefs [save/save! (fn [& more] (deref go 30000 nil) (apply save! more))]      ; a slow disk
       (app/quit-to-menu!)
       (is (keeping/writing?))
       (let [opening (app/open-save! nil)]
@@ -145,8 +148,7 @@
     (is (= 1 (count (saved))))
     (with-redefs [simulation/tick (fn [_] (throw (ex-info "boom" {})))]
       (binding [*err* (java.io.StringWriter.)]
-        (clock/resume!)
-        (loop [i 0] (when (and (nil? (clock/crash)) (< i 400)) (Thread/sleep 5) (recur (inc i))))))
+        (until-it-crashes!)))
     (is (some? (clock/crash)))
     (swap! world/world assoc :log [:something])
     (keeping/by-hand! @world/world)
@@ -252,8 +254,7 @@
     (is (= :done (open! {:slot slot})))
     (binding [*err* (java.io.StringWriter.)]
       (with-redefs [simulation/tick (fn [_] (throw (ex-info "boom" {})))]
-        (clock/resume!)
-        (loop [i 0] (when (and (nil? (clock/crash)) (< i 600)) (Thread/sleep 5) (recur (inc i))))))
+        (until-it-crashes!)))
     (is (keeping/crashed?) "the clock is that of the game now played")))
 
 (deftest the-window-tries-once-more-as-it-closes
@@ -292,9 +293,9 @@
   (begin-new! "a")
   (let [ticking (promise) go (promise)]
     (binding [*err* (java.io.StringWriter.)]
-      (with-redefs [simulation/tick (fn [_] (deliver ticking true) (deref go 3000 nil) (throw (ex-info "boom" {})))]
+      (with-redefs [simulation/tick (fn [_] (deliver ticking true) (deref go 30000 nil) (throw (ex-info "boom" {})))]
         (clock/resume!)
-        (deref ticking 3000 nil)
+        (deref ticking 30000 nil)
         (let [leaving (future (app/quit-to-menu!))]
           (Thread/sleep 50)
           (deliver go true)

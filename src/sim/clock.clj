@@ -65,6 +65,15 @@
    Generous enough to absorb a GC pause or one slow tick at 1x."
   50000000)
 
+(defn one-tick!
+  "One tick of the world in the atom, and what goes with it: the pause for a letter about a danger, and the save
+   of a new day. The clock is who calls it; a test that wants so many ticks and no more calls it by hand."
+  []
+  (let [[before after] (world/in-turn! (fn [w] (light/ready! (simulation/tick w))))]
+    (when (letters/halts? before after)
+      (reset! paused? true))
+    (keeping/new-tick! before after)))
+
 (defn- drain-ticks
   "Apply simulation ticks until the accumulator is below one effective tick
    interval. `interval` is tick-nanos divided by the speed multiplier, so a
@@ -82,11 +91,8 @@
       (if (and (>= acc interval)
                (go?)
                (neg? (- (System/nanoTime) deadline)))
-        (let [[before after] (world/in-turn! (fn [w] (light/ready! (simulation/tick w))))]
-          (when (letters/halts? before after)
-            (reset! paused? true))
-          (keeping/new-tick! before after)
-          (recur (- acc interval)))
+        (do (one-tick!)
+            (recur (- acc interval)))
         (rem acc interval)))))
 
 (defn- run-loop!
