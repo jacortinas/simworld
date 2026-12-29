@@ -34,6 +34,7 @@
    [sim.record.words    :as words]
    [sim.save            :as save]
    [sim.simulation      :as simulation]
+   [sim.skill           :as skill]
    [sim.stats           :as stats]
    [sim.think           :as think]
    [sim.tick-delta      :as td]
@@ -96,6 +97,7 @@
                                          [{:id :pretend/dread :label "Raiders are here" :offset -0.1}]))}]
    [:expects      {:id :pretend/greed
                    :expects (fn [_ p] (when-not (entity/ours? p) {:label "Expects to be rich" :offset -0.2 :says "They came for it."}))}]
+   [:learns       {:id :pretend/practice :factor (fn [pawn skill] (if (and (= :melee skill) (not (entity/ours? pawn))) 2.0 1.0))}]
    [:alert        {:id :pretend/raid :severity :critical
                    :detect (fn [w _] (when (some (complement entity/ours?) (entity/pawns w))
                                        {:count 1 :pawn-id nil :label "A raid"}))}]
@@ -224,6 +226,12 @@
         wants  (fn [who] (some #(when (= :expectations (:id %)) ((juxt :label :offset :always?) %)) (mood/active-thoughts w (named w who))))]
     (is (= ["Expects to be rich" -0.2 true] (wants "Grub")))
     (is (= ["Extremely low expectations" 0.30 true] (wants "Ana")) "whom it has nothing to say of")))
+
+(deftest its-people-learn-faster
+  (let [skills {:skills {:melee {:level 1 :passion :minor :xp 0.0} :mining {:level 1 :passion :minor :xp 0.0}}}
+        learnt (fn [pawn skill] (get-in (skill/gain-xp (merge pawn skills) skill 10.0) [:skills skill :xp]))]
+    (is (= [20.0 10.0] (map #(learnt (raider "Grub" [1 1]) %) [:melee :mining])))
+    (is (= 10.0 (learnt (entity/make-pawn "Ana" [1 1]) :melee)))))
 
 (deftest its-work-is-done-in-its-turn
   (let [w     (ticks (colony) 4)

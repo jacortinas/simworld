@@ -724,7 +724,7 @@
    holds."
   [pawn work-type]
   (let [sk (skill/governing work-type)
-        {:keys [skills leveled?]} (when sk (skill/gain-xp (:skills pawn) sk))
+        {:keys [skills leveled?]} (when sk (skill/gain-xp pawn sk))
         pid (:id pawn)]
     (cond
       (nil? skills) td/empty-delta
