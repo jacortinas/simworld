@@ -2,6 +2,7 @@
   "Who lights a torch, when, and what the dark does to those who cannot."
   (:require
    [clojure.test   :refer [deftest is testing]]
+   [sim.actions    :as actions]
    [sim.command    :as command]
    [sim.curve      :as curve]
    [sim.defs       :as defs]
@@ -113,6 +114,37 @@
         (is (= #{"Ana" "Mo"} (by lit :unknown)))
         (is (= #{"Ana" "Mo"} (by (pass (by-the-rule lit :never) 20) :always)))))
     (is (= [false] (changes (live (sent (by-the-rule w :never) [26 10]) 1000))) "then they feel their way, and find out all the same")))
+
+(deftest they-can-be-told-to-carry-one
+  (let [w     (by-the-rule (night (entity/make-pawn "Ana" [5 5]) (entity/make-pawn "Bo" [20 20])) :never)
+        id    (:id (ana w))
+        press (fn [w] (actions/act w :torch [id]))
+        on?   (fn [w] (boolean (:on? (some #(when (= :torch (:id %)) %) (actions/row w [id])))))
+        held? (comp torches/holds-torch? ana)
+        lit   (pass (press w) 20)]
+    (is (= [false true] (map on? [w (press w)])))
+    (is (held? lit) "also where the house says never")
+    (is (= 1 (count (filter torches/holds-torch? (entity/pawns lit)))) "and nobody else")
+    (testing "by day it is out, and lit again when it gets dark"
+      (let [day (pass (assoc lit :clock 7500) 20)]
+        (is (not (held? day)))
+        (is (on? day))
+        (is (held? (pass (assoc day :clock midnight) 20)))))
+    (testing "pressed again it goes out"
+      (is (not (held? (pass (press lit) 20))))
+      (is (not (on? (press lit)))))
+    (testing "it is forgotten in their sleep"
+      (let [woken (-> lit (entity/update-entity id assoc :job {:type :sleep :phase :asleep}) (pass 20)
+                      (entity/update-entity id assoc :job nil) (pass 20))]
+        (is (not (on? woken)))
+        (is (not (held? woken)))))
+    (testing "one that burns by the rule of the house can be put out, until it has been light about them"
+      (let [out (pass (press (pass (by-the-rule w :always) 20)) 200)]
+        (is (not (held? out)))
+        (is (held? (-> (assoc out :clock 7500) (pass 20) (assoc :clock midnight) (pass 20))))))
+    (testing "not without a hand to hold it"
+      (let [hurt (entity/update-entity w id assoc :health (for [hand [:left-arm :right-arm]] {:def :missing :part hand :severity 30.0 :age 0 :tended? true}))]
+        (is (= "Has no hand that could hold one." (:cannot (some #(when (= :torch (:id %)) %) (actions/row hurt [id])))))))))
 
 (deftest it-takes-a-hand
   (let [free (pass (night (entity/make-pawn "Ana" [5 5])) 20)

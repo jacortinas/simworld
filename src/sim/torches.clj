@@ -24,6 +24,7 @@
       :needed    the tick until which they need one for what they do not know, absent if they never did
       :told      :lit or :out, absent if they were told nothing}"
   (:require
+   [sim.actions  :as actions]
    [sim.curve    :as curve]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
@@ -47,6 +48,9 @@
    they would keep doing both at the edge of a fire's light."
   0.4)
 
+(defn- able-hand? "Are the hands of `pawn` good enough for a torch?" [pawn]
+  (< 0.3 (health/capacity pawn :manipulation)))
+
 (defn- hand-free?
   "Could `pawn` hold up a torch?"
   [pawn]
@@ -54,7 +58,7 @@
        (not (:carrying pawn))
        (not (:carried-by pawn))
        (not (health/lying? pawn))
-       (< 0.3 (health/capacity pawn :manipulation))))
+       (able-hand? pawn)))
 
 (defn holds-torch?
   "Has `pawn` a burning torch in their hand?"
@@ -165,6 +169,24 @@
             (entity/pawns world))))
 
 ;; ---------------------------------------------------------------------------
+;; The button
+;; ---------------------------------------------------------------------------
+
+(defn- tell
+  "The :do of an action that tells people what to do with their torch, :lit or :out."
+  [what]
+  (actions/each (fn [world {:keys [id]}] (entity/update-entity world id assoc-in [:torch :told] what))))
+
+(defn- has-one?
+  "Has `pawn` one burning, or will they light one as soon as it is dark?"
+  [_world {:keys [torch] :as pawn}]
+  (case (:told torch) :lit true, :out false, (holds-torch? pawn)))
+
+(defn- cannot-hold-one [world pawn]
+  (or (actions/refuses world pawn)
+      (when-not (able-hand? pawn) "Has no hand that could hold one.")))
+
+;; ---------------------------------------------------------------------------
 ;; What the dark does
 ;; ---------------------------------------------------------------------------
 
@@ -209,4 +231,12 @@
 (plug/add! :tick/normal {:id :torches :order 152 :run torch-system})
 (plug/add! :stat {:id :darkness :stats #{:move-speed :work-speed-global} :factor in-the-dark})
 (plug/add! :stat {:id :one-handed :stats #{:work-speed-global} :factor one-handed})
+(plug/add! :action
+           {:id :torch :order 15 :sign :torch :label "Torch" :key "T"
+            :tip    "Carry a [torch](torch-in-hand) wherever it is dark, until you say otherwise or they sleep."
+            :for    actions/one-of-ours?
+            :on?    has-one?
+            :cannot cannot-hold-one
+            :do     (tell :lit)
+            :off    (tell :out)})
 (plug/add! :mood {:id :darkness :thoughts dislikes-the-dark})

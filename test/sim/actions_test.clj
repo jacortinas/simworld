@@ -32,7 +32,7 @@
 (def ^:private people (mapv :id (entity/colonists w)))
 (def ^:private thing (zipmap [:tree :sapling :bush :wood :wall :plan :crate] (second things)))
 
-(defn- labels [w ids] (mapv #(if (:cannot %) [(:label %)] (:label %)) (remove #(= "Draft" (:label %)) (actions/row w ids))))
+(defn- labels [w ids] (mapv #(if (:cannot %) [(:label %)] (:label %)) (remove (comp #{"Draft" "Torch"} :label) (actions/row w ids))))
 (defn- act [w id & ids] (actions/act w id (vec ids)))
 (defn- e [w k] (entity/entity w (thing k)))
 
