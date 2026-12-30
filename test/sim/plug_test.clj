@@ -40,6 +40,7 @@
    [sim.simulation      :as simulation]
    [sim.skill           :as skill]
    [sim.stats           :as stats]
+   [sim.stock           :as stock]
    [sim.think           :as think]
    [sim.tick-delta      :as td]
    [sim.tile            :as tile]
@@ -98,6 +99,7 @@
    [:need-bar     {:id :pretend/plunder :label "Loot" :order 15
                    :level (fn [_ pawn] (get-in pawn [:needs :pretend/plunder] 0.0))
                    :tone  (fn [_ pawn] (when-not (get-in pawn [:needs :pretend/plunder]) :bad))}]
+   [:stock-note   {:id :pretend/loot :note (fn [w] (when-let [n (get-in w [:pretend/raids :loot])] (str "They have " n " of our crates.")))}]
    [:command      {:id :pretend/taunt
                    :obey (fn [w {:keys [id]} cell]
                            (when (some #(= cell (:pos %)) (remove entity/ours? (entity/pawns w)))
@@ -331,6 +333,10 @@
     (is (= [:mood :pretend/plunder :food :rest] (map :id (people/bars (named w "Ana")))) "in its order")
     (is (= [["Bo" {:n 0 :tone :bad}] ["Ana" {:n 40 :tone nil}]] (map (juxt :name #(get-in % [:needs :pretend/plunder])) table)) "one can sort by it")
     (is (empty? (people/bars (named w "Grub"))) "how strangers feel is not ours to know")))
+
+(deftest it-has-a-line-under-the-stock
+  (is (= [] (:notes (stock/shown (colony)))))
+  (is (= ["They have 3 of our crates."] (:notes (stock/shown (assoc-in (colony) [:pretend/raids :loot] 3))))))
 
 (deftest it-has-a-word-to-say-about-a-cell
   (is (some #{"  Smells of raiders"} (inspect/describe-tile (colony) [9 9])))

@@ -163,3 +163,8 @@
             (is (= (min n 2) (bars :colonist "somebody")) "five in all under a name")
             (is (= n (bars :people "people")) "and every one has a column")))))))
 
+(deftest what-is-noted-under-the-stock-has-room
+  (doseq [n [1 3 20]]
+    (with (for [i (range n)] [:stock-note {:id [::note i] :note (constantly "All that we have is worth 1,123,400 silver")}])
+      #(all-fit (assoc @world :clock n) {"nothing" {} "somebody" {:chosen [(:id (first (entity/colonists @world)))]}}))))
+

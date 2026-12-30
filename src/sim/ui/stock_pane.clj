@@ -34,26 +34,36 @@
                                                :lines (concat lines (when change [(if (zero? (long change)) "As much as a day ago."
                                                                                       (str (text/signed change) " in a day."))]))}))]))
 
-(defn- rows-h
-  "How high the list is for `n` rows, which may be less than they need."
-  ^long [room n]
-  (kit/grid (min (- (long (layout/stock-h room)) 8) (* (long kit/row-h) (long n)))))
+(def ^:private at [(+ (long layout/edge) 8) (+ (long layout/stock-top) 4)])
+(def ^:const ^:private inner-w (- (long layout/stock-w) 16))
+
+(defn- list-of
+  "All rows and what is noted under them, `w` units wide: {:h :parts}."
+  [world w]
+  (let [[x y] at x (long x) y (long y)
+        {:keys [rows notes]} (stock/shown world)]
+    (reduce (fn [{:keys [h parts]} note]
+              (let [made (kit/flow [x (+ y (long h) 4) w] [note] {:size 14 :color :dim})]
+                {:h (kit/grid (+ (long h) 4 (long (:h made)))) :parts (into parts (:parts made))}))
+            {:h     (* (long kit/row-h) (count rows))
+             :parts (into [] (comp (map-indexed (fn [i r] (line world [x (+ y (* (long i) (long kit/row-h))) w] r)))
+                                   cat (remove nil?))
+                          rows)}
+            notes)))
+
+(defn- height
+  "How high the pane is, where there may be less room than the list needs."
+  ^long [room world]
+  (+ 8 (kit/grid (min (- (long (layout/stock-h room)) 8) (long (:h (list-of world inner-w)))))))
 
 (defn foot
   "PURE: y where the pane ends."
   ^long [room world]
-  (+ (long layout/stock-top) (rows-h room (count (stock/rows world))) 8))
+  (+ (long layout/stock-top) (height room world)))
 
 (defn- pane [{:keys [room world]}]
-  (let [rows (stock/rows world)
-        h    (rows-h room (count rows))
-        x    (long layout/edge) y (long layout/stock-top) w (long layout/stock-w)
-        make (fn [w]
-               {:h     (* (long kit/row-h) (count rows))
-                :parts (into [] (comp (map-indexed (fn [i r] (line world [(+ x 8) (+ y 4 (* (long i) (long kit/row-h))) w] r)))
-                                      cat (remove nil?))
-                             rows)})]
-    (kit/pane :stock [x y w (+ h 8)]
-              (kit/fitted :stock [(+ x 8) (+ y 4) (- w 16) h] make))))
+  (let [h (height room world) [x y] at]
+    (kit/pane :stock [layout/edge layout/stock-top layout/stock-w h]
+              (kit/fitted :stock [x y inner-w (- h 8)] #(list-of world %)))))
 
-(plug/add! :pane {:id :stock :order 20 :pane pane :ahead stock/rows})
+(plug/add! :pane {:id :stock :order 20 :pane pane :ahead stock/shown})
