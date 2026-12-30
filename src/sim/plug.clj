@@ -57,9 +57,9 @@
 (set! *warn-on-reflection* true)
 
 (def points
-  "point -> [the keys an entry must have besides :id, what it is]."
+  "point -> [the keys an entry must have besides :id, or [one of several], what it is]."
   {:state        [#{:fresh} "What a system remembers in the world, under the key :id. (fresh world) is what it starts with, in a new world or an old save. It is its map's, unless the entry says :of :game (sim.maps); (going-on? world), if given, says whether a map has to go on for its sake when none of ours is there"]
-   :once         [#{:person} "What everybody needs who is in a save from before this was there: (person world pawn) -> pawn, once when that save is opened and not again in that game, unless this was away in between, as a mod can be: so leave alone whoever has it already. Of everybody, so ask entity/ours? if it is for ours only. Whoever is made later has to be made with it"]
+   :once         [#{[:person :world]} "What a save from before this was there needs, once when it is opened and not again in that game, unless this was away in between, as a mod can be: so leave alone what is right already. Either (person world pawn) -> pawn, of everybody, so ask entity/ours? if it is for ours only; whoever is made later has to be made with it. Or (world world) -> world, on every map in turn: to put what a system remembers there into another shape than it had in an older version of the system"]
    :person       [#{:what} "A key of a person that a system keeps something under, and :what that is: the namespace that plugs it in owns it, and nobody else writes it but :through the functions that are named, if any. See sim.person, where those of the core stand"]
    :tick/normal  [#{:run} "(run world nil) -> world, on every tick. Throttle it with schedule/due?"]
    :tick/rare    [#{:run} "(run world due) -> world, over the things of :ticker-type :rare whose turn it is"]
@@ -193,6 +193,10 @@
    whoever came sooner not. `in-place!` when all are there."
   false)
 
+(def ^:dynamic *called*
+  "What something that a mod wraps is called now, of what it is called there: mods are bound to outlive names (sim.renames)."
+  identity)
+
 (defonce ^:private ^java.util.Map stand-ins
   ;; stand-in -> what it stands in for
   (java.util.Collections/synchronizedMap (java.util.WeakHashMap.)))
@@ -291,7 +295,7 @@
   [point {:keys [id] :as entry}]
   (check-point! point)
   (when (= :function point) (throw (ex-info (str id " cannot be added at :function, as functions are there already: wrap one") {:point point :id id})))
-  (let [missing (remove #(contains? entry %) (conj (first (points point)) :id))
+  (let [missing (remove #(if (vector? %) (some (partial contains? entry) %) (contains? entry %)) (conj (first (points point)) :id))
         owner   (ns-name *ns*)]
     (when (seq missing)
       (throw (ex-info (str "What " owner " plugs in at " point " lacks " (vec missing)) {:point point :entry entry})))
@@ -322,6 +326,7 @@
   [point target {:keys [id instead? label] :as wrap}]
   (check-point! point)
   (let [owner  (ns-name *ns*)
+        target (*called* target)
         fault! (fn [& words] (throw (ex-info (apply str "What " owner " wraps round " target " at " point " " words) {:point point :id id})))]
     (cond (nil? id)                                    (fault! "lacks an :id")
           (empty? (functions wrap))                    (fault! "changes nothing: it has no function, as :give")

@@ -260,14 +260,16 @@
         rule   (fn [name code] {"mod.edn" {:name name :code ["x.clj"]} "x.clj" code})]
     {"Ash"   {"mod.edn" "{:name \"Ash\" :changes {:thing {:wall {:holds-out #times 1.5} :door {:holds-out 333}} :research {:planting {:unlocks #add [:sunflower]}}}}"}
      "Birch" {"mod.edn" "{:name \"Birch\" :changes {:thing {:wall {:holds-out #add 10} :door {:work-to-build 444} :torch {:refund 0.1}} :research {:planting {:unlocks #add [:berry-bush]}}}}"}
-     "Cedar" {"mod.edn" {:name "Cedar" :content ["x.edn"]} "x.edn" (memory "cedar" 0.03)}
-     "Alder" {"mod.edn" {:name "Alder" :changes {:thought {:cedar/glad {:mood-offset 0.09}} :thing {:torch {:refund 0.9}}}}}
+     "Cedar" {"mod.edn" {:name "Cedar" :was ["Acorn"] :renamed {:acorn/joy :cedar/glad} :content ["x.edn"]} "x.edn" (memory "cedar" 0.03)}
+     "Alder" {"mod.edn" {:name "Alder" :changes {:thought {:acorn/joy {:mood-offset 0.09}} :thing {:torch {:refund 0.9}}}}}
      "Elm"   {"mod.edn" {:name "Elm" :needs ["Alder"] :content ["x.edn"] :changes {:thought {:cedar/glad {:mood-offset 0.07}}}} "x.edn" (memory "elm" 0.01)}
      "Fir"   (rule "Fir" "(ns fir.x (:require [sim.plug :as plug])) (plug/add! :pastime {:id :fir/hum :kind :walk :odds (constantly 9.0) :give (constantly nil)}) (plug/add! :state {:id :fir/n :fresh (constantly 0)}) (plug/add! :tick/normal {:id :fir/n :run (fn [w _] (update w :tale (fnil conj []) :fir))})")
      "Gum"   (rule "Gum" "(ns gum.x (:require [sim.plug :as plug])) (plug/add! :pastime {:id :gum/sing :kind :walk :odds (constantly 9.0) :give (constantly nil)}) (defn word [] [:gum]) (plug/add! :tick/normal {:id :gum/n :order 7 :run (fn [w _] (update w :tale (fnil into []) (word)))})")
      "Ivy"   (rule "Ivy" "(ns ivy.x (:require [sim.plug :as plug])) (plug/wrap! :tick/normal :gum/n {:id :ivy/louder :run (fn [before w due] (update (before w due) :tale conj :ivy))})")
      "Daisy" (rule "Daisy" "(ns daisy.x (:require [sim.plug :as plug])) (plug/wrap! :function 'gum.x/word {:id :daisy/hush :call (fn [before] (conj (before) :hush))}) (plug/wrap! :tick/normal :gum/n {:id :daisy/softer :run (fn [before w due] (update (before w due) :tale conj :daisy))}) (plug/wrap! :tick/normal :fir/n {:id :daisy/a :instead? true :label \"A\" :run (fn [w _] (update w :tale conj :a))})")
      "Larch" (rule "Larch" "(ns larch.x (:require [sim.plug :as plug])) (plug/wrap! :function 'gum.x/word {:id :larch/twice :call (fn [before] (into (before) (before)))}) (plug/wrap! :tick/normal :fir/n {:id :larch/b :instead? true :label \"B\" :run (fn [w _] (update w :tale conj :b))})")
+     "Yew"   {"mod.edn" {:name "Yew" :with {"Gum" {:code ["g.clj"]} "Bad" {:changes {:thing {:wall {:refund 0.0}}}}}}
+              "g.clj" "(ns yew.g (:require [sim.plug :as plug])) (plug/wrap! :tick/normal :gum/n {:id :yew/leaf :run (fn [before w due] (update (before w due) :tale conj :yew))})"}
      "Bad"   {"mod.edn" {:name "Bad" :content ["x.edn"] :changes {:thing {:no-such {:refund 1.0}}}} "x.edn" (memory "bad" 0.02)}
      "Worse" {"mod.edn" {:name "Worse" :needs ["Bad"]}}
      "Hazel" {"mod.edn" {:name "Hazel" :changes {:thought {:bad/glad {:mood-offset 0.05}}}}}}))
@@ -296,7 +298,7 @@
   (let [names    (sort (keys crowd))
         numbered (fn [names] (into {} (map-indexed (fn [i name] [name (format "%02d-x" i)])) names))
         one      (game-with (numbered names))]
-    (is (= ["Alder" "Ash" "Birch" "Cedar" "Daisy" "Elm" "Fir" "Gum" "Ivy" "Larch"] (:mods one)))
+    (is (= ["Alder" "Ash" "Birch" "Cedar" "Daisy" "Elm" "Fir" "Gum" "Ivy" "Larch" "Yew"] (:mods one)))
     (is (= {"Bad" "it changes :thing :no-such, and there is none" "Worse" "it needs the mod Bad, which was left out itself"
             "Hazel" "it changes :thought :bad/glad, and there is none"}
            (into {} (map (juxt :name :why)) (:left-out one))))
@@ -306,7 +308,7 @@
       (is (= 0.07 (get-in content [:thought :cedar/glad :mood-offset])) "Elm builds on Alder, and has the last word")
       (is (= (:refund (defs/thing :torch)) (get-in content [:thing :torch :refund])) "nobody has it where two disagree"))
     (is (= [[:plug :tick/normal :fir/n] [:thing :torch :refund]] (map :at (:clashes one))))
-    (is (= [:gum :gum :hush :ivy :daisy :fir] (take 6 (get-in one [:day :tale]))) "one wraps the other, by name, and where two are there in place of a thing it is as it was")
+    (is (= [:gum :gum :hush :yew :ivy :daisy :fir] (take 7 (get-in one [:day :tale]))) "one wraps the other, by name, and where two are there in place of a thing it is as it was")
     (doseq [order [(reverse names) (shuffle names) (shuffle names) (shuffle names)], :let [other (game-with (numbered order))], part (keys one)]
       (is (= (part one) (part other)) (str part " " (vec order))))))
 
@@ -569,3 +571,189 @@
   (mod! "monks" (update monks "monks.clj" str/replace "(zero? (mod (calendar/day world) 7))" "(throw (ex-info \"no bell\" {}))"))
   (load!)
   (is (= "fast, a part of the mod Monks" (blame/in-words (blame/who (try (does-next (hungry 6)) (catch Throwable t t)))))))
+
+;; ---------------------------------------------------------------------------
+;; Mods grow older
+;; ---------------------------------------------------------------------------
+
+(defn- anew!
+  "The mods as they are now, `files` by folder, and none of those there were, as when the game is started again."
+  [files]
+  (@#'mods/back-to! *before*)
+  (reset! state {:loaded [] :left-out []})
+  (run! #(io/delete-file % true) (reverse (file-seq (io/file *folder*))))
+  (doseq [[dir in] files] (mod! dir in))
+  (load!))
+
+(defn- drum
+  "A mod with a drum, a job at it, a memory of that and something it counts in the world, under the names it is given."
+  [says {:keys [ns drum play heard songs]} & code]
+  {"mod.edn"  (merge {:content ["drum.edn"] :code ["drum.clj"]} says)
+   "drum.edn" {:thing {drum (assoc (dissoc (defs/thing :campfire) :architect :light :heat :fuel) :label "Drum")}
+               :thought {heard {:label "Heard the drum" :mood-offset 0.05 :duration 90000}}}
+   "drum.clj" (str "(ns " ns " (:require [sim.plug :as plug] [sim.tick-delta :as td]))
+                    (plug/add! :state {:id " songs " :fresh (constantly {:beats 0})})
+                    (plug/add! :tick/normal {:id " songs " :run (fn [w _] (update-in w [" songs " :beats] inc))})
+                    (plug/add! :job {:id " play " :go-on (fn [_ pawn] (td/delta [(td/assoc-in-op (:id pawn) [:job " play "] (inc (" play " (:job pawn) 0)))]))})
+                    (plug/add! :doing {:id " play " :says (fn [& _] \"Drumming\")})" (str/join code))})
+
+(def ^:private at-first {:ns "drum.core" :drum :drum/drum :play :drum/play :heard :drum/heard :songs :drum/songs})
+(def ^:private later {:ns "big-drum.core" :drum :big-drum/barrel :play :big-drum/play :heard :big-drum/heard-it :songs :big-drum/songs})
+(def ^:private big-drum {:name "Big Drum" :version "2.0" :was ["Drum"] :renamed {:drum/drum :big-drum/barrel, :big-drum/heard :big-drum/heard-it}})
+
+(defn- played
+  "The camp after 50 ticks of Ana at a drum."
+  []
+  (let [w (-> (camp) (entity/add-entity (@#'entity/make-built :drum/drum [6 5])))]
+    (nth (iterate simulation/tick (entity/update-entity w 1 assoc :job {:type :drum/play :state :in-progress} :thoughts [{:def :drum/heard :age 5}])) 50)))
+
+(deftest a-mod-that-has-another-name-now-keeps-what-old-colonies-have-of-it
+  (anew! {"drum" (drum {:name "Drum" :version "1.0"} at-first)})
+  (is (= {"Drum" "1.0"} (mods/versions)) (pr-str (mods/left-out)))
+  (let [w (assoc (played) :game-id "a")]
+    (is (= {:beats 50} (:drum/songs w)))
+    (save/save! w "a")
+    (testing "without it all of that is gone"
+      (anew! {})
+      (let [w' (save/open "a")]
+        (is (= #{:mods-missing :things-gone} (set (map :def (letters/letters w')))))
+        (is (empty? (entity/buildings w')))))
+    (testing "and with the new one it is as it was"
+      (anew! {"drum" (drum big-drum later)})
+      (is (= [["Big Drum"] []] [(mods/names) (mods/left-out)]))
+      (is (= [] (mods/missing ["Drum"])) "so the list of saves does not say that it is missing")
+      (let [w' (save/open "a"), ana #(entity/entity % 1), after (nth (iterate simulation/tick w') 10)]
+        (is (= [] (letters/letters w')))
+        (is (empty? (filter #(and (keyword? %) (= "drum" (namespace %))) (tree-seq coll? seq (assoc w' :log (seq (:log w')))))))
+        (is (= ["Big Drum"] (:mods w')))
+        (is (= [:big-drum/barrel] (map :def (entity/buildings w'))))
+        (is (= [:big-drum/heard-it] (map :def (:thoughts (ana w')))))
+        (is (= {:type :big-drum/play :state :in-progress :big-drum/play 50} (select-keys (:job (ana w')) [:type :state :big-drum/play])))
+        (is (= [{:beats 60} 60 nil] [(:big-drum/songs after) (:big-drum/play (:job (ana after))) (:drum/songs after)]) "and goes on")
+        (save/save! w' "b")
+        (is (= w' (save/open "b")) "once and for all")))))
+
+(deftest what-builds-on-a-mod-outlives-its-old-names
+  (let [monks {"mod.edn" "{:name \"Monks\" :needs [\"Drum\"] :code [\"x.clj\"] :content [\"x.edn\"] :patches [\"y.edn\"] :changes {:thing {:drum/drum {:holds-out 77}}}}"
+               "x.edn" {:thing {:monks/altar (assoc (dissoc (defs/thing :campfire) :architect) :cost {:drum/drum 1 :wood 2})}}
+               "y.edn" "{:thought {:drum/heard {:mood-offset #add 0.01}}}"
+               "x.clj" "(ns monks.x (:require [sim.plug :as plug])) (plug/wrap! :doing :drum/play {:id :monks/chant :instead? true :label \"Chanting\" :says (fn [& _] \"Chanting\")})"}
+        so-far (fn [heard drum play] [(mods/names) (mods/left-out) (:mood-offset (defs/thought heard)) (:holds-out (defs/thing drum))
+                                      (:cost (defs/thing :monks/altar)) ((:says (plug/entry :doing play)))])]
+    (anew! {"a" monks "b" (drum {:name "Drum"} at-first)})
+    (is (= [["Drum" "Monks"] [] 0.060000000000000005 77 {:drum/drum 1 :wood 2} "Chanting"] (so-far :drum/heard :drum/drum :drum/play)))
+    (anew! {"a" monks "b" (drum big-drum later)})
+    (is (= [["Big Drum" "Monks"] [] 0.060000000000000005 77 {:big-drum/barrel 1 :wood 2} "Chanting"] (so-far :big-drum/heard-it :big-drum/barrel :big-drum/play)))))
+
+(deftest what-a-mod-says-of-old-names-has-to-be-sound
+  (let [says (fn [m] {"mod.edn" m})
+        memory (fn [id] {:thought {id {:label "Glad" :mood-offset 0.01 :duration 100}}})]
+    (anew! {"again"  {"mod.edn" {:renamed {:again/a :again/b} :content ["x.edn"]} "x.edn" (memory :again/a)}
+            "ring"   (says {:renamed {:ring/a :ring/b :ring/b :ring/a}})
+            "itself" (says {:renamed {:itself/a :itself/a}})
+            "others" (says {:renamed {:wood/a :others/b}})
+            "short"  (says {:renamed {:a :short/b}})
+            "was"    (says {:was "Drum"})
+            "new"    (says {:name "New" :was ["Old"]})
+            "old"    (says {:name "Old"})
+            "fork-1" (says {:name "Fork one" :was ["Lost"]})
+            "fork-2" (says {:name "Fork two" :was ["Lost"]})
+            "ours"   (says {:name "Blaze" :was ["Fire"]})
+            "fine"   {"mod.edn" {:name "Fine" :was ["Fine" "Good"] :renamed {:good/a :fine/glad :fine/b :wall} :content ["x.edn"]} "x.edn" (memory :fine/glad)}})
+    (is (= ["Fine" "Old"] (mods/names)))
+    (doseq [[dir reason] {"again"  "the :thought :again/a is there, and :renamed says that this is called :again/b now. An old name cannot be given to anything new"
+                          "ring"   ":renamed in mod.edn goes round in a ring at :ring/a"
+                          "itself" ":renamed in mod.edn goes round in a ring at :itself/a"
+                          "others" ":renamed in mod.edn has :wood/a, and only what the mod itself has brought can have another name"
+                          "short"  ":renamed in mod.edn has to be a map of full names"
+                          "was"    ":was in mod.edn has to be a list of names"
+                          "new"    "it says that it was called Old, and that mod is here as well, in old"
+                          "fork-1" "it says that it was called Lost, and so does what is in fork-2"
+                          "fork-2" "it says that it was called Lost, and so does what is in fork-1"
+                          "ours"   "it says that it was called Fire, and the game has something of that name"}]
+      (is (str/includes? (str (why dir)) reason) dir))
+    (is (str/includes? (anew! {"slip" {"mod.edn" {:name "Slip" :renamed {:slip/a :slip/gladd} :content ["x.edn"] :with {"Drun" {}}} "x.edn" (memory :slip/glad)}
+                               "drum" (says {:name "Drum"})})
+                       "Slip says that :slip/a is called :slip/gladd now, and there is none. Did you mean :slip/glad?"))
+    (is (str/includes? (anew! {"slip" (says {:name "Slip" :with {"Drun" {}}}) "drum" (says {:name "Drum"})})
+                       "Slip has something for the mod Drun, which is not here. Did you mean Drum?"))))
+
+(deftest a-mod-can-ask-for-a-version
+  (let [wants (fn [& needs] {"mod.edn" {:needs (vec needs)}})]
+    (anew! {"Drum" {"mod.edn" {:version "1.10"}}, "Lute" {"mod.edn" {}}
+            "a" (wants ["Drum" "1.9"]) "b" (wants ["Drum" "1.10.0"]) "c" (wants ["Drum" "1.11"]) "d" (wants ["Lute" "1"]) "e" (wants "c") "f" (wants ["Drum" "new"])
+            "g" {"mod.edn" {:version 2}}})
+    (is (= ["Drum" "Lute" "a" "b"] (mods/names)))
+    (is (= "it needs the mod Drum 1.11 or later, and 1.10 is here" (why "c")))
+    (is (= "it needs the mod Lute 1 or later, and the one here does not say which it is" (why "d")))
+    (is (= "it needs the mod c, which was left out itself" (why "e")))
+    (is (str/includes? (why "f") "or of a name and the oldest version that will do"))
+    (is (str/includes? (why "g") ":version in mod.edn has to be numbers with dots"))))
+
+(deftest a-mod-has-something-for-another-only-if-that-is-there
+  (let [monks {"mod.edn"  "{:name \"Monks\" :code [\"m.clj\"] :changes {:thing {:wall {:holds-out 700}}}
+                            :with {\"Drum\" {:content [\"d.edn\"] :patches [\"p.edn\"] :code [\"d.clj\"] :changes {:thing {:drum/drum {:refund 0.9} :door {:holds-out 300}}}}
+                                   \"Lute\" {:patches [\"l.edn\"]}}}"
+               "m.clj"    "(ns monks.m) (def word \"Chanting\")"
+               "d.edn"    {:thought {:monks/chant {:label "Chant" :mood-offset 0.02 :duration 100}}}
+               "p.edn"    {:thought {:drum/heard {:mood-offset 0.2}}}
+               "d.clj"    "(ns monks.d (:require [drum.core] [monks.m :as m] [sim.plug :as plug])) (plug/wrap! :doing :drum/play {:id :monks/chant :instead? true :label \"Chanting\" :says (fn [& _] m/word)})"
+               "l.edn"    {:thought {:lute/heard {:mood-offset 0.2}}}}
+        plain-drum (drum {:name "Drum"} at-first)
+        so-far     (fn [] [(mods/names) (mods/left-out) (:holds-out (defs/thing :wall)) (:holds-out (defs/thing :door)) (some? (defs/thought :monks/chant))])
+        door       (:holds-out (defs/thing :door))]
+    (anew! {"a" monks})
+    (is (= [["Monks"] [] 700 door false] (so-far)))
+    (is (nil? (find-ns 'monks.d)))
+    (doseq [[a b] [["a" "b"] ["b" "a"]]]
+      (anew! {a monks b plain-drum})
+      (is (= [["Drum" "Monks"] [] 700 300 true] (so-far)) "whatever the folders are called")
+      (is (= [0.2 0.9 "Chanting"] [(:mood-offset (defs/thought :drum/heard)) (:refund (defs/thing :drum/drum)) ((:says (plug/entry :doing :drum/play)))]))
+      (is (= "Monks" (mods/whose 'monks.d)))
+      (is (= [] (mods/disagreements))))
+    (testing "a drum that is left out is as one that is not there"
+      (anew! {"a" monks "b" (update plain-drum "drum.clj" str "(no-such-function)")})
+      (is (= [["Monks"] 1 700 door false] (update (so-far) 1 count))))
+    (testing "and with a fault in that, nothing of the mod is left"
+      (anew! {"a" (assoc monks "d.clj" "(ns monks.d) (no-such-function)") "b" plain-drum})
+      (is (= [["Drum"] 1] (update (vec (take 2 (so-far))) 1 count)))
+      (is (str/includes? (why "a") "no-such-function"))
+      (is (nil? (find-ns 'monks.m))))
+    (testing "two that know of each other are there both, and neither has the last word"
+      (let [knows (fn [name other n] {"mod.edn" {:name name :with {other {:changes {:thing {:torch {:refund n}}}}}}})]
+        (anew! {"a" (knows "Ash" "Elm" 0.1) "b" (knows "Elm" "Ash" 0.2)})
+        (is (= [["Ash" "Elm"] [[:thing :torch :refund]]] [(mods/names) (map :at (mods/disagreements))]))
+        (anew! {"a" (knows "Ash" "Elm" 0.1) "b" (assoc-in (knows "Elm" "Fir" 0.2) ["mod.edn" :changes] {:thing {:torch {:refund 0.2}}})})
+        (is (= [[] 0.1] [(mods/disagreements) (:refund (defs/thing :torch))]) "but one that alone knows of the other has it")))
+    (testing "what it says of itself has to be in order"
+      (anew! {"a" {"mod.edn" {:with {"Drum" {:needs ["x"]}}}} "b" {"mod.edn" {:with ["Drum"]}} "c" {"mod.edn" {:with {"Drum" {:code ["no.clj"]}}}}
+              "d" {"mod.edn" {:name "D" :changes {:thing {:torch {:refund 0.1}}} :with {"E" {:changes {:thing {:torch {:refund 0.2}}}}}}} "e" {"mod.edn" {:name "E"}}})
+      (is (= ["E"] (mods/names)))
+      (is (= ":with \"Drum\" in mod.edn says :needs, and nobody knows what that is" (why "a")))
+      (is (str/includes? (why "b") ":with in mod.edn has to be a map"))
+      (is (= "there is no file no.clj" (why "c")))
+      (is (= "it says two things of :thing :torch :refund in mod.edn" (why "d"))))))
+
+(deftest what-a-mod-remembers-can-have-another-shape-later
+  (anew! {"drum" (drum {:name "Drum"} at-first)})
+  (save/save! (assoc (played) :game-id "a") "a")
+  (let [by-year "(plug/add! :once {:id :drum/by-year :world (fn [w] (update w :drum/songs #(cond-> % (:beats %) (-> (assoc :by-year {1 (:beats %)}) (dissoc :beats)))))})"
+        fresh   #(-> (update % "drum.clj" str/replace "{:beats 0}" "{:by-year {1 0}}") (update "drum.clj" str/replace ":beats] inc" ":by-year 1] inc"))]
+    (anew! {"drum" (fresh (drum {:name "Drum"} at-first by-year))})
+    (is (= [] (mods/left-out)))
+    (let [w (save/open "a"), after (simulation/tick w)]
+      (is (= [{:by-year {1 50}} {:by-year {1 51}}] (map :drum/songs [w after])))
+      (is (contains? (:once w) :drum/by-year))
+      (save/save! after "b")
+      (is (= {:by-year {1 51}} (:drum/songs (save/open "b"))) "once and not again"))))
+
+(deftest what-the-player-chose-holds-under-the-new-names
+  (binding [settings/*path* (str (System/getProperty "java.io.tmpdir") "/sim-mods-test-settings.edn")]
+    (let [were (into {} (map (juxt identity settings/chosen-of)) [:mods :trusted :terms])]
+      (try (settings/choose! :mods {[:thing :drum/drum :holds-out] "Drum" [:thing :wall] :nobody})
+           (settings/choose! :trusted #{"Drum" "Elm"})
+           (settings/choose! :terms {:teller :drum/teller})
+           (anew! {"drum" (drum big-drum later)})
+           (is (= [{[:thing :big-drum/barrel :holds-out] "Big Drum" [:thing :wall] :nobody} #{"Big Drum" "Elm"} {:teller :big-drum/teller}]
+                  (map settings/chosen-of [:mods :trusted :terms])))
+           (finally (run! (fn [[k v]] (settings/choose! k v)) were) (io/delete-file settings/*path* true))))))

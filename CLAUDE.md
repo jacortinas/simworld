@@ -1063,7 +1063,9 @@ old compiled loop body until `start!` respawns it.
   folder `mods`; one with a fault is left out whole. NOBODY EVER SORTS MODS: the same mods are the same game whatever their folders
   are called (`sim.mods-test`), so nothing may hang on who was loaded first. All that a mod brings is called after it, `:drum/play`.
   `src/sim/changes.clj`: PURE: what mods change of content of others, settled at once: `#add`, `#times`, `#without`, who has the last word,
-  and what they disagree about, which the player is asked once on the title screen (`sim.ui.mods-notice`). `src/sim/plain.clj`: a mod in one file, in plain words. `src/sim/pastime.clj`:
+  and what they disagree about, which the player is asked once on the title screen (`sim.ui.mods-notice`).
+  `src/sim/renames.clj`: PURE: what a mod says has another name now (`:renamed`, `:was` in its `mod.edn`), put into old saves and into what other mods
+  say. No version is asked for: an old name is never given to anything new. What a system remembers in another SHAPE it puts right at the point `:once`. `src/sim/plain.clj`: a mod in one file, in plain words. `src/sim/pastime.clj`:
   ways to spend free time, as content.
 - `src/sim/events.clj`: the queue, `handle` (every listener in turn), the list of events.
 - `src/sim/defs.clj`: the Def DB: `defonce` content registry loaded from

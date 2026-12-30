@@ -45,7 +45,7 @@
       (:letters world) (update :letters (partial mapv (fn [letter] (cond-> letter (:joiner letter) (update :joiner #(f world %)))))))))
 
 (defn caught-up
-  "`world`, as it comes out of a save, once everybody in it has had what is plugged in at :once and was not there yet
+  "`world`, as it comes out of a save, once it and everybody in it has had what is plugged in at :once and was not there yet
    when it was written. That is noted, so it happens once in the life of a game. What is not there now is forgotten: when
    a mod comes back, there are people who joined without it."
   [world]
@@ -55,5 +55,9 @@
         new   (remove (comp had :id) (plug/entries :once))]
     (if (empty? new)
       world
-      (assoc (everybody world (fn [w pawn] (reduce (fn [pawn {:keys [person]}] (person w pawn)) pawn new)))
+      (assoc (reduce (fn [w {:keys [person] on-map :world}]
+                       (cond-> w
+                         on-map (as-> w (reduce #(maps/on %1 %2 on-map) w (maps/ids w)))
+                         person (everybody person)))
+                     world new)
              :once (into had (map :id) new)))))
