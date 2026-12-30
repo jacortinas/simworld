@@ -1,4 +1,4 @@
-(ns sim.mental
+(ns breakdowns.breakdowns
   "Mental breaks: somebody whose mood stays low long enough stops working and wanders off
    until they have pulled themselves together. RimWorld's rules and numbers, per day.
 
@@ -6,9 +6,8 @@
    under 1/7 in the deepest. A breakdown takes three things: about an hour under a line
    without a pause, a while since the last one, and bad luck, worse the deeper they are.
 
-   Two halves. This ns owns WHEN: a rare-throttled system that counts, starts a break and
-   ends it. The BEHAVIOR is the in-mental-break? reflex of sim.think, which has a breaking
-   pawn wander, above work and even above eating.
+   Two halves. WHEN: a rare-throttled system that counts, starts a break and ends it. And WHAT they
+   do meanwhile: a state (point :think/state) that has them wander, above work and even above eating.
 
    All of it is plain pawn data, so it saves for free:
      :mental-state {:id :age}     while it lasts, :age in ticks
@@ -19,14 +18,16 @@
    [sim.entity   :as entity]
    [sim.letters  :as letters]
    [sim.log      :as log]
-   [sim.mood     :as mood]
    [sim.health   :as health]
+   [sim.mood     :as mood]
+   [sim.plug     :as plug]
    [sim.job      :as job]
    [sim.record   :as record]
    [sim.rest     :as rest]
    [sim.rng      :as rng]
    [sim.schedule :as schedule]
-   [sim.stats    :as stats]))
+   [sim.stats    :as stats]
+   [sim.think    :as think]))
 
 (set! *warn-on-reflection* true)
 
@@ -200,3 +201,31 @@
                             w)))))
             world
             (entity/colonists world))))
+
+;; --- what they do meanwhile ------------------------------------------------
+
+(def ^:private breaking-point
+  "Below how much of a need somebody in a mental break sees to it after all."
+  {:food 0.05 :rest 0.15})
+
+(defn- give-mental-break
+  "Behavior while in a mental break: stroll about, from wherever they are, until the break is
+   over. No work, and no food or sleep before they are close to dropping. Once asleep they are
+   over it."
+  [world pawn ctx]
+  (let [out-of? (fn [k] (<= (double (get-in pawn [:needs k] 1.0)) (double (breaking-point k))))]
+    (or (when (out-of? :food) (think/reflex :eat world pawn ctx))
+        (when (out-of? :rest) (think/give-sleep world pawn ctx))
+        (think/give-wander world pawn ctx (:pos pawn)))))
+
+(plug/add-all! :person
+  [{:id :mental-state :what "The breakdown they are in"}
+   {:id :calm-left    :what "For how long they cannot break down again"}
+   {:id :low-for      :what "For how long their mood has been under each line"}])
+
+;; Before the jobs of the tick, so that whoever breaks down does no more work in it.
+(plug/add! :tick/normal {:id :mental-break :order 70 :run mental-break-system})
+
+;; Right after those who are down, and before any other state.
+(plug/add! :think/state {:id :mental-break :order 20 :beside-themselves? true
+                         :when (fn [_world pawn] (some? (:mental-state pawn))) :give give-mental-break})

@@ -12,7 +12,7 @@
    [fire.fire           :as fire]
    [sim.health         :as health]
    [sim.letters        :as letters]
-   [sim.mental         :as mental]
+   [breakdowns.breakdowns :as breakdowns]
    [sim.mood           :as mood]
    [sim.plug           :as plug]
    [sim.record         :as record]
@@ -227,7 +227,7 @@
 ;; --- what goes on in their heads ------------------------------------------------------------
 
 (defn- broken "`w` after Ana, 1, has broken down." [w]
-  (mental/start-break w (entity/entity w 1) (first mental/breaks)))
+  (breakdowns/start-break w (entity/entity w 1) (first breakdowns/breaks)))
 
 (deftest a-breakdown-has-its-reasons
   (let [[w fight] (record/note (camp (pawn "Ana" 5 :traits [:pessimist]) (pawn "Bo" 6)) {:kind :brawl :who 2 :to 1})

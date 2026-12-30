@@ -10,7 +10,7 @@
    One writer: ALL posting goes through `post` (the job/assign discipline), so
    id minting, tick stamping and the log entry can never drift
    between producers. Producers today: the storyteller's incident executors,
-   the :pawn-died consumer, and mental/start-break. A future system posts a
+   the :pawn-died consumer, and breakdowns/start-break. A future system posts a
    letter with one `post` call and zero UI changes; WHAT it says is content
    (letters.edn: label/body/envelope), resolved at use time like every def.
 

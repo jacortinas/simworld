@@ -177,34 +177,6 @@
     (is (some? (alert-by w :no-doctor))
         "an explicit 0 disables Doctor even though the defaults would enable it")))
 
-;; --- mental break ----------------------------------------------------------
-
-(deftest mental-break-alert-carries-the-break-label
-  (let [w (with-entities [(pawn "Ana" {:mental-state {:id :sad-wander :age 0}})
-                          (food 40)])
-        a (alert-by w :mental-break)]
-    (is (some? a))
-    (is (= :warn (:severity a)))
-    (is (re-find #"Ana" (:label a)))
-    (is (re-find #"sad wandering" (:label a)) "the label comes from mental/breaks")))
-
-;; --- break risk ------------------------------------------------------------
-
-(deftest a-low-mood-warns-before-the-breakdown
-  (let [risk (fn [& moods]
-               (->> (with-entities (conj (map-indexed #(pawn (str "P" %1) {:mood %2}) moods) (food 40)))
-                    wrong
-                    (mapv (juxt :severity :label :pawn-id))))]
-    (is (= [] (risk 0.35 0.6)))
-    (is (= [:warn "P1 is unhappy"] (take 2 (first (risk 0.6 0.3)))))
-    (is (= [[:critical "2 are close to breaking"]] (map #(take 2 %) (risk 0.3 0.1 0.1)))
-        "the worse alert speaks for both")
-    (is (= [[:critical "P0 is about to break"]] (map #(take 2 %) (risk 0.01))))
-    (testing "not once they are breaking down"
-      (is (= [:mental-break]
-             (map :id (wrong (with-entities [(pawn "Ana" {:mood 0.01 :mental-state {:id :sad-wander :age 0}})
-                                                     (food 40)]))))))))
-
 ;; --- low food --------------------------------------------------------------
 
 (defn- settled

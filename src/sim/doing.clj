@@ -10,7 +10,6 @@
    [sim.entity  :as entity]
    [sim.flora   :as flora]
    [sim.job     :as job]
-   [sim.mental  :as mental]
    [sim.plug    :as plug]
    [sim.rest    :as rest]
    [sim.think   :as think]))
@@ -39,7 +38,6 @@
 
 (plug/add-all! :doing
   [{:id :downed       :says "Unable to get up"}
-   {:id :mental-break :says (fn [_ pawn _] (or (mental/break-label pawn) "Not themselves"))}
    {:id :go-to        :says (fn [_ _ job] (if (job/stroll? job) "Strolling" "On their way"))}
    {:id :haul         :says (fn [world pawn job] (about "Hauling" (in-hand world pawn job)))}
    {:id :eat          :says "Eating"}

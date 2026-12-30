@@ -430,6 +430,9 @@
 (s/def ::peaceful?     boolean?)
 (s/def ::faction-entry (s/keys :req-un [::label] :opt-un [::plural ::about ::dress ::goods ::peaceful?]))
 
+;; --- what the interface explains (sim.ui.says) ---
+(s/def ::topic-entry (s/keys :req-un [::title ::says]))
+
 ;; --- single tuning numbers that belong to no one thing ---
 (s/def ::value      number?)
 (s/def ::rule-entry (s/keys :req-un [::value]))
@@ -457,7 +460,8 @@
    :research  ::research-entry
    :tier      ::tier-entry
    :rule      ::rule-entry
-   :faction   ::faction-entry})
+   :faction   ::faction-entry
+   :topic     ::topic-entry})
 
 ;; ---------------------------------------------------------------------------
 ;; Default content sources. Category -> ordered resource paths; later files win
@@ -484,6 +488,7 @@
    :research  ["defs/research.edn"]
    :tier      ["defs/tiers.edn"]
    :rule      ["defs/rules.edn"]
+   :topic     ["defs/topics.edn"]
    :script    ["defs/scripts.edn"]
    :place     ["defs/places.edn"]})
 

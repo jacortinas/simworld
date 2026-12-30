@@ -44,8 +44,6 @@
                   :advice "People need somewhere cooler to go, and somebody to carry them there once they are down."}
  :roof-collapse  {:label "Roof collapsed" :envelope :threat
                   :body "A roof with nothing left to hold it up has come down on {names}.\n\nA roof stands only near a wall or solid rock. Before taking away more of either, make sure that something else holds up what is overhead."}
- :mental-break   {:label "Mental break" :short "{subject} broke down" :envelope :threat
-                  :body "A colonist has broken down and takes no orders. It will pass by itself, in a day at most."}
  :mods-missing   {:label "Mods are missing" :envelope :threat
                   :body "This colony was played with {what}, and the game does not have that now. What came from there is gone, and nobody can do what it added.\n\nThe save you have opened stays as it is, even if you play on. To have everything again, leave the game, put back what is missing, start it, and look for that save under Load."}
  :things-gone    {:label "Things are missing" :envelope :neutral

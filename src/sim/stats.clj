@@ -8,7 +8,7 @@
    Three consumers: :move-speed feeds sim.movement (the walker's own part of a step takes
    :move-ticks / move-speed, so a higher speed crosses a cell in fewer ticks),
    :work-speed-global feeds construction, and :mental-break-threshold is the mood under
-   which sim.mental lets somebody break down. Grow the registry only as a stat
+   which breakdowns.breakdowns lets somebody break down. Grow the registry only as a stat
    gains a real consumer, the value-per-cost rule: do not pre-build a stat nothing
    reads.
 

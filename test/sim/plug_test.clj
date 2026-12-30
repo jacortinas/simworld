@@ -89,6 +89,10 @@
    [:place        {:id :pretend/bait :for :present :order 1 :cells (constantly [[10 2]])}]
    [:think/reflex {:id :pretend/prowl :minds #{:pretend/raider}
                    :when (constantly true) :give (fn [_ _ _] (job/go-to [6 6]))}]
+   [:think/state  {:id :pretend/spellbound :order 15 :beside-themselves? true
+                   :when (fn [_ pawn] (some? (:spellbound pawn))) :give (constantly nil)}]
+   [:trouble      {:id :pretend/robbed :order 45 :severity :warn :sign :alert :tab :mood :says "was robbed"
+                   :when (fn [w pawn] (get-in w [:pretend/raids :robbed (:id pawn)]))}]
    [:think/view   {:id :pretend/raiders :view #(vec (remove entity/ours? (entity/pawns %)))}]
    [:work/type    {:id :pretend/party :label "Party" :order 1}]
    [:job          {:id :pretend/dance :go-on dance}]
@@ -374,6 +378,25 @@
     (is (= [:mood :pretend/plunder :food :rest] (map :id (people/bars (named w "Ana")))) "in its order")
     (is (= [["Bo" {:n 0 :tone :bad}] ["Ana" {:n 40 :tone nil}]] (map (juxt :name #(get-in % [:needs :pretend/plunder])) table)) "one can sort by it")
     (is (empty? (people/bars (named w "Grub"))) "how strangers feel is not ours to know")))
+
+(deftest its-trouble-is-shown-in-its-turn
+  (let [w    (colony)
+        id   (:id (named w "Ana"))
+        w    (assoc-in w [:pretend/raids :robbed id] true)
+        says (fn [w] (:says (alerts/trouble w (entity/entity w id))))
+        hurt (fn [severity] (entity/update-entity w id assoc :health [{:def :cut :part :torso :severity severity :age 1}]))]
+    (is (= ["was robbed" "was robbed" "is bleeding to death"] (map says [w (hurt 2.0) (hurt 28.0)])) "worse than a scratch")
+    (is (= [id] (map :id (filter #(= "was robbed" (:says (alerts/trouble w %))) (entity/colonists w)))))))
+
+(deftest whoever-is-under-its-spell-is-left-alone
+  (let [w    (entity/update-entity (colony) (:id (named (colony) "Ana")) merge {:spellbound true :needs {:food 0.5 :rest 0.5 :recreation 0.5}})
+        w    (entity/update-entity w (:id (named w "Bo")) assoc :needs {:food 0.5 :rest 0.5 :recreation 0.5})
+        w'   (ticks w 130)
+        left (fn [who k] (get-in (named w' who) [:needs k]))]
+    (is (= [true false] (map #(think/beside-themselves? w (named w %)) ["Ana" "Bo"])))
+    (is (= 0.5 (left "Ana" :recreation)) "they are not bored")
+    (is (every? #(< (double (left "Bo" %)) 0.5) [:food :recreation]))
+    (is (< (double (left "Ana" :food)) 0.5))))
 
 (deftest it-has-a-line-under-the-stock
   (is (= [] (:notes (stock/shown (colony)))))

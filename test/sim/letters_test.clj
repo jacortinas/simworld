@@ -9,7 +9,7 @@
    [sim.entity  :as entity]
    [sim.events  :as events]
    [sim.letters :as letters]
-   [sim.mental  :as mental]
+   [breakdowns.breakdowns :as breakdowns]
    [sim.simulation]                       ; registers the :pawn-died consumer
    [sim.world   :as world]))
 
@@ -91,7 +91,7 @@
   (let [pawn  {:kind :pawn :name "Glum" :needs {:food 1.0}}
         w     (entity/add-entity (base-world) pawn)
         p     (first (entity/pawns w))
-        w'    (mental/start-break w p (first mental/breaks))
+        w'    (breakdowns/start-break w p (first breakdowns/breaks))
         [l]   (letters/letters w')]
     (is (= :mental-break (:def l)))
     (is (= "Glum" (:subject l)))

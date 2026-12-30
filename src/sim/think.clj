@@ -41,12 +41,6 @@
 ;; Conditions: (world, pawn) -> boolean.
 ;; ---------------------------------------------------------------------------
 
-(defn- in-mental-break?
-  "True when the pawn is in a mental break (sim.mental sets :mental-state). The
-   reflex pred that lets a break preempt all work AND eating."
-  [_world pawn]
-  (some? (:mental-state pawn)))
-
 (defn- downed?
   "True when the pawn cannot act (sim.health capacities under threshold). The
    topmost reflex: a downed pawn does not eat, work, or even break down."
@@ -692,6 +686,14 @@
     (first (filter #(and (for-mind? mind %) ((:when %) world pawn))
                    (plug/entries :think/state)))))
 
+(defn beside-themselves?
+  "Is `pawn` in a state that says so of itself (:beside-themselves?), whatever else holds? Then they do not get bored, are no
+   match for anybody in a fight, and are left where they are until it is over."
+  [world pawn]
+  (let [mind (:mind pawn :colonist)]
+    (boolean (some #(and (:beside-themselves? %) (for-mind? mind %) ((:when %) world pawn))
+                   (plug/entries :think/state)))))
+
 (defn obeys?
   "Does `pawn` do as they are told? Nobody does in a state they cannot help, but for one that says
    :takes-orders?."
@@ -764,7 +766,7 @@
   (when (and (health/downed? patient)
              (nil? (rest/bed-of patient))
              (nil? (:carried-by patient))
-             (nil? (:mental-state patient)))
+             (not (beside-themselves? world patient)))
     (bed-for world patient ctx)))
 
 (defn patients-for
@@ -843,20 +845,6 @@
   (when-let [{:keys [give]} (plug/entry :think/reflex id)]
     (give world pawn ctx)))
 
-(def ^:private breaking-point
-  "Below how much of a need somebody in a mental break sees to it after all."
-  {:food 0.05 :rest 0.15})
-
-(defn- give-mental-break
-  "Behavior while in a mental break: stroll about, from wherever they are, until sim.mental
-   ends the break. No work, and no food or sleep before they are close to dropping. Once
-   asleep they are over it."
-  [world pawn ctx]
-  (let [out-of? (fn [k] (<= (double (get-in pawn [:needs k] 1.0)) (double (breaking-point k))))]
-    (or (when (out-of? :food) (reflex :eat world pawn ctx))
-        (when (out-of? :rest) (give-sleep world pawn ctx))
-        (give-wander world pawn ctx (:pos pawn)))))
-
 (defn give-up-waiting-system
   "Normal band, each pawn on its rare tick: somebody who lay down on the bare ground for a
    doctor gets up again when there is none to come any more. One in a bed is as well off
@@ -886,11 +874,8 @@
   "The :order of what comes after everything else, whatever a system adds."
   10000)
 
-;; The downed do nothing at all. Somebody breaking down loiters, and eats or goes to bed only
-;; when close to dropping, until sim.mental ends it.
-(plug/add-all! :think/state
-  [{:id :downed       :when downed?          :give give-be-downed :minds :all}
-   {:id :mental-break :when in-mental-break? :give give-mental-break}])
+;; The downed do nothing at all.
+(plug/add! :think/state {:id :downed :order 10 :when downed? :give give-be-downed :minds :all})
 
 ;; A life at stake comes before food and sleep: whoever is bleeding to death lies down for the
 ;; doctor, and a doctor goes to them. Between that and sleep comes eating, 30 (sim.eating).

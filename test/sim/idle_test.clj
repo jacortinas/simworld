@@ -6,7 +6,7 @@
    [sim.calendar    :as calendar]
    [sim.entity      :as entity]
    [sim.job         :as job]
-   [sim.mental      :as mental]
+   [breakdowns.breakdowns :as breakdowns]
    [sim.pathgrid    :as pathgrid]
    [sim.simulation  :as simulation]
    [sim.tile        :as tile]
@@ -54,7 +54,7 @@
           w    (job/assign w (:id (person w)) (job/go-to [15 4]) job/forced-by-player)
           w    (first (filter #(= 3.0 (:elapsed (:move (person %)))) (history w 50)))
           step (:move (person w))
-          ws   (history (mental/start-break w (person w) (mental/pick-break nil)) 4)]
+          ws   (history (breakdowns/start-break w (person w) (breakdowns/pick-break nil)) 4)]
       (is (= (map #(assoc step :elapsed %) [4.0 5.0 6.0 7.0]) (map #(:move (person %)) ws))))))
 
 (deftest with-nothing-to-do-they-stroll-about-the-colony

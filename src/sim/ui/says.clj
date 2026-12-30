@@ -20,9 +20,6 @@
 
 (set! *warn-on-reflection* true)
 
-(defs/add-category! :topic map?)
-(defs/add-content! "defs/topics.edn")
-
 (def facts
   "What {words in braces} stand for: word -> (world) -> text."
   {"beds"    #(text/many (count (filter rest/bed? (entity/buildings %))) "bed" "beds")

@@ -1,4 +1,4 @@
-(ns sim.mental-test
+(ns breakdowns.breakdowns-test
   "Mental breaks: how low and how long before one can happen, how often it does, the
    interrupt (drop + clear job + flag), the reflex that preempts eating, and how it ends."
   (:require
@@ -8,7 +8,7 @@
    [sim.entity   :as entity]
    [sim.health   :as health]
    [sim.log      :as log]
-   [sim.mental   :as mental]
+   [breakdowns.breakdowns :as breakdowns]
    [sim.schedule :as schedule]
    [sim.rest     :as rest]
    [sim.simulation :as simulation]
@@ -31,7 +31,7 @@
   "Run the break system over `w` for `n` rare ticks of its pawn, nothing else moving.
    Returns the world after each."
   [w id n]
-  (->> (iterate (fn [w] (mental/mental-break-system (update w :clock + 125) nil))
+  (->> (iterate (fn [w] (breakdowns/mental-break-system (update w :clock + 125) nil))
                 (assoc w :clock (- (long (first (filter #(schedule/due? % 125 id) (range 125 250)))) 125)))
        rest
        (take n)))
@@ -67,7 +67,7 @@
   (is (zero? (share-broken-after 0.35 2)) "never at the line itself"))
 
 (deftest nerves-move-the-line
-  (let [risk (fn [mood & traits] (mental/break-risk nil {:mood mood :traits (set traits)}))]
+  (let [risk (fn [mood & traits] (breakdowns/break-risk nil {:mood mood :traits (set traits)}))]
     (is (= [nil :minor :minor :major :major :extreme] (map risk [0.35 0.34 0.21 0.19 0.06 0.04])))
     (is (= :minor (risk 0.42 :nervous)))
     (is (nil? (risk 0.27 :steadfast)))
@@ -88,7 +88,7 @@
 (deftest start-break-interrupts-and-flags
   (testing "a break clears the current job, flags :mental-state, and logs the start"
     (let [[w id] (with-pawn {:needs {:food 0.05} :job {:type :go-to :state :in-progress}})
-          w'     (mental/start-break w (entity/entity w id) (mental/pick-break nil))
+          w'     (breakdowns/start-break w (entity/entity w id) (breakdowns/pick-break nil))
           p'     (entity/entity w' id)]
       (is (= :sad-wander (:id (:mental-state p'))))
       (is (nil? (:job p')) "the in-flight job is dropped")
@@ -102,14 +102,14 @@
                                             {:needs {:food 0.05} :carrying iid :job {:type :haul}}))
           pid  (dec (long (:next-entity-id w1)))
           w2   (entity/update-entity w1 iid assoc :carried-by pid :pos nil)
-          w'   (mental/start-break w2 (entity/entity w2 pid) (mental/pick-break nil))]
+          w'   (breakdowns/start-break w2 (entity/entity w2 pid) (breakdowns/pick-break nil))]
       (is (nil? (:carrying (entity/entity w' pid))) "pawn no longer carrying")
       (is (nil? (:carried-by (entity/entity w' iid))) "item released")
       (is (= [5 5] (:pos (entity/entity w' iid))) "dropped where the pawn stood"))))
 
 (deftest break-label-reads-the-catalog
-  (is (= "Sad wandering" (mental/break-label {:mental-state {:id :sad-wander}})))
-  (is (nil? (mental/break-label {})) "not breaking -> nil"))
+  (is (= "Sad wandering" (breakdowns/break-label {:mental-state {:id :sad-wander}})))
+  (is (nil? (breakdowns/break-label {})) "not breaking -> nil"))
 
 ;; --- the reflex preempts eating ------------------------------------------
 
@@ -233,7 +233,7 @@
         (is (not-any? (in-a-break? id) (take calendar/ticks-per-day (iterate fed w))))))))
 
 (deftest mood-band-buckets-a-mood-for-display
-  (let [band (fn [m & traits] (mental/mood-band {:traits (set traits)} m))]
+  (let [band (fn [m & traits] (breakdowns/mood-band {:traits (set traits)} m))]
     (is (= [:breaking :breaking :low :low :content :content :happy :happy]
            (map band [0.0 0.34 0.35 0.44 0.46 0.74 0.75 1.0])))
     (testing "in trouble means under their OWN line"

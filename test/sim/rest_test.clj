@@ -6,7 +6,7 @@
    [sim.defs       :as defs]
    [sim.entity     :as entity]
    [sim.job        :as job]
-   [sim.mental     :as mental]
+   [breakdowns.breakdowns :as breakdowns]
    [sim.mood       :as mood]
    [sim.research   :as research]
    [sim.rest       :as rest]
@@ -225,7 +225,7 @@
 (deftest nobody-breaks-down-in-their-sleep
   (let [w (-> (run (colony 0.5 evening [6 6]) 600))
         w (entity/update-entity w (:id (mira w)) assoc :mood 0.01)]
-    (is (= :extreme (mental/break-risk w (mira w))) "miserable enough to break")
+    (is (= :extreme (breakdowns/break-risk w (mira w))) "miserable enough to break")
     (is (nil? (:mental-state (mira (run w 5000)))))))
 
 (deftest tiredness-shows-in-the-mood

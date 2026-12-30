@@ -20,7 +20,7 @@
                   terms danger rhythm cargo look person]
     [:space       pathgrid regions rooms fog gloom light roof-support roof-plan pathfinding distance movement door trigger]
     [:people      health stats skill mood rest pawngen research food]
-    [:runtime     job mental think ai simulation formation]
+    [:runtime     job think ai simulation formation]
     [:environment weather heat flora]
     [:features]
     [:shell       command actions orders choosing tools inspect detail doing people alerts under-way save saves keeping clock app

@@ -63,10 +63,10 @@
 (defn- up-to-it?
   "Can somebody fight, or go on doing so? Whoever breaks down, falls asleep, is off their feet
    or has had a real beating does not."
-  [pawn]
+  [world pawn]
   (and pawn (:pos pawn)
        (entity/ours? pawn)
-       (not (:mental-state pawn))
+       (not (think/beside-themselves? world pawn))
        (not (health/lying? pawn))
        (not (battered? pawn))))
 
@@ -91,7 +91,7 @@
   "How likely it is that `b` answers what `a` has just said, in a talk with this :fight, with
    their fists. OURS: nobody goes for somebody in a sickbed, or from one."
   ^double [world fight a b]
-  (if-not (and fight (up-to-it? a) (up-to-it? b))
+  (if-not (and fight (up-to-it? world a) (up-to-it? world b))
     0.0
     (min 1.0
          (* (double fight)
@@ -274,7 +274,7 @@
 (def ^:const ^:private asked-every 15)
 
 (defn- over? [world {:keys [who since]}]
-  (or (not-every? #(up-to-it? (entity/entity world %)) who)
+  (or (not-every? #(up-to-it? world (entity/entity world %)) who)
       (let [clock (long (:clock world))]
         (and (<= (long at-least) (- clock (long since)))
              (zero? (mod clock (long asked-every)))

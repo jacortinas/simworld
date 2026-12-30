@@ -35,10 +35,7 @@
     (is (= ["−6" "+32" "+30"] (keep :value (rows {}))) "what weighs on them first, then what cheers them")
     (testing "a memory says for how long"
       (is (some #(re-find #"Costs 4 mood, for 1 day more" %)
-                (:lines (:explain (line (rows {:thoughts [{:def :slept-outside :age 0}]}) "Slept outside"))))))
-    (is (re-find #"below 35" (:s (last (rows {})))))
-    (testing "a break is the headline"
-      (is (= {:type :header :s "Sad wandering" :tone :warn} (first (rows {:mental-state {:id :sad-wander :age 0}})))))))
+                (:lines (:explain (line (rows {:thoughts [{:def :slept-outside :age 0}]}) "Slept outside"))))))))
 
 (deftest health-says-what-is-missing-and-what-wants-a-bandage
   (is (= "No injuries." (said (first (detail/health-rows nil {})))))
@@ -60,7 +57,7 @@
 (deftest rows-goes-by-the-tab
   (let [pawn {:kind :pawn :name "X" :needs {:food 0.9}}]
     (is (= (detail/skill-rows nil pawn) (detail/rows nil pawn :skills)))
-    (is (= (detail/mood-rows nil pawn) (detail/rows nil pawn :mood)))
+    (is (= (detail/health-rows nil pawn) (detail/rows nil pawn :health)))
     (is (= (detail/skill-rows nil pawn) (detail/rows nil pawn :bogus)) "the first one if there is no such tab")))
 
 (deftest a-stranger-shows-who-they-are-but-not-how-they-feel

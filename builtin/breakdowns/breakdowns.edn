@@ -1,0 +1,12 @@
+;; What the player is told of a breakdown, and what is left of one (breakdowns.breakdowns).
+{:thought
+ {:catharsis {:label "Catharsis" :mood-offset 0.40 :duration 90000 :stack-limit 5   ; 3 days of relief
+              :says "What a breakdown is good for."}}
+
+ :letter
+ {:mental-break {:label "Mental break" :short "{subject} broke down" :envelope :threat
+                 :body "A colonist has broken down and takes no orders. It will pass by itself, in a day at most."}}
+
+ :topic
+ {:breaking {:title "Breaking down"
+             :says "Somebody whose mood stays under their line walks off sooner or later, and does as they please for most of a day. See what weighs on them under Mood, the heaviest first."}}}

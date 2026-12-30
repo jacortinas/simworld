@@ -20,7 +20,6 @@
    [sim.defs   :as defs]
    [sim.entity :as entity]
    [sim.health :as health]
-   [sim.mental :as mental]
    [sim.mood   :as mood]
    [sim.plug   :as plug]
    [sim.text   :as text]))
@@ -72,18 +71,15 @@
 (defn mood-rows
   "How they feel, where that is going, and all it is made of, the worst first."
   [world pawn]
-  (let [now      (points (mood/mood world pawn))
-        goal     (points (mood/target world pawn))
-        breaking (mental/break-label pawn)]
+  (let [now  (points (mood/mood world pawn))
+        goal (points (mood/target world pawn))]
     (vec
      (concat
-      (when breaking [{:type :header :s breaking :tone :warn}])
       [{:type :text :items [{:s (str "Mood " now) :bold? true}
                             (cond (< now goal) (str ", rising to " goal)
                                   (> now goal) (str ", falling to " goal)
                                   :else        ", steady")]}]
-      (map reason-row (remove #(zero? (points (:offset %))) (mood/reasons world pawn)))
-      [{:type :note :s (str "May break down below " (points (mental/break-line pawn)))}]))))
+      (map reason-row (remove #(zero? (points (:offset %))) (mood/reasons world pawn)))))))
 
 ;; --- health ---------------------------------------------------------------
 
