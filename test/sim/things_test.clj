@@ -28,7 +28,7 @@
 
 (def ^:private pit
   {:kind :building :label "Pit" :ticker-type :never :size [1 2] :from-start? true :on #{:grass :dirt} :work-to-build 100
-   :ask-first {:when :holds-body :says "{holds-body} lies in it. If it is taken down, they lie on the ground again."}})
+   :ask-first {:when :lies :says "{name} lies in it. If it is taken down, they lie on the ground again."}})
 
 (def ^:private oven
   {:kind :building :label "Oven" :ticker-type :never :size [2 1] :bench-for :research :opens :pretend/oven :graphic :campfire
@@ -72,9 +72,9 @@
 (defn- question [] (colony/pane (colony/frame [1280 800] @world/world {:asking (ui/asking)}) :question))
 
 (def ^:private cemetery
-  (delay (meadow (assoc (entity/make-built :pretend/pit [3 3]) :holds-body "Ana Bow")
+  (delay (meadow (assoc (entity/make-built :pretend/pit [3 3]) :lies {:name "Ana Bow"})
                  (entity/make-built :pretend/pit [5 3])
-                 (assoc (entity/make-built :pretend/pit [7 3]) :holds-body "Bo Cole"))))
+                 (assoc (entity/make-built :pretend/pit [7 3]) :lies {:name "Bo Cole"}))))
 
 (deftest a-pit-with-somebody-in-it-is-not-taken-down-just-so
   (let [marked #(mapv (comp boolean :deconstruct?) (entity/buildings @world/world))]
@@ -94,7 +94,7 @@
           (is (= [true true true] (marked)))
           (is (nil? (question)) "and it is not asked again"))))
     (testing "what is only planned is given up without a word"
-      (playing (meadow (assoc (entity/make-blueprint :pretend/pit [3 3]) :holds-body "Ana Bow"))
+      (playing (meadow (assoc (entity/make-blueprint :pretend/pit [3 3]) :lies {:name "Ana Bow"}))
         (command/deconstruct-building! 3 3)
         (is (empty? (entity/buildings @world/world)))
         (is (nil? (ui/asking)))))
@@ -103,9 +103,9 @@
 
 (deftest the-question-has-room
   (let [w (reduce entity/add-entity (colony/busy)
-                  (for [i (range 9)] (assoc (entity/make-built :pretend/pit [(+ 2 (* 2 i)) 25]) :holds-body (str "Bartholomew Featherstonehaugh the " (inc i) "th"))))]
+                  (for [i (range 9)] (assoc (entity/make-built :pretend/pit [(+ 2 (* 2 i)) 25]) :lies {:name (str "Bartholomew Featherstonehaugh the " (inc i) "th")})))]
     (doseq [[room percent] measure/rooms, n [1 2 9]
-            :let [ids (take n (map :id (filter :holds-body (entity/buildings w))))]]
+            :let [ids (take n (map :id (filter :lies (entity/buildings w))))]]
       (is (= [] (measure/at-real-pixels
                  percent
                  #(filterv (fn [fault] (str/starts-with? fault ":question"))

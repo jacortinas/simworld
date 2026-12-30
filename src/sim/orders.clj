@@ -34,13 +34,16 @@
 
 (defn warning
   "What the player is to be asked before building `b` is taken down, or nil: the :ask-first of its def, whose
-   {words in braces} are keys of `b`, but where that has a :when only while `b` has something under that key.
+   {words in braces} are keys of `b`, but where that has a :when only while `b` has something under that key,
+   and if that is a map its keys are such words too: {name} of who lies there and not of the grave.
    A grave may be dug and filled in again, but not with somebody in it."
   [w b]
   (when-let [{:keys [says] needs :when} (:ask-first (defs/thing (:def b)))]
-    (when (and (entity/built? b) (not (:deconstruct? b)) (not (gloom/out-of-sight? w b))
-               (or (nil? needs) (get b needs)))
-      (str/replace says #"\{([^{} ]+)\}" (fn [[_ k]] (str (get b (keyword k))))))))
+    (let [held (get b needs)
+          word (merge b (when (map? held) held))]
+      (when (and (entity/built? b) (not (:deconstruct? b)) (not (gloom/out-of-sight? w b))
+                 (or (nil? needs) held))
+        (str/replace says #"\{([^{} ]+)\}" (fn [[_ k]] (str (word (keyword k)))))))))
 
 (defn take-down
   "World `w` with building `b` ordered gone. A BLUEPRINT vanishes at once and all that was
