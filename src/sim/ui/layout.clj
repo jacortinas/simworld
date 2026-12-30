@@ -6,6 +6,8 @@
    middle, the map with its list down the right side, one bar along the bottom, and ONE place
    for whatever is open, at the bottom left over the bar. The middle of the map stays free."
   (:require
+   [sim.defs     :as defs]
+   [sim.entity   :as entity]
    [sim.plug     :as plug]
    [sim.ui-state :as ui]
    [sim.ui.kit   :as kit]
@@ -27,18 +29,28 @@
   "How wide what is open at the bottom left is. Everything is `kit/pane-h` high."
   {:build 752 :work 848 :research 688 :zone 560 :colonist 480 :chosen 480})
 
+(defn- pane-of
+  "The pane that opens with `e`, the one thing that is chosen: that of people, or what the def of a finished
+   building :opens, if there is such a pane."
+  [{:keys [kind def] :as e}]
+  (case kind
+    :pawn     :colonist
+    :building (when (entity/built? e) (:id (plug/entry :pane (:opens (defs/thing def)))))
+    nil))
+
 (defn showing
   "What is open at the bottom left in this frame: what the player opened, else what goes with the
-   selection, :colonist, :chosen (several) or :zone; nil if there is nothing."
+   selection, :colonist, the pane of a building, :chosen (several) or :zone; nil if there is nothing."
   [{:keys [world] view :ui}]
   (or (:open view)
-      (when (= :pawn (:kind (get (:entities world) (ui/the-one view)))) :colonist)
+      (pane-of (get (:entities world) (ui/the-one view)))
       (when (next (filter (:entities world) (:chosen view))) :chosen)
       (when (some->> (:selected-zone view) (zone/zone world)) :zone)))
 
 (defn- size-of
+  "[w h] of pane `id`. One that is not of the core says how wide it is in its entry, :w."
   [id short?]
-  [(if (= :people id) (+ 596 (* (long need-w) (count (plug/entries :need-bar)))) (pane-w id 480))
+  [(if (= :people id) (+ 596 (* (long need-w) (count (plug/entries :need-bar)))) (or (pane-w id) (:w (plug/entry :pane id)) 480))
    (if (and short? (= :colonist id)) short-h kit/pane-h)])
 
 (defn bottom-left

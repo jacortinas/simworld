@@ -139,6 +139,7 @@
 (s/def ::says          string?)
 (s/def ::when          keyword?)
 (s/def ::ask-first     (s/keys :req-un [::says] :opt-un [::when]))     ; what the player is asked before it is taken down (sim.orders)
+(s/def ::opens         keyword?)                                       ; the pane that opens when it is chosen (sim.ui.layout)
 (s/def ::bench-for     keyword?)                                       ; the work type done at it
 (s/def ::sleep-quality (s/and number? pos?))                           ; a bed: how fast one rests in it
 (s/def ::heal-per-day  (s/and number? pos?))                           ; a bed: extra wound points healed a day lying in it
@@ -172,7 +173,7 @@
 (s/def ::cave      (s/keys :req-un [::share ::group ::radius]))   ; a plant of caves (sim.caves)
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
-                             :opt-un [::label ::about ::architect ::from-start? ::found-only? ::on ::ask-first ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
+                             :opt-un [::label ::about ::architect ::from-start? ::found-only? ::on ::ask-first ::opens ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
                                       ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::heat ::wet ::reacts ::fuel ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
                                       ::holds-out ::holds-roof? ::blocks-roof? ::blocks-sowing?
                                       ::sow-work ::sow-min-skill ::frost-kills ::bed ::needs-dark? ::glow
