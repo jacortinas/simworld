@@ -3,12 +3,8 @@
 
    A NEW ONE is a folder in `builtin`, written as a mod is, and nothing has to be said of it here: see
    sim.mod-folder. What stands below are systems that the core itself needs, one line each. What draws
-   of those is listed in sim.ui.systems.
-
-   What systems change of the content of others (defs/add-patch!) is laid on in the order of this list."
+   of those is listed in sim.ui.systems."
   (:require
-   [clojure.java.io :as io]
-   [sim.defs :as defs]
    [sim.entity :as entity]
    [sim.maps :as maps]
    [sim.mod-folder :as mod-folder]
@@ -25,14 +21,6 @@
    ))
 
 (set! *warn-on-reflection* true)
-
-(defn- listed
-  "The namespaces above, as they stand there. In which order they are really loaded depends on who asked for one first."
-  []
-  (let [[_ _ _ [_ & required]] (read-string (slurp (io/resource "sim/systems.clj")))]
-    (map first required)))
-
-(defs/put-in-order! (listed))
 
 ;; Then the parts of the game that are written as mods are, each in a folder of its own.
 (mod-folder/load-own!)

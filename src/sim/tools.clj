@@ -15,7 +15,7 @@
    A BUILDING needs no entry. A thing def with :architect {:in :order :by} has a tool, :id
    :build/<def>, that builds it: one to a click, or with :by one on every cell of the
    dragged line (:line, walls), or one along all of it (:span, doors). Its icon is
-   :icon/<def>, and what it says is :about in the def. Its tool says :builds, for the build
+   defs/sign, and what it says is :about in the def. Its tool says :builds, for the build
    cursor. Defs that differ only in what they are made of share one place in the menu: they
    have the same :one-of, the name of that place, and each its :choice.
 

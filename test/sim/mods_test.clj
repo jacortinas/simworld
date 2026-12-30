@@ -12,6 +12,7 @@
    [sim.mods         :as mods]
    [sim.plug         :as plug]
    [sim.save         :as save]
+   [sim.settings     :as settings]
    [sim.simulation   :as simulation]
    [sim.systems]
    [sim.trigger      :as trigger]
@@ -19,23 +20,26 @@
 
 (def ^:private state @#'mods/state)
 (def ^:dynamic ^:private *folder* nil)
+(def ^:dynamic ^:private *before* "All there is, before a test loads any mod." nil)
 
 (use-fixtures :each
   (fn [t]
     (let [dir    (io/file (System/getProperty "java.io.tmpdir") (str "sim-mods-test-" (System/nanoTime)))
           before (@#'mods/as-it-is)
           was    @state]
-      (try (binding [save/*save-dir* (str dir "/saves") *folder* (str dir "/mods")] (t))
+      (try (binding [save/*save-dir* (str dir "/saves") *folder* (str dir "/mods") *before* before] (t))
            (finally (@#'mods/back-to! before)
                     (reset! state was)
                     (run! #(io/delete-file % true) (reverse (file-seq dir))))))))
 
 (defn- mod!
-  "A mod in the folder `dir`, of files {path what is in it}."
+  "A mod in the folder `dir`, of files {path what is in it}. It is called as its folder is, if it does not say."
   [dir files]
   (doseq [[path in] files, :let [f (io/file *folder* dir path)]]
     (io/make-parents f)
-    (spit f (if (string? in) in (pr-str in)))))
+    (spit f (cond (string? in) in
+                  (and (= "mod.edn" path) (map? in)) (pr-str (merge {:name dir} in))
+                  :else (pr-str in)))))
 
 (defn- load! [] (let [said (with-out-str (mods/load-all! *folder*))] said))
 (defn- there-is [] [(defs/content) (plug/plugged-in) (update-vals (@#'mods/our-multimethods) methods) (set (map ns-name (all-ns)))])
@@ -43,13 +47,13 @@
 
 (def ^:private kitchen
   {"mod.edn"     {:name "Kitchen" :content ["defs/a.edn"] :patches ["b.edn"] :code ["code/oven.clj" "code/cook.clj"]}
-   "defs/a.edn"  {:thing {:oven (dissoc (defs/thing :campfire) :architect)}
-                  :graphic {:oven {:image "oven.png"} :pot {:image "graphics/torch.png"}}}
+   "defs/a.edn"  {:thing {:kitchen/oven (dissoc (defs/thing :campfire) :architect)}
+                  :graphic {:kitchen/oven {:image "oven.png"} :kitchen/pot {:image "graphics/torch.png"}}}
    "oven.png"    "a picture"
-   "b.edn"       {:thing {:oven {:refund 1.0} :torch {:label "Kitchen torch"}}}
+   "b.edn"       {:thing {:kitchen/oven {:refund 1.0} :torch {:label "Kitchen torch"}}}
    "code/oven.clj" "(ns kitchen.oven (:require [sim.plug :as plug]))
                     (defn warm [w _] (update w :oven-ticks (fnil inc 0)))
-                    (plug/add! :tick/normal {:id :oven :run warm})"
+                    (plug/add! :tick/normal {:id :kitchen/oven :run warm})"
    "code/cook.clj" "(ns kitchen.cook (:require [kitchen.oven :as oven] [sim.job :as job] [sim.tick-delta :as td]))
                     (defmethod job/advance-delta :kitchen/cook [_ _] (throw (ex-info \"burnt\" {})))"})
 
@@ -69,13 +73,13 @@
   (mod! "50-kitchen" kitchen)
   (is (str/includes? (load!) "loaded: Kitchen"))
   (is (= [] (mods/left-out)))
-  (is (= ["Kitchen" 1.0] [(first (mods/names)) (:refund (defs/thing :oven))]) "a patch can be about its own content")
+  (is (= ["Kitchen" 1.0] [(first (mods/names)) (:refund (defs/thing :kitchen/oven))]) "a patch can be about its own content")
   (is (= "Kitchen torch" (defs/thing-label :torch)))
   (is (= [(.getCanonicalPath (io/file *folder* "50-kitchen/oven.png")) "graphics/torch.png"]
-         [(:image (defs/graphic :oven)) (:image (defs/graphic :pot))])
+         [(:image (defs/graphic :kitchen/oven)) (:image (defs/graphic :kitchen/pot))])
       "a picture of its own, and one of ours")
   (defs/load!)
-  (is (some? (defs/thing :oven)) "after a reload as well")
+  (is (some? (defs/thing :kitchen/oven)) "after a reload as well")
   (is (= 3 (:oven-ticks (nth (iterate simulation/tick (camp)) 3))))
   (testing "and what throws in it is told to be its"
     (let [w (entity/update-entity (camp) 1 assoc :job {:type :kitchen/cook :state :pending})]
@@ -87,15 +91,16 @@
               (defmethod job/advance-delta :bad/job [_ _] nil)\n"
         code (fn [& s] {"mod.edn" {:code ["x.clj"]} "x.clj" (str/join s)})
         content (fn [in] {"mod.edn" {:content ["x.edn"]} "x.edn" in})
+        named   (fn [name files] (assoc-in files ["mod.edn" :name] name))
         faults
-        {"01-no-label"   [(content {:letter {:oops {:body "No label."}}}) "Invalid :letter def :oops"]
+        {"01-no-label"   [(content {:letter {:no-label/oops {:body "No label."}}}) "Invalid :letter def :no-label/oops"]
          "02-syntax"     [(content "{:letter {:oops {:label \"x\"}") "x.edn cannot be read: EOF while reading"]
          "02b-syntax"    [{"mod.edn" "{:name"} "mod.edn cannot be read: EOF while reading"]
          "03-taken"      [(content {:thing {:campfire {:kind :building}}}) "x.edn has a :thing :campfire, but there is one already"]
          "04-patch"      [{"mod.edn" {:patches ["x.edn"]} "x.edn" {:thing {:oak {:grow-days 15}}}} "it changes :thing :oak, and there is none"]
-         "05-id"         [(code plug "(plug/add! :event {:id :grief :on :pawn-died :hear identity})") "belongs to sim.simulation"]
-         "06-code"       [(code plug "\n(no-such-function)") "Unable to resolve symbol: no-such-function in this context (x.clj, line 5)"]
-         "07-method"     [(code plug "(defmethod job/advance-delta :haul [_ _] nil) (defmethod trigger/act :bad [_ _ _ _] nil)")
+         "05-id"         [(named "Bad" (code plug "(plug/add! :event {:id :grief :on :pawn-died  :hear identity})")) "belongs to sim.simulation"]
+         "06-code"       [(named "Bad code" (code (str/replace plug "bad." "bad-code.") "\n(no-such-function)")) "Unable to resolve symbol: no-such-function in this context (x.clj, line 5)"]
+         "07-method"     [(named "Bad job" (code "(ns bad-job.code (:require [sim.job :as job])) (defmethod job/advance-delta :haul [_ _] nil)"))
                           "there is a method :haul of sim.job/advance-delta already"]
          "08-namespace"  [(code "(ns sim.heat)") "there is a namespace sim.heat already"]
          "09-key"        [{"mod.edn" {:contents ["x.edn"]}} "mod.edn says :contents, and nobody knows what that is"]
@@ -104,15 +109,28 @@
          "12-no-map"     [{"mod.edn" "Kitchen"} "has to be a map"]
          "13-one-file"   [{"mod.edn" {:code "x.clj"}} "has to be a list of files"]
          "15-needs"      [{"mod.edn" {:needs "Kitchen"}} ":needs in mod.edn has to be a list"]
-         "14-throws"     [(code plug "(throw (StackOverflowError.))") "StackOverflowError"]}]
+         "14-throws"     [(code "(ns throws.code) (throw (StackOverflowError.))") "StackOverflowError"]
+         "16-no-name"    [{"mod.edn" "{}"} "mod.edn has to say what the mod is called"]
+         "17-def"        [(content {:letter {:oops {:label "Oops"}}}) "the :letter :oops has to begin with the name of the mod, as :def/oops"]
+         "24-sign"       [(content {:graphic {:icon/pot {:image "graphics/torch.png"}}}) "the :graphic :icon/pot has to begin with the name of the mod, as :sign/icon-pot"]
+         "18-plugged"    [(code "(ns plugged.x (:require [sim.plug :as plug])) (plug/add! :person {:id :hat :what \"x\"})")
+                          "what is plugged in at :person as :hat has to begin with the name of the mod, as :plugged/hat"]
+         "19-job"        [(code "(ns job.x (:require [sim.job :as job])) (defmethod job/advance-delta :dance [_ _] nil)")
+                          "the method of sim.job/advance-delta for :dance has to begin with the name of the mod, as :job/dance"]
+         "20-space"      [(code "(ns deep.x)") "the namespace deep.x has to begin with the name of the mod, as space.x"]
+         "21-sort"       [(code "(ns sort.x (:require [sim.defs :as defs])) (defs/add-category! :song any?)") "the category of defs :song has to begin with"]
+         "22-ours"       [{"mod.edn" {:name "Snow"}} "a mod cannot be called Snow, as the game has something of that name"]
+         "23-not-a-list" [{"mod.edn" "{:name \"No list\" :changes {:thing {:wall {:holds-out #add [3]}}}}"} "it says #add [3] at :thing :wall :holds-out"]}]
     (doseq [[dir [files]] faults] (mod! dir files))
     (mod! "50-kitchen" kitchen)
-    (mod! "60-kitchen" kitchen)
+    (mod! "60-pots" {"mod.edn" {:name "Pots"}})
+    (mod! "70-pots" {"mod.edn" {:name "pots"}})
     (let [said (load!)]
       (doseq [[dir [_ reason]] faults]
         (is (str/includes? (str (why dir)) reason) dir)
         (is (str/includes? said (str "left out: " dir))))
-      (is (= "there is a mod called Kitchen already" (why "60-kitchen")))
+      (is (= ["there is another mod called Pots, in 70-pots. Take one of them away" "there is another mod called pots, in 60-pots. Take one of them away"]
+             (map why ["60-pots" "70-pots"])) "nobody can say which of them is meant")
       (is (= ["Kitchen"] (mods/names)) "and the good one is there"))
     (is (not (contains? (methods job/advance-delta) :bad/job)))
     (is (nil? (find-ns 'bad.code)))
@@ -121,81 +139,87 @@
 ;; Songs are a sort of content that nobody has before this mod, and its code comes after its content.
 (def ^:private songs
   {"mod.edn"  {:name "Songs" :content ["songs.edn"] :code ["songs.clj"]}
-   "songs.edn" {:song {:songs/dirge {:label "A dirge" :verses 3}}}
+   "songs.edn" {:songs/song {:songs/dirge {:label "A dirge" :verses 3}}}
    "songs.clj" "(ns songs.code (:require [clojure.spec.alpha :as s] [sim.defs :as defs]))
                 (s/def ::verses pos-int?)
-                (defs/add-category! :song (s/keys :req-un [::verses]))"})
+                (defs/add-category! :songs/song (s/keys :req-un [::verses]))"})
 
 (deftest a-mod-brings-a-sort-of-content
   (mod! "songs" songs)
-  (mod! "tunes" {"mod.edn" {:content ["x.edn"]} "x.edn" {:song {:tunes/reel {:verses 2}}}})
+  (mod! "Airs" {"mod.edn" {:content ["x.edn"]} "x.edn" {:songs/song {:airs/reel {:verses 2}}}})
   (load!)
-  (is (= [["Songs" "tunes"] []] [(mods/names) (mods/left-out)]))
-  (is (= [3 2] (map #(:verses (defs/entry :song %)) [:songs/dirge :tunes/reel])) "and another one can bring more of them"))
+  (is (= [["Airs" "Songs"] []] [(mods/names) (mods/left-out)]))
+  (is (= [3 2] (map #(:verses (defs/entry :songs/song %)) [:songs/dirge :airs/reel])) "and another one can bring more of them, even if it is loaded before")
+  (testing "whoever brings a bad one is at fault, and not who says what they are like"
+    (@#'mods/back-to! *before*)
+    (reset! state {:loaded [] :left-out []})
+    (mod! "Airs" {"x.edn" {:songs/song {:airs/reel {:verses 0}}}})
+    (load!)
+    (is (= ["Songs"] (mods/names)))
+    (is (str/includes? (str (why "Airs")) "Invalid :songs/song def :airs/reel"))))
 
 (deftest a-sort-of-content-that-nobody-reads-is-a-fault
   (mod! "a" {"mod.edn" {:content ["x.edn"]} "x.edn" {:sogn {:a/b {:verses 1}}}})
-  (mod! "songs" (assoc-in songs ["songs.edn" :song :songs/dirge :verses] 0))
+  (mod! "songs" (assoc-in songs ["songs.edn" :songs/song :songs/dirge :verses] 0))
   (load!)
   (is (= "There is no category :sogn of defs" (why "a")))
-  (is (str/includes? (str (why "songs")) "Invalid :song def :songs/dirge") "what its code says of them holds for its own")
-  (is (nil? (defs/spec-of :song))))
+  (is (str/includes? (str (why "songs")) "Invalid :songs/song def :songs/dirge") "what its code says of them holds for its own")
+  (is (nil? (defs/spec-of :songs/song))))
 
 (deftest code-comes-after-what-it-requires
-  (mod! "a" {"mod.edn" {:code ["c.clj" "b.clj" "a.clj"]} "a.clj" "(ns deep.a) (def x 1)"
-             "b.clj" "(ns deep.b (:require [deep.a :as a])) (def x (inc a/x))" "c.clj" "(ns deep.c (:require deep.b [clojure.set :as set])) (def x (inc deep.b/x))"})
-  (mod! "b" {"mod.edn" {:code ["x.clj" "y.clj"]} "x.clj" "(ns ring.x (:require ring.y))" "y.clj" "(ns ring.y (:require ring.x))"})
+  (mod! "a" {"mod.edn" {:code ["c.clj" "b.clj" "a.clj"]} "a.clj" "(ns a.a) (def x 1)"
+             "b.clj" "(ns a.b (:require [a.a :as a])) (def x (inc a/x))" "c.clj" "(ns a.c (:require a.b [clojure.set :as set])) (def x (inc a.b/x))"})
+  (mod! "b" {"mod.edn" {:code ["x.clj" "y.clj"]} "x.clj" "(ns b.x (:require b.y))" "y.clj" "(ns b.y (:require b.x))"})
   (load!)
   (is (= ["a"] (mods/names)))
-  (is (= 3 @(resolve 'deep.c/x)))
+  (is (= 3 @(resolve 'a.c/x)))
   (is (= "x.clj and y.clj require each other in a ring" (why "b"))))
 
 (deftest a-mod-waits-for-those-it-needs
   (let [has (fn [& names] {"mod.edn" (cond-> {} names (assoc :needs (vec names)))})]
-    (mod! "1" (has "3" "2"))
-    (mod! "2" (has "3"))
-    (mod! "3" (has))
-    (mod! "4" (has "Kitchen"))
-    (mod! "5" (assoc (has) "mod.edn" {:code ["x.clj"]} "x.clj" "(ns five.code) (no-such-function)"))
-    (mod! "6" (has "3" "5"))
-    (mod! "7" (has "8"))
-    (mod! "8" (has "7"))
-    (mod! "9" (has "6"))
+    (mod! "m1" (has "m3" "m2"))
+    (mod! "m2" (has "m3"))
+    (mod! "m3" (has))
+    (mod! "m4" (has "Kitchen"))
+    (mod! "m5" (assoc (has) "mod.edn" {:code ["x.clj"]} "x.clj" "(ns m5.code) (no-such-function)"))
+    (mod! "m6" (has "m3" "m5"))
+    (mod! "m7" (has "m8"))
+    (mod! "m8" (has "m7"))
+    (mod! "m9" (has "m6"))
     (load!)
-    (is (= ["3" "2" "1"] (mods/names)))
-    (is (= "it needs the mod Kitchen, which is not here" (why "4")))
-    (is (= "it needs the mod 5, which was left out itself" (why "6")))
-    (is (= "it needs the mod 8, and that one waits for it in turn" (why "7")))
-    (is (= "it needs the mod 7, which was left out itself" (why "8")))
-    (is (= "it needs the mod 6, which was left out itself" (why "9")))))
+    (is (= ["m3" "m2" "m1"] (mods/names)))
+    (is (= "it needs the mod Kitchen, which is not here" (why "m4")))
+    (is (= "it needs the mod m5, which was left out itself" (why "m6")))
+    (is (= "it needs the mod m8, and that one waits for it in turn" (why "m7")))
+    (is (= "it needs the mod m7, which was left out itself" (why "m8")))
+    (is (= "it needs the mod m6, which was left out itself" (why "m9")))))
 
 (deftest a-slip-is-told-of-and-no-more
   (mod! "lamp" {"mod.edn" {:content ["x.edn"]}
-                "x.edn" {:thing {:lamp (-> (defs/thing :torch) (dissoc :architect) (assoc :from-start? true :cost {:stoen 3}))}}})
+                "x.edn" {:thing {:lamp/lamp (-> (defs/thing :torch) (dissoc :architect) (assoc :from-start? true :cost {:stoen 3}))}}})
   (mod! "z-fine" {"mod.edn" {}})
   (let [said (load!)]
-    (is (= 1 (count (filter #(str/includes? % "[sim.mods] in lamp, :thing :lamp :cost: there is no :thing :stoen") (str/split-lines said)))) said)
-    (is (not (str/includes? said "in z-fine")) "and only of the one that has it")
+    (is (= 1 (count (filter #(str/includes? % "[sim.mods] look at :thing :lamp/lamp :cost: there is no :thing :stoen") (str/split-lines said)))) said)
     (is (= ["lamp" "z-fine"] (mods/names)))))
 
 (deftest a-mod-that-cannot-be-looked-through-is-played-with
   (mod! "odd" {"mod.edn" {:code ["x.clj"]}
                "x.clj" "(ns odd.code (:require [sim.defs :as defs])) (defs/add-leads! {[:thing :graphic] (fn [] (throw (ex-info \"odd\" {})))})"})
-  (is (str/includes? (load!) "in odd, the content could not be looked through: odd"))
+  (is (str/includes? (load!) "look at the content could not be looked through: odd"))
   (is (= ["odd"] (mods/names))))
 
 (deftest what-a-faulty-mod-did-is-undone
   (let [was (there-is)]
     (mod! "a" {"mod.edn" {:content ["x.edn"] :patches ["y.edn"] :code ["x.clj" "y.clj"]}
-               "x.edn" {:letter {:oops {:label "Oops"}}}
+               "x.edn" {:letter {:a/oops {:label "Oops"}}}
                "y.edn" {:thing {:torch :remove}}
-               "x.clj" "(ns bad.code (:require [clojure.spec.alpha :as s] [sim.defs :as defs] [sim.plug :as plug] [sim.job :as job] [sim.reservation :as reservation] [sim.trigger :as trigger]))
-                        (defs/add-category! :bad (s/map-of keyword? int?))
+               "x.clj" "(ns a.code (:require [clojure.spec.alpha :as s] [sim.defs :as defs] [sim.plug :as plug] [sim.job :as job] [sim.reservation :as reservation] [sim.trigger :as trigger]))
+                        (defs/add-category! :a/bad (s/map-of keyword? int?))
                         (plug/add! :doing {:id :bad/ok :says \"x\"})
                         (defmethod job/advance-delta :haul [_ _] nil)
                         (defmethod reservation/reserved-targets :bad/job [_] nil)
                         (remove-method trigger/act :letter)"
-               "y.clj" "(ns bad.more (:require [bad.code])) (throw (ex-info \"boom\" {}))"})
+               "y.clj" "(ns a.more (:require [a.code])) (throw (ex-info \"boom\" {}))"})
     (load!)
     (is (str/includes? (str (why "a")) "boom"))
     (is (= was (there-is)))
@@ -215,3 +239,92 @@
       (is (= ["Wolf"] (:mods w')))
       (save/save! w' "b")
       (is (= 1 (count (letters/letters (save/open "b")))) "it is said once"))))
+
+;; ---------------------------------------------------------------------------
+;; Nobody ever sorts mods
+;; ---------------------------------------------------------------------------
+
+(def ^:private crowd
+  "Mods that have to do with each other in every way there is, by the names they give themselves."
+  (let [memory (fn [mod mood] {:thought {(keyword mod "glad") {:label mod :mood-offset mood :duration 1000}}})
+        rule   (fn [name code] {"mod.edn" {:name name :code ["x.clj"]} "x.clj" code})]
+    {"Ash"   {"mod.edn" "{:name \"Ash\" :changes {:thing {:wall {:holds-out #times 1.5} :door {:holds-out 333}} :research {:planting {:unlocks #add [:sunflower]}}}}"}
+     "Birch" {"mod.edn" "{:name \"Birch\" :changes {:thing {:wall {:holds-out #add 10} :door {:work-to-build 444} :torch {:refund 0.1}} :research {:planting {:unlocks #add [:berry-bush]}}}}"}
+     "Cedar" {"mod.edn" {:name "Cedar" :content ["x.edn"]} "x.edn" (memory "cedar" 0.03)}
+     "Alder" {"mod.edn" {:name "Alder" :changes {:thought {:cedar/glad {:mood-offset 0.09}} :thing {:torch {:refund 0.9}}}}}
+     "Elm"   {"mod.edn" {:name "Elm" :needs ["Alder"] :content ["x.edn"] :changes {:thought {:cedar/glad {:mood-offset 0.07}}}} "x.edn" (memory "elm" 0.01)}
+     "Fir"   (rule "Fir" "(ns fir.x (:require [sim.plug :as plug])) (plug/add! :pastime {:id :fir/hum :kind :walk :odds (constantly 9.0) :give (constantly nil)}) (plug/add! :state {:id :fir/n :fresh (constantly 0)}) (plug/add! :tick/normal {:id :fir/n :run (fn [w _] (update w :tale (fnil conj []) :fir))})")
+     "Gum"   (rule "Gum" "(ns gum.x (:require [sim.plug :as plug])) (plug/add! :pastime {:id :gum/sing :kind :walk :odds (constantly 9.0) :give (constantly nil)}) (plug/add! :tick/normal {:id :gum/n :order 7 :run (fn [w _] (update w :tale (fnil conj []) :gum))})")
+     "Bad"   {"mod.edn" {:name "Bad" :content ["x.edn"] :changes {:thing {:no-such {:refund 1.0}}}} "x.edn" (memory "bad" 0.02)}
+     "Worse" {"mod.edn" {:name "Worse" :needs ["Bad"]}}
+     "Hazel" {"mod.edn" {:name "Hazel" :changes {:thought {:bad/glad {:mood-offset 0.05}}}}}}))
+
+(defn- game-with
+  "What the game is with the `crowd` in folders called as `folders` says, {name folder}."
+  [folders]
+  (doseq [[name files] crowd] (mod! (folders name) files))
+  (load!)
+  (let [functions-of (fn [entry] (into {} (remove (comp fn? val)) entry))
+        day          (nth (iterate simulation/tick (camp)) 40)
+        folder       (into {} (map (fn [[name folder]] [folder name])) folders)
+        game         {:content  (update-vals (defs/content) (partial into []))         ; as a list, for the order counts too
+                      :entries  (update-vals (plug/plugged-in) #(map functions-of (:in-order %)))
+                      :mods     (mods/names)
+                      :left-out (set (map #(update % :name folder) (mods/left-out)))
+                      :clashes  (mods/clashes)
+                      :day      (dissoc day :entities)
+                      :people   (map #(dissoc % :look) (entity/pawns day))}]
+    (@#'mods/back-to! *before*)
+    (reset! state {:loaded [] :left-out []})
+    (run! #(io/delete-file % true) (reverse (file-seq (io/file *folder*))))
+    game))
+
+(deftest the-same-mods-are-the-same-game-whatever-their-folders-are-called
+  (let [names    (sort (keys crowd))
+        numbered (fn [names] (into {} (map-indexed (fn [i name] [name (format "%02d-x" i)])) names))
+        one      (game-with (numbered names))]
+    (is (= ["Alder" "Ash" "Birch" "Cedar" "Elm" "Fir" "Gum"] (:mods one)))
+    (is (= {"Bad" "it changes :thing :no-such, and there is none" "Worse" "it needs the mod Bad, which was left out itself"
+            "Hazel" "it changes :thought :bad/glad, and there is none"}
+           (into {} (map (juxt :name :why)) (:left-out one))))
+    (let [content (update-vals (:content one) (partial into {}))]
+      (is (= [(Math/round (* 1.5 (+ 10 (:holds-out (defs/thing :wall))))) 333 444] [(get-in content [:thing :wall :holds-out]) (get-in content [:thing :door :holds-out]) (get-in content [:thing :door :work-to-build])]))
+      (is (= [:berry-bush :sunflower] (sort (take-last 2 (get-in content [:research :planting :unlocks])))))
+      (is (= 0.07 (get-in content [:thought :cedar/glad :mood-offset])) "Elm builds on Alder, and has the last word")
+      (is (= (:refund (defs/thing :torch)) (get-in content [:thing :torch :refund])) "nobody has it where two disagree"))
+    (is (= [[:thing :torch :refund]] (map :at (:clashes one))))
+    (is (= [:gum :fir] (take 2 (get-in one [:day :tale]))))
+    (doseq [order [(reverse names) (shuffle names) (shuffle names) (shuffle names)], :let [other (game-with (numbered order))], part (keys one)]
+      (is (= (part one) (part other)) (str part " " (vec order))))))
+
+(deftest the-player-is-asked-once-and-that-holds
+  (let [path (str *folder* "-settings.edn")]
+    (io/make-parents (io/file path))
+    (try
+      (binding [settings/*path* path]
+        (settings/load!)
+        (doseq [[name n] {"Ash" 111 "Birch" 222}] (mod! name {"mod.edn" {:changes {:thing {:wall {:holds-out n}}}}}))
+        (is (str/includes? (load!) "look at Ash and Birch disagree about :thing :wall :holds-out, so it stays as it was"))
+        (let [was (:holds-out (defs/thing :wall)) [clash] (mods/clashes)]
+          (is (= ["Ash" "Birch"] (map :by (:wants clash))))
+          (mods/decide! clash nil)
+          (is (= [was []] [(:holds-out (defs/thing :wall)) (mods/clashes)]) "not now")
+          (mods/decide! clash "Birch")
+          (is (= 222 (:holds-out (defs/thing :wall))))
+          (@#'mods/back-to! *before*)
+          (reset! state {:loaded [] :left-out []})
+          (settings/load!)
+          (is (= was (:holds-out (defs/thing :wall))) "without the mods it is nobody's")
+          (is (not (str/includes? (load!) "disagree")))
+          (is (= [222 []] [(:holds-out (defs/thing :wall)) (mods/clashes)]) "it was written down")))
+      (finally (io/delete-file path true) (settings/load!) (defs/choose! {})))))
+
+(deftest a-mod-that-throws-on-the-change-of-another-does-not-stop-the-game
+  (mod! "Songs" {"mod.edn" {:code ["x.clj"] :content ["x.edn"]} "x.edn" {:songs/song {:songs/reel {:verses 2}}}
+                 "x.clj" "(ns songs.x (:require [sim.defs :as defs])) (defs/add-category! :songs/song (fn [m] (if (= 7 (:verses m)) (throw (IllegalStateException. \"seven\")) true)))"})
+  (mod! "Quiet" {"mod.edn" {:changes {:thing {:wall {:holds-out 111}}}}})
+  (mod! "Seven" {"mod.edn" {:changes {:songs/song {:songs/reel {:verses 7}}}}})
+  (load!)
+  (is (= ["Quiet" "Songs"] (mods/names)))
+  (is (= [["Seven" true]] (map (juxt :name #(str/includes? (:why %) "seven")) (mods/left-out))))
+  (is (= [111 2] [(:holds-out (defs/thing :wall)) (:verses (defs/entry :songs/song :songs/reel))])))

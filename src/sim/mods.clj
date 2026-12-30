@@ -11,16 +11,27 @@
 
    One folder for each mod, with a mod.edn in it:
 
-     {:name    \"Kitchen\"               ; what the player reads, and the saves remember. Else the name of the folder
+     {:name    \"Kitchen\"               ; what the player reads, and the saves remember
       :content [\"defs/kitchen.edn\"]    ; {category {id entry}}, new defs (defs/add-content!)
-      :patches [\"defs/tweaks.edn\"]     ; {category {id {key value}}}, changes to defs there are (defs/add-patch!)
+      :patches [\"defs/tweaks.edn\"]     ; {category {id {key value}}}, changes to defs there are (sim.changes)
+      :changes {:thing {:wall {:holds-out #times 1.5}}} ; the same, for a few of them, without a file
       :code    [\"kitchen.clj\"]         ; systems, which plug themselves in as ours do (sim.plug)
       :screen  [\"pots.clj\"]            ; code that draws or is clicked on, after all of :code
-      :needs   [\"Fields\"]}             ; mods that have to be there, and are loaded before it. One of ours counts as well
+      :needs   [\"Fields\"]}             ; mods that have to be there, and that it knows of. One of ours counts as well
 
-   The files are named relative to the folder, and so is a picture that content of the mod names, if it lies there. They
-   are loaded in this order, but for files of code: those that others of them :require come first. The mods come after
-   everything of ours, in the order of the names of their folders, but one that :needs another waits for it.
+   The files are named relative to the folder, and so is a picture that content of the mod names, if it lies there. Files of
+   code that others of them :require come first.
+
+   NOBODY EVER SORTS MODS. The same mods give the same game, whatever their folders are called:
+     - what they bring comes in first, and only then all that they change, settled at once (sim.changes). Two that add to
+       one list or turn one number both have their say. Where two really disagree it stays as it was, and the
+       player is asked once (`clashes`, `decide!`), unless one of them :needs the other;
+     - what is plugged in comes by the number it gives, then by name (sim.plug);
+     - ALL THAT A MOD BRINGS IS CALLED AFTER IT, so no two can bring the same: \"My Kitchen\" has :my-kitchen/oven for its
+       defs, for what it plugs in, for its jobs, and its code is in namespaces that begin with my-kitchen. The only names
+       it takes from others are those of jobs and conditions that it has something to say of (`about-others`);
+     - code is loaded in the order of the names of the mods, but one that :needs another after that one. Nothing hangs on it
+       unless code looks round while it is loaded, which it should not.
 
    A mod can have a sort of content that nobody had before: entries of a category that its code speaks for, with
    defs/add-category!.
@@ -29,7 +40,8 @@
    multimethods of ours and its namespaces are taken away again. Not so what it did beyond that: a var of ours that it
    changed (alter-var-root), a spec it wrote over, a file, a thread. No mod needs any of that.
    It is a fault to take what somebody has already: an id, a method, the name of a namespace. A slip in the content, such
-   as a cost of :stoen, is none: the terminal tells of it (sim.content-check), and the mod is there.
+   as a cost of :stoen, is none: the terminal tells of it (sim.content-check), and the mod is there. Of two mods with one
+   name neither is loaded, as nobody can say which is meant.
 
    A game remembers which mods it is played with. If one of them is not there when a save is opened, a letter says so."
   (:require
@@ -40,7 +52,9 @@
    [sim.letters     :as letters]
    [sim.mod-folder  :as mod-folder]
    [sim.pastime     :as pastime]
+   [sim.plain       :as plain]
    [sim.plug        :as plug]
+   [sim.settings    :as settings]
    [sim.text        :as text])
   (:import
    (clojure.lang MultiFn)
@@ -58,6 +72,20 @@
 (defn names "The names of the mods that are in the game, in order." [] (mapv :name (:loaded @state)))
 (defn left-out "[{:name :why} ...], the mods that are not, for a fault of theirs." [] (:left-out @state))
 (defn forget-left-out! "The player has read it." [] (swap! state assoc :left-out []) nil)
+
+(defn clashes
+  "What mods disagree about and the player has not been asked yet, see sim.changes."
+  []
+  (into [] (remove (:later @state #{})) (defs/clashes)))
+
+(defn decide!
+  "Let it be as the mod `who` wants it where `clash` is, from now on; :nobody if it is to stay as it was, nil to ask again
+   when the game is started the next time."
+  [{:keys [at] :as clash} who]
+  (if who
+    (defs/choose! (:mods (settings/choose! :mods (assoc (settings/chosen-of :mods) at who))))
+    (swap! state update :later (fnil conj #{}) clash))
+  nil)
 
 (defn whose
   "The name of the mod that the namespace `owner` is from, or nil if it is ours."
@@ -77,6 +105,7 @@
 
 (defn- as-it-is []
   {:defs       (defs/brought)
+   :categories (set (defs/added-categories))
    :plugged    (plug/plugged-in)
    :methods    (update-vals (our-multimethods) methods)
    :namespaces (set (map ns-name (all-ns)))})
@@ -124,30 +153,137 @@
         (str/replace (str (.getCanonicalPath dir) File/separator) "")
         str/trim)))
 
-(defn- leave-out! [^File dir reason]
-  (swap! state update :left-out conj {:name (.getName dir) :why reason}))
+;; ---------------------------------------------------------------------------
+;; Whose name is on it
+;; ---------------------------------------------------------------------------
+
+(def ^:private about-others
+  "Points where an :id is the name of something that may be somebody else's, such as a job of ours that a mod calls skilled."
+  #{:doing :treat :work/skilled})
+
+(defn- named-after?
+  "Does the name `x` begin with the `prefix` of its mod? What is no keyword is no name."
+  [prefix x]
+  (or (not (keyword? x)) (= prefix (namespace x))))
+
+(defn- check-names!
+  "All that `mod` has brought since `before` is called after it."
+  [{:keys [prefix plain content code screen]} before]
+  (let [need   (fn [what x] (mod-folder/fault! what " " x " has to begin with the name of the mod, as "
+                                               (cond (not (keyword? x)) (str prefix "." (last (str/split (str x) #"\.")))
+                                                     (= "icon" (namespace x)) (keyword prefix (str "icon-" (name x)))
+                                                     :else                    (keyword prefix (name x)))))
+        strange (fn [ids] (first (remove #(named-after? prefix %) ids)))]
+    (doseq [n (keep mod-folder/namespace-of (concat code screen)) :when (not (or (= prefix (str n)) (str/starts-with? (str n) (str prefix "."))))]
+      (need "the namespace" n))
+    (doseq [path content, [category entries] (defs/read-content path), :let [id (strange (keys entries))] :when id]
+      (need (str "the " category) id))
+    (when-let [category (strange (remove (:categories before) (defs/added-categories)))] (need "the category of defs" category))
+    (doseq [[point {:keys [by-id]}] (plug/plugged-in) :when (not (about-others point))
+            :let [id (strange (remove (set (keys (get-in before [:plugged point :by-id]))) (keys by-id)))] :when id]
+      (need (str "what is plugged in at " point " as") id))
+    (doseq [[v was] (:methods before), :let [id (strange (remove was (keys (methods @v))))] :when id]
+      (need (str "the method of " (symbol v) " for") id))))
+
+;; ---------------------------------------------------------------------------
+;; All of them
+;; ---------------------------------------------------------------------------
+
+(defn- own-namespace "For code that names none." [{:keys [prefix]}] (create-ns (symbol (str "mod." prefix))))
+
+(defn- to-blame
+  "Which of `mods` is at fault for `t`, thrown when content was loaded; `mod` if nothing says which."
+  [t mods mod]
+  (let [{:keys [by category key resource]} (apply merge (map ex-data (take-while some? (iterate ex-cause t))))
+        name (or by (when category (defs/brought-by category key)))]
+    (or (some (fn [{:keys [content patches plain] :as m}] (when (or (= name (:name m)) (some #{resource} (list* plain (concat content patches)))) m)) mods)
+        mod)))
+
+(defn- faulty [{:keys [dir]} t] {:name (.getName ^File dir) :why (why dir t)})
 
 (defn- load-one!
-  "Load `mod`, as sim.mod-folder/read-one gives it, with its :dir. Or leave it out."
-  [{:keys [^File dir name patches code screen] :as mod}]
-  (let [before (as-it-is)
-        own    (symbol (str "mod." (str/replace (.getName dir) #"[^A-Za-z0-9-]" "-")))]
+  "Bring in the content and the code of `mod`, one of `mods`: nil. Or nothing of it, and [the mod at fault, what is left out and
+   why]. That can be another one, as when this one says what a sort of content has to be like."
+  [mod mods]
+  (let [before (as-it-is), own (own-namespace mod)]
     (try
-      (binding [defs/*code-to-come?* true]
-        (mod-folder/add-content! mod)
-        (doseq [path (mod-folder/needed-first (concat code screen))] (load-code! path own)))
-      (defs/load!)
-      (binding [*ns* (create-ns own)] (pastime/plug-in!))
-      (when-let [{:keys [category id]} (first (filter (comp (set patches) :path) (defs/unmet)))]
-        (mod-folder/fault! "it changes " category " " id ", and there is none"))
+      (mod-folder/add-content! mod)
+      (doseq [path (mod-folder/needed-first (concat (:code mod) (:screen mod)))] (load-code! path (ns-name own)))
+      (check-names! mod before)
       (when-let [taken (seq (taken-methods before))]
         (mod-folder/fault! "there is a method " (text/in-words taken) " already"))
+      (defs/load!)
       (swap! state update :loaded conj
-             {:name name :folder (.getName dir)
+             {:name (:name mod) :folder (.getName ^File (:dir mod))
               :namespaces (into #{} (comp (map ns-name) (remove (:namespaces before))) (all-ns))})
+      nil
       (catch Throwable t
-        (back-to! before)
-        (leave-out! dir (why dir t))))))
+        (let [guilty (to-blame t mods mod)]
+          (back-to! before)
+          [guilty (faulty guilty t)])))))
+
+(defn- breaks?
+  "Does what `mod` changes throw by itself?"
+  [mod]
+  (let [before (defs/brought)]
+    (try (mod-folder/add-changes! [mod]) false
+         (catch Throwable _ true)
+         (finally (defs/back-to! before)))))
+
+(defn- bring-together!
+  "Once the content and the code of all `mods` are there: what they change, and what is plugged in for their content. nil, or
+   [[the mod at fault, what is left out and why] ...]."
+  [mods]
+  (try
+    (mod-folder/add-changes! mods)
+    (or (seq (for [mod mods
+                   {:keys [category id]} (take 1 (filter #(= (:name mod) (:by %)) (defs/unmet)))]
+               [mod {:name (.getName ^File (:dir mod)) :why (str "it changes " category " " id ", and there is none")}]))
+        (seq (keep (fn [mod]
+                     (try (binding [*ns* (own-namespace mod)] (pastime/plug-in! #(= (:prefix mod) (namespace %)))) nil
+                          (catch Throwable t [mod (faulty mod t)])))
+                   mods)))
+    (catch Throwable t
+      ;; somebody has to go, or the game would not start
+      (let [guilty (if-let [mod (to-blame t mods nil)] [mod] (or (seq (filter breaks? mods)) (filter #(or (seq (:patches %)) (:changes %)) mods)))]
+        (when (empty? guilty) (throw t))
+        (map (fn [mod] [mod (faulty mod t)]) guilty)))))
+
+(defn- load-round!
+  "Load all of `mods` but those that are `out`, {name what is left out and why}. Those that prove to be at fault too late to go on
+   without them, {name what is left out and why}, or nil when all is well."
+  [mods out]
+  (loop [waiting (remove (comp out :name) mods), there [], out out]
+    (let [names (into (set (mod-folder/own-names)) (map :name) there)
+          out!  (fn [mod said] (swap! state update :left-out conj said) (assoc out (:name mod) said))]
+      (if-let [mod (mod-folder/ready waiting names)]
+        (let [others (remove #{mod} waiting), [guilty said] (binding [defs/*code-to-come?* true] (load-one! mod mods))]
+          (cond (nil? guilty)  (recur others (conj there mod) out)
+                (= mod guilty) (recur others there (out! mod said))
+                :else          {(:name guilty) said}))
+        (if (seq waiting)
+          (let [[mod why] (mod-folder/stuck waiting names (set (keys out)))]
+            (recur (remove #{mod} waiting) there (out! mod {:name (.getName ^File (:dir mod)) :why why})))
+          (some->> (bring-together! there) (into {} (map (fn [[mod said]] [(:name mod) said])))))))))
+
+(defn- in-the-folder
+  "[mods, what is left out and why] of the mods in `dir`, by their names."
+  [dir]
+  (let [all    (for [^File dir (mod-folder/folders dir)]
+                 (try (let [mod (mod-folder/read-one dir)] (assoc mod :dir dir :mod? true :prefix (plain/prefix (:name mod))))
+                      (catch Throwable t {:out {:name (.getName dir) :why (why dir t)}})))
+        ours   (into #{"sim" "mod" "icon"} (map plain/prefix) (mod-folder/own-names))
+        alike  (group-by :prefix (remove :out all))
+        folder #(.getName ^File (:dir %))
+        clash  (fn [{:keys [name prefix] :as mod}]
+                 (let [others (sort (map folder (remove #{mod} (alike prefix))))]
+                   (cond (ours prefix) (str "a mod cannot be called " name ", as the game has something of that name")
+                         (seq others)  (str "there is another mod called " name ", in " (text/in-words others) ". Take one of them away"))))]
+    (reduce (fn [[mods out] mod]
+              (if-let [said (or (:out mod) (some->> (clash mod) (hash-map :name (folder mod) :why)))]
+                [mods (conj out said)]
+                [(conj mods mod) out]))
+            [[] []] (concat (sort-by :name (remove :out all)) (sort-by (comp :name :out) (filter :out all))))))
 
 (defn- slips
   "What there is to say of the content (sim.content-check). That it cannot be looked through is no reason not to play."
@@ -160,28 +296,20 @@
    came of it."
   ([] (load-all! folder))
   ([dir]
-   (let [taken (volatile! (set (mod-folder/own-names)))
-         mods  (reduce (fn [mods dir]
-                         (let [{:keys [name] :as mod} (try (assoc (mod-folder/read-one dir) :dir dir)
-                                                           (catch Throwable t (leave-out! dir (why dir t))))]
-                           (cond (not (:dir mod))  mods
-                                 (@taken name)     (do (leave-out! dir (str "there is a mod called " name " already")) mods)
-                                 :else             (do (vswap! taken conj name) (conj mods mod)))))
-                       [] (mod-folder/folders dir))]
-     (loop [waiting mods, said (when (seq mods) (set (slips)))]
-       (when (seq waiting)
-         (let [there (into (set (mod-folder/own-names)) (names))]
-           (if-let [mod (mod-folder/ready waiting there)]
-             (do (load-one! mod)
-                 (let [now (slips)]
-                   (doseq [slip (remove said now)] (println "[sim.mods] in" (str (.getName ^File (:dir mod)) ",") slip))
-                   (recur (remove #{mod} waiting) (set now))))
-             (let [gone      (into #{} (comp (map :name) (remove there)) (remove (set waiting) mods))
-                   [mod why] (mod-folder/stuck waiting there gone)]
-               (leave-out! (:dir mod) why)
-               (recur (remove #{mod} waiting) said)))))))
+   (let [before     (as-it-is)
+         was        @state
+         [mods bad] (in-the-folder dir)
+         said       (when (seq mods) (set (slips)))]
+     (defs/choose! (settings/chosen-of :mods))
+     (loop [out {}]
+       (reset! state (-> was (update :left-out into bad) (update :left-out into (vals out))))
+       (when-let [more (load-round! mods out)]
+         ;; it goes as if that one had never been there, for whoever built on it as well
+         (back-to! before)
+         (recur (into out more))))
+     (when (seq mods) (doseq [slip (remove said (slips))] (println "[sim.mods] look at" slip))))
    (when-let [there (seq (names))] (println "[sim.mods] loaded:" (str/join ", " there)))
-   (doseq [{:keys [name why]} (left-out)] (println "[sim.mods] left out:" (str name ",") why))))
+   (doseq [{:keys [name why]} (sort-by :name (left-out))] (println "[sim.mods] left out:" (str name ",") why))))
 
 ;; ---------------------------------------------------------------------------
 ;; What a game remembers

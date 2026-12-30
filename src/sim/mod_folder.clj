@@ -6,6 +6,7 @@
    [clojure.edn     :as edn]
    [clojure.java.io :as io]
    [clojure.string  :as str]
+   [sim.changes     :as changes]
    [sim.defs        :as defs]
    [sim.pastime     :as pastime]
    [sim.plain       :as plain]
@@ -22,7 +23,7 @@
 ;; ---------------------------------------------------------------------------
 
 (def ^:private files "The keys of mod.edn that are lists of files." [:content :patches :code :screen :art])
-(def ^:private known "All that a mod.edn can say." (into #{:name :needs} (concat files (keys plain/words))))
+(def ^:private known "All that a mod.edn can say." (into #{:name :needs :changes} (concat files (keys plain/words))))
 
 (defn- inside
   "The full path of the file `path` of the mod in `dir`. Nothing outside of that is a mod's to load."
@@ -35,33 +36,45 @@
 
 (defn read-one
   "What is in the mod.edn of `dir`: {:name :needs :content :patches :code :screen :art}, the files by their full paths,
-   and :plain, that of mod.edn itself if the mod is written in plain words (sim.plain)."
+   :plain, that of mod.edn itself if the mod is written in plain words (sim.plain), and :changes, the same if it has some."
   [^File dir]
-  (let [says  (try (edn/read-string (slurp (io/file dir "mod.edn")))
+  (let [says  (try (edn/read-string {:readers changes/readers} (slurp (io/file dir "mod.edn")))
                    (catch Exception e (fault! "mod.edn cannot be read: " (ex-message e))))
         _     (when-not (map? says) (fault! "mod.edn has to be a map"))
         lists (select-keys says files)]
     (when-let [strange (seq (remove known (keys says)))]
       (fault! "mod.edn says " (text/in-words (map pr-str strange)) ", and nobody knows what that is"
               (when-let [meant (some #(when (keyword? %) (text/did-you-mean % known)) strange)] (str "." meant))))
-    (when-not (string? (:name says "")) (fault! "the :name in mod.edn has to be in quotes"))
+    (when-not (string? (:name says)) (fault! "mod.edn has to say what the mod is called, as :name \"Kitchen\""))
+    (when-not (re-find #"[A-Za-z]" (:name says)) (fault! "the :name in mod.edn needs some of the letters a to z, as all that the mod brings is called after it"))
+    (when-not (map? (:changes says {})) (fault! ":changes in mod.edn has to be a map, as {:thing {:wall {:holds-out 400}}}"))
     (when-not (and (sequential? (:needs says [])) (every? string? (:needs says)))
       (fault! ":needs in mod.edn has to be a list of names of mods, as [\"Kitchen\"]"))
     (when-let [[k] (first (remove (comp sequential? val) lists))] (fault! k " in mod.edn has to be a list of files"))
-    (merge {:name (.getName dir)}
-           (select-keys says [:name :needs])
+    (merge (select-keys says [:name :needs])
            (update-vals lists (partial mapv #(inside dir %)))
-           (when (some says (keys plain/words)) {:plain (.getCanonicalPath (io/file dir "mod.edn"))}))))
+           (let [itself (.getCanonicalPath (io/file dir "mod.edn"))]
+             (cond-> {} (some says (keys plain/words)) (assoc :plain itself) (:changes says) (assoc :changes itself))))))
 
 (defn add-content!
   "Bring in all content of `mod`, as `read-one` gives it."
-  [{:keys [name plain content patches]}]
-  (when plain (defs/add-content! plain #(plain/content (assoc % :name name))))
-  (run! defs/add-content! content)
-  (run! defs/add-patch! patches))
+  [{:keys [name mod? plain content]}]
+  (when plain (defs/add-content! plain {:name name :mod? mod? :how plain/content :readers changes/readers}))
+  (run! #(defs/add-content! % {:name name :mod? mod?}) content))
+
+(defn add-changes!
+  "Bring in all that `mods` change of what others have, whichever comes first."
+  [mods]
+  (let [needed (changes/all-needed (into {} (map (juxt :name :needs)) mods))]
+    (defs/add-patches!
+      (into {} (for [{:keys [name mod? patches changes]} mods
+                     :let [from {:name name :mod? mod? :needs (needed name)}]
+                     patch (cond-> (map #(vector % from) patches)
+                             changes (conj [changes (assoc from :how :changes)]))]
+                 patch)))))
 
 (defn folders
-  "The folders of mods in `dir`, by name."
+  "The folders of mods in `dir`."
   [dir]
   (filter #(.isFile (io/file % "mod.edn")) (sort-by #(.getName ^File %) (.listFiles (io/file dir)))))
 
@@ -137,9 +150,9 @@
     (doseq [{:keys [code] :as mod} mods]
       (binding [defs/*code-to-come?* true]
         (add-content! mod)
-        (require-files! code))
-      (defs/load!)
-      (pastime/plug-in!))
+        (require-files! code)))
+    (add-changes! mods)
+    (pastime/plug-in!)
     (reset! own (mapv (fn [{:keys [code screen art] :as mod}] (assoc mod :files (into #{} (map namespace-of) (concat code screen art)))) mods))
     nil))
 
