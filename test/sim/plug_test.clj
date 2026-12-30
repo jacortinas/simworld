@@ -499,7 +499,7 @@
   (testing "content that somebody else has"
     (let [before (defs/thing :wall)]
       (with-redefs [sim.defs/read-resource (let [read @#'sim.defs/read-resource]
-                                             #(if (= "defs/thief.edn" %) {:thing {:wall {}}} (read %)))]
+                                             #(if (= "defs/thief.edn" %1) {:thing {:wall {}}} (apply read %1 %&)))]
         (is (thrown-with-msg? Exception #"there is one already" (defs/add-content! "defs/thief.edn"))))
       (defs/load!)
       (is (= before (defs/thing :wall)) "and nothing of it stays"))))

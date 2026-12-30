@@ -24,7 +24,7 @@
      a number comes after them all, but for a last resort (go there, stroll about).
    - An :id belongs to the file that added it. If another file takes it, that is an error:
      two systems would undo each other without a word. The same file loaded again replaces
-     its own, so a reload works.
+     its own, so a reload works. All ids of a mod begin with its name, as :drum/play (sim.mods).
    - What a system remembers is under ONE key of the world (point :state) and ONE key on a
      pawn, both named after it. Nobody else writes to them. By :state everybody knows whose
      the key is, the saves and their test too, so no file of the core has to hear of it.

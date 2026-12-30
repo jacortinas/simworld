@@ -15,14 +15,16 @@
    mutable global state (see CLAUDE.md).
 
    A SYSTEM brings content of its own with `add-content!`, and changes that of others with
-   `add-patch!`: {category {id {key value}}} is laid over what is there, map into map, and
-   :remove in place of a value takes it away, or a whole def. So a campfire can come to say
-   that one can cook on it, and its file is not touched. A mod (sim.mods) does the same."
+   `add-patches!`: {category {id {key value}}} is laid over what is there, see sim.changes. So a
+   campfire can come to say that one can cook on it, and its file is not touched. A mod (sim.mods)
+   does the same. IN WHICH ORDER they were added makes no difference: what is there follows from
+   what was brought and by whom."
   (:require
    [clojure.edn        :as edn]
    [clojure.java.io    :as io]
    [clojure.spec.alpha :as s]
-   [clojure.string     :as str]))
+   [clojure.string     :as str]
+   [sim.changes        :as changes]))
 
 (set! *warn-on-reflection* true)
 
@@ -138,7 +140,7 @@
 (s/def ::about string?)              ; what it is good for, for the build menu
 (s/def ::one-of    string?)                                            ; several share a place in the menu, the name of that,
 (s/def ::choice    string?)                                            ; and what this one is called there
-(s/def ::architect (s/keys :req-un [::in ::order] :opt-un [::by ::one-of ::choice]))     ; the player can build it; the icon is :icon/<its id>
+(s/def ::architect (s/keys :req-un [::in ::order] :opt-un [::by ::one-of ::choice]))     ; the player can build it; the icon is :icon/<its id>, see `sign`
 (s/def ::from-start?   boolean?)                                       ; buildable with no research (sim.research)
 (s/def ::found-only?   boolean?)                                       ; nobody can build it: it was here before (sim.places)
 (s/def ::open-work     (s/and int? pos?))                              ; a container: ticks to open it
@@ -501,11 +503,11 @@
 ;; ---------------------------------------------------------------------------
 
 (defonce ^:private added
-  ;; what systems brought along: {:paths #{path} :patches [{:path :by namespace}] :specs {category spec}},
-  ;; and :list, the systems in the order in which their patches are laid on
-  (atom {:paths (sorted-set) :specs {}}))
+  ;; what systems brought along: {:content {path from} :patches {path from} :specs {category spec}}, for `from` see add-content!
+  (atom {:content {} :patches {} :specs {}}))
 
-(defonce ^:private unmet-patches (atom []))
+(defonce ^:private chosen (atom {}))         ; what the player said where mods disagree, see sim.changes
+(defonce ^:private of-changes (atom {}))     ; {:unmet :clashes} of the last load!
 
 (defn- absolute? [path] (.isAbsolute (io/file path)))
 
@@ -520,14 +522,15 @@
       (update :graphic update-vals (fn [g] (cond-> (full g) (map? (:facings g)) (update :facings update-vals full)))))))
 
 (defn- read-resource
-  "Read a single EDN map from a resource on the classpath, or from a file if the path is absolute. Throws if missing."
-  [resource-path]
+  "Read a single EDN map from a resource on the classpath, or from a file if the path is absolute, with `how` on top if
+   it is written in another way. Throws if missing."
+  [resource-path & [{:keys [how readers]}]]
   (if-let [r (if (absolute? resource-path)
                (let [f (io/file resource-path)] (when (.exists f) f))
                (io/resource resource-path))]
-    (cond-> (try (edn/read-string (slurp r))
+    (cond-> (try (edn/read-string {:readers (or readers {})} (slurp r))
                  (catch Exception e (throw (ex-info (str resource-path " cannot be read: " (ex-message e)) {:resource resource-path} e))))
-      (get-in @added [:how resource-path]) ((get-in @added [:how resource-path]))
+      how                       (how)
       (absolute? resource-path) (with-pictures r))
     (throw (ex-info (str "Def resource not found on classpath: " resource-path)
                     {:resource resource-path}))))
@@ -544,7 +547,7 @@
   (let [spec (or (entry-spec category)
                  (get-in @added [:specs category])
                  (when *code-to-come?* any?)
-                 (throw (ex-info (str "There is no category " category " of defs") {:category category})))]
+                 (throw (ex-info (str "There is no category " category " of defs") {:category category :key (ffirst m)})))]
     (doseq [[k entry] m]
       (when-not (s/valid? spec entry)
         (throw (ex-info (str "Invalid " category " def " k ": " (s/explain-str spec entry))
@@ -568,50 +571,49 @@
 
 (defn- with-content
   "`sources` with those in the content file at `path` added."
-  [sources path]
+  [sources [path from]]
   (reduce-kv (fn [m category entries]
                (when-let [taken (some (fn [had] (some #(when (contains? had %) %) (keys entries))) (m category))]
                  (throw (ex-info (str path " has a " category " " taken ", but there is one already")
                                  {:path path :category category :id taken})))
                (update m category (fnil conj []) entries))
              sources
-             (read-resource path)))
+             (read-resource path from)))
 
-(defn- laid-over
-  "The map `had` with `more` laid over it, see the top of this file."
-  [had more]
-  (reduce-kv (fn [m k v]
-               (cond (= :remove v)                       (dissoc m k)
-                     (and (map? v) (map? (get m k)))     (assoc m k (laid-over (get m k) v))
-                     :else                               (assoc m k v)))
-             had more))
+(defn- by-whom
+  "The files `brought`, {path from}, in an order that hangs on what they are called, or for mods on what the mod is, and
+   never on what came first."
+  [brought]
+  (sort-by (fn [[path {:keys [name mod?]}]] [(boolean mod?) (absolute? path) (if mod? name "") path]) brought))
 
-(defn- patched
-  "[sources' unmet'] with the patch at `path` laid over `sources`. What it would change and is not there is `unmet`: a
-   system may say a word about another one that is not in the game."
-  [[sources unmet] path]
-  (reduce-kv (fn [[sources unmet] category entries]
-               (let [had   (apply merge (sources category))
-                     there (select-keys entries (keys had))]
-                 [(cond-> sources (seq there) (assoc category [(laid-over had there)]))
-                  (into unmet (for [id (keys entries) :when (not (contains? had id))]
-                                {:path path :category category :id id}))]))
-             [sources unmet]
-             (read-resource path)))
+(defn- wrong
+  "Why `entry` cannot be the def `id` of `category`, or nil."
+  [category id entry]
+  (let [spec (or (entry-spec category) (get-in @added [:specs category]) any?)]
+    (when-not (s/valid? spec entry) (str "Invalid " category " def " id ": " (s/explain-str spec entry)))))
 
-(defn- in-the-order-of-the-list [{:keys [patches list]}]
-  (let [place (into {} (map-indexed (fn [i by] [by i])) list)]
-    (map :path (sort-by #(place (:by %) Long/MAX_VALUE) patches))))
+(defn- changed
+  "[content told] with the patches in the files `brought` laid over the content, see sim.changes."
+  [[content told] brought]
+  (if (empty? brought)
+    [content told]
+    (let [changes (for [[path {:keys [name needs] :as from}] (by-whom brought)]
+                    {:by name :needs (set needs) :says (read-resource path (assoc from :readers changes/readers))})
+          {:keys [content unmet clashes]} (changes/laid content changes @chosen wrong)]
+      [content (merge-with into told {:unmet unmet :clashes clashes})])))
 
 (defn load!
   "Reset the registry from EDN resources. No-arg loads the bundled defs; the
    1-arg form takes a category -> resource-paths map (e.g. to add mod files).
-   With no argument also what systems brought (add-content!), and then their patches
-   (add-patch!). Returns the new registry."
-  ([] (let [brought (reduce with-content (read-all default-sources) (sort-by (juxt absolute? identity) (:paths @added)))
-            [sources unmet] (reduce patched [brought []] (in-the-order-of-the-list @added))
-            loaded (load-sources! sources)]
-        (reset! unmet-patches unmet)
+   With no argument also what systems brought (add-content!), and then what they change
+   (add-patches!). Returns the new registry."
+  ([] (let [{:keys [content patches]} @added
+            {ours false, of-mods true} (group-by (comp boolean :mod? val) patches)
+            all            (update-vals (reduce with-content (read-all default-sources) (by-whom content)) (partial apply merge))
+            ;; what the game itself changes is how it is, before any mod changes it
+            [content told] (reduce changed [all {:unmet [] :clashes []}] [ours of-mods])
+            loaded         (load-sources! (update-vals content vector))]
+        (reset! of-changes told)
         loaded))
   ([path-map] (load-sources! (read-all path-map))))
 
@@ -636,33 +638,51 @@
 
 (defn add-content!
   "Load the content of a system as well, now and at every load!: the resource at `path` is a
-   map {category {id entry}}. An id that somebody else has already is an error. With `how`, (how map) makes such a map
-   of one that is written otherwise (sim.plain)."
-  ([path] (bring! update :paths conj path))
-  ([path how] (bring! #(-> % (update :paths conj path) (assoc-in [:how path] how)))))
+   map {category {id entry}}. An id that somebody else has already is an error. `from` says whose it is, {:name :mod? :how}:
+   the name of the mod or part of the game, whether it is a mod of the player's, and (how map), which makes such a map of
+   one that is written otherwise (sim.plain)."
+  ([path] (add-content! path {:name (str (ns-name *ns*))}))
+  ([path from] (bring! assoc-in [:content path] from)))
+
+(defn add-patches!
+  "Lay what is in the files `patches`, {path from}, over the content, now and at every load!, see sim.changes. `from` is as for
+   add-content!, with :needs, the names of all that it builds on. Those of mods come over the game as it is with those of
+   its own. What they are about and is not there is in `unmet`, and what they disagree about in `clashes`."
+  [patches]
+  (bring! update :patches merge patches))
 
 (defn add-patch!
-  "Lay the patch at `path` over the content, now and at every load!, see the top of this file. It comes after all content, and
-   patches come in the order in which sim.systems lists who has them, whatever was loaded first; those of mods after
-   all of ours, as they were loaded. What it is about and is not there is in `unmet`."
+  "Lay the patch at `path` over the content. It belongs to the namespace *ns*."
   [path]
-  (let [by (ns-name *ns*)]
-    (bring! update :patches (fn [ps] (conj (into [] (remove #(= path (:path %))) ps) {:path path :by by})))))
-
-(defn put-in-order!
-  "Let patches be laid on in the order of `systems`, the namespaces that have them."
-  [systems]
-  (bring! assoc :list (vec systems)))
+  (add-patches! {path {:name (str (ns-name *ns*))}}))
 
 (defn unmet
-  "[{:path :category :id} ...]: what patches would change, and is not there."
+  "[{:by :category :id} ...]: what patches would change, and is not there."
   []
-  @unmet-patches)
+  (:unmet @of-changes []))
+
+(defn clashes
+  "[{:at :wants} ...]: what patches disagree about, so that it is as it was, see sim.changes."
+  []
+  (:clashes @of-changes []))
+
+(defn choose!
+  "Let `choices`, {path name}, settle what mods disagree about, now and at every load!."
+  [choices]
+  (let [before @chosen]
+    (reset! chosen (or choices {}))
+    (try (load!) (catch Throwable e (reset! chosen before) (throw e))))
+  nil)
+
+(defn brought-by
+  "The name of whoever brought the def `id` of `category` (add-content!), or nil if it is the game's own or is not there."
+  [category id]
+  (some (fn [[path from]] (when (contains? (get (read-resource path from) category) id) (:name from))) (:content @added)))
 
 (defn remove-content!
   "Undo add-content! or add-patch!: for the REPL and for tests."
   [path]
-  (swap! added #(-> % (update :paths disj path) (update :patches (partial filterv (comp (complement #{path}) :path)))))
+  (swap! added #(-> % (update :content dissoc path) (update :patches dissoc path)))
   (load!)
   nil)
 
@@ -672,6 +692,10 @@
   (or (entry-spec category) (get-in @added [:specs category])))
 
 (defn categories "All categories of defs there are." [] (keys @db))
+
+(defn added-categories "Those that systems have brought (add-category!)." [] (keys (:specs @added)))
+
+(defn read-content "What is in the content file at `path`, {category {id entry}}." [path] (read-resource path))
 
 (defn add-keys!
   "Let content that somebody else has the spec of have more keys: `specs`, {key spec}, in the maps at `path`, which begins
@@ -764,9 +788,10 @@
   (get-in @db [:thing k]))
 
 (defn sign
-  "The graphic that stands for the building `k` on a button: :icon/<name> if there is one, else how it looks."
+  "The graphic that stands for the building `k` on a button: :icon/wall for :wall, or :drum/icon-big for :drum/big, if there
+   is one, else how it looks."
   [k]
-  (let [icon (keyword "icon" (name k))]
+  (let [icon (if-let [mod (namespace k)] (keyword mod (str "icon-" (name k))) (keyword "icon" (name k)))]
     (if (entry :graphic icon) icon (:graphic (thing k)))))
 
 (defn thing-label

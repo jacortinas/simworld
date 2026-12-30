@@ -14,6 +14,7 @@
   (:require
    [clojure.java.io     :as io]
    [clojure.spec.alpha  :as s]
+   [sim.changes         :as changes]
    [sim.defs            :as defs]
    [sim.plug            :as plug]
    [sim.research-checks :as research-checks]
@@ -152,15 +153,15 @@
   []
   (for [[id {:keys [architect]}] (sort-by key (defs/all :thing))
         :when (and architect (not (defs/entry :graphic (defs/sign id))))]
-    (str ":thing " id " is in the build menu without a sign: there is no :graphic :icon/" (name id) ", and it has no picture")))
+    (str ":thing " id " is in the build menu without a sign: there is no :graphic " (if-let [mod (namespace id)] (str ":" mod "/icon-") ":icon/") (name id) ", and it has no picture")))
 
 (defn- of-incidents []
   (for [id (sort (defs/ids :incident)) :when (not (plug/entry :incident id))]
     (str ":incident " id " does nothing: no code is plugged in for it")))
 
 (defn- of-patches []
-  (for [{:keys [path category id]} (defs/unmet)]
-    (str path " changes " category " " id ", and there is none")))
+  (concat (for [{:keys [by category id]} (defs/unmet)] (str by " changes " category " " id ", and there is none"))
+          (map changes/told (defs/clashes))))
 
 (defn problems
   "A sentence for everything in the content that leads nowhere, once all systems are there."

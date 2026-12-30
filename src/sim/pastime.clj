@@ -113,8 +113,9 @@
     (plug/add! :doing      {:id id :says (fn [_ _ _] (:says (look id)))})))
 
 (defn plug-in!
-  "Plug in every entry of the category that is not yet: for whoever has loaded the content and the code of a mod. They
-   belong to the namespace *ns*."
-  []
-  (doseq [id (sort (defs/ids :pastime)) :when (nil? (plug/entry :pastime id))]
-    (plug-one! id)))
+  "Plug in every entry of the category that is not yet, or only those whose id is `mine?`: for whoever has loaded all
+   content and all code. They belong to the namespace *ns*."
+  ([] (plug-in! any?))
+  ([mine?]
+   (doseq [id (sort (filter mine? (defs/ids :pastime))) :when (nil? (plug/entry :pastime id))]
+     (plug-one! id))))

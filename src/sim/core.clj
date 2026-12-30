@@ -19,6 +19,7 @@
    [sim.keeping    :as keeping]
    [sim.mods       :as mods]
    [sim.render.gdx :as gdx]
+   [sim.settings   :as settings]
    [sim.world      :as world])
   (:gen-class))
 
@@ -46,6 +47,7 @@
               ;; Ctrl C ends it without the window being closed.
               (keeping/close! @world/world))))
   ;; Before the window, which looks at the pictures only once.
+  (settings/load!)                      ; what the player said where mods disagree
   (mods/load-all!)
   (keeping/turn-on!)
   (when (some #{"repl"} args)

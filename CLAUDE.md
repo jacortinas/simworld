@@ -1057,7 +1057,10 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/plug.clj`: where systems plug in: `points` (the table), `add!`/`add-all!`,
   `entries`, `entry`, `view` (a value derived from a point, worked out once).
   `src/sim/mod_folder.clj`: reads a `mod.edn`, and loads the parts in `builtin`. `src/sim/mods.clj`: mods of the player, in the
-  folder `mods`; one with a fault is left out whole. `src/sim/plain.clj`: a mod in one file, in plain words. `src/sim/pastime.clj`:
+  folder `mods`; one with a fault is left out whole. NOBODY EVER SORTS MODS: the same mods are the same game whatever their folders
+  are called (`sim.mods-test`), so nothing may hang on who was loaded first. All that a mod brings is called after it, `:drum/play`.
+  `src/sim/changes.clj`: PURE: what mods change of content of others, settled at once: `#add`, `#times`, `#without`, who has the last word,
+  and what they disagree about, which the player is asked once on the title screen (`sim.ui.mods-notice`). `src/sim/plain.clj`: a mod in one file, in plain words. `src/sim/pastime.clj`:
   ways to spend free time, as content.
 - `src/sim/events.clj`: the queue, `handle` (every listener in turn), the list of events.
 - `src/sim/defs.clj`: the Def DB: `defonce` content registry loaded from

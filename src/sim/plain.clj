@@ -20,12 +20,16 @@
                          :leaves :heard                       ; this memory, for everybody
                          :within 8}}}                         ; cells
 
+   What it changes of the game, or of another mod, is under :changes, as {:thing {:wall {:holds-out #times 1.5}}}; that may be
+   all there is. See sim.changes.
+
    Its names are short, and get that of the mod in front: :drum is :drum/drum to everybody else. A name that the file
    does not have is one of the game, so a pastime can be :at :campfire.
    Whatever these words cannot say goes under :also, in the words of the game: :also {:light {...}} for a building. Whoever
    wants still more has :content and :code beside them. A word may be left out if it has a value of its own below."
   (:require
    [clojure.string :as str]
+   [sim.changes    :as changes]
    [sim.text       :as text]))
 
 (set! *warn-on-reflection* true)
@@ -94,6 +98,7 @@
   "The content, {category {id entry}}, of the mod whose mod.edn is `says`."
   [{:keys [name] :as says}]
   (let [says  (select-keys says (keys words))
+        _     (when (changes/ops-in? says) (fault! "#add, #times and #without are words for what is under :changes"))
         _     (run! (fn [[kind entries]] (check! kind entries)) says)
         full  (fn [id] (keyword (prefix name) (clojure.core/name id)))
         own   (fn [kind] (fn [id] (if (contains? (kind says) id) (full id) id)))

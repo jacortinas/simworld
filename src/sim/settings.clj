@@ -1,7 +1,8 @@
 (ns sim.settings
   "What the player has chosen for themselves and not for a colony: how large the interface is,
-   in which scale temperatures are written (sim.temperature), and the terms they last chose to play
-   by, to be offered again for the next colony (sim.terms, which knows what of them there still is).
+   in which scale temperatures are written (sim.temperature), the terms they last chose to play
+   by, to be offered again for the next colony (sim.terms, which knows what of them there still is),
+   and what is to hold where mods disagree (sim.mods).
    Kept between runs in a small EDN file beside the saves, never in the world, so it is the
    same in every game and no save knows of it.
 
@@ -16,7 +17,7 @@
 
 (def ^:dynamic *path* "Where they are kept." "settings.edn")
 
-(def ^:private at-first {:size :auto :scale :fahrenheit :terms nil})
+(def ^:private at-first {:size :auto :scale :fahrenheit :terms nil :mods {}})
 
 (defonce ^:private chosen (atom at-first))
 
@@ -28,11 +29,12 @@
 (defn- sound
   "What of `m` can be used."
   [m]
-  (let [{:keys [size scale terms]} (when (map? m) m)]
+  (let [{:keys [size scale terms mods]} (when (map? m) m)]
     (cond-> at-first
       (or (= :auto size) (and (int? size) (<= 50 (long size) 400))) (assoc :size size)
       (#{:fahrenheit :celsius} scale) (assoc :scale scale)
-      (map? terms) (assoc :terms terms))))
+      (map? terms) (assoc :terms terms)
+      (and (map? mods) (every? vector? (keys mods))) (assoc :mods mods))))
 
 (defn load!
   "Read the settings of the last run."

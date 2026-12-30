@@ -182,11 +182,8 @@
   [files f]
   (let [read   @#'defs/read-resource
         before (defs/brought)]
-    (try (with-redefs [defs/read-resource #(or (files %) (read %))] (f))
+    (try (with-redefs [defs/read-resource (fn [path & more] (or (files path) (apply read path more)))] (f))
          (finally (defs/back-to! before)))))
-
-(defn- patch! "`path` is laid on by a system `by`." [by path]
-  (binding [*ns* (create-ns by)] (defs/add-patch! path)))
 
 (deftest a-patch-changes-what-others-have
   (let [was (defs/thing :campfire)]
@@ -226,20 +223,22 @@
         (is (= 1.0 (:refund (defs/thing :cauldron))))
         (is (= [[:spell :frost]] (map (juxt :category :id) (defs/unmet))))))))
 
-(deftest patches-come-in-the-order-of-the-list-whatever-was-loaded-first
+(deftest whoever-is-first-it-comes-to-the-same
   (with-files {"heat" {:thing {:wall {:refund 0.1}}} "dying" {:thing {:wall {:refund 0.2}}} "mod" {:thing {:wall {:refund 0.3}}}}
     (fn []
-      (let [refund #(:refund (defs/thing :wall))]
+      (let [refund #(:refund (defs/thing :wall)), was (refund), from {"heat" {:name "sim.heat"} "dying" {:name "sim.dying"} "mod" {:name "Mod" :mod? true}}]
         (doseq [order [["heat" "dying"] ["dying" "heat"]]]
-          (doseq [p order] (patch! (symbol (str "sim." p)) p))
-          (is (= 0.2 (refund)) "sim.dying stands below sim.heat")
-          (defs/remove-content! "heat")
-          (defs/remove-content! "dying"))
-        (patch! 'sim.mods "mod")
-        (patch! 'sim.dying "dying")
-        (is (= 0.3 (refund)) "who is not on the list comes after all who are")))))
+          (doseq [p order] (defs/add-patches! (select-keys from [p])))
+          (is (= was (refund)) "two parts of the game that disagree change nothing")
+          (is (= [[:thing :wall :refund]] (map :at (defs/clashes))) "and that is told, so the suite fails")
+          (run! defs/remove-content! order))
+        (doseq [order [["mod" "dying"] ["dying" "mod"]]]
+          (doseq [p order] (defs/add-patches! (select-keys from [p])))
+          (is (= [0.3 []] [(refund) (defs/clashes)]) "a mod changes the game as it is with all of its own")
+          (run! defs/remove-content! order))))))
 
-(deftest the-list-is-that-of-the-systems
-  (let [listed (:list (defs/brought))]
-    (is (= '[sim.eating sim.finds sim.heat] (filter '#{sim.heat sim.finds sim.eating} listed)) "in the order in which they stand there")
-    (is (every? find-ns listed))))
+(deftest what-is-there-is-in-the-same-order-whichever-file-came-first
+  (let [files (into {} (for [i (range 6)] [(str "/mods/" (- 9 i) ".edn") {:storyteller {(keyword (str "m" i) "one") (defs/storyteller :clerk)}}]))
+        ids   (fn [order] (with-files files (fn [] (doseq [[path i] order] (defs/add-content! path {:name (str "M" i) :mod? true})) (keys (defs/all :storyteller)))))
+        order (map (fn [i] [(str "/mods/" (- 9 i) ".edn") i]) (range 6))]
+    (is (= (ids order) (ids (reverse order)) (ids (shuffle order))))))
