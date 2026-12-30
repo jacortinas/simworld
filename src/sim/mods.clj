@@ -11,11 +11,16 @@
      {:name    \"Kitchen\"               ; what the player reads, and the saves remember. Else the name of the folder
       :content [\"defs/kitchen.edn\"]    ; {category {id entry}}, new defs (defs/add-content!)
       :patches [\"defs/tweaks.edn\"]     ; {category {id {key value}}}, changes to defs there are (defs/add-patch!)
-      :code    [\"kitchen.clj\"]}        ; systems, which plug themselves in as ours do (sim.plug)
+      :code    [\"kitchen.clj\"]         ; systems, which plug themselves in as ours do (sim.plug)
+      :screen  [\"pots.clj\"]            ; code that draws or is clicked on, after all of :code
+      :needs   [\"Fields\"]}             ; mods that have to be there, and are loaded before it. One of ours counts as well
 
-   all of them relative to the folder, and so is a picture that content of the mod names, if it lies there. Whatever it
-   needs is loaded in this order. The mods come after everything of ours, in the order of the names of their folders,
-   so one can build on another: 10-kitchen, 20-more-recipes.
+   The files are named relative to the folder, and so is a picture that content of the mod names, if it lies there. They
+   are loaded in this order. The mods come after everything of ours, in the order of the names of their folders, but one
+   that :needs another waits for it.
+
+   A mod can have a sort of content that nobody had before: entries of a category that its code speaks for, with
+   defs/add-category!.
 
    ONE WITH A FAULT IS LEFT OUT WHOLE, and `left-out` says why. What it had plugged in, its content, its methods of the
    multimethods of ours and its namespaces are taken away again. Not so what it did beyond that: a var of ours that it
@@ -25,17 +30,17 @@
 
    A game remembers which mods it is played with. If one of them is not there when a save is opened, a letter says so."
   (:require
-   [clojure.edn     :as edn]
    [clojure.java.io :as io]
    [clojure.string  :as str]
    [sim.content-check :as content-check]
    [sim.defs        :as defs]
    [sim.letters     :as letters]
+   [sim.mod-folder  :as mod-folder]
    [sim.plug        :as plug]
    [sim.text        :as text])
   (:import
    (clojure.lang MultiFn)
-   (java.io File PushbackReader)))
+   (java.io File)))
 
 (set! *warn-on-reflection* true)
 
@@ -94,37 +99,11 @@
 ;; One mod
 ;; ---------------------------------------------------------------------------
 
-(defn- fault! [& words] (throw (ex-info (apply str words) {})))
-
-(defn- inside
-  "The full path of the file `path` of the mod in `dir`. Nothing outside of that is a mod's to load."
-  ^String [^File dir path]
-  (when-not (string? path) (fault! (pr-str path) " in mod.edn is not the name of a file"))
-  (let [f (.getCanonicalFile (io/file dir path))]
-    (when-not (.startsWith (.toPath f) (.toPath (.getCanonicalFile dir))) (fault! path " is not in the folder of the mod"))
-    (when-not (.isFile f) (fault! "there is no file " path))
-    (.getPath f)))
-
-(defn- what-it-says
-  "What is in the mod.edn of `dir`."
-  [^File dir]
-  (let [{:keys [name] :as says} (try (edn/read-string (slurp (io/file dir "mod.edn")))
-                                         (catch Exception e (fault! "mod.edn cannot be read: " (ex-message e))))
-        lists (when (map? says) (select-keys says [:content :patches :code]))]
-    (when-not (map? says) (fault! "mod.edn has to be a map"))
-    (when-let [strange (seq (remove #{:name :content :patches :code} (keys says)))]
-      (fault! "mod.edn says " (text/in-words (map pr-str strange)) ", and nobody knows what that is"))
-    (when-not (or (nil? name) (string? name)) (fault! "the :name in mod.edn has to be in quotes"))
-    (when-let [[k] (first (remove (comp sequential? val) lists))] (fault! k " in mod.edn has to be a list of files"))
-    (merge {:name (.getName dir)} (select-keys says [:name]) (update-vals lists (partial mapv #(inside dir %))))))
-
 (defn- load-code!
   "Load the file at `path`, whose code belongs to the namespace that it begins with, or else to `own`."
   [^String path own]
-  (let [first-form (binding [*read-eval* false]
-                     (with-open [r (PushbackReader. (io/reader path))] (read {:eof nil :read-cond :allow} r)))
-        named      (when (and (seq? first-form) (= 'ns (first first-form))) (second first-form))]
-    (when (and named (find-ns named)) (fault! "there is a namespace " named " already"))
+  (let [named (mod-folder/namespace-of path)]
+    (when (and named (find-ns named)) (mod-folder/fault! "there is a namespace " named " already"))
     (binding [*ns* (create-ns own)]
       (refer-clojure)
       (load-file path))))
@@ -141,26 +120,29 @@
         (str/replace (str (.getCanonicalPath dir) File/separator) "")
         str/trim)))
 
+(defn- leave-out! [^File dir reason]
+  (swap! state update :left-out conj {:name (.getName dir) :why reason}))
+
 (defn- load-one!
-  "Load the mod in `dir`, or leave it out."
-  [^File dir]
+  "Load the mod in `dir` that says {:name :content :patches :code :screen}, or leave it out."
+  [^File dir {:keys [name content patches code screen]}]
   (let [before (as-it-is)]
     (try
-      (let [{:keys [name content patches code]} (what-it-says dir)]
-        (when (some #{name} (names)) (fault! "there is a mod called " name " already"))
+      (binding [defs/*code-to-come?* true]
         (run! defs/add-content! content)
         (run! defs/add-patch! patches)
-        (doseq [path code] (load-code! path (symbol (str "mod." (str/replace (.getName dir) #"[^A-Za-z0-9-]" "-")))))
-        (when-let [{:keys [category id]} (first (filter (comp (set patches) :path) (defs/unmet)))]
-          (fault! "it changes " category " " id ", and there is none"))
-        (when-let [taken (seq (taken-methods before))]
-          (fault! "there is a method " (text/in-words taken) " already"))
-        (swap! state update :loaded conj
-               {:name name :folder (.getName dir)
-                :namespaces (into #{} (comp (map ns-name) (remove (:namespaces before))) (all-ns))}))
+        (doseq [path (concat code screen)] (load-code! path (symbol (str "mod." (str/replace (.getName dir) #"[^A-Za-z0-9-]" "-"))))))
+      (defs/load!)
+      (when-let [{:keys [category id]} (first (filter (comp (set patches) :path) (defs/unmet)))]
+        (mod-folder/fault! "it changes " category " " id ", and there is none"))
+      (when-let [taken (seq (taken-methods before))]
+        (mod-folder/fault! "there is a method " (text/in-words taken) " already"))
+      (swap! state update :loaded conj
+             {:name name :folder (.getName dir)
+              :namespaces (into #{} (comp (map ns-name) (remove (:namespaces before))) (all-ns))})
       (catch Throwable t
         (back-to! before)
-        (swap! state update :left-out conj {:name (.getName dir) :why (why dir t)})))))
+        (leave-out! dir (why dir t))))))
 
 (defn- slips
   "What there is to say of the content (sim.content-check). That it cannot be looked through is no reason not to play."
@@ -173,13 +155,26 @@
    came of it."
   ([] (load-all! folder))
   ([dir]
-   (when-let [found (seq (filter #(.isFile (io/file % "mod.edn")) (sort-by #(.getName ^File %) (.listFiles (io/file dir)))))]
-     (reduce (fn [before ^File mod]
-               (load-one! mod)
-               (let [now (slips)]
-                 (doseq [slip (remove before now)] (println "[sim.mods] in" (str (.getName mod) ",") slip))
-                 (set now)))
-             (set (slips)) found))
+   (let [taken (volatile! (set (mod-folder/own-names)))
+         mods  (reduce (fn [mods dir]
+                         (let [{:keys [name] :as mod} (try (assoc (mod-folder/read-one dir) :dir dir)
+                                                           (catch Throwable t (leave-out! dir (why dir t))))]
+                           (cond (not (:dir mod))  mods
+                                 (@taken name)     (do (leave-out! dir (str "there is a mod called " name " already")) mods)
+                                 :else             (do (vswap! taken conj name) (conj mods mod)))))
+                       [] (mod-folder/folders dir))]
+     (loop [waiting mods, said (when (seq mods) (set (slips)))]
+       (when (seq waiting)
+         (let [there (into (set (mod-folder/own-names)) (names))]
+           (if-let [mod (mod-folder/ready waiting there)]
+             (do (load-one! (:dir mod) mod)
+                 (let [now (slips)]
+                   (doseq [slip (remove said now)] (println "[sim.mods] in" (str (.getName ^File (:dir mod)) ",") slip))
+                   (recur (remove #{mod} waiting) (set now))))
+             (let [gone      (into #{} (comp (map :name) (remove there)) (remove (set waiting) mods))
+                   [mod why] (mod-folder/stuck waiting there gone)]
+               (leave-out! (:dir mod) why)
+               (recur (remove #{mod} waiting) said)))))))
    (when-let [there (seq (names))] (println "[sim.mods] loaded:" (str/join ", " there)))
    (doseq [{:keys [name why]} (left-out)] (println "[sim.mods] left out:" (str name ",") why))))
 

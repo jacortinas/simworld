@@ -531,12 +531,18 @@
     (throw (ex-info (str "Def resource not found on classpath: " resource-path)
                     {:resource resource-path}))))
 
+(def ^:dynamic *code-to-come?*
+  "True while a mod is being loaded, as its content comes before its code: it may have entries of a category that only the
+   code will speak for (add-category!). Whoever sets this calls load! afterwards, and then there has to be one."
+  false)
+
 (defn- validate-category!
   "Validate every entry in `m` against its category spec. Returns `m` on
    success; throws ex-info (with the spec's explain-str) on the first bad entry."
   [category m]
   (let [spec (or (entry-spec category)
                  (get-in @added [:specs category])
+                 (when *code-to-come?* any?)
                  (throw (ex-info (str "There is no category " category " of defs") {:category category})))]
     (doseq [[k entry] m]
       (when-not (s/valid? spec entry)

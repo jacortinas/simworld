@@ -1,0 +1,115 @@
+(ns sim.mod-folder
+  "What the folder of a mod says about itself, and in which order mods are loaded. Those of others are loaded by sim.mods,
+   which leaves a faulty one out. Those in the folder `builtin` are parts of the game that are written as mods are, and are
+   loaded here (`load-own!`), by sim.systems. How to write a mod is told in sim.mods."
+  (:require
+   [clojure.edn     :as edn]
+   [clojure.java.io :as io]
+   [clojure.string  :as str]
+   [sim.defs        :as defs]
+   [sim.text        :as text])
+  (:import
+   (java.io File PushbackReader)))
+
+(set! *warn-on-reflection* true)
+
+(defn fault! [& words] (throw (ex-info (apply str words) {})))
+
+;; ---------------------------------------------------------------------------
+;; Reading
+;; ---------------------------------------------------------------------------
+
+(def ^:private files "The keys of mod.edn that are lists of files." [:content :patches :code :screen])
+
+(defn- inside
+  "The full path of the file `path` of the mod in `dir`. Nothing outside of that is a mod's to load."
+  ^String [^File dir path]
+  (when-not (string? path) (fault! (pr-str path) " in mod.edn is not the name of a file"))
+  (let [f (.getCanonicalFile (io/file dir path))]
+    (when-not (.startsWith (.toPath f) (.toPath (.getCanonicalFile dir))) (fault! path " is not in the folder of the mod"))
+    (when-not (.isFile f) (fault! "there is no file " path))
+    (.getPath f)))
+
+(defn read-one
+  "What is in the mod.edn of `dir`: {:name :needs :content :patches :code :screen}, the files by their full paths."
+  [^File dir]
+  (let [says  (try (edn/read-string (slurp (io/file dir "mod.edn")))
+                   (catch Exception e (fault! "mod.edn cannot be read: " (ex-message e))))
+        _     (when-not (map? says) (fault! "mod.edn has to be a map"))
+        lists (select-keys says files)]
+    (when-let [strange (seq (remove (into #{:name :needs} files) (keys says)))]
+      (fault! "mod.edn says " (text/in-words (map pr-str strange)) ", and nobody knows what that is"))
+    (when-not (string? (:name says "")) (fault! "the :name in mod.edn has to be in quotes"))
+    (when-not (and (sequential? (:needs says [])) (every? string? (:needs says)))
+      (fault! ":needs in mod.edn has to be a list of names of mods, as [\"Kitchen\"]"))
+    (when-let [[k] (first (remove (comp sequential? val) lists))] (fault! k " in mod.edn has to be a list of files"))
+    (merge {:name (.getName dir)} (select-keys says [:name :needs]) (update-vals lists (partial mapv #(inside dir %))))))
+
+(defn folders
+  "The folders of mods in `dir`, by name."
+  [dir]
+  (filter #(.isFile (io/file % "mod.edn")) (sort-by #(.getName ^File %) (.listFiles (io/file dir)))))
+
+(defn namespace-of
+  "The namespace that the code in the file at `path` begins with, or nil."
+  [^String path]
+  (let [form (binding [*read-eval* false]
+               (with-open [r (PushbackReader. (io/reader path))] (read {:eof nil :read-cond :allow} r)))]
+    (when (and (seq? form) (= 'ns (first form))) (second form))))
+
+;; ---------------------------------------------------------------------------
+;; Order
+;; ---------------------------------------------------------------------------
+
+(defn ready
+  "The first of the mods `waiting` that has all it :needs in the set `there` of names, or nil."
+  [waiting there]
+  (first (filter #(every? there (:needs %)) waiting)))
+
+(defn stuck
+  "When none of the mods `waiting` is ready: [mod why], the first one that never will be, and the reason in words.
+   `left-out` are the names of those that were there and have a fault."
+  [waiting there left-out]
+  (let [here (into there (map :name) waiting)]
+    (or (first (for [{:keys [needs] :as mod} waiting, need needs :when (not (here need))]
+                 [mod (str "it needs the mod " need (if (contains? left-out need) ", which was left out itself" ", which is not here"))]))
+        (let [mod (first waiting)]
+          [mod (str "it needs the mod " (first (remove there (:needs mod))) ", and that one waits for it in turn")]))))
+
+;; ---------------------------------------------------------------------------
+;; Those of the game itself
+;; ---------------------------------------------------------------------------
+
+(def own-folder "Parts of the game that are written as mods are. It is on the classpath: a file is the namespace <folder>.<file>." "builtin")
+
+(defonce ^:private own (atom []))
+(defn own-names "Their names, in the order in which they were loaded." [] (mapv :name @own))
+
+(defn- in-order [mods]
+  (loop [waiting mods, done []]
+    (if (empty? waiting)
+      done
+      (let [there (into #{} (map :name) done), mod (ready waiting there)]
+        (when-not mod (let [[{:keys [name]} why] (stuck waiting there #{})] (fault! name " in " own-folder ": " why)))
+        (recur (remove #{mod} waiting) (conj done mod))))))
+
+(defn- require-files! [paths] (run! (comp require namespace-of) paths))
+
+(defn load-own!
+  "Load the rules and the content of every mod of the game itself. One with a fault is a fault of the game: it throws."
+  []
+  (let [mods (in-order (mapv read-one (folders own-folder)))]
+    (when (empty? mods) (fault! "The folder " own-folder " is not here. The game has to be started where it lies."))
+    (doseq [{:keys [content patches code]} mods]
+      (binding [defs/*code-to-come?* true]
+        (run! defs/add-content! content)
+        (run! defs/add-patch! patches)
+        (require-files! code))
+      (defs/load!))
+    (reset! own mods)
+    nil))
+
+(defn load-own-screens!
+  "And what of them draws, or is clicked on: for sim.ui.systems, as there need not be a window."
+  []
+  (run! (comp require-files! :screen) @own))

@@ -103,6 +103,7 @@
          "11-outside"    [{"mod.edn" {:code ["../../../somewhere.clj"]}} "is not in the folder of the mod"]
          "12-no-map"     [{"mod.edn" "Kitchen"} "has to be a map"]
          "13-one-file"   [{"mod.edn" {:code "x.clj"}} "has to be a list of files"]
+         "15-needs"      [{"mod.edn" {:needs "Kitchen"}} ":needs in mod.edn has to be a list"]
          "14-throws"     [(code plug "(throw (StackOverflowError.))") "StackOverflowError"]}]
     (doseq [[dir [files]] faults] (mod! dir files))
     (mod! "50-kitchen" kitchen)
@@ -116,6 +117,48 @@
     (is (not (contains? (methods job/advance-delta) :bad/job)))
     (is (nil? (find-ns 'bad.code)))
     (is (nil? (plug/entry :doing :bad/ok)))))
+
+;; Songs are a sort of content that nobody has before this mod, and its code comes after its content.
+(def ^:private songs
+  {"mod.edn"  {:name "Songs" :content ["songs.edn"] :code ["songs.clj"]}
+   "songs.edn" {:song {:songs/dirge {:label "A dirge" :verses 3}}}
+   "songs.clj" "(ns songs.code (:require [clojure.spec.alpha :as s] [sim.defs :as defs]))
+                (s/def ::verses pos-int?)
+                (defs/add-category! :song (s/keys :req-un [::verses]))"})
+
+(deftest a-mod-brings-a-sort-of-content
+  (mod! "songs" songs)
+  (mod! "tunes" {"mod.edn" {:content ["x.edn"]} "x.edn" {:song {:tunes/reel {:verses 2}}}})
+  (load!)
+  (is (= [["Songs" "tunes"] []] [(mods/names) (mods/left-out)]))
+  (is (= [3 2] (map #(:verses (defs/entry :song %)) [:songs/dirge :tunes/reel])) "and another one can bring more of them"))
+
+(deftest a-sort-of-content-that-nobody-reads-is-a-fault
+  (mod! "a" {"mod.edn" {:content ["x.edn"]} "x.edn" {:sogn {:a/b {:verses 1}}}})
+  (mod! "songs" (assoc-in songs ["songs.edn" :song :songs/dirge :verses] 0))
+  (load!)
+  (is (= "There is no category :sogn of defs" (why "a")))
+  (is (str/includes? (str (why "songs")) "Invalid :song def :songs/dirge") "what its code says of them holds for its own")
+  (is (nil? (defs/spec-of :song))))
+
+(deftest a-mod-waits-for-those-it-needs
+  (let [has (fn [& names] {"mod.edn" (cond-> {} names (assoc :needs (vec names)))})]
+    (mod! "1" (has "3" "2"))
+    (mod! "2" (has "3"))
+    (mod! "3" (has))
+    (mod! "4" (has "Kitchen"))
+    (mod! "5" (assoc (has) "mod.edn" {:code ["x.clj"]} "x.clj" "(ns five.code) (no-such-function)"))
+    (mod! "6" (has "3" "5"))
+    (mod! "7" (has "8"))
+    (mod! "8" (has "7"))
+    (mod! "9" (has "6"))
+    (load!)
+    (is (= ["3" "2" "1"] (mods/names)))
+    (is (= "it needs the mod Kitchen, which is not here" (why "4")))
+    (is (= "it needs the mod 5, which was left out itself" (why "6")))
+    (is (= "it needs the mod 8, and that one waits for it in turn" (why "7")))
+    (is (= "it needs the mod 7, which was left out itself" (why "8")))
+    (is (= "it needs the mod 6, which was left out itself" (why "9")))))
 
 (deftest a-slip-is-told-of-and-no-more
   (mod! "lamp" {"mod.edn" {:content ["x.edn"]}
