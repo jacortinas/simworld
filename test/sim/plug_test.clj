@@ -312,8 +312,8 @@
       (is (= {"Ana" [[6 5] []] "Bo" [[6 7] []]} (ate (with [[6 5] [6 7]]) reconcile)) "nobody takes the seat of another")
       (is (= {"Ana" [] "Bo" [:ate-without-table]} (update-vals (ate (with [[6 6]]) reconcile) second)) "with one seat for two the other goes without"))
     (testing "a seat nobody can get to is none"
-      (let [w (update (with [[11 11]]) :grid (fn [g] (reduce (fn [g [x y]] (tile/set-tile g x y :stone)) g [[10 11] [10 10] [11 10]])))]
-        (is (= [[4 5] [:ate-without-table]] ((ate w td/reconcile-sequential) "Ana")))))
+      (let [w (update (with [[11 11] [6 5]]) :grid (fn [g] (reduce (fn [g [x y]] (tile/set-tile g x y :stone)) g [[10 11] [10 10] [11 10]])))]
+        (is (= [[6 5] []] ((ate w td/reconcile-sequential) "Ana")) "so the next one is taken")))
     (testing "and one that is walled in on the way there neither: they eat where they are"
       (let [w (loop [w (with [[11 11]])]
                 (if (= :go-to-seat (:phase (:job (named w "Ana")))) w (recur (td/reconcile-sequential w job/advance-delta))))
