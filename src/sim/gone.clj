@@ -76,11 +76,12 @@
     [id v says]))
 
 (defn- mended
-  "[`world` with all its zones for something that there is, what to say of those that were not]."
+  "[`world` with all its zones for something that there is, what to say of those that were not]. Of a kind that is gone
+   nobody knows any more what it was called."
   [world]
   (reduce (fn [[w said :as as-it-was] {:keys [id] :as z}]
             (let [{:keys [mended] :as kind} (zone/kind z)
-                  [z' says :as better] (if kind (when mended (mended w z)) [nil (str/lower-case (zone/label z))])]
+                  [z' says :as better] (if kind (when mended (mended w z)) [nil ::zone])]
               (cond (nil? better) as-it-was
                     z'            [(zone/change w id z') (conj said says)]
                     :else         [(zone/remove-zone w id) (conj said says)])))
@@ -94,7 +95,9 @@
         things  (remove person-of-ours? gone)
         others  (other-state world)
         [_ lost] (mended world)
-        what    (-> (vec (counted things)) (into lost) (into (map peek) others))]
+        zones   (count (filter #{::zone} lost))
+        what    (-> (cond-> (vec (counted things)) (pos? zones) (conj (str "zone x" zones)))
+                    (into (remove #{::zone}) lost) (into (map peek) others))]
     (as-> world w
       (reduce #(entity/update-entity %1 (:id %2) assoc :def :colonist) w people)
       (cond-> w (seq things) (hands-off (into #{} (map :id) things)))

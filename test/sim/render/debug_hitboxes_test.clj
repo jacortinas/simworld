@@ -2,6 +2,7 @@
   "Which shapes the hitbox overlay shows; the drawing itself is GL."
   (:require
    [clojure.test :refer [deftest is]]
+   [triggers.areas]
    [sim.entity :as entity]
    [sim.render.body :as body]
    [sim.render.layers.debug-hitboxes :as hitboxes]

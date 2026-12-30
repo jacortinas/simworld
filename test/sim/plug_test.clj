@@ -466,7 +466,7 @@
     (testing "what the game has lost is mended, or goes, and a kind that is gone goes too"
       (let [old (fn [z] (gone/cleared (assoc (colony) :zones [(merge {:id 1 :kind :pretend/pit :cells #{[3 3]}} z)])))
             see (fn [w] [(map :depth (zone/zones w)) (get-in (first (letters/letters w)) [:params :what])])]
-        (is (= [[[3] nil] [[6] "the bottom of a pit"] [[] "a pit"] [[] "zone 1"]]
+        (is (= [[[3] nil] [[6] "the bottom of a pit"] [[] "a pit"] [[] "zone x1"]]
                (map (comp see old) [{:depth 3} {:depth 99} {:depth 100} {:kind :nobodys/moat}])))))))
 
 (deftest what-it-remembers-of-things-that-are-gone-is-mended
