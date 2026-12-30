@@ -31,7 +31,6 @@
    [sim.roof-plan   :as roof-plan]
    [sim.schedule    :as schedule]
    [sim.tile        :as tile]
-   [sim.trigger     :as trigger]
    [sim.zone        :as zone]))
 
 (set! *warn-on-reflection* true)
@@ -500,6 +499,11 @@
         (reachable (draws world pawn :person 20 @(:people ctx)))
         pos)))
 
+(defn unsafe?
+  "Is `cell` no place to be without a reason, as under a roof that is about to come down (point :unsafe)?"
+  [world cell]
+  (boolean (some (fn [{:keys [unsafe?]}] (unsafe? world cell)) (plug/entries :unsafe))))
+
 (defn- stroll-goal
   "A cell near `spot` to stroll to: easy ground to stop on, that nobody else has taken.
    Failing that, any they can reach but a doorway or a place that is not safe, or nil."
@@ -507,7 +511,7 @@
   (let [cells (->> (draws world pawn :cell 35 stroll-offsets)
                    (map #(shift spot %))
                    (filter #(and (regions/goes-to? world (:pos pawn) %)
-                                 (not (trigger/unsafe? world %))
+                                 (not (unsafe? world %))
                                  (not (pathgrid/portal? (pathgrid/for-world world) (first %) (second %))))))
         free? #(not (or (contains? @(:taken ctx) %) (contains? (:new-goals ctx) %)))
         easy? #(and (pathgrid/standable? world %) (<= (pathgrid/plan-cost world %) too-rough))]

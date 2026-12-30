@@ -246,3 +246,8 @@
     (if (zero? (mod (long (:clock world 0)) (long (:rare schedule/bands))))
       (have-ideas world)
       world)))
+
+;; What a script can do (triggers.triggers): whoever set it off has the idea for :node, and :story says how.
+(plug/add! :scripted {:id :idea :act (fn [world {:keys [node story]} _ pawn-id] (told world pawn-id node story))})
+(defs/add-keys! [:script :does] {:node keyword? :story string?})
+(defs/add-leads! {[:script :does :node] :research})

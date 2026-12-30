@@ -1,0 +1,8 @@
+;; What is said under :with is there only if that part of the game is.
+{:name    "Places"
+ :needs   ["Triggers"]
+ :content ["places.edn"]
+ :with    {"Farming" {:patches ["with-farming.edn"]}
+           "Fungus"  {:changes {:groundwork {:fungal-floor {:makes {:vault-floor :deep-fungal-floor}}}}}}
+ :code    ["finds.clj" "places.clj"]
+ :art     ["art.clj"]}

@@ -1,7 +1,7 @@
-(ns sim.places
+(ns places.places
   "What was here before the colony: ruins in the open, and one vault shut up in the rock.
-   Worldgen's `places-pass` calls `settle`; what each place is made of is content
-   (places.edn), and so is what it sets off (scripts.edn, sim.trigger).
+   `settle` is a pass of worldgen; what each place is made of is content
+   (places.edn), and so is what it sets off (triggers.triggers).
 
    RimWorld scatters up to 3 ruins on 10,000 cells and has an ancient danger on some maps.
    OURS: every map big enough has its vault, and no two ruins are alike before each kind has
@@ -10,15 +10,17 @@
    No place ever cuts the map in two: a ruin stands on open ground with open ground all
    round it, and a vault is only put where everybody can still get everywhere."
   (:require
+   [clojure.spec.alpha :as s]
+   [places.finds :as finds]
+   [sim.area    :as area]
+   [sim.cargo   :as cargo]
    [sim.defs    :as defs]
    [sim.entity  :as entity]
-   [sim.finds   :as finds]
-   [sim.fog     :as fog]
    [sim.pawngen :as pawngen]
+   [sim.plug    :as plug]
    [sim.rng     :as rng]
    [sim.roof    :as roof]
-   [sim.tile    :as tile]
-   [sim.trigger :as trigger])
+   [sim.tile    :as tile])
   (:import
    (java.util ArrayDeque)))
 
@@ -111,7 +113,7 @@
                           (let [i (tile/idx width x y)]
                             (aset without i false)
                             (if (aget ^booleans seen i) (inc (long n)) n)))
-                        0 (trigger/cells rect))
+                        0 (area/cells rect))
         [_ n]   (walk without width height)]
     (< (long n) (- (long walked) (long covered)))))
 
@@ -135,7 +137,7 @@
 (defn- inner
   "The cells inside the walls of a rectangle."
   [rect]
-  (trigger/cells (trigger/grow rect -1)))
+  (area/cells (area/grow rect -1)))
 
 (defn- standing
   "[wall cells, doorway, seed'] of a ruin on `rect` with `share` of its walls still up. They
@@ -190,8 +192,8 @@
 (defn- crate
   "A crate at `cell` with what place `id` keeps in one, and seed'."
   [seed cell id]
-  (let [spec         (:crate (defs/place id))
-        [goods seed] (finds/roll-goods seed spec)]
+  (let [spec         (:crate (defs/entry :place id))
+        [goods seed] (cargo/rolls seed spec)]
     [(assoc (entity/make-built :old-crate cell)
             :holds (cond-> {:goods goods} (:notes spec) (assoc :notes id)))
      seed]))
@@ -207,21 +209,21 @@
   "World with the triggers of place `id` on `rect`; `more` goes into each."
   [world id rect more]
   (update world :triggers (fnil into [])
-          (for [{:keys [script around]} (:scripts (defs/place id))]
-            (merge {:script script :place rect :area (trigger/grow rect around)} more))))
+          (for [{:keys [script around]} (:scripts (defs/entry :place id))]
+            (merge {:script script :place rect :area (area/grow rect around)} more))))
 
 (defn- roof-over
   "World with some roof over every cell of `rect`; a mountain that is there already stays."
   [world rect]
   (reduce (fn [w [x y]] (if (roof/roofed? w x y) w (roof/set-roof-in w x y :thin)))
-          world (trigger/cells rect)))
+          world (area/cells rect)))
 
 ;; --- places ----------------------------------------------------------------
 
 (defn put-ruin
   "World with ruin `id` standing on `rect`."
   [world id rect seed]
-  (let [{:keys [floor roofed? soil plants planted grave?] :as place} (defs/place id)
+  (let [{:keys [floor roofed? soil plants planted grave?] :as place} (defs/entry :place id)
         [share seed]     (rng/next-double seed)
         [least most]     (:standing place)
         share            (+ (double least) (* (double share) (- (double most) (double least))))
@@ -230,14 +232,14 @@
         [world seed]     (if soil (pave world seed (inner rect) 1 soil) [world seed])
         [world seed]     (pave world seed (cons door (inner rect)) floor :old-floor)
         [world seed]     (if plants (plant-rows world seed rect plants planted) [world seed])
-        [thing seed]     (cond grave?         (gravestone seed (trigger/middle rect))
+        [thing seed]     (cond grave?         (gravestone seed (area/middle rect))
                                (:crate place) (crate seed (farthest (inner rect) door) id)
                                :else          [nil seed])
         {:keys [dead line]} (:epitaph thing)]
     (-> (cond-> world
           roofed? (roof-over rect)
           thing   (entity/add-entity thing))
-        (set-off id rect (cond-> {:targets [(or (:pos thing) (trigger/middle rect))]}
+        (set-off id rect (cond-> {:targets [(or (:pos thing) (area/middle rect))]}
                            dead (assoc :params {:dead dead :epitaph line}))))))
 
 (def ^:private numbers ["No casket" "One casket" "Two caskets" "Three caskets" "Four caskets" "Five caskets"])
@@ -246,8 +248,8 @@
   "World with vault `id` in the rock on `rect`, shut. What is inside is in its triggers until
    somebody has seen it: nobody should know from the minimap what is in a mountain."
   [world id rect seed]
-  (let [{:keys [wall caskets sleepers]} (defs/place id)
-        room         (trigger/grow rect -1)
+  (let [{:keys [wall caskets sleepers]} (defs/entry :place id)
+        room         (area/grow rect -1)
         [x y w h]    room
         [n seed]     (between seed caskets)
         n            (min (long n) (quot (inc (long w)) 2))      ; one cell between two of them
@@ -261,11 +263,11 @@
         world        (reduce (fn [w [cx cy]] (update w :grid tile/set-tile cx cy wall)) world (ring rect))
         world        (reduce (fn [w [cx cy]] (update w :grid tile/set-tile cx cy :vault-floor)) world (inner rect))]
     (-> (roof-over world rect)
-        (set-off id rect {:targets [(trigger/middle rect)]
+        (set-off id rect {:targets [(area/middle rect)]
                           :params  {:caskets (nth numbers n)}})
         (update :triggers (partial mapv (fn [{:keys [script] :as t}]
                                           (if (and (= rect (:place t))
-                                                   (some #(= :bring (:do %)) (:does (defs/script script))))
+                                                   (some #(= :bring (:do %)) (:does (defs/entry :script script))))
                                             (assoc t :bring (conj (vec row) box))
                                             t)))))))
 
@@ -292,7 +294,7 @@
                                     (<= (long face) (walls-to-walk-up-to survey rect))
                                     (far-from-start? grid clearing rect vault-from-start))))
                            (spots grid size))))
-        [sizes seed] (rng/shuffle seed (:sizes (defs/place id)))]
+        [sizes seed] (rng/shuffle seed (:sizes (defs/entry :place id)))]
     (some (fn [share]
             (some (fn [size]
                     (let [[tries seed] (rng/shuffle seed ((fits share) size))]
@@ -306,11 +308,11 @@
    clearing and to `others`."
   [{:keys [grid]} {:keys [land]} clearing size others]
   (filterv (fn [rect]
-             (let [round (trigger/grow rect 1)]
+             (let [round (area/grow rect 1)]
                (and (= (area-size round) (long (land round)))
                     (far-from-start? grid clearing rect ruin-from-start)
                     (not-any? (fn [[ox oy ow oh]]
-                                (let [[x y w h] (trigger/grow rect ruins-apart)]
+                                (let [[x y w h] (area/grow rect ruins-apart)]
                                   (and (< (long x) (+ (long ox) (long ow))) (< (long ox) (+ (long x) (long w)))
                                        (< (long y) (+ (long oy) (long oh))) (< (long oy) (+ (long y) (long h))))))
                               others))))
@@ -319,7 +321,7 @@
 (defn- kinds
   "The ids of the places that are, or are not, :sealed?."
   [sealed?]
-  (sort (filter #(= sealed? (boolean (:sealed? (defs/place %)))) (defs/ids :place))))
+  (sort (filter #(= sealed? (boolean (:sealed? (defs/entry :place %)))) (defs/ids :place))))
 
 (defn settle
   "World with everything that was here before. `opts`: :clearing-radius, :ruins [least most]
@@ -341,7 +343,7 @@
         [deck seed]  decks]
     (first
      (reduce (fn [[world seed others] id]
-               (let [sides       (:sides (defs/place id))
+               (let [sides       (:sides (defs/entry :place id))
                      [w seed]    (between seed sides)
                      [h seed]    (between seed sides)
                      [rect seed] (rng/pick seed (ruin-spots world survey clearing-radius [w h] others))]
@@ -350,3 +352,58 @@
                    [world seed others])))
              [world seed (if spot [spot] [])]
              (take n deck)))))
+
+;; --- on a new map -------------------------------------------------------------
+
+(def ^:private usual
+  "[least most] ruins on 10,000 cells, and a vault on a map of at least :vault-from cells. The options of worldgen
+   can say otherwise."
+  {:ruins [1.2 2.8] :vault-from 10000})
+
+(defn- places-pass
+  "What was here before the colony. After the roof, which knows only of mountains, and before anything grows
+   between the ruins. What it went by is noted with the other options of the map."
+  [{:keys [seed opts] :as state}]
+  (let [opts (merge usual opts)]
+    (-> state
+        (update-in [:world :made-with] merge (select-keys opts (keys usual)))
+        (update :world settle (rng/derive-seed seed 3000) opts))))
+
+(plug/add! :worldgen {:id :places :order 50 :pass places-pass})
+
+;; --- its content --------------------------------------------------------------
+
+(s/def ::share     :sim.defs/share)
+(s/def ::span      (s/and (s/tuple nat-int? nat-int?) #(apply <= %)))
+(s/def ::sides     ::span)
+(s/def ::caskets   ::span)
+(s/def ::standing  (s/and (s/tuple ::share ::share) #(apply <= %)))
+(s/def ::floor     ::share)
+(s/def ::planted   ::share)
+(s/def ::roofed?   boolean?)
+(s/def ::grave?    boolean?)
+(s/def ::sealed?   boolean?)
+(s/def ::notes     string?)
+(s/def ::soil      keyword?)
+(s/def ::wall      keyword?)
+(s/def ::plants    (s/coll-of keyword? :kind vector? :min-count 1))
+(s/def ::sizes     (s/coll-of :sim.defs/size :kind vector? :min-count 1))
+(s/def ::sleepers  (s/map-of #{:empty :well :hurt :dead} pos?))
+(s/def ::rolls     pos-int?)
+(s/def ::crate     (s/keys :req-un [:sim.defs/contents :sim.defs/budget :sim.defs/stack :sim.defs/max-stacks ::rolls] :opt-un [::notes]))
+(s/def ::script    keyword?)
+(s/def ::around    nat-int?)
+(s/def ::scripts   (s/coll-of (s/keys :req-un [::script ::around]) :kind vector? :min-count 1))
+(s/def ::place
+  (s/or :sealed (s/and #(:sealed? %)
+                       (s/keys :req-un [::sizes ::wall ::caskets ::sleepers ::crate ::scripts] :opt-un [::sealed?]))
+        :ruin   (s/and #(not (:sealed? %))
+                       (s/keys :req-un [::sides ::standing ::floor ::scripts]
+                               :opt-un [::roofed? ::soil ::plants ::planted ::grave? ::crate]))))
+
+(defs/add-category! :place ::place)
+(defs/add-leads! {[:place :soil]                 :terrain
+                  [:place :wall]                 :terrain
+                  [:place :plants]               :thing
+                  [:place :crate :contents :key] :thing
+                  [:place :scripts :script]      :script})

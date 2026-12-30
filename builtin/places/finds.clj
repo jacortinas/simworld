@@ -1,4 +1,4 @@
-(ns sim.finds
+(ns places.finds
   "What is in the containers that were here before the colony, and what happens when one is
    opened (job :open, which enqueues :opened).
 
@@ -13,7 +13,6 @@
   (:require
    [clojure.string  :as str]
    [sim.calendar    :as calendar]
-   [sim.cargo       :as cargo]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
    [sim.health      :as health]
@@ -29,15 +28,6 @@
 (set! *warn-on-reflection* true)
 
 (def ^:const ^:private hurt-wait-hours 8)   ; how long somebody badly hurt waits for a yes
-
-(defn roll-goods
-  "[[item-def units] ...] for a crate with the content `spec` (places.edn), and seed'."
-  [seed {:keys [rolls] :as spec}]
-  (loop [goods [], seed seed, n (long rolls)]
-    (if (zero? n)
-      [goods seed]
-      (let [[item sizes seed] (cargo/roll seed spec)]
-        (recur (into goods (map #(vector item %)) sizes) seed (dec n))))))
 
 (defn roll-sleepers
   "What `n` caskets hold, by the weights in `odds`, and seed'. At least one of them is
@@ -65,7 +55,7 @@
   (let [seed     (rng/for-game world (:clock world 0) id)
         [node _] (rng/pick seed (research/open-questions world))]
     (if node
-      (research/told world pawn-id node (:notes (:crate (defs/place place)) ""))
+      (research/told world pawn-id node (:notes (:crate (defs/entry :place place)) ""))
       world)))
 
 (defn- goods-in
@@ -143,13 +133,13 @@
                          :targets [(:id casket)]
                          :params  {:what (str/join "\n" told)}})))
 
-(defn let-out
-  "`world` once the sealed `container` is open without anybody's doing: whoever slept in it wakes, and goods lie where
-   it stood. Nobody is there to read notes."
-  [world {:keys [id holds] :as container}]
-  (if (:sleeper holds)
-    (open-caskets world container)
-    (spill (empty-out world id) container)))
+(defn- let-out
+  "The game does not know any more what this container was: whoever slept in it wakes, and goods lie where it stood.
+   Nobody is there to read notes."
+  [world {{:keys [id holds] :as container} :thing}]
+  (cond (:sleeper holds)             (open-caskets world container)
+        (entity/sealed? container) (spill (empty-out world id) container)
+        :else                        world))
 
 (defn- opened
   "What happens when somebody has opened a container."
@@ -163,3 +153,4 @@
 (plug/add! :event {:id :containers :on :opened :hear opened})
 ;; Of one that is broken open nobody reads the notes.
 (plug/add! :event {:id :spill :on :destroyed :hear (fn [world {:keys [thing]}] (spill world thing))})
+(plug/add! :event {:id :let-out :on :unknown :hear let-out})

@@ -18,8 +18,7 @@
    [sim.defs            :as defs]
    [sim.plug            :as plug]
    [sim.research-checks :as research-checks]
-   [sim.rhythm          :as rhythm]
-   [sim.trigger         :as trigger]))
+   [sim.rhythm          :as rhythm]))
 
 (set! *warn-on-reflection* true)
 
@@ -57,13 +56,6 @@
    [:incident :end-letter]         :letter
    [:incident :mildly :letter]     :letter
    [:incident :not-during]         :incident
-   [:script :does :do]             #(keys (methods trigger/act))
-   [:script :fact :kind]           :fact
-   [:place :soil]                  :terrain
-   [:place :wall]                  :terrain
-   [:place :plants]                :thing
-   [:place :crate :contents :key]  :thing
-   [:place :scripts :script]       :script
    [:faction :dress :val]          :look
    [:faction :goods :key]          :thing})
 

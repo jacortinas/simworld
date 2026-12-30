@@ -23,7 +23,7 @@
    :in :zone :order 25 :icon :icon/fungal-floor :color [0.70 0.58 0.95]
    :about "A floor for mushrooms, laid under any roof. Then drag Growing over it. Nothing else grows there."
    :needs-roof? true
-   :makes {:rough-stone :deep-fungal-floor, :smooth-floor :deep-fungal-floor, :vault-floor :deep-fungal-floor}
+   :makes {:rough-stone :deep-fungal-floor, :smooth-floor :deep-fungal-floor}
    :makes-any :fungal-floor}}
 
  :terrain

@@ -17,8 +17,8 @@
    [sim.storyteller    :as storyteller]
    [sim.tick-delta     :as td]
    [sim.tile           :as tile]
-   [sim.trigger        :as trigger]
-   [sim.world          :as world]))
+   [sim.world          :as world]
+   [triggers.triggers  :as trigger]))
 
 (use-fixtures :each (fn [t] (defs/load!) (t)))
 

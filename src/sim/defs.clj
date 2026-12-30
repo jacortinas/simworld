@@ -142,7 +142,7 @@
 (s/def ::choice    string?)                                            ; and what this one is called there
 (s/def ::architect (s/keys :req-un [::in ::order] :opt-un [::by ::one-of ::choice]))     ; the player can build it; the icon is :icon/<its id>, see `sign`
 (s/def ::from-start?   boolean?)                                       ; buildable with no research (sim.research)
-(s/def ::found-only?   boolean?)                                       ; nobody can build it: it was here before (sim.places)
+(s/def ::found-only?   boolean?)                                       ; nobody can build it: it was here before the colony
 (s/def ::open-work     (s/and int? pos?))                              ; a container: ticks to open it
 (s/def ::on            (s/coll-of keyword? :kind set?))                ; the terrains it can be built on; absent = all one can walk on
 (s/def ::says          string?)
@@ -339,44 +339,6 @@
                           ::max-stacks ::lasts ::end-letter ::not-during ::danger ::by-size ::mildly])
          #(not= (contains? % :weight) (contains? % :own-rate))))   ; in the common draw, or by a clock of its own
 
-;; --- scripts: what an area on the map sets off (sim.trigger). Which actions there are is
-;; for sim.trigger/act to say.
-(s/def ::do        keyword?)
-(s/def ::does      (s/coll-of (s/keys :req-un [::do]) :kind vector? :min-count 1))
-(s/def ::fires     #{:entered :seen})
-(s/def ::gone-when #{:seen :roofless})
-(s/def ::under-roof? boolean?)
-(s/def ::fact      (s/keys :req-un [::kind]))
-(s/def ::script-entry (s/keys :req-un [::fires ::does] :opt-un [::gone-when ::under-roof? ::fact]))
-
-;; --- places: what a new map has that nobody of the colony put there (sim.places) ---
-(s/def ::span      (s/and (s/tuple nat-int? nat-int?) #(apply <= %)))
-(s/def ::sides     ::span)
-(s/def ::caskets   ::span)
-(s/def ::standing  (s/and (s/tuple ::share ::share) #(apply <= %)))
-(s/def ::floor     ::share)
-(s/def ::planted   ::share)
-(s/def ::roofed?   boolean?)
-(s/def ::grave?    boolean?)
-(s/def ::sealed?   boolean?)
-(s/def ::notes     string?)
-(s/def ::soil      keyword?)
-(s/def ::wall      keyword?)
-(s/def ::plants    (s/coll-of keyword? :kind vector? :min-count 1))
-(s/def ::sizes     (s/coll-of ::size :kind vector? :min-count 1))
-(s/def ::sleepers  (s/map-of #{:empty :well :hurt :dead} pos?))
-(s/def ::rolls     pos-int?)
-(s/def ::crate     (s/keys :req-un [::contents ::budget ::stack ::max-stacks ::rolls] :opt-un [::notes]))
-(s/def ::script    keyword?)
-(s/def ::around    nat-int?)
-(s/def ::scripts   (s/coll-of (s/keys :req-un [::script ::around]) :kind vector? :min-count 1))
-(s/def ::place-entry
-  (s/or :sealed (s/and #(:sealed? %)
-                       (s/keys :req-un [::sizes ::wall ::caskets ::sleepers ::crate ::scripts] :opt-un [::sealed?]))
-        :ruin   (s/and #(not (:sealed? %))
-                       (s/keys :req-un [::sides ::standing ::floor ::scripts]
-                               :opt-un [::roofed? ::soil ::plants ::planted ::grave? ::crate]))))
-
 ;; --- looks: the parts and colors a colonist is composed from (sim.look rolls,
 ;; sim.art.person draws). Path strings are checked by the art tests, not here.
 (s/def ::layer  keyword?)
@@ -452,8 +414,6 @@
    :storyteller ::storyteller-entry
    :incident    ::incident-entry
    :letter    ::letter-entry
-   :script    ::script-entry
-   :place     ::place-entry
    :body      ::body-entry
    :hediff    ::hediff-entry
    :look      ::look-entry
@@ -488,9 +448,7 @@
    :research  ["defs/research.edn"]
    :tier      ["defs/tiers.edn"]
    :rule      ["defs/rules.edn"]
-   :topic     ["defs/topics.edn"]
-   :script    ["defs/scripts.edn"]
-   :place     ["defs/places.edn"]})
+   :topic     ["defs/topics.edn"]})
 
 (def ^:const ^:private default-decay
   "Fallback decay rate for a need lacking a def (keeps decay graceful, never 0)."
@@ -872,16 +830,6 @@
    bland letter rather than crashing."
   [k]
   (get-in @db [:letter k]))
-
-(defn script
-  "Script `k` (scripts.edn), or nil: what an area on the map sets off."
-  [k]
-  (get-in @db [:script k]))
-
-(defn place
-  "Place `k` (places.edn), or nil: a ruin or a vault of a new map."
-  [k]
-  (get-in @db [:place k]))
 
 (defn research
   "Research node `k` (research.edn), or nil."

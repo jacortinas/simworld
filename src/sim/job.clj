@@ -130,7 +130,7 @@
 
 (defn open
   "A job to OPEN the sealed container `container-id` (a crate, a casket) from the cell `stand`
-   beside it. What is in it is out once that is done (sim.finds). Stops when it is no longer
+   beside it. What is in it is out once that is done (event :opened). Stops when it is no longer
    marked."
   [container-id stand]
   {:type         :open

@@ -24,8 +24,8 @@
    [social.brawl   :as brawl]
    [social.opinion :as opinion]
    [sim.storyteller    :as storyteller]
-   [sim.trigger        :as trigger]
-   [sim.zone           :as zone]))
+   [sim.zone           :as zone]
+   [triggers.triggers  :as trigger]))
 
 (use-fixtures :each (fn [t] (defs/load!) (t)))
 

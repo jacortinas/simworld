@@ -18,7 +18,6 @@
    [sim.defs        :as defs]
    [sim.flora       :as flora]
    [sim.fog         :as fog]
-   [sim.places      :as places]
    [sim.plug        :as plug]
    [sim.rng         :as rng]
    [sim.tile        :as tile]
@@ -46,9 +45,6 @@
    ;; outermost rock, then thin rock, then overhead mountain. A patch of fewer cells than
    ;; :smallest-roof is none.
    :thin-roof-above 0.025 :thick-roof-above 0.087 :smallest-roof 20
-   ;; what was here before (sim.places): [least most] ruins on 10,000 cells, and a vault on
-   ;; a map of at least :vault-from cells.
-   :ruins [1.2 2.8] :vault-from 10000
    ;; loose stone, in piles of :stone-stack.
    :stone-count 40 :stone-stack 8
    ;; what the colony brings along, in as few stacks as it takes, around the center.
@@ -76,7 +72,6 @@
 (def ^:private ^:const moisture-salt  2)
 (def ^:private ^:const scatter-salt   1000)
 (def ^:private ^:const name-salt      2000)
-(def ^:private ^:const places-salt    3000)     ; caves.caves has 4000
 
 (defn- elevation
   "The map's elevation, a fn of x and y: 0 to 1."
@@ -325,12 +320,6 @@
               {:width width :height height
                :cells (reduce #(assoc %1 %2 nil) cells (mapcat identity scraps))})))
 
-(defn places-pass
-  "Detail phase: what was here before the colony (sim.places). Runs AFTER roof-pass, which
-   knows only of mountains, and before anything grows between the ruins."
-  [{:keys [seed opts] :as state}]
-  (update state :world places/settle (rng/derive-seed seed places-salt) opts))
-
 (defn name-pass
   "Detail phase: christen the colony. A seeded pick from the :colony name pool
    (names.edn), so the same seed founds the same-named settlement. A missing
@@ -362,7 +351,6 @@
                          [20 :clearing clearing-pass]
                          [30 :way-out  way-out-pass]
                          [40 :roof     roof-pass]
-                         [50 :places   places-pass]
                          [60 :scatter  scatter-pass]
                          [70 :name     name-pass]]]
   (plug/add! :worldgen {:id id :order order :pass pass}))

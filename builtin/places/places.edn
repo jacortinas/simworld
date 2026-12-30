@@ -1,0 +1,156 @@
+;; Place defs: what was here before the colony (places.places puts it on a new map). Ruins stand
+;; in the open, as many of each as of any other, and one :sealed? place is shut up in the rock.
+;;   :sides     [least most] cells along each side, walls included
+;;   :standing  [least most] share of the walls still up; 1.0 is all but the doorway
+;;   :floor     share of the ground inside that is still paved
+;;   :roofed?   it still has its roof
+;;   :soil      what the ground inside was turned into
+;;   :plants    what grows there, a row of one, then a row of the next, on :planted of the cells
+;;   :grave?    a gravestone in the middle, with words from the :epitaph pool (below)
+;;   :crate     one crate. :contents, :budget, :stack and :max-stacks are as in the cargo pods
+;;              of incidents.edn, drawn :rolls times. With :notes there are somebody's notes
+;;              in it too, worth an idea for research, and this says how the reader got it
+;;   :scripts   what it sets off (:script below), in an area :around cells wider than the place
+;; and for a :sealed? place:
+;;   :sizes     [w h] in cells, walls included; any that fits in the rock will do
+;;   :wall      the terrain it is closed with
+;;   :caskets   [least most]; they open together, whichever is opened
+;;   :sleepers  what one holds, by weight: nobody (:empty), somebody well (:well), somebody
+;;              badly :hurt, or somebody long :dead
+{:place
+ {:storehouse {:sides [6 9] :standing [0.5 0.75] :floor 0.6
+               :crate {:contents {:food 24 :wood 1.2 :stone 0.9} :budget [100 250]
+                       :stack [20 39] :max-stacks 3 :rolls 2}
+               :scripts [{:script :storehouse-found :around 1}]}
+  :study      {:sides [6 7] :standing [0.6 0.85] :floor 0.8
+               :crate {:contents {:food 24 :wood 1.2} :budget [30 80]
+                       :stack [20 39] :max-stacks 1 :rolls 1
+                       :notes "{name} sat down with the notes from the old crate, and got up hours later with ink on their nose. Half of it is shopping lists. The other half is about {node}, and it is good."}
+               :scripts [{:script :study-found :around 1}]}
+  :garden     {:sides [7 9] :standing [0.35 0.6] :floor 0
+               :scripts [{:script :garden-found :around 0}]}
+  :grave      {:sides [6 7] :standing [0.3 0.55] :floor 0.25 :grave? true
+               :scripts [{:script :grave-found :around 0}]}
+  :old-house  {:sides [6 8] :standing [1.0 1.0] :floor 1 :roofed? true
+               :crate {:contents {:food 24} :budget [250 400]      ; worth a knock on the head
+                       :stack [20 39] :max-stacks 3 :rolls 1
+                       :notes "Whoever lived in the old house wrote down everything they tried, and what went wrong. {name} has read it twice. {node} is in there, mistakes and all."}
+               :scripts [{:script :roof-creaks :around 6}
+                         {:script :roof-gives-way :around 0}]}
+  :vault      {:sealed? true :wall :vault-wall
+               :sizes [[13 11] [11 13] [12 10] [10 12] [11 9] [9 11]]
+               :caskets [2 4] :sleepers {:empty 2 :well 4 :hurt 3 :dead 3}
+               :crate {:contents {:food 24} :budget [300 500]
+                       :stack [20 39] :max-stacks 3 :rolls 1
+                       :notes "There was a logbook in the vault, kept by somebody who had a lot of time and nobody to talk to. {name} cannot put it down. Between the entries about the weather outside, it explains {node} better than any teacher did."}
+               :scripts [{:script :vault-near :around 1}
+                         {:script :vault-breached :around 0}]}}
+
+ ;; What they set off, see triggers.triggers.
+ :script
+ {:storehouse-found {:fires :entered :fact {:kind :found :what "an old storehouse"}
+                     :does [{:do :letter :letter :storehouse-found}]}
+  :study-found      {:fires :entered :fact {:kind :found :what "an old study"}
+                     :does [{:do :letter :letter :study-found}]}
+  :garden-found     {:fires :entered :fact {:kind :found :what "an old garden"}
+                     :does [{:do :letter :letter :garden-found}]}
+  :grave-found      {:fires :entered :fact {:kind :found :what "an old grave"}
+                     :does [{:do :letter :letter :grave-found}
+                            {:do :think :thought :paid-respects}]}
+  ;; A house that has not fallen yet: one area around it warns, and the one inside does it.
+  :roof-creaks      {:fires :entered :fact {:kind :found :what "a house about to fall in"} :gone-when :roofless
+                     :does [{:do :letter :letter :roof-creaks}]}
+  :roof-gives-way   {:fires :entered :fact {:kind :walked-in} :gone-when :roofless :under-roof? true
+                     :does [{:do :cave-in :letter :old-roof-fell}]}
+  ;; The vault: a warning to whoever comes near while it is shut, and what is in it.
+  :vault-near       {:fires :entered :fact {:kind :found :what "something in the rock"} :gone-when :seen
+                     :does [{:do :letter :letter :vault-warning}]}
+  :vault-breached   {:fires :seen
+                     :does [{:do :bring}
+                            {:do :letter :letter :vault-breached}]}}
+
+ :thing
+ {;; What was here before the colony. :found-only? things can never be built, so
+  ;; no research names them. Their :cost only says what taking them down gives back.
+  ;; One with :open-work is a container, and that is how many ticks it takes to open it. What
+  ;; is in it is on the instance, as :holds, until then (places.finds).
+  :old-wall {:kind :building :holds-out 430 :label "Old wall" :ticker-type :never :material :stone :found-only? true
+             :graphic :old-wall :blocks-path? true :holds-roof? true
+             :cost {:stone 5} :work-to-deconstruct 279}
+  :old-crate {:kind :building :holds-out 100 :label "Old crate" :ticker-type :never :material :wood :found-only? true
+              :graphic :old-crate :path-cost 21 :open-work 50
+              :cost {:wood 20} :work-to-deconstruct 60}
+  :casket   {:kind :building :label "Sleeping casket" :ticker-type :never :material :stone :found-only? true
+             :graphic :casket :path-cost 21 :size [1 2] :open-work 150
+             :light {:radius 4 :color [0.35 0.85 0.95] :intensity 0.5}
+             :cost {:stone 20} :work-to-deconstruct 400}
+  :gravestone {:kind :building :holds-out 195 :label "Gravestone" :ticker-type :never :material :stone :found-only? true
+               :graphic :gravestone :path-cost 21
+               :cost {:stone 10} :work-to-deconstruct 100}}
+
+ :terrain
+ {;; What people built here before the colony came: smooth paving, and the wall
+  ;; of a vault. :hides? is what :opaque? is to rock: nothing behind it is seen until
+  ;; somebody digs through. It is no rock, so it is drawn as the wall it is.
+  :old-floor  {:char \_ :path-cost 0 :passable? true :color [0.47 0.46 0.46] :graphic :old-floor}
+  :vault-floor {:char \_ :path-cost 0 :passable? true :underground? true :color [0.47 0.46 0.46] :graphic :old-floor}
+  :vault-wall {:char \# :passable? false :hides? true :holds-roof? true :color [0.34 0.38 0.42] :graphic :vault-wall
+               :mine-work 500 :yield {:stone 5} :mine-floor :vault-floor}}
+
+ :graphic
+ {;; What was here before the colony: ruins, and the vault in the rock.
+  :old-wall   {:image "graphics/wall-old.png"   :grid [4 4] :pick :links}
+  :vault-wall {:image "graphics/wall-vault.png" :grid [4 4] :pick :links}
+  :old-floor  {:image "graphics/old-floor.png"  :grid [8 1] :pick :seed}
+  :old-crate  {:image "graphics/old-crate.png"  :grid [2 1] :pick :opened}
+  :casket     {:image "graphics/casket.png"     :grid [2 1] :pick :opened :draw-size [1 2] :whole? true}
+  :gravestone {:image "graphics/gravestone.png" :grid [3 1] :pick :seed}}
+
+ :letter
+ {:storehouse-found {:label "Old storehouse" :envelope :neutral
+                   :body "{name} has come upon what is left of a storehouse. The roof is long gone, but one crate still has its lid on.\n\nTo open it, use the Open order (Build, Orders), or select a colonist and right-click the crate."}
+  :study-found    {:label "Old study" :envelope :neutral
+                   :body "{name} has found the walls of a small house, with hooks for lamps and a floor worn smooth in front of a desk that is not there any more. Whoever lived here packed one crate and never came back for it.\n\nTo open it, use the Open order (Build, Orders), or select a colonist and right-click the crate."}
+  :garden-found   {:label "Old garden" :envelope :good
+                   :body "Behind these broken walls somebody once kept a garden, and {name} can still make out the rows.\n\nWhatever is ripe there is yours: mark it with the Harvest order (Build, Orders). A hard frost kills it, as it does any field."}
+  :grave-found    {:label "Old grave" :envelope :neutral
+                   :body "{name} has stopped at a gravestone among the ruins. It says:\n\n{dead}\n\"{epitaph}\""}
+  :roof-creaks    {:label "Creaking roof" :envelope :threat :pauses? true
+                   :body "{name} is near an old house that still has its roof, and the roof is groaning. It will come down on the first person to walk in.\n\nThere is a crate in there. Have the roof taken down first (Build, Zones, No roof): whoever does that knows where to stand. Or take the risk, with a bed free and a doctor ready."}
+  :old-roof-fell  {:label "Roof fell in" :envelope :threat
+                   :body "The old roof has come down on {names}. What was under it can be reached safely now."}
+  :vault-warning {:label "Something in the rock" :envelope :threat :pauses? true
+                   :body "{name} has stopped at a wall in the rock that nobody of the colony built. It is far older than anything here, it has no door, and it hums.\n\nWhatever was shut in there was meant to stay. It can be dug into with the Mine order, when you are ready: with beds free, and a doctor at hand."}
+  :vault-breached {:label "Vault opened" :envelope :neutral
+                   :body "Stale air, then a tiled floor, and small lights that have been burning for longer than anybody can say. {caskets} stand in a row with the lids shut. There is somebody in there, or there was.\n\nThey sleep until you say otherwise. The Open order (Build, Orders) opens all of the caskets at once."}
+  :crate-opened   {:label "Crate opened" :envelope :good
+                   :body "{name} has got the lid off. Inside: {what}."}
+  :caskets-opened {:label "Caskets opened" :envelope :neutral
+                   :body "The lids come up all together, and it is cold for a moment.\n\n{what}"}
+  :sleeper-asks   {:label "Awake" :short "{subject} asks to stay" :envelope :good
+                   :body "{name} ({gender}, {age}), {trade}, has climbed out of the casket, asks what year it is, and does not like the answer. There is nobody left to go home to. They ask to stay.\n\nBest at: {skill}, level {level}.\n\nTurning somebody away weighs on everyone's mood."}
+  :sleeper-hurt   {:label "Dying" :short "{subject} is dying" :envelope :threat
+                   :body "{name} ({gender}, {age}), {trade}, was put to sleep with wounds that nobody had time for. The casket kept them as they were. Now it is open.\n\nBest at: {skill}, level {level}.\n\nTake them in, and they need a doctor at once. Refuse, or wait too long to answer, and they die where they lie. A refusal weighs on everyone's mood."}}
+
+ :thought
+ {:paid-respects {:label "Stood at an old grave" :mood-offset 0.04 :duration 30000
+    :says "A quiet moment."}}
+
+ :fact
+ {:walked-in   {:weight 25 :line {:who "Walked into a falling house."}
+                :told "{who} had walked into a house that was about to fall in."}}
+
+ :name-pool
+ {;; What is cut into the gravestones of a new map.
+  :epitaph {:names ["Planted every tree you can see from here."
+                    "Owed everybody. Owed nothing."
+                    "Said the winter would not be so bad."
+                    "Forty years a miner, and it was the stairs."
+                    "Never once burned the stew."
+                    "Went back for the dog. The dog is fine."
+                    "First to arrive. Last to leave."
+                    "Laughed at every joke, even the bad ones."
+                    "Told you I was ill."
+                    "Kept the light on for the rest of us."
+                    "Here lies the only good cook we had."
+                    "Built this wall. Stood by it."]}}}

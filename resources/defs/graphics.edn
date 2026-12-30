@@ -28,13 +28,6 @@
 
  :wall      {:image "graphics/wall-stone.png" :grid [4 4] :pick :links}
  :wood-wall {:image "graphics/wall-wood.png"  :grid [4 4] :pick :links}
- ;; What was here before the colony: ruins, and the vault in the rock.
- :old-wall   {:image "graphics/wall-old.png"   :grid [4 4] :pick :links}
- :vault-wall {:image "graphics/wall-vault.png" :grid [4 4] :pick :links}
- :old-floor  {:image "graphics/old-floor.png"  :grid [8 1] :pick :seed}
- :old-crate  {:image "graphics/old-crate.png"  :grid [2 1] :pick :opened}
- :casket     {:image "graphics/casket.png"     :grid [2 1] :pick :opened :draw-size [1 2] :whole? true}
- :gravestone {:image "graphics/gravestone.png" :grid [3 1] :pick :seed}
  :door      {:image "graphics/door.png" :facings {:east {:image "graphics/door-side.png"}}}
  :campfire  {:image "graphics/campfire.png" :grid [4 1] :pick :time :fps 7}
 

@@ -1,21 +1,23 @@
-(ns sim.trigger-test
+(ns places.scripts-test
   "Areas that set something off: when they fire, when they go without firing, and what each
    action does to the world."
   (:require
    [clojure.string :as str]
    [clojure.test   :refer [deftest is testing use-fixtures]]
+   [sim.area       :as area]
    [sim.command    :as command]
    [sim.defs       :as defs]
    [sim.entity     :as entity]
    [sim.job]
    [sim.letters    :as letters]
+   [sim.plug       :as plug]
    [sim.research   :as research]
    [sim.roof       :as roof]
    [sim.simulation :as simulation]
    [sim.tile       :as tile]
    [sim.think      :as think]
-   [sim.trigger    :as trigger]
-   [sim.world      :as world]))
+   [sim.world      :as world]
+   [triggers.triggers :as trigger]))
 
 (use-fixtures :each (fn [t] (defs/load!) (t)))
 
@@ -55,14 +57,14 @@
 (defn- roofed
   "`w` with thin roof over the cells of `area`."
   [w area]
-  (reduce (fn [w [x y]] (roof/set-roof-in w x y :thin)) w (trigger/cells area)))
+  (reduce (fn [w [x y]] (roof/set-roof-in w x y :thin)) w (area/cells area)))
 
 (deftest an-old-roof-comes-down-on-whoever-walks-in
   (let [house   #(roofed (meadow :roof-gives-way %) [10 10 4 4])
         inside  (looked (house (entity/make-pawn "Ana" [11 11])))
         beside  (looked (house (entity/make-pawn "Ana" [9 9])))
         at-work (looked (house (assoc (entity/make-pawn "Ana" [11 11]) :job {:type :remove-roof})))]
-    (is (not-any? (fn [[x y]] (roof/roofed? inside x y)) (trigger/cells [10 10 4 4])) "all of it")
+    (is (not-any? (fn [[x y]] (roof/roofed? inside x y)) (area/cells [10 10 4 4])) "all of it")
     (is (seq (:health (first (entity/pawns inside)))))
     (is (= [:old-roof-fell] (map :def (letters/letters inside))))
     (doseq [w [beside at-work]]
@@ -79,7 +81,7 @@
   "The meadow with a roofed house on [10 10] to [13 13], a doorway at [12 13], a crate in it
    and `n` people in front, at tick `clock`."
   [n clock]
-  (let [walls (remove #{[12 13]} (filter (fn [[x y]] (or (#{10 13} x) (#{10 13} y))) (trigger/cells [10 10 4 4])))
+  (let [walls (remove #{[12 13]} (filter (fn [[x y]] (or (#{10 13} x) (#{10 13} y))) (area/cells [10 10 4 4])))
         w     (reduce (fn [w c] (entity/add-entity w (entity/make-built :old-wall c)))
                       (roofed (apply meadow :roof-gives-way (for [i (range n)] (entity/make-pawn (str "P" i) [(+ 11 i) 16])))
                               [10 10 4 4])
@@ -101,7 +103,7 @@
 (deftest nobody-strolls-into-it
   (let [w     (assoc-in (old-house 1 0) [:entities 1 :pos] [12 14])
         goals (fn [w] (keep #(:target (think/deliberate (assoc w :clock %) (entity/entity w 1))) (range 0 3000 10)))
-        in?   #(trigger/inside? [11 11 2 2] %)]
+        in?   #(area/inside? [11 11 2 2] %)]
     (is (< 100 (count (goals w))))
     (is (not-any? in? (goals w)) "of their own accord")
     (is (some in? (goals (assoc w :triggers []))) "a house that has nothing the matter with it is as good as any spot")))
@@ -123,13 +125,13 @@
 
 (deftest the-player-can-have-the-roof-taken-down-by-somebody-who-knows-how
   (testing "the No Roof order on a real house: nobody is hurt, and the trap is gone"
-    (let [walls (remove #{[12 13]} (filter (fn [[x y]] (or (#{10 13} x) (#{10 13} y))) (trigger/cells [10 10 4 4])))
+    (let [walls (remove #{[12 13]} (filter (fn [[x y]] (or (#{10 13} x) (#{10 13} y))) (area/cells [10 10 4 4])))
           w     (reduce (fn [w c] (entity/add-entity w (entity/make-built :old-wall c)))
                         (roofed (meadow :roof-gives-way (entity/make-pawn "Ana" [12 16])) [10 10 4 4])
                         walls)
           w     (#'command/mark-passable-cells w :no-roof-cells [10 10] [13 13] true)
           w     (nth (iterate simulation/tick w) 3000)]
-      (is (not-any? (fn [[x y]] (roof/roofed? w x y)) (trigger/cells [10 10 4 4])))
+      (is (not-any? (fn [[x y]] (roof/roofed? w x y)) (area/cells [10 10 4 4])))
       (is (nil? (:health (first (entity/pawns w)))))
       (is (= [[] []] ((juxt :triggers letters/letters) w))))))
 
@@ -140,8 +142,8 @@
     (-> w
         (update :grid (fn [g] (reduce (fn [g [x y]] (tile/set-tile g x y :stone)) g
                                       (for [y (range 24) x (range 9)] [x y]))))
-        (update :grid (fn [g] (reduce (fn [g [x y]] (tile/set-tile g x y :vault-wall)) g (trigger/cells [3 3 6 6]))))
-        (update :grid (fn [g] (reduce (fn [g [x y]] (tile/set-tile g x y :old-floor)) g (trigger/cells [4 4 4 4]))))
+        (update :grid (fn [g] (reduce (fn [g [x y]] (tile/set-tile g x y :vault-wall)) g (area/cells [3 3 6 6]))))
+        (update :grid (fn [g] (reduce (fn [g [x y]] (tile/set-tile g x y :old-floor)) g (area/cells [4 4 4 4]))))
         (assoc :triggers [{:script :vault-near :place [3 3 6 6] :area [2 2 8 8] :targets [[6 6]]}
                           {:script :vault-breached :place [3 3 6 6] :area [3 3 6 6] :targets [[6 6]]
                            :params {:caskets "Two caskets"}
@@ -174,8 +176,8 @@
 
 (deftest every-script-is-made-of-things-that-exist
   (doseq [id (defs/ids :script)
-          {:keys [do letter thought node]} (:does (defs/script id))]
-    (is (contains? (methods trigger/act) do) (str id " " do))
+          {:keys [do letter thought node]} (:does (defs/entry :script id))]
+    (is (plug/entry :scripted do) (str id " " do))
     (when letter  (is (defs/letter letter) (str id " " letter)))
     (when thought (is (defs/thought thought)))
     (when node    (is (defs/research node)))))

@@ -15,10 +15,10 @@
 
 (def ^:private layers
   "From the bottom up. What is not named is a feature, or the shell if it draws."
-  '[[:kernel      plug defs changes rng curve calendar log text differs derived field schedule store events keys temperature settings]
+  '[[:kernel      plug defs changes rng curve calendar log text differs derived area field schedule store events keys temperature settings]
     [:world       tile roof entity zone maps world reservation tick-delta damage elements letters record record.hands holdings
                   terms danger rhythm cargo look person]
-    [:space       pathgrid regions rooms fog gloom light roof-support roof-plan pathfinding distance movement door trigger]
+    [:space       pathgrid regions rooms fog gloom light roof-support roof-plan pathfinding distance movement door]
     [:people      health stats skill mood rest pawngen research food]
     [:runtime     job think ai simulation formation]
     [:environment weather heat flora]
@@ -42,8 +42,6 @@
     ;; felling still stands in the kit of jobs and among the core's givers
     sim.job        #{sim.flora}
     sim.think      #{sim.flora}
-    ;; what a script can do is written where scripts are read
-    sim.trigger    #{sim.mood sim.research sim.roof-collapse}
     ;; their buttons and alerts stand in the file of the system
     fire.blaze      #{sim.doing}
     draft.draft     #{sim.actions}

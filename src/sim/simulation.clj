@@ -34,8 +34,7 @@
    [sim.systems]                     ; everything that plugs in from a file of its own
    [sim.terms      :as terms]
    [sim.think      :as think]
-   [sim.tick-delta :as tick-delta]
-   [sim.trigger    :as trigger]))
+   [sim.tick-delta :as tick-delta]))
 
 (set! *warn-on-reflection* true)
 
@@ -310,7 +309,6 @@
          [150 :roof-collapse   roof-collapse/roof-collapse-system]
          ;; After all that opens a place, and before anybody plans with a map that is about to
          ;; change.
-         [160 :triggers        trigger/trigger-system]
          [170 :choose          redeliberate-idle-system]
          [180 :new-plants      flora/refill-system]]]
   (plug/add! :tick/normal {:id id :order order :run run}))

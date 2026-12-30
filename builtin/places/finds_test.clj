@@ -1,14 +1,14 @@
-(ns sim.finds-test
+(ns places.finds-test
   "Opening what was here before: the order, the work, and what comes out."
   (:require
    [clojure.string  :as str]
    [clojure.test    :refer [deftest is testing use-fixtures]]
+   [places.finds    :as finds]
    [sim.events :as events]
    [sim.tile :as tile]
    [sim.command     :as command]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
-   [sim.finds       :as finds]
    [sim.health      :as health]
    [sim.inspect     :as inspect]
    [sim.job         :as job]
@@ -136,7 +136,7 @@
 
 (deftest there-is-always-somebody-to-find
   (doseq [seed (range 200)]
-    (let [[who] (finds/roll-sleepers seed 3 (:sleepers (defs/place :vault)))]
+    (let [[who] (finds/roll-sleepers seed 3 (:sleepers (defs/entry :place :vault)))]
       (is (= 3 (count who)))
       (is (some #{:well :hurt} who)))))
 

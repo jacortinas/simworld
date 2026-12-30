@@ -19,6 +19,7 @@
      :opened     {:id :pawn}                  a container was opened (sim.job)
      :refuelled  {:id :pawn}                  somebody brought a fire what it burns (fuel.fuel)
      :destroyed  {:thing}                     a thing had all it could take and is gone (sim.damage)
+     :unknown    {:thing}                     an old save is opened, and the game does not know any more what this thing was. It is taken away next (sim.gone)
      :torch-fell {:at}                        somebody went down with a burning torch in hand (torches.torches)
      :tale       {:pawn :hear :says}          somebody told a story to those with the ids :hear (travelers.travelers)
      :blow       {:pawn :foe}                 a brawler struck their foe (social.brawl)

@@ -16,9 +16,10 @@
    [clojure.string  :as str]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
-   [sim.finds       :as finds]
+   [sim.events      :as events]
    [sim.job         :as job]
    [sim.letters     :as letters]
+   [sim.plug        :as plug]
    [sim.reservation :as reservation]
    [sim.text        :as text]
    [sim.zone        :as zone]))
@@ -52,7 +53,7 @@
   "`world` without the thing `e`."
   [world {:keys [id pos delivered] :as e}]
   (as-> world w
-    (cond-> w (entity/sealed? e) (finds/let-out e))
+    (events/handle w (events/event :unknown {:thing e}))
     (cond-> w (= :pawn (:kind e)) (entity/drop-carried id))
     (entity/remove-entity w id)
     (reduce entity/add-entity w (in-its-place e))
@@ -66,10 +67,13 @@
                           (sorted-map) things)]
     (str label " x" n)))
 
-(defn- still-hidden
-  "`triggers` without what is gone of the things they would bring on to the map (sim.trigger)."
-  [triggers]
-  (mapv #(cond-> % (:bring %) (update :bring (partial filterv known?))) triggers))
+(defn- other-state
+  "[[key what it is now, what to say of it] ...] for what systems remember of things that are gone (:mended of the point :state)."
+  [world]
+  (for [{:keys [id mended]} (plug/entries :state)
+        :let  [[v says] (when mended (mended world))]
+        :when says]
+    [id v says]))
 
 (defn- mended
   "[`world` with all its zones for something that there is, what to say of those that were not]."
@@ -88,14 +92,13 @@
   (let [gone    (sort-by :id (remove known? (entity/all-entities world)))
         people  (filter person-of-ours? gone)
         things  (remove person-of-ours? gone)
-        hidden  (still-hidden (:triggers world))
+        others  (other-state world)
         [_ lost] (mended world)
-        what    (cond-> (into (vec (counted things)) lost)
-                  (not= hidden (vec (:triggers world))) (conj "something that nobody has found yet"))]
+        what    (-> (vec (counted things)) (into lost) (into (map peek) others))]
     (as-> world w
       (reduce #(entity/update-entity %1 (:id %2) assoc :def :colonist) w people)
       (cond-> w (seq things) (hands-off (into #{} (map :id) things)))
       (reduce taken-out w things)
       (first (mended w))
-      (cond-> w (seq what) (-> (assoc :triggers hidden)
+      (cond-> w (seq what) (-> (as-> w (reduce (fn [w [k v _]] (assoc w k v)) w others))
                                (letters/post {:def :things-gone :params {:what (text/in-words what)}}))))))

@@ -70,7 +70,6 @@
        :rng-seed     seed
        :ground-seed  (rng/derive-seed seed rng/ground)
        :storyteller  {:def (:storyteller (terms/usual)) :since 0 :last-joined 0 :fired {} :recent []}  ; who tells the story, and what they remember (see sim.storyteller)
-       :triggers     []           ; areas that set something off (see sim.trigger)
        :active-incidents []       ; lingering incidents, {:def :since :until} (cold snap etc.)
        :research     research/empty-state}  ; what the colony knows and is learning (see sim.research)
       begun))))

@@ -18,7 +18,7 @@
    [sim.simulation   :as simulation]
    [sim.systems]
    [sim.think        :as think]
-   [sim.trigger      :as trigger]
+   [sim.rhythm       :as rhythm]
    [sim.world        :as world]))
 
 (def ^:private state @#'mods/state)
@@ -89,10 +89,10 @@
       (is (= "cook, a part of the mod Kitchen" (blame/in-words (blame/who (try (simulation/tick w) (catch Throwable t t)))))))))
 
 (deftest of-a-faulty-mod-nothing-is-left
-  (let [plug "(ns bad.code (:require [sim.plug :as plug] [sim.job :as job] [sim.trigger :as trigger]))
+  (let [plug "(ns bad.code (:require [sim.plug :as plug] [sim.job :as job] [sim.rhythm :as rhythm]))
               (plug/add! :doing {:id :bad/ok :says \"x\"})
               (plug/add! :job {:id :bad/job :go-on (fn [_ _] nil)})
-              (defmethod trigger/act :bad/deed [_ _ _ _] nil)\n"
+              (defmethod rhythm/beat :bad/deed [_ _] nil)\n"
         code (fn [& s] {"mod.edn" {:code ["x.clj"]} "x.clj" (str/join s)})
         content (fn [in] {"mod.edn" {:content ["x.edn"]} "x.edn" in})
         named   (fn [name files] (assoc-in files ["mod.edn" :name] name))
@@ -104,8 +104,8 @@
          "04-patch"      [{"mod.edn" {:patches ["x.edn"]} "x.edn" {:thing {:oak {:grow-days 15}}}} "it changes :thing :oak, and there is none"]
          "05-id"         [(named "Bad" (code plug "(plug/add! :event {:id :grief :on :pawn-died  :hear identity})")) "belongs to sim.simulation"]
          "06-code"       [(named "Bad code" (code (str/replace plug "bad." "bad-code.") "\n(no-such-function)")) "Unable to resolve symbol: no-such-function in this context (x.clj, line 6)"]
-         "07-method"     [(named "Bad job" (code "(ns bad-job.code (:require [sim.trigger :as trigger])) (defmethod trigger/act :letter [_ _ _ _] nil)"))
-                          "there is a method :letter of sim.trigger/act already"]
+         "07-method"     [(named "Bad job" (code "(ns bad-job.code (:require [sim.rhythm :as rhythm])) (defmethod rhythm/beat :once [_ _] nil)"))
+                          "there is a method :once of sim.rhythm/beat already"]
          "07b-job"       [(named "Bad job too" (code "(ns bad-job-too.code (:require [sim.plug :as plug])) (plug/add! :job {:id :haul :go-on identity})"))
                           ":haul at :job belongs to sim.job, so bad-job-too.code cannot take it"]
          "08-namespace"  [(code "(ns sim.heat)") "there is a namespace sim.heat already"]
@@ -123,8 +123,8 @@
                           "what is plugged in at :person as :hat has to begin with the name of the mod, as :plugged/hat"]
          "19-job"        [(code "(ns job.x (:require [sim.plug :as plug])) (plug/add! :job {:id :dance :go-on identity})")
                           "what is plugged in at :job as :dance has to begin with the name of the mod, as :job/dance"]
-         "19b-method"    [(named "Method" (code "(ns method.x (:require [sim.trigger :as trigger])) (defmethod trigger/act :dance [_ _ _ _] nil)"))
-                          "the method of sim.trigger/act for :dance has to begin with the name of the mod, as :method/dance"]
+         "19b-method"    [(named "Method" (code "(ns method.x (:require [sim.rhythm :as rhythm])) (defmethod rhythm/beat :dance [_ _] nil)"))
+                          "the method of sim.rhythm/beat for :dance has to begin with the name of the mod, as :method/dance"]
          "20-space"      [(code "(ns deep.x)") "the namespace deep.x has to begin with the name of the mod, as space.x"]
          "21-sort"       [(code "(ns sort.x (:require [sim.defs :as defs])) (defs/add-category! :song any?)") "the category of defs :song has to begin with"]
          "22-ours"       [{"mod.edn" {:name "Snow"}} "a mod cannot be called Snow, as the game has something of that name"]
@@ -140,7 +140,7 @@
       (is (= ["there is another mod called Pots, in 70-pots. Take one of them away" "there is another mod called pots, in 60-pots. Take one of them away"]
              (map why ["60-pots" "70-pots"])) "nobody can say which of them is meant")
       (is (= ["Kitchen"] (mods/names)) "and the good one is there"))
-    (is (not (contains? (methods trigger/act) :bad/deed)))
+    (is (not (contains? (methods rhythm/beat) :bad/deed)))
     (is (nil? (plug/entry :job :bad/job)))
     (is (nil? (find-ns 'bad.code)))
     (is (nil? (plug/entry :doing :bad/ok)))))
@@ -222,18 +222,22 @@
     (mod! "a" {"mod.edn" {:content ["x.edn"] :patches ["y.edn"] :code ["x.clj" "y.clj"]}
                "x.edn" {:letter {:a/oops {:label "Oops"}}}
                "y.edn" {:thing {:torch :remove}}
-               "x.clj" "(ns a.code (:require [clojure.spec.alpha :as s] [sim.defs :as defs] [sim.plug :as plug] [sim.rhythm :as rhythm] [sim.trigger :as trigger]))
+               "x.clj" "(ns a.code (:require [clojure.spec.alpha :as s] [sim.defs :as defs] [sim.plug :as plug] [sim.rhythm :as rhythm]))
                         (defs/add-category! :a/bad (s/map-of keyword? int?))
                         (plug/add! :doing {:id :bad/ok :says \"x\"})
-                        (defmethod trigger/act :bring [_ _ _ _] nil)
+                        (defmethod rhythm/beat :cycle [_ _] nil)
                         (defmethod rhythm/beat :bad/beat [_ _] nil)
                         (plug/wrap! :function 'sim.flora/ripe? {:id :a/unripe :call (fn [_ _] false)})
-                        (remove-method trigger/act :letter)"
+                        (remove-method rhythm/beat :once)"
                "y.clj" "(ns a.more (:require [a.code])) (throw (ex-info \"boom\" {}))"})
     (load!)
     (is (str/includes? (str (why "a")) "boom"))
     (is (= was (there-is)))
-    (is (some? (get-method trigger/act :letter)))))
+    (is (some? (get-method rhythm/beat :once)))))
+
+(deftest parts-of-the-game-have-something-for-each-other-too
+  (is (= 1.2 (get-in (defs/entry :faction :saltwalkers) [:goods :rice])) "a change under :with, in the mod.edn of Travelers")
+  (is (seq (:plants (defs/entry :place :garden))) "and a file of patches, in that of Places"))
 
 (deftest a-save-knows-its-mods
   (mod! "50-kitchen" kitchen)

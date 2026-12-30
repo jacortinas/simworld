@@ -170,7 +170,6 @@
       :roof-grid        (grid-of :cells)
       :still-since      nat-int?
       :storyteller      (with :def :since :last-joined :fired :recent)
-      :triggers         (all-with :script :area)
       :zones            (all-with :id :kind :cells)}})
 
 (def ^:private lived-in

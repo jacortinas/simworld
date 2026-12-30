@@ -11,7 +11,6 @@
    [sim.plug :as plug]
    ;; one to a line, with nothing else on it: git then merges two new ones by itself
    [sim.eating]                          ; meals, and feeding whoever cannot get up
-   [sim.finds]                           ; crates and caskets, and what is in them
    [sim.stock]                           ; what we have, and what we had a day ago
    [sim.weather]                         ; how warm it is outside, what falls, the wind
    [sim.heat]                            ; how warm it is, cell by cell

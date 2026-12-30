@@ -1,4 +1,5 @@
 {:name    "Caves"
+ :needs   ["Places" "Triggers"]
  :content ["caves.edn"]
  :code    ["caves.clj"]
  :art     ["art.clj"]}

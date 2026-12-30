@@ -17,7 +17,7 @@
    [sim.clock :as clock]
    [sim.defs      :as defs]
    [sim.reservation :as reservation]
-   [sim.places    :as places]
+   [places.places :as ruins]
    [sim.zone      :as zone]
    [sim.simulation :as simulation]
    [sim.pathfinding :as pathfinding]
@@ -138,8 +138,8 @@
   "Put ruin `id` (places.edn) with its top left corner on [x y], whatever is there:
    (put-ruin! :old-house [84 76])."
   [id [x y]]
-  (let [size (long (first (:sides (defs/place id))))]
-    (swap! world/world places/put-ruin id [x y size size] (rand-int 1000000))
+  (let [size (long (first (:sides (defs/entry :place id))))]
+    (swap! world/world ruins/put-ruin id [x y size size] (rand-int 1000000))
     id))
 
 (defn zoom!

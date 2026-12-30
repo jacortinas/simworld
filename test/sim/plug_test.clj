@@ -37,6 +37,7 @@
    [sim.record.words    :as words]
    [sim.remembered      :as remembered]
    [sim.research        :as research]
+   [sim.render.layers.debug-hitboxes :as hitboxes]
    [sim.save            :as save]
    [sim.simulation      :as simulation]
    [sim.skill           :as skill]
@@ -57,6 +58,7 @@
    [sim.weather         :as weather]
    [sim.zone            :as zone]
    [fire.wet             :as wet]
+   [triggers.triggers   :as triggers]
    [sim.world           :as world]
    [sim.worldgen        :as worldgen]))
 
@@ -81,7 +83,8 @@
   (td/delta [(td/update-op (:id pawn) {:danced (inc (long (:danced pawn 0)))})]))
 
 (def ^:private raiders
-  [[:state        {:id :pretend/raids :fresh (constantly {:ticks 0 :deaths []})}]
+  [[:state        {:id :pretend/raids :fresh (constantly {:ticks 0 :deaths []})
+                   :mended (fn [{raids :pretend/raids}] (when (:lost raids) [(dissoc raids :lost) "a chest of theirs"]))}]
    [:tick/normal  {:id :pretend/count :run (fn [w _] (update-in w [:pretend/raids :ticks] inc))}]
    [:once         {:id :pretend/scars :person (fn [_ pawn] (cond-> pawn (entity/ours? pawn) (update :scars (fnil inc 0))))}]
    [:catch-up     {:id :pretend/count :run (fn [w missed] (update-in w [:pretend/raids :missed] (fnil + 0) missed))}]
@@ -117,6 +120,11 @@
    [:treat        {:id :pretend/shakes
                    :wants (fn [pawn] (let [x (health/condition pawn :pretend/shakes)] (cond (<= 0.5 x) :now (<= 0.3 x) :soon :else :rest)))
                    :treat (fn [_ _ patient _] (health/with-condition patient :pretend/shakes (- (health/condition patient :pretend/shakes) 0.25)))}]
+   [:unsafe       {:id :pretend/snare :unsafe? (fn [w cell] (= cell (get-in w [:pretend/raids :snare])))}]
+   [:scripted     {:id :pretend/ambush :act (fn [w {:keys [size]} {:keys [place]} pawn-id]
+                                              (assoc-in w [:pretend/raids :ambush] [size (take 2 place) pawn-id]))}]
+   [:hitbox       {:id :pretend/snares :areas (fn [w] (when-let [[x y] (get-in w [:pretend/raids :snare])]
+                                                        [{:area [x y 1 1] :label "Snare" :color [1 0 0]}]))}]
    [:command      {:id :pretend/taunt
                    :obey (fn [w {:keys [id]} cell]
                            (when (some #(= cell (:pos %)) (remove entity/ours? (entity/pawns w)))
@@ -430,6 +438,19 @@
             see (fn [w] [(map :depth (zone/zones w)) (get-in (first (letters/letters w)) [:params :what])])]
         (is (= [[[3] nil] [[6] "the bottom of a pit"] [[] "a pit"] [[] "zone 1"]]
                (map (comp see old) [{:depth 3} {:depth 99} {:depth 100} {:kind :nobodys/moat}])))))))
+
+(deftest what-it-remembers-of-things-that-are-gone-is-mended
+  (let [w (gone/cleared (assoc-in (colony) [:pretend/raids :lost] true))]
+    (is (= {:ticks 0 :deaths []} (:pretend/raids w)))
+    (is (= "a chest of theirs" (get-in (first (letters/letters w)) [:params :what])))))
+
+(deftest nobody-goes-near-its-snare-of-their-own-accord
+  (let [w (assoc-in (colony) [:pretend/raids :snare] [5 5])]
+    (is (= [true false] (map #(think/unsafe? w %) [[5 5] [6 5]])))
+    (is (some #{{:label "Snare" :color [1 0 0] :rect [160.0 192.0 32.0 32.0]}} (hitboxes/shapes w [0 0 8 8] 32 12)))))
+
+(deftest a-script-can-do-its-deed
+  (is (= [3 [5 6] 1] (get-in (triggers/act (colony) {:do :pretend/ambush :size 3} {:place [5 6 2 2]} 1) [:pretend/raids :ambush]))))
 
 (deftest it-has-a-line-under-the-stock
   (is (= [] (:notes (stock/shown (colony)))))
