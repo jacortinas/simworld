@@ -83,6 +83,7 @@
 (defs/add-leads! {[:talk :leaves] :feeling, [:talk :picture] :graphic, [:feeling :fact] :fact
                   [:regard :of] :trait, [:regard :by] :trait})
 
+(plug/add! :person {:id :social :what "What they remember of others, and what was last said"})
 (plug/add! :state {:id :social :fresh (constantly {:brawls []})})
 ;; They came together wherever they go.
 (plug/add! :state {:id :founders :of :game :fresh (constantly nil)})

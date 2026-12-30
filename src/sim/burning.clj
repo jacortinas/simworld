@@ -62,10 +62,10 @@
   [world {:keys [id] :as pawn} size]
   (if (or (:burning pawn) (:carried-by pawn) (zero? (catches pawn)))
     world
-    (-> (lit world pawn)
-        (entity/drop-carried id)
-        (entity/update-entity id merge {:burning (double size)}
-                              (when-not (health/downed? pawn) {:job nil :idle-until nil})))))
+    (let [break-off (if (health/downed? pawn) entity/drop-carried job/interrupt)]
+      (-> (lit world pawn)
+          (break-off id)
+          (entity/update-entity id assoc :burning (double size))))))
 
 (defn with-fire
   "`pawn` with a fire of `size` on them; out, if that is none."
@@ -170,12 +170,6 @@
        (in-it? world pawn)
        (think/obeys? world pawn)))
 
-(defn- leave-it
-  "`world` with `pawn` free to do something about where they are."
-  [world {:keys [id]}]
-  (-> (entity/drop-carried world id)
-      (entity/update-entity id merge {:job nil :idle-until nil})))
-
 (defn burning-system
   "Normal band. Where nobody is on fire and there is no place to shun, nothing can happen to anybody."
   [world _due]
@@ -183,7 +177,7 @@
     (reduce (fn [w id]
               (let [pawn (entity/entity w id)]
                 (if (:pos pawn)
-                  (suffer (cond-> w (startled? w pawn) (leave-it pawn)) pawn)
+                  (suffer (cond-> w (startled? w pawn) (job/interrupt id)) pawn)
                   w)))
             world
             (get-in world [:kinds :pawn]))
@@ -205,6 +199,7 @@
 
 ;; ---------------------------------------------------------------------------
 
+(plug/add! :person {:id :burning :what "How large the fire on them is"})
 (plug/add! :reaction {:id :people :order 20 :react flames-on})
 ;; By the fires of this tick.
 (plug/add! :tick/normal {:id :burning :order 159 :run burning-system})

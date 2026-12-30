@@ -34,24 +34,22 @@
 
 (def ^:private tones {:critical :bad :warn :warn :note :off :advice :off})
 
-(defn- asks? [letter] (some? (:joiner letter)))
-
 (defn- letter-line [world {:keys [id tick] :as letter}]
-  (let [kind (letters/envelope letter)]
+  (let [kind (letters/envelope letter) asks? (letters/question? world letter)]
     {:key   [:letter id]
      :label (first (letters/titles letter))
      :shorter (rest (letters/titles letter))
      :sign  :letter
-     :tone  (case kind :good :good :threat :bad (if (asks? letter) :warn :off))
-     :value (if (asks? letter)
+     :tone  (case kind :good :good :threat :bad (if asks? :warn :off))
+     :value (if asks?
               (when-let [until (:expires letter)] (calendar/span (- (long until) (long (:clock world 0)))))
               (let [then {:clock tick}]
                 (if (= (calendar/day then) (calendar/day world)) (calendar/clock-label then) (calendar/day-label then))))
      :title (letters/title letter)
      :lines [(words/said world letter)
-             (if (asks? letter) "Click to answer." "Click to read it, right click to put it away.")]
-     :to    (if (asks? letter) [:answer id] [:letter id])
-     :put-away (when-not (asks? letter) id)}))
+             (if asks? "Click to answer." "Click to read it, right click to put it away.")]
+     :to    (if asks? [:answer id] [:letter id])
+     :put-away (when-not asks? id)}))
 
 (defn- alert-line [{:keys [id label shorter value severity sign says pawn-ids thing-ids cells tab go] on-map :map}]
   {:key   (cond-> [:alert id] on-map (conj on-map))
@@ -68,7 +66,7 @@
    who are in danger of their life."
   [world]
   (let [[dire rest] (split-with #(= :critical (:severity %)) (remove #(= :advice (:severity %)) (alerts/everywhere world)))
-        asking      (for [l (letters/letters world) :when (asks? l)
+        asking      (for [l (letters/letters world) :when (letters/question? world l)
                           :let [line (letter-line world l)]]
                       (assoc line :steps [{:key (:key line) :to (:to line)}]))]
     (vec (concat (map alert-line dire) asking (map alert-line rest)))))
@@ -78,7 +76,7 @@
   [world]
   (->> [{:id :needs     :label "Needs you"   :lines (needs world)}
         {:id :under-way :label "Under way"   :lines (mapv (fn [l] (assoc l :tone nil :title (:label l) :to (:go l))) (under-way/work world))}
-        {:id :news      :label "News"        :lines (mapv #(letter-line world %) (rseq (vec (remove asks? (letters/letters world)))))}
+        {:id :news      :label "News"        :lines (mapv #(letter-line world %) (rseq (vec (remove #(letters/question? world %) (letters/letters world)))))}
         {:id :advice    :label "Suggestions" :lines (mapv alert-line (filter #(= :advice (:severity %)) (alerts/everywhere world)))}]
        (filterv (comp seq :lines))))
 

@@ -22,6 +22,7 @@
    [sim.mental     :as mental]
    [sim.mood       :as mood]
    [sim.movement   :as movement]
+   [sim.person]                      ; whose is what of a person
    [sim.plug       :as plug]
    [sim.record     :as record]
    [sim.research   :as research]
@@ -146,8 +147,7 @@
                   (entity/update-entity w id assoc-in [:job :awake?] false)
 
                   :else
-                  (-> (entity/drop-carried w id)
-                      (job/assign id (job/sleep nil))
+                  (-> (job/assign w id (job/sleep nil))
                       (record/noted {:kind :fell-asleep :who id})
                       (log/append {:type :rest/collapsed :pawn id})))
                 w))

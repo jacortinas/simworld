@@ -140,3 +140,44 @@
     (is (= [3 0 0 0] (shown 7 #{} 3 4 5 2)) "and gone but for their head")
     (is (= [2 0 0 0] (shown 6 #{} 3 4 5 2)) "what needs the player is scrolled, never folded")
     (is (= [0 4 5 2] (shown 15 #{:needs} 3 4 5 2)) "but by the player")))
+
+(defn- with
+  "Call f while `entries`, [[point entry] ...], are plugged in."
+  [entries f]
+  (try (doseq [[point entry] entries] (plug/add! point entry))
+       (f)
+       (finally (doseq [[point {:keys [id]}] entries] (plug/remove! point id)))))
+
+(defn- all-fit
+  "Is nothing where it should not be in any of `views`, {what view}, of world `w`?"
+  [w views]
+  (doseq [[room percent] measure/rooms, [what view] views]
+    (is (= [] (measure/at-real-pixels percent #(vec (take 5 (measure/faults room (scene/look (colony/frame room w view)) {:may-cut? may-cut?})))))
+        (str what ", " room " at " percent "%"))))
+
+(deftest needs-that-a-system-brings-have-room
+  (let [id    (:id (first (entity/colonists @world)))
+        views {"somebody" {:chosen [id]} "short" {:chosen [id] :short? true} "people" {:open :people :people {:tab :everyone :sort :mood}}}]
+    (doseq [n [1 2 5]]
+      (with (for [i (range n)] [:need-bar {:id [::need i] :label "Drink" :level (constantly 1.0) :tone (constantly :bad)}])
+        (fn []
+          (let [parts (fn [id view] (colony/all-parts (colony/pane (colony/frame [1280 800] @world view) id)))
+                bars  (fn [id view] (count (filter #(= "Drink" (:s %)) (parts id (views view)))))]
+            (all-fit @world views)
+            (is (= (min n 2) (bars :colonist "somebody")) "five in all under a name")
+            (is (= n (bars :people "people")) "and every one has a column")))))))
+
+(deftest what-is-noted-under-the-stock-has-room
+  (doseq [n [1 3 20]]
+    (with (for [i (range n)] [:stock-note {:id [::note i] :note (constantly "All that we have is worth 1,123,400 silver")}])
+      #(all-fit (assoc @world :clock n) {"nothing" {} "somebody" {:chosen [(:id (first (entity/colonists @world)))]}}))))
+
+(deftest a-letter-with-many-answers-has-room-for-them
+  (let [w      (letters/post @world {:def :newcomer :subject "Ulf" :about {::names ["Bartholomew" "Mira" "Oskar" "Featherstonehaugh" "Ana" "Bo" "Cy" "Dagny" "Edda"]}})
+        view   {:open-letter (:id (last (letters/letters w)))}
+        labels (fn [w view] (map :s (filter :s (:parts (colony/pane (colony/frame [960 600] w view) :letter)))))]
+    (with [[:letter-answer {:id ::sit :answers (fn [_ l] (for [n (::names (:about l))] {:label (str "Send " n) :do letters/dismiss}))}]]
+      (fn []
+        (all-fit w {"nine" view})
+        (is (= 9 (count (filter #(str/starts-with? % "Send ") (labels w view)))) "every one has a button")
+        (is (some #{"Later"} (labels w view)))))))

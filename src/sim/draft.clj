@@ -49,9 +49,7 @@
 (defn- let-go
   "`world` in which `pawn` is free to choose what to do."
   [world {:keys [id]}]
-  (-> world
-      (entity/drop-carried id)
-      (entity/update-entity id assoc :job nil :idle-until nil :strolled? false)))
+  (job/interrupt world id {:strolled? false}))
 
 (defn draft [world {:keys [id drafted] :as pawn}]
   (if drafted
@@ -100,6 +98,7 @@
 ;; After every state that takes somebody's will from them.
 (plug/add! :think/state {:id :drafted :order 5000 :takes-orders? true :when (fn [_ pawn] (some? (:drafted pawn))) :give give})
 ;; Before :jobs, so that who fell in this tick is not drafted any more.
+(plug/add! :person {:id :drafted :what "Since when they stand where they are put"})
 (plug/add! :tick/normal {:id :drafted :order 105 :run draft-system})
 (plug/add! :doing {:id :drafted :says "Drafted"})
 (plug/add! :action

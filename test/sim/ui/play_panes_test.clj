@@ -208,9 +208,12 @@
 ;; --- letters, sizes, the crash ------------------------------------------------------------
 
 (deftest a-letter-has-the-buttons-that-make-sense
-  (is (= [:put-away :close] (letter-pane/verbs {} false)))
-  (is (= [:go :put-away :close] (letter-pane/verbs {} true)))
-  (is (= [:accept :reject :close] (letter-pane/verbs {:joiner {}} false))))
+  (let [on   (fn [letter] (let [w (letters/post (colony/quiet) letter)
+                                parts (:parts (pane w {:open-letter (:id (last (letters/letters w)))} :letter))]
+                            (filter #{"Go there" "Let them join" "Turn them away" "Later" "Put away" "Close"} (map :s parts))))]
+    (is (= ["Close" "Put away"] (on {:def :newcomer})))
+    (is (= ["Close" "Put away" "Go there"] (on {:def :newcomer :at [3 3]})))
+    (is (= ["Later" "Turn them away" "Let them join"] (on {:def :wanderer-joins :joiner {:name "Ulf"}})))))
 
 (deftest a-letter-is-answered
   (let [w (colony/busy 2) l (first (filter :joiner (letters/letters w)))]

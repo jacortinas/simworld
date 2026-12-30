@@ -12,7 +12,8 @@
    [sim.gloom  :as gloom]
    [sim.health :as health]
    [sim.mental :as mental]
-   [sim.mood   :as mood]))
+   [sim.mood   :as mood]
+   [sim.plug   :as plug]))
 
 (set! *warn-on-reflection* true)
 
@@ -23,21 +24,34 @@
 
 (defn- percent ^long [x] (Math/round (* 100.0 (double x))))
 
+(plug/add-all! :need-bar
+  [{:id    :mood :label "Mood" :level mood/mood :mark mental/break-line
+    :tone  (fn [world pawn]
+             (let [risk (mental/break-risk world pawn)]
+               (cond (#{:extreme :major} risk)      :bad
+                     (or (:mental-state pawn) risk) :warn)))}
+   {:id    :food :label "Food" :level (fn [_ pawn] (get-in pawn [:needs :food] 1.0))
+    :tone  (fn [world pawn]
+             (cond (mood/feels? world pawn :starving) :bad
+                   (mood/feels? world pawn :ravenous) :warn))}
+   {:id    :rest :label "Rest" :level (fn [_ pawn] (get-in pawn [:needs :rest] 1.0))
+    :tone  (fn [world pawn] (when (mood/feels? world pawn :exhausted) :warn))}])
+
+(defn bars
+  "What is shown of `pawn` at any time, the entries of :need-bar: how strangers feel is not ours to know."
+  [pawn]
+  (when (entity/ours? pawn) (plug/entries :need-bar)))
+
 (defn tone
-  "Is it bad that `pawn`'s `what`, :mood, :food or :rest, is as it is? :bad, :warn, or nil when
-   that is fine."
+  "Is it bad that `pawn` has as much as they have of `what`, the id of a :need-bar? :bad, :warn, or nil
+   when that is fine."
   [world pawn what]
-  (let [feels? #(mood/feels? world pawn %)]
-    (case what
-      :mood (cond (#{:extreme :major} (mental/break-risk world pawn))          :bad
-                  (or (:mental-state pawn) (mental/break-risk world pawn))     :warn)
-      :food (cond (feels? :starving) :bad, (feels? :ravenous) :warn)
-      :rest (when (feels? :exhausted) :warn))))
+  (when-let [f (:tone (plug/entry :need-bar what))] (f world pawn)))
 
 (defn level
-  "How much `pawn` has of `what`, :mood, :food or :rest, from 0 to 1."
+  "How much `pawn` has of `what`, the id of a :need-bar, from 0 to 1."
   ^double [world pawn what]
-  (double (if (= :mood what) (mood/mood world pawn) (get-in pawn [:needs what] 1.0))))
+  (double ((:level (plug/entry :need-bar what)) world pawn)))
 
 (defn- healthy
   "The state of their body in a word or two, {:s :tone :rank}, the worst of it."
@@ -65,15 +79,12 @@
   "What the table says of `pawn`. How a stranger feels is not ours to know."
   [world pawn]
   (let [ours? (entity/ours? pawn)
-        need  (fn [what] (when ours? {:n (percent (level world pawn what)) :tone (tone world pawn what)}))
         [skill lv] (best-at pawn)]
     {:id     (:id pawn)
      :pawn   pawn
      :name   (str (:name pawn))
      :doing  (doing/says world pawn)
-     :mood   (need :mood)
-     :food   (need :food)
-     :rest   (need :rest)
+     :needs  (into {} (for [{:keys [id]} (bars pawn)] [id {:n (percent (level world pawn id)) :tone (tone world pawn id)}]))
      :health (healthy pawn)
      :best   (if ours? (if skill (str skill " " lv) "") (str (entity/side pawn)))
      :level  (or lv 0)}))
@@ -100,12 +111,9 @@
 
 (def ^:private by
   "What each column is sorted by, the first on top being what one looks for: the worst off, the
-   best at something."
+   best at something. Any other is a need, and who has the least of it comes first."
   {:name   :name
    :doing  :doing
-   :mood   #(:n (:mood %) 101)
-   :food   #(:n (:food %) 101)
-   :rest   #(:n (:rest %) 101)
    :health #(:rank (:health %))
    :best   #(- (long (:level %)))})
 
@@ -113,5 +121,5 @@
   "The rows of `tab`, sorted by the column `sort`, the other way round if `up?`."
   [world {:keys [tab sort up?]}]
   (let [who  (or (some #(when (= tab (:id %)) (:who %)) tabs) ours)
-        rows (sort-by (juxt (by sort :id) :id) (map #(row world %) (who world)))]
+        rows (sort-by (juxt (by sort #(get-in % [:needs sort :n] 101)) :id) (map #(row world %) (who world)))]
     (vec (if up? (reverse rows) rows))))

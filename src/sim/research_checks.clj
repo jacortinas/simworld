@@ -51,7 +51,7 @@
               :things      (defs/all :thing)
               :tiers       (defs/all :tier)
               :backstories (defs/all :backstory)
-              :deeds       research/deeds}))
+              :deeds       (research/deeds)}))
   ([{:keys [nodes things backstories] :as content}]
    (let [from-start (set (keep (fn [[id t]] (when (:from-start? t) id)) things))
          unlocked   (set (mapcat :unlocks (vals nodes)))]

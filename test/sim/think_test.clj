@@ -7,6 +7,7 @@
    [clojure.test :refer [deftest is testing]]
    [sim.defs   :as defs]
    [sim.world    :as world]
+   [sim.eating   :as eating]
    [sim.entity   :as entity]
    [sim.job      :as job]
    [sim.think    :as think]
@@ -110,7 +111,7 @@
     (let [[w0 a]  (world+pawn {:food 0.1} [0 0])
           [w1 food]  (entity/spawn w0 (entity/make-item :food [2 0]))
           [w2 other] (entity/spawn w1 (entity/make-pawn "other" [2 0]))
-          w       (entity/update-entity w2 (:id other) assoc :job (job/eat (:id food)))
+          w       (entity/update-entity w2 (:id other) assoc :job (eating/eat (:id food)))
           j       (think/deliberate w (entity/entity w a))]
       (is (= :go-to (:type j)) "the only food is reserved, so a wanders"))))
 
@@ -196,7 +197,10 @@
         j (think/deliberate w (entity/entity w pid))]
     (is (= [:haul [5 5] [6 5]]
            [(:type j) (:pos (entity/entity w (:item-id j))) (:destination j)])
-        "the smaller to the larger")))
+        "the smaller to the larger")
+    (is (= :go-to (:type (think/deliberate (entity/update-entity w (:id (first (entity/items-at w [5 5]))) assoc :mark {:bad? true})
+                                           (entity/entity w pid))))
+        "but not one with another mark")))
 
 (deftest haul-giver-needs-a-stockpile
   (testing "loose item but no stockpile -> nil giver -> wander"

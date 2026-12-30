@@ -10,6 +10,34 @@
  :family {:names ["Vance" "Okafor" "Reyes" "Holt" "Sato" "Bauer" "Cole" "Drake"
                   "Ferro" "Greaves" "Kade" "Lang" "Mercer" "Novak" "Pike" "Quill"
                   "Roux" "Stein" "Tran" "Ueda" "Varga" "Wolfe" "Xiang" "Zima"]}
+ ;; For a colony so old that every name above has been somebody's: no two of its people, living
+ ;; or dead, share a first name. Nobody is given one of these by the dice, so this list may
+ ;; grow without changing who comes to anybody's colony.
+ :male-more {:names ["Abel" "Adrian" "Alaric" "Alden" "Amos" "Anton" "Arlo" "Asher" "August"
+                     "Axel" "Benno" "Boris" "Caleb" "Casper" "Cedric" "Chidi" "Conrad" "Corwin"
+                     "Cyrus" "Darius" "Dorian" "Eli" "Elias" "Emil" "Enzo" "Errol" "Farid"
+                     "Felix" "Florian" "Gabriel" "Gareth" "Giles" "Gregor" "Gunnar" "Hakim"
+                     "Harlan" "Hector" "Henrik" "Hugo" "Igor" "Ilya" "Imran" "Isaac" "Ishaan"
+                     "Jabari" "Jasper" "Jerome" "Jorah" "Julian" "Keir" "Kenji" "Kofi" "Lars"
+                     "Laszlo" "Leif" "Lionel" "Lorenz" "Lucian" "Malik" "Marek" "Milo" "Nasser"
+                     "Nestor" "Noam" "Oleg" "Omar" "Orson" "Oskar" "Otto" "Pascal" "Percy"
+                     "Philip" "Piet" "Rafael" "Ragnar" "Ramon" "Ravi" "Roland" "Rufus" "Samir"
+                     "Sergei" "Silas" "Simon" "Stellan" "Sven" "Tadeo" "Theo" "Thorne" "Timur"
+                     "Ulric" "Uriah" "Vikram" "Walter" "Wyatt" "Xander" "Yuri" "Zane" "Zoltan"
+                     "Alvin" "Bruno" "Dexter" "Ewan"]}
+ :female-more {:names ["Abigail" "Adele" "Agnes" "Aiko" "Alma" "Amara" "Amina" "Anika" "Anya"
+                       "Astrid" "Aurora" "Beatrix" "Belen" "Bianca" "Brigid" "Cecily" "Chiara"
+                       "Clara" "Cleo" "Cora" "Delia" "Edith" "Effie" "Elena" "Elsa" "Emi" "Enid"
+                       "Estelle" "Eve" "Farah" "Fatima" "Fenna" "Flora" "Freya" "Frida" "Gilda"
+                       "Gisela" "Greta" "Gwen" "Harriet" "Hazel" "Hedda" "Helga" "Hester"
+                       "Hilda" "Ida" "Ilse" "Ines" "Ingrid" "Iris" "Isolde" "Ivy" "Jade"
+                       "Jasmin" "Joan" "Judith" "Katya" "Keiko" "Laila" "Leonor" "Lilith"
+                       "Linnea" "Lotte" "Lucia" "Lydia" "Mabel" "Magda" "Maren" "Margot" "Marta"
+                       "Maud" "Maya" "Mercy" "Minna" "Miriam" "Nell" "Nerys" "Nina" "Noor"
+                       "Odette" "Olga" "Opal" "Ottilie" "Pearl" "Priya" "Renata" "Rhea" "Ruth"
+                       "Sabine" "Salma" "Saskia" "Selma" "Sigrid" "Sonja" "Stella" "Sylvie"
+                       "Talia" "Tessa" "Thea" "Ursula" "Valeria" "Viola" "Willa" "Xenia" "Yara"
+                       "Yuki" "Zelda" "Zuri"]}
  ;; Settlement names for worldgen's name-pass (the colony plate reads the
  ;; result from world :colony-name). Same pool shape as the pawn pools.
  :colony {:names ["New Haven" "Fallowmere" "Ashford" "Larkspur" "Duskwall"

@@ -151,6 +151,7 @@
 
 (defs/add-content! "defs/dirt.edn")
 
+(plug/add! :person {:id :dirt :what "What sticks to their boots"})
 (plug/add! :state {:id :dirt :fresh (constantly {})})
 (plug/add! :step {:id :dirt :run tread-in})
 (plug/add! :tile-note {:id :dirt :note note})

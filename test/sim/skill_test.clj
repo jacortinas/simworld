@@ -91,12 +91,12 @@
 
 (deftest gain-xp-nil-when-untrained
   (testing "no entry for the skill: nothing to train, nil"
-    (is (nil? (skill/gain-xp {} :construction)))
-    (is (nil? (skill/gain-xp {:mining {:level 5 :passion :none :xp 0.0}} :construction)))))
+    (is (nil? (skill/gain-xp {:skills {}} :construction)))
+    (is (nil? (skill/gain-xp {:skills {:mining {:level 5 :passion :none :xp 0.0}}} :construction)))))
 
 (deftest the-top-level-banks-xp-but-never-levels
   (let [{:keys [skills leveled?]}
-        (skill/gain-xp {:construction {:level 20 :passion :major :xp 29998.9}} :construction)]
+        (skill/gain-xp {:skills {:construction {:level 20 :passion :major :xp 29998.9}}} :construction)]
     (is (false? leveled?))
     (is (= 20 (get-in skills [:construction :level])))
     (is (== 29999.0 (get-in skills [:construction :xp])))))
@@ -104,13 +104,13 @@
 (deftest gain-xp-scales-by-passion
   (testing "half a point per tick of building, times 0.35 / 1.0 / 1.5"
     (doseq [[passion xp] {:none 0.175 :minor 0.5 :major 0.75}]
-      (is (== xp (-> {:construction {:level 0 :passion passion :xp 0.0}}
+      (is (== xp (-> {:skills {:construction {:level 0 :passion passion :xp 0.0}}}
                      (skill/gain-xp :construction)
                      (get-in [:skills :construction :xp])))))))
 
 ;; Talking teaches a few points at a time, and no work type governs it.
 (deftest some-things-teach-all-at-once
-  (let [talk (fn [entry] (get-in (skill/gain-xp {:social (merge {:level 0 :passion :minor :xp 0.0} entry)} :social 10)
+  (let [talk (fn [entry] (get-in (skill/gain-xp {:skills {:social (merge {:level 0 :passion :minor :xp 0.0} entry)}} :social 10)
                                  [:skills :social :xp]))]
     (is (== 10.0 (talk nil)))
     (is (== 15.0 (talk {:passion :major})))
@@ -119,7 +119,7 @@
 (deftest gain-xp-levels-up-and-carries-remainder
   (testing "xp crossing the level-0 threshold (1000) levels up, remainder carries"
     (let [skills {:construction {:level 0 :passion :minor :xp 999.75}}
-          {:keys [skills leveled? passion]} (skill/gain-xp skills :construction)]
+          {:keys [skills leveled? passion]} (skill/gain-xp {:skills skills} :construction)]
       (is (true? leveled?))
       (is (= :minor passion))
       (is (= 1 (get-in skills [:construction :level])))
@@ -128,7 +128,7 @@
 (deftest gain-xp-below-threshold-does-not-level
   (testing "xp short of the threshold: level unchanged, leveled? false"
     (let [skills {:construction {:level 0 :passion :minor :xp 50.0}}
-          {:keys [skills leveled?]} (skill/gain-xp skills :construction)]
+          {:keys [skills leveled?]} (skill/gain-xp {:skills skills} :construction)]
       (is (false? leveled?))
       (is (= 0 (get-in skills [:construction :level])))
       (is (== 50.5 (get-in skills [:construction :xp]))))))
@@ -139,7 +139,7 @@
 
 (deftest a-day-can-only-teach-so-much
   (testing "past 4000 xp in one skill the rest of the day teaches a fifth, until midnight"
-    (let [gain   (fn [skills] (- (get-in (:skills (skill/gain-xp skills :mining)) [:mining :xp])
+    (let [gain   (fn [skills] (- (get-in (:skills (skill/gain-xp {:skills skills} :mining)) [:mining :xp])
                                  (get-in skills [:mining :xp])))
           fresh  {:mining {:level 9 :passion :minor :xp 0.0}}
           sated  {:mining {:level 9 :passion :minor :xp 0.0 :xp-today 4001.0}}]

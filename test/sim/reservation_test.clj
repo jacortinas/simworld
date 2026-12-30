@@ -6,6 +6,7 @@
   (:require
    [clojure.test    :refer [deftest is testing]]
    [sim.world       :as world]
+   [sim.eating      :as eating]
    [sim.entity      :as entity]
    [sim.job         :as job]
    [sim.reservation :as rsv]))
@@ -27,7 +28,7 @@
     (is (= [7 [3 3]] (rsv/reserved-targets (job/haul 7 [3 3]))))
     (is (= [[3 3]] (rsv/reserved-targets (assoc (job/haul 7 [3 3]) :item-id nil)))))
   (testing "an eat job claims its food item id"
-    (is (= [9] (rsv/reserved-targets (job/eat 9)))))
+    (is (= [9] (rsv/reserved-targets (eating/eat 9)))))
   (testing "a bench seats one researcher and a bed sleeps one"
     (is (= [4] (rsv/reserved-targets (job/research 4 [3 3]))))
     (is (= [5] (rsv/reserved-targets (job/sleep 5))))

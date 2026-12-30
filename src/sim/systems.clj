@@ -15,6 +15,7 @@
    [sim.maps :as maps]
    [sim.plug :as plug]
    ;; one to a line, with nothing else on it: git then merges two new ones by itself
+   [sim.eating]                          ; meals, and feeding whoever cannot get up
    [sim.finds]                           ; crates and caskets, and what is in them
    [sim.travelers]                       ; people from elsewhere, who pass by or stay a while
    [sim.social]                          ; talk, friends, rivals and brawls
@@ -36,12 +37,14 @@
    [sim.wet]                             ; how wet it is, cell by cell
    [sim.firefighting]                    ; who puts it out
    [sim.blaze]                           ; what the player hears of it
+   [sim.dying]                           ; who bleeds to death, and knows it
    [sim.burning]                         ; what that does to people
    [sim.fire]                            ; what burns, and what that does
    [sim.draft]                           ; people who stand where they are put
    [sim.repair]                          ; builders mend what is damaged
-   [sim.groundwork]
-   [sim.fungus]                      ; rock worked smooth, and floors that are laid
+   [sim.groundwork]                      ; rock worked smooth, and floors that are laid
+   [sim.fungus]                          ; mushrooms that grow in the dark
+   [sim.first-names]                     ; who has which first name, so that nobody else gets it
    [sim.record.system]                   ; who did what, and because of what
    ))
 

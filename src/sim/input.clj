@@ -177,6 +177,7 @@
               Input$Keys/ESCAPE (do (cond
                                       (or (ui/box) (ui/line)) (give-up!)
                                       @size/trial             (size/back!)
+                                      (ui/asking)             (ui/ask! nil)
                                       (ui/open-letter)        (ui/set-open-letter! nil)
                                       (ui/back-out @ui/ui-state) (ui/back-out!)
                                       ;; a button that is down now goes up over the menu, unheard here

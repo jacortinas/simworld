@@ -270,6 +270,7 @@
 (defs/add-category! :torch map?)
 (defs/add-content! "defs/torches.edn")
 
+(plug/add! :person {:id :torch :what "The torch in their hand, and who wants it there"})
 (plug/add! :light {:id :torches :lights torches})
 ;; Once everybody has gone where they go in this tick, and before what is lit is looked at.
 (plug/add! :tick/normal {:id :torches :order 152 :run torch-system})

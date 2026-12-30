@@ -142,6 +142,11 @@
 (s/def ::from-start?   boolean?)                                       ; buildable with no research (sim.research)
 (s/def ::found-only?   boolean?)                                       ; nobody can build it: it was here before (sim.places)
 (s/def ::open-work     (s/and int? pos?))                              ; a container: ticks to open it
+(s/def ::on            (s/coll-of keyword? :kind set?))                ; the terrains it can be built on; absent = all one can walk on
+(s/def ::says          string?)
+(s/def ::when          keyword?)
+(s/def ::ask-first     (s/keys :req-un [::says] :opt-un [::when]))     ; what the player is asked before it is taken down (sim.orders)
+(s/def ::opens         keyword?)                                       ; the pane that opens when it is chosen (sim.ui.layout)
 (s/def ::bench-for     keyword?)                                       ; the work type done at it
 (s/def ::sleep-quality (s/and number? pos?))                           ; a bed: how fast one rests in it
 (s/def ::heal-per-day  (s/and number? pos?))                           ; a bed: extra wound points healed a day lying in it
@@ -170,12 +175,13 @@
 (s/def ::units     number?)
 (s/def ::wet       (s/keys :req-un [::units]))
 ;; --- fuel (sim.fuel): what it burns, how much of it it :holds, and goes through :per-day; the :graphic is
-;; what it looks like once it has gone out.
-(s/def ::fuel      (s/keys :req-un [::material ::holds ::per-day] :opt-un [::graphic]))
+;; what it looks like while it does not burn. It burns :in-use? only, while somebody works at it, or all the time.
+(s/def ::in-use?   boolean?)
+(s/def ::fuel      (s/keys :req-un [::material ::holds ::per-day] :opt-un [::graphic ::in-use?]))
 (s/def ::cave      (s/keys :req-un [::share ::group ::radius]))   ; a plant of caves (sim.caves)
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
-                             :opt-un [::label ::about ::architect ::from-start? ::found-only? ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
+                             :opt-un [::label ::about ::architect ::from-start? ::found-only? ::on ::ask-first ::opens ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
                                       ::move-ticks ::needs ::material ::traits ::skills ::graphic ::blocks-path? ::path-cost ::gather-spot? ::portal? ::open-ticks ::size ::standing? ::light ::heat ::wet ::reacts ::fuel ::cost ::work-to-build ::work-to-deconstruct ::refund ::category
                                       ::holds-out ::holds-roof? ::blocks-roof? ::blocks-sowing?
                                       ::sow-work ::sow-min-skill ::frost-kills ::bed ::needs-dark? ::glow

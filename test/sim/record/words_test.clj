@@ -36,7 +36,7 @@
   (- 296 12 8 (text/width "Day 100" 16 true)))
 
 (def ^:private longest
-  (let [names (mapcat :names (map #(defs/entry :name-pool %) [:male :female]))]
+  (let [names (mapcat :names (map #(defs/entry :name-pool %) [:male :female :male-more :female-more]))]
     (take 2 (sort-by (comp - text/width) names))))
 
 (deftest every-kind-has-a-line-that-fits

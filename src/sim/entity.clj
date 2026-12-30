@@ -442,6 +442,12 @@
   {:stacks (into {} (keep #(when (:pos %) [(:pos %) %])) (items world))
    :sites  (into #{} (mapcat footprint) (buildings world))})
 
+(defn alike?
+  "Are the stacks `a` and `b` of one kind, so that they can be one stack? Not if one has another :mark, plain
+   data that whoever made it put there and that is true of all of it."
+  [a b]
+  (and (= (:def a) (:def b)) (= (:mark a) (:mark b))))
+
 (defn room
   "How many more units of `item` fit on `cell`."
   ^long [{:keys [stacks sites]} item cell]
@@ -450,7 +456,7 @@
       (sites cell)                  0
       (nil? there)                  (stack-limit item)
       (= (:id there) (:id item))    0
-      (= (:def there) (:def item))  (max 0 (- (stack-limit item) (long (:count there 1))))
+      (alike? there item)           (max 0 (- (stack-limit item) (long (:count there 1))))
       :else                         0)))
 
 (defn outward

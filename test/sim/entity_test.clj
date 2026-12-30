@@ -274,3 +274,18 @@
         (is (= [2 2] (:pos (entity/entity (entity/drop-carried held (:id p)) (:id item)))))
         (is (= {[2 2] [:wood 40]}
                (lying (entity/drop-carried (put held [:wood [2 2] 10]) (:id p)))))))))
+
+(deftest stacks-with-another-mark-stay-apart
+  (let [w0    (assoc (world/initial-world {:width 5 :height 5}) :next-entity-id 1)
+        put   (fn [w n mark] (entity/place w (cond-> (entity/make-item :food [2 2] n) mark (assoc :mark mark)) [2 2]))
+        lying (fn [w] (set (map (juxt :pos :count :mark) (entity/items w))))
+        good  (put w0 3 nil)
+        both  (put good 4 {:bad? true})]
+    (is (= #{[[2 2] 3 nil] [[2 1] 4 {:bad? true}]} (lying both)))
+    (is (= #{[[2 2] 3 nil] [[2 1] 6 {:bad? true}]} (lying (put both 2 {:bad? true}))) "those with the same one are one stack")
+    (testing "a part of a stack has the mark of the whole, in the hand and where it is put down"
+      (let [[w p] (entity/spawn both (entity/make-pawn "p" [2 3]))
+            bad   (first (filter :mark (entity/items w)))
+            w     (entity/pick-up w (:id p) (:id bad) 1)]
+        (is (= [1 {:bad? true}] ((juxt :count :mark) (entity/entity w (:carrying (entity/entity w (:id p)))))))
+        (is (= #{[[2 2] 3 nil] [[2 1] 3 {:bad? true}] [[2 3] 1 {:bad? true}]} (lying (entity/drop-carried w (:id p)))))))))

@@ -117,17 +117,26 @@
     :when (fn [_w p] (= :major (passion-at-work p)))}
    {:id :liked-work :label "Doing work they like" :offset 0.08
     :says "Only while they are at it. See [who does what](work)."
-    :when (fn [_w p] (= :minor (passion-at-work p)))}
-   ;; What a poor colony expects of life. RimWorld lowers this as the colony gets rich,
-   ;; which needs a measure of wealth.
-   {:id :expectations :label "Extremely low expectations" :offset 0.30 :always? true
-    :says "A poor colony, and nobody expects more of it."
-    :when (constantly true)}])
+    :when (fn [_w p] (= :minor (passion-at-work p)))}])
 
 (plug/add! :mood {:id       :body
                   :order    10
                   :thoughts (fn [world pawn]
                               (filterv (fn [t] ((:when t) world pawn)) of-the-body))})
+
+;; What a poor colony expects of life. RimWorld lowers this as the colony gets rich, which needs a
+;; measure of wealth: whoever has one plugs in before this.
+(plug/add! :expects {:id :poor-colony :order 1000000
+                     :expects (constantly {:label "Extremely low expectations" :offset 0.30
+                                           :says "A poor colony, and nobody expects more of it."})})
+
+(defn- expectations
+  "What `pawn` expects of life here, as a thought: the first answer there is."
+  [world pawn]
+  (when-let [thought (some (fn [{:keys [expects]}] (expects world pawn)) (plug/entries :expects))]
+    [(assoc thought :id :expectations :always? true)]))
+
+(plug/add! :mood {:id :expectations :order 12 :thoughts expectations})
 
 (def ^:private of-the-body-by-id (group-by :id of-the-body))
 
