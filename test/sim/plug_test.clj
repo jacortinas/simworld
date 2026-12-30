@@ -30,6 +30,7 @@
    [sim.mood            :as mood]
    [sim.movement        :as movement]
    [sim.pathgrid        :as pathgrid]
+   [sim.people          :as people]
    [sim.plug            :as plug]
    [sim.record          :as record]
    [sim.record.words    :as words]
@@ -94,6 +95,9 @@
                    :odds (fn [w _] (get-in w [:pretend/raids :dice] 0.0))
                    :give (fn [_ {:keys [name]} _] (when (= "Ana" name) {:type :pretend/dance :state :pending :phase :dance}))}]
    [:table        {:id :pretend/camp-stools :seats (fn [w _] (get-in w [:pretend/raids :stools]))}]
+   [:need-bar     {:id :pretend/plunder :label "Loot" :order 15
+                   :level (fn [_ pawn] (get-in pawn [:needs :pretend/plunder] 0.0))
+                   :tone  (fn [_ pawn] (when-not (get-in pawn [:needs :pretend/plunder]) :bad))}]
    [:command      {:id :pretend/taunt
                    :obey (fn [w {:keys [id]} cell]
                            (when (some #(= cell (:pos %)) (remove entity/ours? (entity/pawns w)))
@@ -319,6 +323,14 @@
                 (if (= :go-to-seat (:phase (:job (named w "Ana")))) w (recur (td/reconcile-sequential w job/advance-delta))))
             w (update w :grid (fn [g] (reduce (fn [g [x y]] (tile/set-tile g x y :stone)) g [[10 11] [10 10] [11 10]])))]
         (is (= [:ate-without-table] (second ((ate w td/reconcile-sequential) "Ana"))))))))
+
+(deftest its-need-is-shown-wherever-needs-are
+  (let [w     (entity/add-entity (colony) (raider "Grub" [1 1]))
+        w     (entity/update-entity w (:id (named w "Ana")) assoc-in [:needs :pretend/plunder] 0.4)
+        table (people/table w {:tab :everyone :sort :pretend/plunder})]
+    (is (= [:mood :pretend/plunder :food :rest] (map :id (people/bars (named w "Ana")))) "in its order")
+    (is (= [["Bo" {:n 0 :tone :bad}] ["Ana" {:n 40 :tone nil}]] (map (juxt :name #(get-in % [:needs :pretend/plunder])) table)) "one can sort by it")
+    (is (empty? (people/bars (named w "Grub"))) "how strangers feel is not ours to know")))
 
 (deftest it-has-a-word-to-say-about-a-cell
   (is (some #{"  Smells of raiders"} (inspect/describe-tile (colony) [9 9])))

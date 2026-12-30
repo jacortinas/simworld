@@ -6,6 +6,7 @@
    middle, the map with its list down the right side, one bar along the bottom, and ONE place
    for whatever is open, at the bottom left over the bar. The middle of the map stays free."
   (:require
+   [sim.plug     :as plug]
    [sim.ui-state :as ui]
    [sim.ui.kit   :as kit]
    [sim.zone     :as zone]))
@@ -20,9 +21,11 @@
 (def ^:const map-h 168)
 (def ^:const short-h "A pane that shows one line only." 68)
 
+(def ^:const need-w "The column of a need in the table of people." 84)
+
 (def ^:private pane-w
   "How wide what is open at the bottom left is. Everything is `kit/pane-h` high."
-  {:build 752 :people 848 :work 848 :research 688 :zone 560 :colonist 480 :chosen 480})
+  {:build 752 :work 848 :research 688 :zone 560 :colonist 480 :chosen 480})
 
 (defn showing
   "What is open at the bottom left in this frame: what the player opened, else what goes with the
@@ -33,8 +36,10 @@
       (when (next (filter (:entities world) (:chosen view))) :chosen)
       (when (some->> (:selected-zone view) (zone/zone world)) :zone)))
 
-(defn- size-of [id short?]
-  [(pane-w id 480) (if (and short? (= :colonist id)) short-h kit/pane-h)])
+(defn- size-of
+  [id short?]
+  [(if (= :people id) (+ 596 (* (long need-w) (count (plug/entries :need-bar)))) (pane-w id 480))
+   (if (and short? (= :colonist id)) short-h kit/pane-h)])
 
 (defn bottom-left
   "The place of what is open, `id`."

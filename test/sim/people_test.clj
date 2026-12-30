@@ -30,11 +30,11 @@
 
 (deftest a-row-says-how-somebody-is
   (let [rows (into {} (map (juxt :name identity)) (people/table @village {:tab :everyone :sort :name}))]
-    (is (= {:n 70 :tone nil} (:mood (rows "Cy Ash"))))
-    (is (some? (:tone (:food (rows "Bo Cole")))) "hunger has a color")
+    (is (= {:n 70 :tone nil} (:mood (:needs (rows "Cy Ash")))))
+    (is (some? (:tone (:food (:needs (rows "Bo Cole"))))) "hunger has a color")
     (is (= ["Hurt" :warn] ((juxt :s :tone) (:health (rows "Bo Cole"))))))
   (testing "how strangers feel is not ours to know"
-    (is (= [nil nil nil] ((juxt :mood :food :rest) (first (people/table @village {:tab :travelers :sort :name}))))))
+    (is (= {} (:needs (first (people/table @village {:tab :travelers :sort :name}))))))
   (testing "a leg long gone is no reason to be on the list of the unwell"
     (let [w (colony/person (colony/quiet) "Ulf" [3 3] #(assoc % :needs {:food 0.9 :rest 0.9} :health [{:def :missing :part :left-leg :tended? true :severity 30.0 :age 1}]))]
       (is (= ["Lasting injury"] (map (comp :s :health) (people/table w {:tab :everyone :sort :name}))))
