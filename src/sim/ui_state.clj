@@ -357,6 +357,15 @@
 (defn last-need [] (:last-need @ui-state))
 (defn set-last-need! [id] (swap! ui-state assoc :last-need id))
 
+(defn asking
+  "What the player is asked before it is done, {:action id :ids [entity-id ...]}, or nil."
+  []
+  (:asking @ui-state))
+
+(defn ask! "Ask that, or take the question back with nil." [question]
+  (swap! ui-state assoc :asking question)
+  nil)
+
 (defn open-letter
   "Id of the letter currently open in the letter dialog, or nil. View state:
    which letter you are READING is not world history."

@@ -3,6 +3,8 @@
    tools that go over a rectangle (sim.command) and the buttons for what is chosen (sim.actions) both come
    here, so they cannot differ."
   (:require
+   [clojure.string :as str]
+   [sim.defs   :as defs]
    [sim.entity :as entity]
    [sim.flora  :as flora]
    [sim.gloom  :as gloom]))
@@ -29,6 +31,16 @@
     (gloom/out-of-sight? w b) w     ; or a drag across the mountain would find it
     on?                       (entity/update-entity w (:id b) assoc :open? true)
     :else                     (entity/update-entity w (:id b) dissoc :open? :deconstruct?)))
+
+(defn warning
+  "What the player is to be asked before building `b` is taken down, or nil: the :ask-first of its def, whose
+   {words in braces} are keys of `b`, but where that has a :when only while `b` has something under that key.
+   A grave may be dug and filled in again, but not with somebody in it."
+  [w b]
+  (when-let [{:keys [says] needs :when} (:ask-first (defs/thing (:def b)))]
+    (when (and (entity/built? b) (not (:deconstruct? b)) (not (gloom/out-of-sight? w b))
+               (or (nil? needs) (get b needs)))
+      (str/replace says #"\{([^{} ]+)\}" (fn [[_ k]] (str (get b (keyword k))))))))
 
 (defn take-down
   "World `w` with building `b` ordered gone. A BLUEPRINT vanishes at once and all that was

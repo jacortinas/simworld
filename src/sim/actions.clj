@@ -42,12 +42,23 @@
   [row k]
   (first (filter #(= k (:key %)) row)))
 
+(defn questions
+  "What the player has to be asked before action `id` is done with some of the `ids`, {id words}: what the :ask
+   of the entry, (ask world entity), has to say of them."
+  [world id ids]
+  (let [{:keys [ask] :as entry} (plug/entry :action id)]
+    (into {} (for [e     (when ask (choosing/entities world (:ids (button world (choosing/entities world ids) entry))))
+                   :let  [words (ask world e)]
+                   :when words]
+               [(:id e) words]))))
+
 (defn act
   "World after a press on the button of action `id` for the chosen `ids`. What is switched on for all of
-   them is switched off."
-  [world id ids]
+   them is switched off. Those there are `questions` about are left out, unless the player is `sure?`."
+  [world id ids & [{:keys [sure?]}]]
   (let [{:keys [off] :as entry} (plug/entry :action id)
-        {:keys [ids on?]}       (some->> entry (button world (choosing/entities world ids)))]
+        asked                   (if sure? {} (questions world id ids))
+        {:keys [ids on?]}       (some->> entry (button world (choosing/entities world (remove asked ids))))]
     (cond (empty? ids)  world
           (and on? off) (off world ids)
           :else         ((:do entry) world ids))))
@@ -120,6 +131,7 @@
     :tip    "Have it taken apart. Half of the material is left."
     :for    (fn [_ e] (built? e))
     :cannot (fn [_ e] (when (:deconstruct? e) ordered))
+    :ask    orders/warning
     :do     (each orders/take-down)}
    {:id :cancel :sign :close :label "Cancel" :key "Z" :order 80
     :tip "Call the order off. A plan is given up, and what was brought there stays."

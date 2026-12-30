@@ -259,11 +259,25 @@
     (ui/back-out!))
   nil)
 
+(defn- ask!
+  "Ask the player whether action `id` is really to be done with `ids`, if there are any."
+  [id ids]
+  (when (seq ids) (ui/ask! {:action id :ids (vec ids)})))
+
 (defn act!
-  "Do action `id` (point :action) with the chosen."
+  "Do action `id` (point :action) with the chosen, and ask about those with whom it is not done just so."
   [id]
-  (let [ids (ui/chosen)]
-    (swap! world/world actions/act id ids))
+  (let [ids (ui/chosen) w @world/world]
+    (swap! world/world actions/act id ids)
+    (ask! id (keys (actions/questions w id ids))))
+  nil)
+
+(defn answer-question!
+  "What is asked in the middle of the window is done after all, or not."
+  [yes?]
+  (when-let [{:keys [action ids]} (ui/asking)]
+    (ui/ask! nil)
+    (when yes? (swap! world/world actions/act action ids {:sure? true})))
   nil)
 
 (defn- deselect-gone-zone!
@@ -411,27 +425,30 @@
                w))))
   nil)
 
-(defn take-down-span
-  "Pure: world `wd` with every building intersecting the dragged line (start..current)
-   ordered down, see orders/take-down. building-at is footprint-aware, so a multi-cell building is
-   found from any cell the line touches. One nobody can see is left alone, or a drag across
-   the mountain would find it."
+(defn- buildings-on
+  "The buildings that the dragged line (start..current) touches with any of their cells."
   [wd start current]
   (let [[[ox oy] [w h]] (line-span start current)
-        ox (long ox) oy (long oy)
-        cells (for [dy (range h) dx (range w)] [(+ ox (long dx)) (+ oy (long dy))])]
-    (reduce (fn [wd' [x y]]
-              (if-let [b (building-at wd' x y)]
-                (orders/take-down wd' b)
-                wd'))
-            wd
-            cells)))
+        ox (long ox) oy (long oy)]
+    (distinct (for [dy (range h) dx (range w)
+                    :let  [b (building-at wd (+ ox (long dx)) (+ oy (long dy)))]
+                    :when b]
+                b))))
+
+(defn take-down-span
+  "Pure: world `wd` with every building that the dragged line (start..current) touches ordered down, see
+   orders/take-down, but for those about which the player is to be asked first. One nobody can see is left
+   alone, or a drag across the mountain would find it."
+  [wd start current]
+  (reduce orders/take-down wd (remove #(orders/warning wd %) (buildings-on wd start current))))
 
 (defn deconstruct-span!
   "Order down every building intersecting the dragged line (start..current), see
-   take-down-span. The shift-drag erase twin of build-span!."
+   take-down-span, and ask about those that are left out. The shift-drag erase twin of build-span!."
   [start current]
-  (swap! world/world take-down-span start current)
+  (let [w @world/world]
+    (swap! world/world take-down-span start current)
+    (ask! :take-down (keys (actions/questions w :take-down (map :id (buildings-on w start current))))))
   nil)
 
 (defn deconstruct-building!
