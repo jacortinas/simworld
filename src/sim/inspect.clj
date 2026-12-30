@@ -247,7 +247,7 @@
                          true (into (keep (fn [{:keys [note]}] (some->> (note world tile) (str "  ") truncate))) (plug/entries :tile-note))))
                ;; player designations on the cell, sub-lines like a chop mark
                zone (conj (str "  " (zone/label zone)
-                               (when-let [crop (:crop zone)] (str ": " (defs/thing-label crop)))))
+                               (when-let [note (:note (zone/kind zone))] (some->> (note world zone) (str ": ")))))
                (and (contains? (:mine-cells world) [x y]) (gloom/diggable? world x y)) (conj "  Marked: mine"))
              (concat (mapcat #(entity-lines world %) (selectable-at world tile point slack))
                      (when-let [letter (asker-at world point slack)]

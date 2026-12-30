@@ -63,13 +63,7 @@
     {:id :thoughts     :by '#{sim.mood}              :through '[sim.mood/add-thought sim.mood/age-thoughts]
      :what "Their memories"}
     {:id :mood         :by '#{sim.simulation}
-     :what "How they feel, on its way to what weighs on them now"}
-    {:id :mental-state :by '#{sim.mental}
-     :what "The breakdown they are in"}
-    {:id :calm-left    :by '#{sim.mental}
-     :what "For how long they cannot break down again"}
-    {:id :low-for      :by '#{sim.mental}
-     :what "For how long their mood has been under each line"}]))
+     :what "How they feel, on its way to what weighs on them now"}]))
 
 (defn refresh
   "`pawn` with so much more of `need`, `by` 0..1, and never more than all of it."

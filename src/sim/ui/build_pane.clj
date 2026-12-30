@@ -8,6 +8,7 @@
   (:require
    [clojure.string :as str]
    [sim.defs      :as defs]
+   [sim.lock        :as lock]
    [sim.plug      :as plug]
    [sim.stock     :as stock]
    [sim.tools     :as tools]
@@ -47,7 +48,7 @@
         tools))
 
 (defn locked
-  "PURE: the research `tool` waits for, a node, or nil."
+  "PURE: the id of what `tool` waits for (sim.lock), or nil."
   [world {:keys [locked-by]}]
   (when locked-by (locked-by world)))
 
@@ -82,10 +83,10 @@
                             (for [t all :let [n (locked world t)]]
                               (cond-> {:label (:choice t) :on? (= (:id t) (:id tool))
                                        :do (if n #(go/to! n) #(ui/take-tool! (:id t) (:in t) (:one-of t)))}
-                                n (assoc :sign :lock :tip (str "Has to be learned first: " (:label (defs/research n)) "."))))))
+                                n (assoc :sign :lock :tip (str "Has to be learned first: " (lock/label n) "."))))))
         y2    (if ways (+ y1 (long kit/button-h) 4) y1)
         lines (if node
-                [(:parts (kit/flow [x y2 w] ["To be learned first: " {:s (:label (defs/research node)) :do #(go/to! node)}]))]
+                [(:parts (kit/flow [x y2 w] ["To be learned first: " {:s (lock/label node) :do #(go/to! node)}]))]
                 (when-let [cost (seq (cost-of tool))]
                   (map-indexed
                    (fn [i [material picture n]]
@@ -103,7 +104,7 @@
 
 (defn- tile [world mode {:keys [label tool all]} [x y]]
   (let [node (every? #(locked world %) all)
-        need (when node (:label (defs/research (locked world tool))))]
+        need (when node (lock/label (locked world tool)))]
     (kit/tile [x y kit/tile-w kit/tile-h] (:icon tool) label
               (map (fn [[_ picture n]] {:graphic picture :s (str n)}) (cost-of tool))
               {:on? (boolean (some #(= mode (:id %)) all))

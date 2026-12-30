@@ -14,7 +14,7 @@
    [fire.fire           :as fire]
    [sim.job            :as job]
    [sim.letters        :as letters]
-   [sim.mental         :as mental]
+   [breakdowns.breakdowns :as breakdowns]
    [sim.save           :as save]
    [sim.simulation     :as simulation]
    [social.brawl   :as brawl]
@@ -121,7 +121,7 @@
     (is (not (over? (drafted))))
     (testing "when they fall, or break down, or come to blows"
       (is (over? (entity/update-entity (drafted) (:id (ana (drafted))) assoc :blood 0.2)))
-      (let [w (drafted)] (is (over? (mental/start-break w (ana w) (first mental/breaks)))))
+      (let [w (drafted)] (is (over? (breakdowns/start-break w (ana w) (first breakdowns/breaks)))))
       (let [w (press (camp (who "Ana" [10 10]) (who "Bo" [11 10])) "Ana")]
         (is (over? (brawl/start w (ana w) (named w "Bo") "Because.")))))
     (testing "at no food or rest at all, and the player hears of it"

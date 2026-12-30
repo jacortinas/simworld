@@ -6,7 +6,7 @@
    [clojure.test     :refer [deftest is testing use-fixtures]]
    [sim.defs         :as defs]
    [sim.entity       :as entity]
-   [sim.farming      :as farming]
+   [farming.farming :as farming]
    [sim.job          :as job]
    [sim.letters      :as letters]
    [sim.maps         :as maps]

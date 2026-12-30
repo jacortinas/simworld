@@ -1,24 +1,23 @@
-(ns sim.finds-test
+(ns places.finds-test
   "Opening what was here before: the order, the work, and what comes out."
   (:require
    [clojure.string  :as str]
    [clojure.test    :refer [deftest is testing use-fixtures]]
+   [research.research :as research]
+   [places.finds    :as finds]
    [sim.events :as events]
    [sim.tile :as tile]
    [sim.command     :as command]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
-   [sim.finds       :as finds]
    [sim.health      :as health]
    [sim.inspect     :as inspect]
-   [sim.job         :as job]
    [sim.letters     :as letters]
    [sim.render.body :as body]
    [sim.render.graphic :as graphic]
    [sim.render.layers.chop-overlay :as chop-overlay]
    [sim.light :as light]
    [sim.render.zsort :as zsort]
-   [sim.research    :as research]
    [sim.simulation  :as simulation]
    [sim.storyteller :as storyteller]
    [sim.think       :as think]
@@ -65,7 +64,7 @@
     (testing "and the notes are worth an idea for something not known yet"
       (let [ideas (filter #(research/idea w %) (research/nodes))]
         (is (= 1 (count ideas)))
-        (is (str/includes? (letters/body (second (letters/letters w))) (:label (defs/research (first ideas)))))))
+        (is (str/includes? (letters/body (second (letters/letters w))) (:label (research/node-of (first ideas)))))))
     (testing "but not to a colony that knows everything"
       (let [w (opened (assoc-in (camp crate) [:research :done] (set (research/nodes))))]
         (is (= 1 (count (letters/letters w))))
@@ -136,7 +135,7 @@
 
 (deftest there-is-always-somebody-to-find
   (doseq [seed (range 200)]
-    (let [[who] (finds/roll-sleepers seed 3 (:sleepers (defs/place :vault)))]
+    (let [[who] (finds/roll-sleepers seed 3 (:sleepers (defs/entry :place :vault)))]
       (is (= 3 (count who)))
       (is (some #{:well :hurt} who)))))
 

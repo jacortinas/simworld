@@ -1,8 +1,8 @@
-(ns sim.research
+(ns research.research
   "What the colony knows, and how it comes to know more.
 
    A NODE (research.edn) is one thing to learn. Colonists work on the current node at
-   a bench (sim.job :research); finishing it makes its :unlocks buildable. An IDEA is
+   a bench (research.bench); finishing it makes its :unlocks buildable. An IDEA is
    the other half: something the colony did or suffered teaches one colonist enough to
    make a node cheaper, once. Ideas belong to people, so each one is announced by a
    letter and leaves that colonist with a good memory.
@@ -19,8 +19,9 @@
    many colonists may add in the same tick, and adding is safe in any order.
 
    Ideas never read sim.log. The log is a bounded record of what happened; it must not
-   drive the game. A deed worth waiting for is counted here instead."
+   drive the game. A deed worth waiting for (sim.moment) is counted here instead."
   (:require
+   [clojure.spec.alpha :as s]
    [clojure.string :as str]
    [sim.defs       :as defs]
    [sim.entity     :as entity]
@@ -38,15 +39,7 @@
   "A colony that has learned nothing yet."
   {:current nil :points {} :done #{} :ideas {} :deeds {} :by {}})
 
-;; The deeds of the core. A test plays each one out to prove that it is counted.
-(plug/add! :deed {:id :rock-mined})         ; sim.job :mine, one per cell dug out
-(plug/add! :deed {:id :slept-on-ground})    ; sim.job :sleep, waking up without a bed
-(plug/add! :deed {:id :bush-picked})        ; sim.job :chop, one per bush
-
-(def deeds
-  "() -> {deed {:needs #{thing}}}: every deed an idea can wait for (point :deed), and the things the
-   colony must already have for it to be possible. A node can only name one of these."
-  (plug/view :deed (fn [entries] (into {} (map (fn [{:keys [id needs]}] [id {:needs (set needs)}])) entries))))
+(defn node-of "The node `id` (:research in the content of any part or mod), or nil." [id] (defs/entry :research id))
 
 ;; --- reading ---------------------------------------------------------------
 
@@ -62,7 +55,7 @@
 (defn cost
   "Points `node` takes in all, less the share an idea saves."
   ^double [world node]
-  (* (double (:points (defs/research node) 0))
+  (* (double (:points (node-of node) 0))
      (if (idea world node) (- 1.0 (defs/rule :idea-saves)) 1.0)))
 
 (defn points
@@ -73,19 +66,19 @@
 (defn missing
   "The nodes that must be finished before `node` can be started."
   [world node]
-  (remove #(done? world %) (:requires (defs/research node))))
+  (remove #(done? world %) (:requires (node-of node))))
 
 (defn available?
   "Can `node` be researched now?"
   [world node]
-  (boolean (and (defs/research node)
+  (boolean (and (node-of node)
                 (not (done? world node))
                 (empty? (missing world node)))))
 
 (defn nodes
   "Every node id, by tier and then by name."
   []
-  (sort-by (juxt #(:tier (defs/research %)) #(:label (defs/research %)) identity)
+  (sort-by (juxt #(:tier (node-of %)) #(:label (node-of %)) identity)
            (defs/ids :research)))
 
 (defn current
@@ -98,7 +91,7 @@
   "The unfinished node that has to be researched before `thing` can be built or sown, or
    nil when nothing stands in the way."
   [world thing]
-  (let [openers (filter #(some #{thing} (:unlocks (defs/research %))) (nodes))]
+  (let [openers (filter #(some #{thing} (:unlocks (node-of %))) (nodes))]
     (when-not (some #(done? world %) openers)
       (first openers))))
 
@@ -129,17 +122,6 @@
   [(td/tally-world-op [:research :points node] by)
    (td/tally-world-op [:research :by node pawn-id] by)])
 
-(defn deed-op
-  "The op that counts `deed` once for `pawn-id`."
-  [deed pawn-id]
-  (assert (contains? (deeds) deed) (str "Not a registered deed: " deed))
-  (td/tally-world-op [:research :deeds deed pawn-id] 1))
-
-(defn count-deed
-  "`deed-op` for a system that threads the world."
-  [world deed pawn-id]
-  (td/apply-op world (deed-op deed pawn-id)))
-
 (defn- give-idea
   "Colonist `pawn-id` has the idea for `node`, told by letter `letter` with `params`.
    A node takes one idea, and only while it is unfinished."
@@ -147,7 +129,7 @@
   (if (or (done? world node) (idea world node))
     world
     (let [who   (:name (entity/entity world pawn-id))
-          label (:label (defs/research node))]
+          label (:label (node-of node))]
       (-> world
           (assoc :research (assoc-in (state world) [:ideas node] {:by who :pawn pawn-id}))
           (entity/update-entity pawn-id update :thoughts mood/add-thought :had-idea)
@@ -161,10 +143,10 @@
   "Colonist `pawn-id` has the idea for `node` from what somebody left behind. `story` says
    how, with {name} for theirs and {node} for what it is about."
   [world pawn-id node story]
-  (if (and (defs/research node) (entity/entity world pawn-id))
+  (if (and (node-of node) (entity/entity world pawn-id))
     (give-idea world node pawn-id :idea
                {:story (letters/fill story {:name (:name (entity/entity world pawn-id))
-                                             :node (:label (defs/research node))})})
+                                             :node (:label (node-of node))})})
     world))
 
 (defn open-questions
@@ -181,7 +163,7 @@
   (reduce (fn [w story]
             (let [{:keys [title ideas]} (defs/backstory story)]
               (reduce (fn [w node]
-                        (if (defs/research node)
+                        (if (node-of node)
                           (give-idea w node pawn-id :idea-brought {:title title})
                           w))
                       w ideas)))
@@ -203,7 +185,7 @@
   "Give every idea whose deed has now been done often enough."
   [world]
   (reduce (fn [w node]
-            (let [{:keys [deed story] n :count} (:idea (defs/research node))]
+            (let [{:keys [deed story] n :count} (:idea (node-of node))]
               (if (and deed
                        (not (idea w node))
                        (not (done? w node))
@@ -220,7 +202,7 @@
   "`node` is learned: its unlocks are open, and nothing is being researched if it was. The record
    names whoever did most of the work, if they are still there."
   [world node]
-  (let [{:keys [label unlocks how]} (defs/research node)
+  (let [{:keys [label unlocks how]} (node-of node)
         r   (state world)
         who (most (get-in r [:by node]))]
     (-> (cond-> world
@@ -246,3 +228,38 @@
     (if (zero? (mod (long (:clock world 0)) (long (:rare schedule/bands))))
       (have-ideas world)
       world)))
+
+(plug/add! :state       {:id :research :of :game
+                         ;; who has built already, in a save from before there was any of this, builds in stone
+                         :fresh (fn [world] (cond-> empty-state (seq (:entities world)) (assoc :done #{:stonework})))})
+(plug/add! :tick/normal {:id :research :order 130 :run research-system})
+(plug/add! :lock        {:id :research :by locked-by :label (comp :label node-of)})
+(plug/add! :deed-done   {:id :research :ops (fn [deed pawn-id] [(td/tally-world-op [:research :deeds deed pawn-id] 1)])})
+(plug/add! :one-of-us   {:id :research :welcome bring-ideas})
+(plug/add! :word        {:id :node :in-words #(:label (node-of %) (name %))})
+;; What a script can do (triggers.triggers): whoever set it off has the idea for :node, and :story says how.
+(plug/add! :scripted    {:id :idea :act (fn [world {:keys [node story]} _ pawn-id] (told world pawn-id node story))})
+
+;; --- its content -------------------------------------------------------------
+
+;; What one def says about ANOTHER (does the unlocked thing exist, do prerequisites loop) is for
+;; research.checks to look into, not for a spec.
+(s/def ::label    string?)
+(s/def ::question string?)
+(s/def ::tier     pos-int?)
+(s/def ::points   pos-int?)
+(s/def ::requires (s/coll-of keyword? :kind vector?))
+(s/def ::unlocks  (s/coll-of keyword? :kind vector?))
+(s/def ::deed     keyword?)
+(s/def ::hint     string?)
+(s/def ::story    string?)
+(s/def ::how      string?)
+(s/def ::count    pos-int?)
+(s/def ::idea     (s/keys :req-un [::deed ::hint ::story ::count]))
+
+(defs/add-category! :research (s/keys :req-un [::label ::tier ::points ::unlocks] :opt-un [::requires ::idea ::how]))
+(defs/add-category! :tier     (s/keys :req-un [::label ::question]))
+(defs/add-keys! [:backstory] {:ideas (s/coll-of keyword? :kind vector?)})   ; the nodes this person has an idea about
+(defs/add-keys! [:script :does] {:node keyword? :story string?})
+(defs/add-leads! {[:backstory :ideas]    :research
+                  [:script :does :node] :research})

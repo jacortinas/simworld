@@ -210,9 +210,9 @@
               (.fillRect g px py ts ts))))))))
 
 (defn- draw-zones [^java.awt.Graphics2D g world ts height]
-  (doseq [{:keys [kind cells]} (zone/zones world)
+  (doseq [{:keys [cells] :as z} (zone/zones world)
           [x y] cells]
-    (.setColor g (if (= :growing kind) (Color. 92 56 26 107) (Color. 230 210 60 70)))
+    (.setColor g (let [[r gr b a] (:color (zone/kind z) zone/plain-color)] (Color. (float r) (float gr) (float b) (float a))))
     (let [[px py] (cell-top-left x y ts height)]
       (.fillRect g px py ts ts))))
 

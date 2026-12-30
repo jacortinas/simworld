@@ -11,7 +11,6 @@
    [sim.entity :as entity]
    [sim.gloom  :as gloom]
    [sim.health :as health]
-   [sim.mental :as mental]
    [sim.mood   :as mood]
    [sim.plug   :as plug]))
 
@@ -25,11 +24,9 @@
 (defn- percent ^long [x] (Math/round (* 100.0 (double x))))
 
 (plug/add-all! :need-bar
-  [{:id    :mood :label "Mood" :level mood/mood :mark mental/break-line
-    :tone  (fn [world pawn]
-             (let [risk (mental/break-risk world pawn)]
-               (cond (#{:extreme :major} risk)      :bad
-                     (or (:mental-state pawn) risk) :warn)))}
+  [{:id    :mood :label "Mood" :level mood/mood
+    ;; whoever knows from where on it is serious wraps these
+    :mark  (constantly nil) :tone (constantly nil)}
    {:id    :food :label "Food" :level (fn [_ pawn] (get-in pawn [:needs :food] 1.0))
     :tone  (fn [world pawn]
              (cond (mood/feels? world pawn :starving) :bad

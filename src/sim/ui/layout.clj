@@ -27,7 +27,7 @@
 
 (def ^:private pane-w
   "How wide what is open at the bottom left is. Everything is `kit/pane-h` high."
-  {:build 752 :work 848 :research 688 :zone 560 :colonist 480 :chosen 480})
+  {:build 752 :work 848 :zone 560 :colonist 480 :chosen 480})
 
 (defn- pane-of
   "The pane that opens with `e`, the one thing that is chosen: that of people, or what the def of a finished

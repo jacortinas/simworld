@@ -344,8 +344,6 @@
   [what value]
   (swap! ui-state assoc-in [:people what] value))
 
-(defn look-at-node! "Show research node `id`." [id] (swap! ui-state assoc :node id))
-
 (defn menu-page [] (:menu-page @ui-state))
 (defn open-menu-page! "Open page `id` of the menu, or none." [id] (swap! ui-state assoc :menu-page id :deleting nil) id)
 (defn ask-to-delete! "Ask whether the save `slot` is to go for good; nil takes the question back." [slot] (swap! ui-state assoc :deleting slot))

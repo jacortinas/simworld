@@ -164,13 +164,11 @@
       :next-map-id      int?
       :next-zone-id     int?
       :no-roof-cells    cells?
-      :research         (with :current :points :done :ideas :deeds :by)
       :rng-seed         int?
       :roof-cells       cells?
       :roof-grid        (grid-of :cells)
       :still-since      nat-int?
       :storyteller      (with :def :since :last-joined :fired :recent)
-      :triggers         (all-with :script :area)
       :zones            (all-with :id :kind :cells)}})
 
 (def ^:private lived-in

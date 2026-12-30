@@ -106,7 +106,7 @@
 (s/def ::cluster-radius (s/and number? pos?))                          ; wild: "near one of its kind", in cells
 (s/def ::cluster-weight (s/and number? pos?))                          ; wild: how much likelier it is there
 (s/def ::wild           (s/keys :req-un [::share] :opt-un [::cluster-radius ::cluster-weight]))
-;; --- crops: sown by hand (sim.farming, sim.job :sow) ---
+;; --- crops: sown by hand (farming.farming, sim.job :sow) ---
 (s/def ::sow-work       (s/and int? pos?))                             ; ticks of labor to sow one cell
 (s/def ::needs-dark?    boolean?)                                      ; it grows under a roof, and only while it is dark there
 (s/def ::sow-min-skill  (s/int-in 0 21))                               ; the Plants level it takes
@@ -141,8 +141,8 @@
 (s/def ::one-of    string?)                                            ; several share a place in the menu, the name of that,
 (s/def ::choice    string?)                                            ; and what this one is called there
 (s/def ::architect (s/keys :req-un [::in ::order] :opt-un [::by ::one-of ::choice]))     ; the player can build it; the icon is :icon/<its id>, see `sign`
-(s/def ::from-start?   boolean?)                                       ; buildable with no research (sim.research)
-(s/def ::found-only?   boolean?)                                       ; nobody can build it: it was here before (sim.places)
+(s/def ::from-start?   boolean?)                                       ; buildable from the start, whatever else has to be learned
+(s/def ::found-only?   boolean?)                                       ; nobody can build it: it was here before the colony
 (s/def ::open-work     (s/and int? pos?))                              ; a container: ticks to open it
 (s/def ::on            (s/coll-of keyword? :kind set?))                ; the terrains it can be built on; absent = all one can walk on
 (s/def ::says          string?)
@@ -238,8 +238,7 @@
 (s/def ::slot            #{:childhood :adulthood})
 (s/def ::title           string?)
 (s/def ::skill-gains     (s/map-of keyword? int?))
-(s/def ::ideas           (s/coll-of keyword? :kind vector?))   ; research nodes this person has an idea about
-(s/def ::backstory-entry (s/keys :req-un [::slot ::title] :opt-un [::skill-gains ::ideas]))
+(s/def ::backstory-entry (s/keys :req-un [::slot ::title] :opt-un [::skill-gains]))
 
 ;; --- memory thoughts: stored, decaying mood memories (sim.mood) ---
 (s/def ::duration (s/and int? pos?))                                   ; thought lifetime in ticks
@@ -339,44 +338,6 @@
                           ::max-stacks ::lasts ::end-letter ::not-during ::danger ::by-size ::mildly])
          #(not= (contains? % :weight) (contains? % :own-rate))))   ; in the common draw, or by a clock of its own
 
-;; --- scripts: what an area on the map sets off (sim.trigger). Which actions there are is
-;; for sim.trigger/act to say.
-(s/def ::do        keyword?)
-(s/def ::does      (s/coll-of (s/keys :req-un [::do]) :kind vector? :min-count 1))
-(s/def ::fires     #{:entered :seen})
-(s/def ::gone-when #{:seen :roofless})
-(s/def ::under-roof? boolean?)
-(s/def ::fact      (s/keys :req-un [::kind]))
-(s/def ::script-entry (s/keys :req-un [::fires ::does] :opt-un [::gone-when ::under-roof? ::fact]))
-
-;; --- places: what a new map has that nobody of the colony put there (sim.places) ---
-(s/def ::span      (s/and (s/tuple nat-int? nat-int?) #(apply <= %)))
-(s/def ::sides     ::span)
-(s/def ::caskets   ::span)
-(s/def ::standing  (s/and (s/tuple ::share ::share) #(apply <= %)))
-(s/def ::floor     ::share)
-(s/def ::planted   ::share)
-(s/def ::roofed?   boolean?)
-(s/def ::grave?    boolean?)
-(s/def ::sealed?   boolean?)
-(s/def ::notes     string?)
-(s/def ::soil      keyword?)
-(s/def ::wall      keyword?)
-(s/def ::plants    (s/coll-of keyword? :kind vector? :min-count 1))
-(s/def ::sizes     (s/coll-of ::size :kind vector? :min-count 1))
-(s/def ::sleepers  (s/map-of #{:empty :well :hurt :dead} pos?))
-(s/def ::rolls     pos-int?)
-(s/def ::crate     (s/keys :req-un [::contents ::budget ::stack ::max-stacks ::rolls] :opt-un [::notes]))
-(s/def ::script    keyword?)
-(s/def ::around    nat-int?)
-(s/def ::scripts   (s/coll-of (s/keys :req-un [::script ::around]) :kind vector? :min-count 1))
-(s/def ::place-entry
-  (s/or :sealed (s/and #(:sealed? %)
-                       (s/keys :req-un [::sizes ::wall ::caskets ::sleepers ::crate ::scripts] :opt-un [::sealed?]))
-        :ruin   (s/and #(not (:sealed? %))
-                       (s/keys :req-un [::sides ::standing ::floor ::scripts]
-                               :opt-un [::roofed? ::soil ::plants ::planted ::grave? ::crate]))))
-
 ;; --- looks: the parts and colors a colonist is composed from (sim.look rolls,
 ;; sim.art.person draws). Path strings are checked by the art tests, not here.
 (s/def ::layer  keyword?)
@@ -401,23 +362,6 @@
           :opt-un [::weight ::gender ::rgb ::widths ::marks ::south ::east ::north ::brim ::flare ::open ::pattern ::grow
                    :sim.defs.look/from :sim.defs.look/to]))
 
-;; --- research (sim.research). What one def says about ANOTHER (does the unlocked
-;; thing exist, do prerequisites loop) is sim.research-checks' job, not a spec's.
-(s/def ::question string?)
-(s/def ::tier-entry (s/keys :req-un [::label ::question]))
-(s/def ::tier     pos-int?)
-(s/def ::points   pos-int?)
-(s/def ::requires (s/coll-of keyword? :kind vector?))
-(s/def ::unlocks  (s/coll-of keyword? :kind vector?))
-(s/def ::deed     keyword?)
-(s/def ::hint     string?)
-(s/def ::story    string?)
-(s/def ::how      string?)
-(s/def ::count    pos-int?)
-(s/def ::idea     (s/keys :req-un [::deed ::hint ::story ::count]))
-(s/def ::research-entry
-  (s/keys :req-un [::label ::tier ::points ::unlocks] :opt-un [::requires ::idea ::how]))
-
 ;; --- the sides people are on (entity/faction). The colony itself needs no def.
 ;; :label is what ONE of them is called, and what the player reads below their name; :plural is
 ;; all of them, :about a word on who they are. :dress is what every one of them wears, laid
@@ -429,6 +373,9 @@
 (s/def ::goods         ::contents)
 (s/def ::peaceful?     boolean?)
 (s/def ::faction-entry (s/keys :req-un [::label] :opt-un [::plural ::about ::dress ::goods ::peaceful?]))
+
+;; --- what the interface explains (sim.ui.says) ---
+(s/def ::topic-entry (s/keys :req-un [::title ::says]))
 
 ;; --- single tuning numbers that belong to no one thing ---
 (s/def ::value      number?)
@@ -449,15 +396,12 @@
    :storyteller ::storyteller-entry
    :incident    ::incident-entry
    :letter    ::letter-entry
-   :script    ::script-entry
-   :place     ::place-entry
    :body      ::body-entry
    :hediff    ::hediff-entry
    :look      ::look-entry
-   :research  ::research-entry
-   :tier      ::tier-entry
    :rule      ::rule-entry
-   :faction   ::faction-entry})
+   :faction   ::faction-entry
+   :topic     ::topic-entry})
 
 ;; ---------------------------------------------------------------------------
 ;; Default content sources. Category -> ordered resource paths; later files win
@@ -481,11 +425,8 @@
    :body      ["defs/bodies.edn"]
    :hediff    ["defs/hediffs.edn"]
    :look      ["defs/looks.edn"]
-   :research  ["defs/research.edn"]
-   :tier      ["defs/tiers.edn"]
    :rule      ["defs/rules.edn"]
-   :script    ["defs/scripts.edn"]
-   :place     ["defs/places.edn"]})
+   :topic     ["defs/topics.edn"]})
 
 (def ^:const ^:private default-decay
   "Fallback decay rate for a need lacking a def (keeps decay graceful, never 0)."
@@ -867,26 +808,6 @@
    bland letter rather than crashing."
   [k]
   (get-in @db [:letter k]))
-
-(defn script
-  "Script `k` (scripts.edn), or nil: what an area on the map sets off."
-  [k]
-  (get-in @db [:script k]))
-
-(defn place
-  "Place `k` (places.edn), or nil: a ruin or a vault of a new map."
-  [k]
-  (get-in @db [:place k]))
-
-(defn research
-  "Research node `k` (research.edn), or nil."
-  [k]
-  (get-in @db [:research k]))
-
-(defn tier
-  "Research tier `n` (tiers.edn), or nil."
-  [n]
-  (get-in @db [:tier n]))
 
 (defn rule
   "The tuning number `k` (rules.edn); 0.0 when there is none."

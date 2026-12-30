@@ -8,22 +8,16 @@
    [sim.entity           :as entity]
    [sim.health           :as health]
    [sim.letters          :as letters]
-   [sim.research         :as research]
-   [sim.roof             :as roof]
    [sim.think            :as think]
-   [sim.tile             :as tile]
    [sim.ui-state         :as ui]
    [sim.ui.bottom-bar    :as bottom-bar]
    [sim.ui.colonist-bar  :as colonist-bar]
    [sim.ui.colony        :as colony]
    [sim.ui.crash-notice  :as crash-notice]
    [sim.ui.letter-pane   :as letter-pane]
-   [sim.ui.research-pane :as research-pane]
    [sim.ui.size          :as size]
    [sim.ui.size-pane     :as size-pane]
-   [sim.ui.zone-pane     :as zone-pane]
-   [sim.world            :as world]
-   [sim.zone             :as zone]))
+   [sim.world            :as world]))
 
 (defn- pane [w view id] (colony/pane (colony/frame [1280 800] w view) id))
 (defn- playing
@@ -139,59 +133,6 @@
         said (colony/words (pane w {:chosen [them]} :colonist))]
     (is (str/includes? said "Caspian"))
     (is (not (str/includes? said "Rest")))))
-
-(defn- field []
-  (let [[w id] (zone/paint (assoc-in (colony/quiet) [:research :done] #{:planting}) :growing [1 1] [3 2] :props {:crop :rice-plant})]
-    [w (zone/zone w id)]))
-
-(deftest a-field-offers-every-crop-the-colony-knows
-  (let [[w z] (field)
-        zone  (pane w {:selected-zone (:id z)} :zone)]
-    (doseq [s ["Rice" "Potato" "Corn" "Strawberry" "Sow it" "Cut other plants" "0 of 6 cells sown"]]
-      (is (some? (some #{s} (keep :s (colony/all-parts zone)))) s))
-    (is (= "Ripe in 5 days in this soil." (ffirst (:lines (zone-pane/crop-tip w z :rice-plant)))))
-    (is (= "It takes Plants 5 to sow." (first (last (:lines (zone-pane/crop-tip w z :strawberry-plant))))))
-    (testing "the days are those it takes in the soil of this zone"
-      (let [gravel (reduce (fn [w [x y]] (update w :grid tile/set-tile x y :gravel)) w (:cells z))]
-        (is (= "Ripe in 8 days in this soil." (ffirst (:lines (zone-pane/crop-tip gravel z :rice-plant)))))))
-    (playing w (fn []
-                 (colony/click! zone "Corn")
-                 (is (= :corn-plant (:crop (zone/zone @world/world (:id z)))))
-                 (colony/click! zone "Sow it")
-                 (is (false? (:sow? (zone/zone @world/world (:id z)))))
-                 (colony/click! zone "Delete")
-                 (is (empty? (zone/zones @world/world)))))))
-
-(deftest a-field-says-how-it-does
-  (let [[w z] (field)
-        says  (fn [w z] (first (zone-pane/state-of-things w z)))
-        able  (entity/add-entity w (assoc (entity/make-pawn "Ann" [5 5]) :skills {:plants {:level 4 :xp 0}}))]
-    (is (= "Nothing new is being sown." (says w (assoc z :sow? false))))
-    (is (str/starts-with? (says w z) "Nobody here can sow this."))
-    (is (= "Sown and harvested without orders." (says able z)))
-    (is (= "1 cell lies under a roof, where this does not grow." (says (roof/set-roof-in able 1 1 :thin) z)))
-    (is (str/starts-with? (says (reduce (fn [w [x y]] (roof/set-roof-in w x y :thin)) able (:cells z)) z) "All of it"))
-    (is (str/starts-with? (says able (assoc z :crop :strawberry-plant)) "Nobody here"))))
-
-(deftest a-node-tells-what-to-expect
-  (let [said (fn [w node] (colony/words (pane w {:open :research :node node} :research)))
-        w    (colony/quiet)]
-    (is (every? #(str/includes? (said w :stonework) %)
-                ["Stonework" "Opens" "Stone wall" "Dig out 20 rock (0 so far): 30% less work" "0 of 12000" "no" "research bench" "Learn this"]))
-    (is (= [:ready :done] [(research-pane/status w :stonework) (research-pane/status (research/finish w :stonework) :stonework)]))
-    (is (str/includes? (said (research/finish w :stonework) :stonework) "We know this"))
-    (testing "an idea in hand, and more points than it leaves to do"
-      (let [s (said (-> w (assoc-in [:research :points :stonework] 9000.0) (assoc-in [:research :ideas :stonework] {:by "Mira" :pawn 1})) :stonework)]
-        (is (str/includes? s "Mira had an idea: 30% less work."))
-        (is (str/includes? s "8400 of 8400"))))
-    (playing w (fn []
-                 (colony/click! (pane w {:open :research :node :stonework} :research) "Learn this")
-                 (is (= :stonework (research/current @world/world)))
-                 (colony/click! (pane @world/world {:open :research :node :stonework} :research) "Stop")
-                 (is (nil? (research/current @world/world)))))))
-
-(deftest every-node-is-on-a-tab
-  (is (= (set (research/nodes)) (set (mapcat :nodes (research-pane/tiers))))))
 
 (deftest a-cell-of-the-work-table-gives-the-next-number
   (let [w (colony/person (colony/quiet) "Mira" [5 4])

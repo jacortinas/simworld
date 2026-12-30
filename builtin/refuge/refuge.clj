@@ -42,7 +42,6 @@
    [sim.schedule   :as schedule]
    [sim.think      :as think]
    [sim.tick-delta :as td]
-   [sim.trigger    :as trigger]
    [sim.weather    :as weather]))
 
 (set! *warn-on-reflection* true)
@@ -113,7 +112,7 @@
        (or (= cell (:pos pawn))
            (not (or (contains? @(:taken ctx) cell) (contains? (:new-goals ctx) cell) (fire/burning-room? world cell))))
        (not (gloom/hidden? world cell))
-       (not (trigger/unsafe? world cell))
+       (not (think/unsafe? world cell))
        (not (pathgrid/portal? (pathgrid/for-world world) (first cell) (second cell)))))
 
 (def ^:const ^:private cells-a-degree

@@ -3,6 +3,7 @@
    ui-state atoms (the two atoms command bridges) and restores them after."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
+   [research.research :as research]
    [sim.render.layers.mine-overlay :as mine-overlay]
    [sim.inspect :as inspect]
    [sim.world    :as world]
@@ -13,7 +14,7 @@
    [sim.entity   :as entity]
    [sim.events   :as events]
    [sim.letters  :as letters]
-   [sim.research :as research]
+   [farming.pane :as farm]
    [sim.command  :as command]
    [sim.zone     :as zone]))
 
@@ -204,15 +205,6 @@
   (command/build! :bed 7 4)                               ; 2 tall: [7 4] [7 5]
   (is (= [[:research-bench [5 5] [2 1]] [:bed [7 4] [1 2]]]
          (mapv (juxt :def :pos :size) (entity/buildings @world/world)))))
-
-(deftest choosing-research-toggles
-  (world/reset-world!)
-  (command/toggle-research! :stonework)
-  (is (= :stonework (research/current @world/world)))
-  (command/toggle-research! :carpentry)
-  (is (= :carpentry (research/current @world/world)))
-  (command/toggle-research! :carpentry)
-  (is (nil? (research/current @world/world))))
 
 (deftest build-and-deconstruct-wall-mutate-the-world
   (world/reset-world!)
@@ -407,7 +399,7 @@
 
 (deftest a-click-reaches-the-zone-under-what-stands-in-it
   (farmland!)
-  (command/commit-stockpile! [2 2] [4 4])
+  (command/paint-zone! :stockpile [2 2] [4 4])
   (swap! world/world entity/add-entity (entity/make-pawn "Ann" [3 3]))
   (let [pawn (first (entity/pawns @world/world))]
     (ui/select! nil)
@@ -425,20 +417,20 @@
 (deftest a-field-is-painted-chosen-and-taken-away
   (farmland!)
   (let [field #(first (zone/zones @world/world :growing))]
-    (command/commit-growing! [2 2] [4 4])
+    (command/paint-zone! :growing [2 2] [4 4])
     (is (= [:potato-plant 9] [(:crop (field)) (count (:cells (field)))]))
     (is (= (:id (field)) (ui/selected-zone)) "its pane opens, for the crop to be chosen")
-    (command/grow! (:id (field)) :rice-plant)
+    (farm/grow! (:id (field)) :rice-plant)
     (is (= :rice-plant (:crop (field))))
-    (command/commit-growing! [5 2] [5 4])
+    (command/paint-zone! :growing [5 2] [5 4])
     (is (= [:rice-plant 12] [(:crop (field)) (count (:cells (field)))]) "the next stroke adds to it")
-    (command/toggle-field! (:id (field)) :sow?)
+    (farm/toggle! (:id (field)) :sow?)
     (is (false? (:sow? (field))))
-    (command/toggle-field! (:id (field)) :sow?)
+    (farm/toggle! (:id (field)) :sow?)
     (is (true? (:sow? (field))))
     (testing "with the tool in hand, a click on a zone selects it"
       (ui/select! nil)
-      (command/commit-growing! [3 3] [3 3])
+      (command/paint-zone! :growing [3 3] [3 3])
       (is (= (:id (field)) (ui/selected-zone))))
     (testing "erasing goes by kind"
       (command/erase-zone! :stockpile [0 0] [11 11])
@@ -455,8 +447,8 @@
       (is (= [3 2] (map (comp count :cells) (zone/zones @world/world :growing))) "and may cut it in two")
       (command/erase-zone! :growing [4 2] [4 4]))
     (testing "painting away from the selected zone starts another, even beside a third"
-      (command/commit-growing! [8 8] [9 9])
-      (command/commit-growing! [1 2] [1 4])
+      (command/paint-zone! :growing [8 8] [9 9])
+      (command/paint-zone! :growing [1 2] [1 4])
       (is (= [3 4 3] (map (comp count :cells) (zone/zones @world/world :growing))))
       (command/erase-zone! :growing [1 2] [1 4])
       (is (nil? (ui/selected-zone)) "and nothing is selected once that is erased")
@@ -467,10 +459,10 @@
 
 (deftest nobody-farms-before-they-know-how
   (farmland! :known? false)
-  (command/commit-growing! [2 2] [4 4])
+  (command/paint-zone! :growing [2 2] [4 4])
   (is (empty? (zone/zones @world/world)))
   (is (nil? (ui/selected-zone)))
   (testing "nor can a field be given a crop they do not know"
     (reset! world/world (first (zone/paint @world/world :growing [2 2] [4 4] :props {:crop :rice-plant})))
-    (command/grow! 1 :corn-plant)
+    (farm/grow! 1 :corn-plant)
     (is (= :rice-plant (:crop (first (zone/zones @world/world)))))))

@@ -15,24 +15,20 @@
    `deliberate` is pure: (world, pawn) -> job-or-nil. A giver mints a job (plain data);
    `sim.ai/redeliberate` routes it through `sim.job/assign`."
   (:require
-   [sim.calendar    :as calendar]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
-   [sim.farming     :as farming]
    [sim.flora       :as flora]
    [sim.health      :as health]
    [sim.job         :as job]
    [sim.pathgrid    :as pathgrid]
    [sim.plug        :as plug]
    [sim.regions     :as regions]
-   [sim.research    :as research]
    [sim.reservation :as reservation]
    [sim.rest        :as rest]
    [sim.rng         :as rng]
    [sim.roof-plan   :as roof-plan]
    [sim.schedule    :as schedule]
    [sim.tile        :as tile]
-   [sim.trigger     :as trigger]
    [sim.zone        :as zone]))
 
 (set! *warn-on-reflection* true)
@@ -40,12 +36,6 @@
 ;; ---------------------------------------------------------------------------
 ;; Conditions: (world, pawn) -> boolean.
 ;; ---------------------------------------------------------------------------
-
-(defn- in-mental-break?
-  "True when the pawn is in a mental break (sim.mental sets :mental-state). The
-   reflex pred that lets a break preempt all work AND eating."
-  [_world pawn]
-  (some? (:mental-state pawn)))
 
 (defn- downed?
   "True when the pawn cannot act (sim.health capacities under threshold). The
@@ -117,8 +107,6 @@
      :obstacles  delay of blueprint-id -> the trees and items on its site
      :lain-on    delay of the cells somebody lies on
      :marked     delay of the trees to fell and the bushes to pick, ascending by id
-     :to-harvest delay of the ripe crops (sim.farming/to-harvest)
-     :to-sow     delay of the bare cells of the fields, as [cell crop]
      :to-roof    delay of the cells to roof (sim.roof-plan/ready-cells)
      :no-roof    delay of cell -> the tree to fell before it can be roofed
      :taken      delay of cell -> how many pawns stand there or are on their way to it
@@ -155,8 +143,6 @@
       :obstacles  (delay (obstacles world))
       :lain-on    (delay (into #{} (comp (filter health/lying?) (map :pos)) pawns))
       :marked       (delay (filterv :chop? (entity/trees world)))
-      :to-harvest   (delay (farming/to-harvest world))
-      :to-sow       (delay (farming/to-sow world (:sites @ground)))
       :to-roof      (delay (roof-plan/ready-cells world))
       :no-roof      (delay (flora/blocking-roofs world))
       :taken        (delay (frequencies (map #(or (peek (:path (:job %))) (:pos %)) pawns)))
@@ -369,11 +355,13 @@
   [world pawn ctx]
   (open-one-of world pawn ctx :deconstruct?))
 
-(defn- chop-job [world pawn ctx tree]
+(defn chop-job
+  "Go and fell or pick the plant `tree`, or nil if nobody can stand beside it."
+  [world pawn ctx tree]
   (when-let [stand (nearest-stand world pawn ctx (adjacent-passable world (:pos tree)))]
     (job/chop (:id tree) stand)))
 
-(defn- clear-job
+(defn clear-job
   "`chop-job` for a plant that has to go, marked or not."
   [world pawn ctx plant]
   (some-> (chop-job world pawn ctx plant) (assoc :clears? true)))
@@ -413,7 +401,7 @@
       (let [[cell stand] (first (sort-by (fn [[c _]] [(manhattan pos c) c]) candidates))]
         (job/mine cell stand)))))
 
-(defn- stand-at
+(defn stand-at
   "Where to work on open `cell` from, to roof it or to sow it: on it or beside it."
   [world pawn ctx cell]
   (nearest-stand world pawn ctx (conj (adjacent-passable world cell) cell)))
@@ -445,34 +433,6 @@
        (some (fn [cell]
                (when-let [stand (stand-at world pawn ctx cell)]
                  (job/remove-roof cell stand))))))
-
-(defn- give-harvest
-  "The nearest plant to harvest in a growing zone. Nobody has to order it."
-  [world pawn ctx]
-  (->> @(:to-harvest ctx)
-       (filter #(reservation/reservable? (:claims ctx) (:id %) (:id pawn)))
-       (sort-by (juxt #(manhattan (:pos pawn) (:pos %)) :id))
-       (some #(some-> (chop-job world pawn ctx %) (assoc :unasked? true)))))
-
-(defn- give-sow
-  "The nearest bare cell of a growing zone to sow, or the plant in its way to clear. Anybody
-   can fell a tree for a crop that is beyond them."
-  [world pawn ctx]
-  (let [free? #(reservation/reservable? (:claims ctx) % (:id pawn))]
-    (->> @(:to-sow ctx)
-         (filter (fn [[cell _]] (free? cell)))
-         (sort-by (fn [[cell _]] [(manhattan (:pos pawn) cell) cell]))
-         (some (fn [[cell crop]]
-                 (let [plant (farming/in-the-way world cell)
-                       able? (farming/skilled-enough? pawn crop)]
-                   (cond
-                     (and plant (or able? (farming/blocks-sowing? plant)))
-                     (when (free? (:id plant))
-                       (clear-job world pawn ctx plant))
-
-                     (and able? (nil? plant))
-                     (when-let [stand (stand-at world pawn ctx cell)]
-                       (job/sow crop cell stand)))))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Strolling. Somebody with nothing to do walks a little way, stands about, and walks
@@ -537,6 +497,11 @@
         (reachable (draws world pawn :person 20 @(:people ctx)))
         pos)))
 
+(defn unsafe?
+  "Is `cell` no place to be without a reason, as under a roof that is about to come down (point :unsafe)?"
+  [world cell]
+  (boolean (some (fn [{:keys [unsafe?]}] (unsafe? world cell)) (plug/entries :unsafe))))
+
 (defn- stroll-goal
   "A cell near `spot` to stroll to: easy ground to stop on, that nobody else has taken.
    Failing that, any they can reach but a doorway or a place that is not safe, or nil."
@@ -544,7 +509,7 @@
   (let [cells (->> (draws world pawn :cell 35 stroll-offsets)
                    (map #(shift spot %))
                    (filter #(and (regions/goes-to? world (:pos pawn) %)
-                                 (not (trigger/unsafe? world %))
+                                 (not (unsafe? world %))
                                  (not (pathgrid/portal? (pathgrid/for-world world) (first %) (second %))))))
         free? #(not (or (contains? @(:taken ctx) %) (contains? (:new-goals ctx) %)))
         easy? #(and (pathgrid/standable? world %) (<= (pathgrid/plan-cost world %) too-rough))]
@@ -692,6 +657,14 @@
     (first (filter #(and (for-mind? mind %) ((:when %) world pawn))
                    (plug/entries :think/state)))))
 
+(defn beside-themselves?
+  "Is `pawn` in a state that says so of itself (:beside-themselves?), whatever else holds? Then they do not get bored, are no
+   match for anybody in a fight, and are left where they are until it is over."
+  [world pawn]
+  (let [mind (:mind pawn :colonist)]
+    (boolean (some #(and (:beside-themselves? %) (for-mind? mind %) ((:when %) world pawn))
+                   (plug/entries :think/state)))))
+
 (defn obeys?
   "Does `pawn` do as they are told? Nobody does in a state they cannot help, but for one that says
    :takes-orders?."
@@ -764,7 +737,7 @@
   (when (and (health/downed? patient)
              (nil? (rest/bed-of patient))
              (nil? (:carried-by patient))
-             (nil? (:mental-state patient)))
+             (not (beside-themselves? world patient)))
     (bed-for world patient ctx)))
 
 (defn patients-for
@@ -803,35 +776,6 @@
               (job/rescue (:id q) (:id bed)))))
         (patients-for pawn ctx health/downed?)))
 
-(defn- behind?
-  "Is `cell` directly behind (north of) building `b`? A colonist working there faces the
-   player over the bench instead of turning their back or hiding it."
-  [b [x y]]
-  (let [[ox oy] (:pos b)
-        [w _]   (:size b [1 1])]
-    (and (= (long y) (dec (long oy)))
-         (<= (long ox) (long x) (+ (long ox) (long w) -1)))))
-
-(defn- give-research
-  "While something is being researched, the nearest free bench this pawn can work at,
-   from behind it when there is room. The bench is reserved, so a bench is a seat: a
-   second researcher needs a second bench."
-  [world pawn ctx]
-  (when (research/current world)
-    (let [pos        (:pos pawn)
-          claims     (:claims ctx)
-          candidates (for [b     (entity/buildings world)
-                           :when (and (research/bench? b)
-                                      (reservation/reservable? claims (:id b) (:id pawn)))
-                           :let  [stand (nearest-stand world pawn ctx (adjacent-stand-cells world b)
-                                                       #(if (behind? b %) 0 1))]
-                           :when stand]
-                       [b stand])]
-      (when (seq candidates)
-        (let [[b stand] (first (sort-by (fn [[b _]] [(manhattan pos (:pos b)) (:id b)])
-                                        candidates))]
-          (job/research (:id b) stand))))))
-
 (defn give-sleep
   "Go to bed, or with no bed to go to, lie down on the ground right here."
   [world pawn ctx]
@@ -842,20 +786,6 @@
   [id world pawn ctx]
   (when-let [{:keys [give]} (plug/entry :think/reflex id)]
     (give world pawn ctx)))
-
-(def ^:private breaking-point
-  "Below how much of a need somebody in a mental break sees to it after all."
-  {:food 0.05 :rest 0.15})
-
-(defn- give-mental-break
-  "Behavior while in a mental break: stroll about, from wherever they are, until sim.mental
-   ends the break. No work, and no food or sleep before they are close to dropping. Once
-   asleep they are over it."
-  [world pawn ctx]
-  (let [out-of? (fn [k] (<= (double (get-in pawn [:needs k] 1.0)) (double (breaking-point k))))]
-    (or (when (out-of? :food) (reflex :eat world pawn ctx))
-        (when (out-of? :rest) (give-sleep world pawn ctx))
-        (give-wander world pawn ctx (:pos pawn)))))
 
 (defn give-up-waiting-system
   "Normal band, each pawn on its rare tick: somebody who lay down on the bare ground for a
@@ -886,11 +816,8 @@
   "The :order of what comes after everything else, whatever a system adds."
   10000)
 
-;; The downed do nothing at all. Somebody breaking down loiters, and eats or goes to bed only
-;; when close to dropping, until sim.mental ends it.
-(plug/add-all! :think/state
-  [{:id :downed       :when downed?          :give give-be-downed :minds :all}
-   {:id :mental-break :when in-mental-break? :give give-mental-break}])
+;; The downed do nothing at all.
+(plug/add! :think/state {:id :downed :order 10 :when downed? :give give-be-downed :minds :all})
 
 ;; A life at stake comes before food and sleep: whoever is bleeding to death lies down for the
 ;; doctor, and a doctor goes to them. Between that and sleep comes eating, 30 (sim.eating).
@@ -903,20 +830,16 @@
 (plug/add! :pastime    {:id :stroll :kind :walk :odds (constantly 1.0) :give give-wander})
 
 ;; First be treated, treat others, then stay in bed until healed, then what takes a moment and
-;; no skill (Basic: opening things), all before building. Research is what is left to do when
-;; all else is done, so a colony that wants to learn faster gives somebody a better priority
-;; for it.
+;; no skill (Basic: opening things), all before building.
 (plug/add-all! :work/type
   [{:id :patient  :label "Patient"  :sign :patient  :handless? true}
    {:id :doctor   :label "Doctor"   :sign :doctor}
    {:id :bed-rest :label "Bed rest" :sign :bed      :handless? true}
    {:id :basic    :label "Basic"    :sign :basic}
    {:id :build    :label "Build"    :sign :build}
-   {:id :grow     :label "Grow"     :sign :grow}
-   {:id :mine     :label "Mine"     :sign :mine}
-   {:id :chop     :label "Plants"   :sign :plants}
-   {:id :haul     :label "Haul"     :sign :haul}
-   {:id :research :label "Research" :sign :research}])
+   {:id :mine     :order 70 :label "Mine"     :sign :mine}
+   {:id :chop     :order 80 :label "Plants"   :sign :plants}
+   {:id :haul     :order 90 :label "Haul"     :sign :haul}])
 
 ;; Haulers bring material to building sites too, once nothing is left lying about.
 (plug/add-all! :work/giver
@@ -932,13 +855,10 @@
    {:id :deliver     :work {:build 50 :haul 30}  :give give-deliver}
    {:id :open-first  :work {:build 60}           :give give-open-first}
    {:id :deconstruct :work {:build 70}           :give give-deconstruct}
-   {:id :harvest     :work {:grow 10}            :give give-harvest}
-   {:id :sow         :work {:grow 20}            :give give-sow}
    {:id :mine        :work {:mine 10}            :give give-mine}
    {:id :chop        :work {:chop 10}            :give give-chop}
    {:id :haul        :work {:haul 10}            :give give-haul}
-   {:id :merge       :work {:haul 40}            :give give-merge}
-   {:id :research    :work {:research 10}        :give give-research}])
+   {:id :merge       :work {:haul 40}            :give give-merge}])
 
 ;; ---------------------------------------------------------------------------
 ;; The work-priority matrix (the Work pane).
@@ -986,14 +906,6 @@
    pawn, so it saves for free."
   [pawn]
   (merge (default-priorities) (:work-priorities pawn)))
-
-(defn sower?
-  "Is there anybody who can and will sow `crop`?"
-  [world crop]
-  (boolean (some #(and (not (health/downed? %))
-                       (pos? (long (:grow (pawn-priorities %) 0)))
-                       (farming/skilled-enough? % crop))
-                 (entity/colonists world))))
 
 (defn- enabled-work
   "The pawn's ENABLED work types (priority > 0) that it has the hands for, most-urgent

@@ -1,4 +1,4 @@
-(ns sim.research-checks
+(ns research.checks
   "What has to be true of the research tree as a whole. A spec sees one def at a time;
    these rules are about what one def says of another.
 
@@ -8,7 +8,8 @@
   (:require
    [clojure.set  :as set]
    [sim.defs     :as defs]
-   [sim.research :as research]))
+   [sim.moment   :as moment]
+   [sim.plug     :as plug]))
 
 (set! *warn-on-reflection* true)
 
@@ -51,7 +52,7 @@
               :things      (defs/all :thing)
               :tiers       (defs/all :tier)
               :backstories (defs/all :backstory)
-              :deeds       (research/deeds)}))
+              :deeds       (moment/deeds)}))
   ([{:keys [nodes things backstories] :as content}]
    (let [from-start (set (keep (fn [[id t]] (when (:from-start? t) id)) things))
          unlocked   (set (mapcat :unlocks (vals nodes)))]
@@ -69,3 +70,5 @@
              node   (:ideas b)
              :when  (not (contains? nodes node))]
          (str "backstory " id " brings an idea about " node ", which does not exist")))))))
+
+(plug/add! :content-check {:id :research :problems problems})

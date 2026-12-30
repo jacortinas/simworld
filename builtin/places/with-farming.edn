@@ -1,0 +1,4 @@
+;; What still grows in an old garden, and what it teaches.
+{:place  {:garden {:soil :dirt :plants [:potato-plant :strawberry-plant] :planted 0.75}}
+ :script {:garden-found {:does #add [{:do :idea :node :planting
+                                      :story "{name} has been looking at the old garden: straight rows, a hand apart, and you can still see them after all these years. Somebody knew what they were doing, and it can be read off the ground."}]}}}

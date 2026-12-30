@@ -9,15 +9,20 @@
    [clojure.set         :as set]
    [clojure.string      :as str]
    [clojure.test        :refer [deftest is testing use-fixtures]]
+   [sim.lock            :as lock]
+   [sim.moment          :as moment]
+   [research.research :as research]
    [sim.alerts          :as alerts]
    [sim.art.signs       :as signs]
    [sim.command         :as command]
+   [sim.content-check   :as content-check]
    [sim.defs            :as defs]
    [sim.detail          :as detail]
    [sim.eating          :as eating]
    [sim.elements        :as elements]
    [sim.entity          :as entity]
    [sim.events          :as events]
+   [sim.gone            :as gone]
    [sim.health          :as health]
    [sim.heat            :as heat]
    [sim.inspect         :as inspect]
@@ -35,7 +40,7 @@
    [sim.record          :as record]
    [sim.record.words    :as words]
    [sim.remembered      :as remembered]
-   [sim.research        :as research]
+   [sim.render.layers.debug-hitboxes :as hitboxes]
    [sim.save            :as save]
    [sim.simulation      :as simulation]
    [sim.skill           :as skill]
@@ -49,12 +54,15 @@
    [sim.ui.build-pane   :as build-pane]
    [sim.ui.colonist-bar :as colonist-bar]
    [sim.ui.colony       :as colony-panes]
+   [sim.ui.go           :as go]
    [sim.ui.kit          :as kit]
    [sim.ui.scene        :as scene]
    [sim.ui.side-list    :as side-list]
    [sim.ui.systems]
    [sim.weather         :as weather]
+   [sim.zone            :as zone]
    [fire.wet             :as wet]
+   [triggers.triggers   :as triggers]
    [sim.world           :as world]
    [sim.worldgen        :as worldgen]))
 
@@ -63,7 +71,7 @@
 (defn- gloat [world {:keys [name]}]
   (reduce (fn [w {:keys [id]}]
             (entity/update-entity w id update :thoughts mood/add-thought :pretend/gloating))
-          (reduce #(record/noted %1 {:kind :pretend/mocked :who (:id %2) :how "loudly"})
+          (reduce #(record/noted %1 {:kind :pretend/mocked :who (:id %2) :how "loudly" :pretend/shout :coward})
                   (update-in world [:pretend/raids :deaths] conj name)
                   (entity/colonists world))
           (remove entity/ours? (entity/pawns world))))
@@ -79,7 +87,8 @@
   (td/delta [(td/update-op (:id pawn) {:danced (inc (long (:danced pawn 0)))})]))
 
 (def ^:private raiders
-  [[:state        {:id :pretend/raids :fresh (constantly {:ticks 0 :deaths []})}]
+  [[:state        {:id :pretend/raids :fresh (constantly {:ticks 0 :deaths []})
+                   :mended (fn [{raids :pretend/raids}] (when (:lost raids) [(dissoc raids :lost) "a chest of theirs"]))}]
    [:tick/normal  {:id :pretend/count :run (fn [w _] (update-in w [:pretend/raids :ticks] inc))}]
    [:once         {:id :pretend/scars :person (fn [_ pawn] (cond-> pawn (entity/ours? pawn) (update :scars (fnil inc 0))))}]
    [:catch-up     {:id :pretend/count :run (fn [w missed] (update-in w [:pretend/raids :missed] (fnil + 0) missed))}]
@@ -89,6 +98,10 @@
    [:place        {:id :pretend/bait :for :present :order 1 :cells (constantly [[10 2]])}]
    [:think/reflex {:id :pretend/prowl :minds #{:pretend/raider}
                    :when (constantly true) :give (fn [_ _ _] (job/go-to [6 6]))}]
+   [:think/state  {:id :pretend/spellbound :order 15 :beside-themselves? true
+                   :when (fn [_ pawn] (some? (:spellbound pawn))) :give (constantly nil)}]
+   [:trouble      {:id :pretend/robbed :order 45 :severity :warn :sign :alert :tab :mood :says "was robbed"
+                   :when (fn [w pawn] (get-in w [:pretend/raids :robbed (:id pawn)]))}]
    [:think/view   {:id :pretend/raiders :view #(vec (remove entity/ours? (entity/pawns %)))}]
    [:work/type    {:id :pretend/party :label "Party" :order 1}]
    [:job          {:id :pretend/dance :go-on dance}]
@@ -111,6 +124,11 @@
    [:treat        {:id :pretend/shakes
                    :wants (fn [pawn] (let [x (health/condition pawn :pretend/shakes)] (cond (<= 0.5 x) :now (<= 0.3 x) :soon :else :rest)))
                    :treat (fn [_ _ patient _] (health/with-condition patient :pretend/shakes (- (health/condition patient :pretend/shakes) 0.25)))}]
+   [:unsafe       {:id :pretend/snare :unsafe? (fn [w cell] (= cell (get-in w [:pretend/raids :snare])))}]
+   [:scripted     {:id :pretend/ambush :act (fn [w {:keys [size]} {:keys [place]} pawn-id]
+                                              (assoc-in w [:pretend/raids :ambush] [size (take 2 place) pawn-id]))}]
+   [:hitbox       {:id :pretend/snares :areas (fn [w] (when-let [[x y] (get-in w [:pretend/raids :snare])]
+                                                        [{:area [x y 1 1] :label "Snare" :color [1 0 0]}]))}]
    [:command      {:id :pretend/taunt
                    :obey (fn [w {:keys [id]} cell]
                            (when (some #(= cell (:pos %)) (remove entity/ours? (entity/pawns w)))
@@ -127,6 +145,13 @@
                                                            [{:says "Was robbed of a hat." :weight 0.2} {:says "Was robbed of everything." :weight 0.9}]))}]
    [:remembered   {:id :pretend/feared :lines (fn [w id] (when (get-in w [:pretend/raids :robbed id]) [{:says "Feared nobody." :weight 0.5}]))}]
    [:deed         {:id :pretend/was-robbed :needs #{:chest}}]
+   [:deed-done    {:id :pretend/grudge :ops (fn [deed pawn-id] (when (= :pretend/was-robbed deed) [(td/tally-world-op [:pretend/raids :grudges pawn-id] 1)]))}]
+   [:one-of-us    {:id :pretend/marked :welcome (fn [w pawn-id] (update-in w [:pretend/raids :marked] (fnil conj []) pawn-id))}]
+   [:lock         {:id :pretend/ransom :by (fn [w thing] (when (and (= :door thing) (get-in w [:pretend/raids :sealed])) :pretend/seal))
+                   :label {:pretend/seal "A broken seal"}}]
+   [:link         {:id :pretend/seal :there? #{:pretend/seal} :open! (fn [_] (ui/open-pane! :pretend/taunts))}]
+   [:word         {:id :pretend/shout :in-words #(str/upper-case (name %))}]
+   [:content-check {:id :pretend/loot :problems (constantly ["Grub has no hat"])}]
    [:alert        {:id :pretend/raid :severity :critical
                    :detect (fn [w _] (when (some (complement entity/ours?) (entity/pawns w))
                                        {:count 1 :pawn-id nil :label "A raid"}))}]
@@ -138,6 +163,14 @@
                    :drag? false :on-click (constantly nil)}]
    [:tools        {:id :pretend/spells :ids (constantly [:pretend/frost])
                    :tool #(when (= :pretend/frost %) {:id % :in :magic :order 30 :label "Frost" :icon :icon/open :drag? false :on-click (constantly nil)})}]
+   [:zone         {:id :pretend/pit :label "Pit" :color [1 0 0 0.5]
+                   :takes? (fn [_ {:keys [depth]} [x _]] (<= depth x)) :ground :depth :fresh (constantly [{:depth 3} {:depth 6}])
+                   :says (fn [_ {:keys [depth]}] [(str "It is " depth " deep.") :warn]) :full (constantly "Nobody in it")
+                   :note (fn [_ {:keys [depth]}] (str depth " deep"))
+                   :mended (fn [_ {:keys [depth] :as z}] (case (long depth) 99 [(assoc z :depth 6) "the bottom of a pit"] 100 [nil "a pit"] nil))}]
+   [:zone-pane    {:id :pretend/pit
+                   :settings (fn [_ {:keys [id]} [x y w]]
+                               {:h 40 :parts (kit/button [x y w 28] "Deeper" {:do #(command/change-zone! id (fn [_ {:keys [depth]}] {:depth (inc depth)}))})})}]
    [:pane         {:id :pretend/taunts :order 1 :on #{:pretend} :pane (fn [{[w] :room}] (kit/pane :pretend/taunts [0 0 w 40] nil))}]
    [:light        {:id :pretend/torches
                    :lights (fn [w] (for [{:keys [id pos]} (remove entity/ours? (entity/pawns w))]
@@ -273,7 +306,7 @@
         (is (= [:colonist-died] (map :def (letters/letters w))))
         (is (= ["Bo"] (get-in w [:pretend/raids :deaths])))
         (testing "and writes down a kind of fact that nobody in the core has heard of"
-          (is (some #{"Was mocked loudly."} (map :label (words/life w (:id (named w "Ana")))))))))
+          (is (some #{"Was mocked loudly as a COWARD."} (map :label (words/life w (:id (named w "Ana")))))))))
     (testing "one of theirs: nobody here mourns"
       (let [w (after "Grub")]
         (is (= #{} (recall w "Ana")))
@@ -306,10 +339,29 @@
         (is (str/includes? (words/said w (last (letters/letters w))) (str/join " " all)))))))
 
 (deftest its-deed-can-give-an-idea
-  (is (= #{:chest} (:needs ((research/deeds) :pretend/was-robbed))))
+  (is (= #{:chest} (:needs ((moment/deeds) :pretend/was-robbed))))
   (let [w (colony)]
-    (is (= 1 (research/deed-count (research/count-deed w :pretend/was-robbed (:id (named w "Ana"))) :pretend/was-robbed))))
-  (is (thrown? AssertionError (research/deed-op :pretend/nobody-counts-this 1))))
+    (is (= 1 (research/deed-count (moment/deed-done w :pretend/was-robbed (:id (named w "Ana"))) :pretend/was-robbed))))
+  (is (thrown? AssertionError (moment/deed-ops :pretend/nobody-counts-this 1))))
+
+(deftest it-hears-at-once-of-a-deed-and-of-whoever-joins
+  (let [w   (colony)
+        ana (:id (named w "Ana"))]
+    (is (= {ana 1} (get-in (moment/deed-done w :pretend/was-robbed ana) [:pretend/raids :grudges])))
+    (is (= [ana] (get-in (moment/one-of-us w ana) [:pretend/raids :marked])))))
+
+(deftest it-can-keep-something-from-being-built
+  (let [w (colony) sealed (assoc-in w [:pretend/raids :sealed] true)]
+    (is (= [true false] (map #(command/can-place? % :door [2 2]) [w sealed])))
+    (is (= "A broken seal" (lock/label (lock/by sealed :door))))
+    (testing "and what is in the way can be looked at"
+      (is (go/known? :pretend/seal))
+      (colony-panes/with-atoms #(do (reset! world/world sealed)
+                              (go/to! :build/door)
+                              (is (= :pretend/taunts (ui/open-pane))))))))
+
+(deftest its-content-is-checked-by-its-own-rules
+  (is (some #{"Grub has no hat"} (content-check/problems))))
 
 (deftest its-work-is-done-in-its-turn
   (let [w     (ticks (colony) 4)
@@ -374,6 +426,61 @@
     (is (= [:mood :pretend/plunder :food :rest] (map :id (people/bars (named w "Ana")))) "in its order")
     (is (= [["Bo" {:n 0 :tone :bad}] ["Ana" {:n 40 :tone nil}]] (map (juxt :name #(get-in % [:needs :pretend/plunder])) table)) "one can sort by it")
     (is (empty? (people/bars (named w "Grub"))) "how strangers feel is not ours to know")))
+
+(deftest its-trouble-is-shown-in-its-turn
+  (let [w    (colony)
+        id   (:id (named w "Ana"))
+        w    (assoc-in w [:pretend/raids :robbed id] true)
+        says (fn [w] (:says (alerts/trouble w (entity/entity w id))))
+        hurt (fn [severity] (entity/update-entity w id assoc :health [{:def :cut :part :torso :severity severity :age 1}]))]
+    (is (= ["was robbed" "was robbed" "is bleeding to death"] (map says [w (hurt 2.0) (hurt 28.0)])) "worse than a scratch")
+    (is (= [id] (map :id (filter #(= "was robbed" (:says (alerts/trouble w %))) (entity/colonists w)))))))
+
+(deftest whoever-is-under-its-spell-is-left-alone
+  (let [w    (entity/update-entity (colony) (:id (named (colony) "Ana")) merge {:spellbound true :needs {:food 0.5 :rest 0.5 :recreation 0.5}})
+        w    (entity/update-entity w (:id (named w "Bo")) assoc :needs {:food 0.5 :rest 0.5 :recreation 0.5})
+        w'   (ticks w 130)
+        left (fn [who k] (get-in (named w' who) [:needs k]))]
+    (is (= [true false] (map #(think/beside-themselves? w (named w %)) ["Ana" "Bo"])))
+    (is (= 0.5 (left "Ana" :recreation)) "they are not bored")
+    (is (every? #(< (double (left "Bo" %)) 0.5) [:food :recreation]))
+    (is (< (double (left "Ana" :food)) 0.5))))
+
+(deftest it-has-a-kind-of-zone
+  (let [[w id] (zone/paint (colony) :pretend/pit [0 0] [4 1] :props {:depth 3})
+        cells  (fn [w] (into {} (map (juxt :depth (comp count :cells))) (zone/zones w :pretend/pit)))
+        view   (fn [w id] (colony-panes/pane (colony-panes/frame [1280 800] w {:selected-zone id}) :zone))
+        said   (colony-panes/words (view w id))]
+    (is (= {3 4} (cells w)) "where its rule lets it")
+    (is (= {3 4 6 2} (cells (first (zone/paint w :pretend/pit [6 0] [6 1] :props {:depth 6})))))
+    (is (every? #(str/includes? said %) ["Pit 1" "It is 3 deep." "Nobody in it" "Deeper" "Delete"]))
+    (is (some #{"  Pit 1: 3 deep"} (inspect/describe-tile w [3 0])))
+    (testing "painted and changed by the player"
+      (colony-panes/with-atoms
+       (fn []
+         (reset! world/world (colony))
+         (command/paint-zone! :pretend/pit [0 0] [8 0])
+         (is (= {3 6} (cells @world/world)) "the first takes what it can, and nothing is left for the second")
+         (colony-panes/click! (view @world/world 1) "Deeper")
+         (is (= {4 6} (cells @world/world))))))
+    (testing "what the game has lost is mended, or goes, and a kind that is gone goes too"
+      (let [old (fn [z] (gone/cleared (assoc (colony) :zones [(merge {:id 1 :kind :pretend/pit :cells #{[3 3]}} z)])))
+            see (fn [w] [(map :depth (zone/zones w)) (get-in (first (letters/letters w)) [:params :what])])]
+        (is (= [[[3] nil] [[6] "the bottom of a pit"] [[] "a pit"] [[] "zone x1"]]
+               (map (comp see old) [{:depth 3} {:depth 99} {:depth 100} {:kind :nobodys/moat}])))))))
+
+(deftest what-it-remembers-of-things-that-are-gone-is-mended
+  (let [w (gone/cleared (assoc-in (colony) [:pretend/raids :lost] true))]
+    (is (= {:ticks 0 :deaths []} (:pretend/raids w)))
+    (is (= "a chest of theirs" (get-in (first (letters/letters w)) [:params :what])))))
+
+(deftest nobody-goes-near-its-snare-of-their-own-accord
+  (let [w (assoc-in (colony) [:pretend/raids :snare] [5 5])]
+    (is (= [true false] (map #(think/unsafe? w %) [[5 5] [6 5]])))
+    (is (some #{{:label "Snare" :color [1 0 0] :rect [160.0 192.0 32.0 32.0]}} (hitboxes/shapes w [0 0 8 8] 32 12)))))
+
+(deftest a-script-can-do-its-deed
+  (is (= [3 [5 6] 1] (get-in (triggers/act (colony) {:do :pretend/ambush :size 3} {:place [5 6 2 2]} 1) [:pretend/raids :ambush]))))
 
 (deftest it-has-a-line-under-the-stock
   (is (= [] (:notes (stock/shown (colony)))))

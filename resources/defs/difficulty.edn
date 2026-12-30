@@ -3,15 +3,15 @@
 ;; :order goes from easy to hard, and :usual? is the one a first game begins with.
 ;; Pure content: edit + (reload-defs!).
 {:difficulty
- {:gentle  {:order 10 :label "Gentle"  :sets {:threats 0.10 :mercy 1.0 :mood 0.10  :harvest 1.2  :mining 1.2  :research 1.2}
+ {:gentle  {:order 10 :label "Gentle"  :sets {:threats 0.10 :mercy 1.0 :mood 0.10  :harvest 1.2  :mining 1.2}
             :says "A cold night is a cold night. Nobody has to die here, though they may manage it."}
-  :mild    {:order 20 :label "Mild"    :sets {:threats 0.30 :mercy 1.0 :mood 0.10  :harvest 1.2  :mining 1.2  :research 1.2}
+  :mild    {:order 20 :label "Mild"    :sets {:threats 0.30 :mercy 1.0 :mood 0.10  :harvest 1.2  :mining 1.2}
             :says "Bad days, but few that cannot be slept off."}
   :lenient {:order 30 :label "Lenient" :sets {:threats 0.60 :mercy 1.0 :mood 0.05}
             :says "It can kill you. It would rather not go to the trouble."}
   :fair    {:order 40 :label "Fair" :usual? true :sets {:threats 1.0 :mercy 0.9}
             :says "Nothing is held back, and nothing is added. It does not hate you. It has not noticed you."}
-  :hard    {:order 50 :label "Hard"    :sets {:threats 1.55 :mercy 0.7 :mood -0.05 :harvest 0.95 :mining 0.95 :research 0.95}
+  :hard    {:order 50 :label "Hard"    :sets {:threats 1.55 :mercy 0.7 :mood -0.05 :harvest 0.95 :mining 0.95}
             :says "Lay in more than you think you need. Then bury the one who said it was enough."}
-  :cruel   {:order 60 :label "Cruel"   :sets {:threats 2.20 :mercy 0.4 :mood -0.10 :harvest 0.80 :mining 0.80 :research 0.90}
+  :cruel   {:order 60 :label "Cruel"   :sets {:threats 2.20 :mercy 0.4 :mood -0.10 :harvest 0.80 :mining 0.80}
             :says "For those who find it restful to lose."}}}

@@ -1,17 +1,17 @@
 (ns sim.zone
   "Zones: areas of ground the player paints for a use. A :stockpile is where goods are
-   brought to, a :growing zone is where crops are sown (sim.farming). Pure model + rectangle
-   geometry; nothing here touches input or rendering.
+   brought to; any other kind is plugged in at the point :zone, as a field is (farming.farming).
+   Pure model + rectangle geometry; nothing here touches input or rendering.
 
    Zones are plain world state under :zones, saved with the world:
-     {:id n :kind :stockpile|:growing :cells #{[x y] ...}}
-   and a growing zone has the thing-def of its :crop, :sow? false while the player wants
-   nothing new sown there, and :cut? false to keep other plants there from being cut. A cell belongs to at most one zone. :next-zone-id is a monotonic
+     {:id n :kind :stockpile :cells #{[x y] ...}}
+   and whatever else its kind keeps on it. A cell belongs to at most one zone. :next-zone-id is a monotonic
    counter, so each zone keeps its identity."
   (:require
    [sim.defs   :as defs]
    [sim.entity :as entity]
    [sim.gloom  :as gloom]
+   [sim.plug   :as plug]
    [sim.tile   :as tile]))
 
 (set! *warn-on-reflection* true)
@@ -48,10 +48,17 @@
   [world cell]
   (some? (zone-at world cell)))
 
-(defn bed
-  "The ground that is grown on in zone `z`, by the :bed its crop wants (fungus.edn), nil being soil."
+(defn kind
+  "What the game knows of zones like `z`, an entry of the point :zone, or nil if it has lost it."
   [z]
-  (:bed (defs/thing (:crop z))))
+  (plug/entry :zone (:kind z)))
+
+(def plain-color "That of a zone of which nothing is known any more." [0.5 0.5 0.5 0.3])
+
+(defn- ground
+  "What zones like `z` have to have in common to be one zone, by their kind."
+  [z]
+  ((:ground (kind z) (constantly nil)) z))
 
 (defn stockpile-cells
   "Union of every stockpile's cells."
@@ -61,7 +68,7 @@
 (defn label
   "What the player reads for `z`: \"Growing zone 2\"."
   [z]
-  (str (case (:kind z) :growing "Growing zone" "Stockpile zone") " " (:id z)))
+  (str (:label (kind z) "Zone") " " (:id z)))
 
 ;; --- painting --------------------------------------------------------------
 
@@ -73,16 +80,14 @@
 
 (defn- zonable?
   "Can `cell` join a zone like `z`: walkable ground in sight, in no zone yet, not one of the
-   `blocked` cells, and for growing, soil that crops grow in, or the bed that its crop wants."
+   `blocked` cells, and whatever else its kind asks for?"
   [world z blocked [x y :as cell]]
-  (let [{:keys [width height] :as grid} (:grid world)]
+  (let [{:keys [width height] :as grid} (:grid world)
+        {:keys [takes?]} (kind z)]
     (and (tile/in-bounds? width height x y)
          (tile/passable? (tile/tile-at grid x y))
          (not (blocked cell))
-         (or (not= :growing (:kind z))
-             (if-let [wanted (bed z)]
-               (= wanted (:bed (tile/terrain-info (tile/tile-at grid x y))))
-               (>= (tile/fertility (tile/tile-at grid x y)) (double (defs/rule :farm-fertility)))))
+         (or (nil? takes?) (takes? world z cell))
          (not (gloom/hidden? world cell))
          (not (cell-zoned? world cell)))))
 
@@ -118,7 +123,7 @@
 (defn paint
   "Zone the rectangle from `a` to `b` as `kind`, as far as its cells can be. Whatever hangs
    together with the zone `into-id`, or else with the only zone of the kind that the rectangle
-   touches, is added to that one, if both grow on the same ground; the rest becomes a new zone,
+   touches, is added to that one, if both are for the same ground; the rest becomes a new zone,
    with `props` on it, or several when it does not hang together. Returns [world' id], the id
    being that of the zone added to, else of the biggest new one, or nil when nothing was painted."
   [world kind a b & {:keys [into-id props]}]
@@ -126,7 +131,7 @@
         z       (assoc props :kind kind)
         blocked (blocked-cells world)
         cells   (into #{} (filter #(zonable? world z blocked %)) rect)
-        same    (filter #(= (bed z) (bed %)) (zones world kind))
+        same    (filter #(= (ground z) (ground %)) (zones world kind))
         touched (filter #(some (:cells %) rect) same)
         old     (or (first (filter #(= into-id (:id %)) same))
                     (when (= 1 (count touched)) (first touched)))
@@ -171,3 +176,10 @@
   "World without zone `id`. What grows or lies there stays."
   [world id]
   (update world :zones (fn [zs] (filterv #(not= id (:id %)) zs))))
+
+(plug/add! :zone
+  {:id    :stockpile :order 10 :label "Stockpile zone" :color [0.2 0.8 0.3 0.30] :left "What lies there stays."
+   :says  (constantly ["Loose things are brought here, by somebody with [Haul](work) work." nil])
+   :full  (fn [world {:keys [cells]}]
+            (let [taken (into #{} (keep :pos) (entity/items world)), n (count cells)]
+              (str (count (filter taken cells)) " of " n (if (= 1 n) " cell" " cells") " full")))})

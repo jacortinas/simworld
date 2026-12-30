@@ -2,6 +2,7 @@
   "Mood: what a colonist's life is worth to them (the target), and how their mood follows
    it over the hours."
   (:require
+   [farming.farming :as farming]
    [clojure.test :refer [deftest is testing use-fixtures]]
    [sim.calendar   :as calendar]
    [sim.defs       :as defs]
@@ -68,7 +69,7 @@
     (is (near? 0.62 (mood/target w (assoc (builder :major :build) :job nil))))
     (testing "farming is one of the things to love"
       (is (near? 0.76 (mood/target w (pawn :skills {:plants {:level 5 :passion :major :xp 0.0}}
-                                           :job    (assoc (job/sow :rice-plant [0 0] [0 1]) :phase :sow))))))))
+                                           :job    (assoc (farming/sow :rice-plant [0 0] [0 1]) :phase :sow))))))))
 
 ;; --- memories -------------------------------------------------------------
 

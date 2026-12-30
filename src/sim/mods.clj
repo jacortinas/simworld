@@ -343,16 +343,6 @@
         (when (empty? guilty) (throw t))
         (map (fn [mod] [mod (faulty mod t)]) guilty)))))
 
-(defn- with-bridges
-  "`mods`, all that are there, each with its :bridges, what it has for others of them (:with). It knows of those and needs
-   them in that sense, but if the other one builds on it as well: then neither has the last word."
-  [mods]
-  (let [there (into (set (mod-folder/own-names)) (map :name) mods)
-        mods  (map #(assoc % :bridges (filterv (comp there :to) (:with %))) mods)
-        all   (changes/all-needed (into {} (for [{:keys [name needs bridges]} mods] [name (concat needs (map :to bridges))])))]
-    (for [{:keys [name needs bridges] :as mod} mods]
-      (assoc mod :needs (into (vec needs) (comp (map :to) (remove (set needs)) (remove #(contains? (set (all %)) name))) bridges)))))
-
 (defn- load-bridges!
   "Bring in the :bridges of `mods`, once all of these are there: nil, or [the mod at fault, what is left out and why]."
   [mods]
@@ -378,7 +368,7 @@
         (if (seq waiting)
           (let [[mod why] (mod-folder/stuck waiting names (set (keys out)))]
             (recur (remove #{mod} waiting) there (out! mod {:name (.getName ^File (:dir mod)) :why why})))
-          (let [there (with-bridges there)]
+          (let [there (mod-folder/with-bridges there)]
             (some->> (or (some-> (code load-bridges! there) vector) (bring-together! there))
                      (into {} (map (fn [[mod said]] [(:name mod) said]))))))))))
 

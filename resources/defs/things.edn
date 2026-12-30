@@ -51,30 +51,6 @@
  ;; be built there, and what was ripe on it is not lost then. :delicate? is where the skill of
  ;; the picker comes in (:success of :plants in skills.edn). One can wade through it, stop in
  ;; it and leave things in it, hence :standable?.
- ;; What makes a plant a CROP, to be sown in a growing zone (sim.farming):
- ;;   :sow-work       ticks of work to sow one cell
- ;;   :sow-min-skill  the Plants level it takes to sow it
- ;;   :frost-kills    [lowest highest]: each plant dies below a temperature of its own
- ;;                   somewhere between the two, in degrees Celsius. OURS: that of real crops;
- ;;                   RimWorld's stand up to -10 at the least
- ;; A crop gives its :yield once and is gone. Like a building it is either :from-start? or
- ;; unlocked by a research node. :blocks-sowing? is for what lets nothing be sown beside it.
- :rice-plant   {:kind :tree :holds-out 85 :reacts {:catches 1.0} :ticker-type :rare :graphic :rice-plant :path-cost 7 :standable? true
-                :grow-days 3 :fertility-min 0.7 :fertility-sensitivity 1.0
-                :sow-work 85 :frost-kills [-4 -1]
-                :yield {:rice 6} :harvest-from 0.65 :delicate? true :work-to-chop 100}
- :potato-plant {:kind :tree :holds-out 85 :reacts {:catches 1.0} :ticker-type :rare :graphic :potato-plant :path-cost 7 :standable? true
-                :grow-days 5.8 :fertility-min 0.7 :fertility-sensitivity 0.4
-                :sow-work 85 :frost-kills [-4 -1]
-                :yield {:potatoes 11} :harvest-from 0.65 :delicate? true :work-to-chop 100}
- :corn-plant   {:kind :tree :holds-out 150 :reacts {:catches 1.0} :ticker-type :rare :graphic :corn-plant :path-cost 7 :standable? true
-                :grow-days 11.3 :fertility-min 0.7 :fertility-sensitivity 1.0
-                :sow-work 85 :frost-kills [-4 -1]
-                :yield {:corn 22} :harvest-from 0.65 :delicate? true :work-to-chop 100}
- :strawberry-plant {:kind :tree :holds-out 85 :reacts {:catches 1.0} :ticker-type :rare :graphic :strawberry-plant :path-cost 7 :standable? true
-                :grow-days 4.6 :fertility-min 0.7 :fertility-sensitivity 1.0
-                :sow-work 85 :sow-min-skill 5 :frost-kills [-4 -1]
-                :yield {:berries 8} :harvest-from 0.65 :delicate? true :work-to-chop 100}
  :berry-bush {:kind :tree :holds-out 120 :reacts {:catches 1.0} :ticker-type :rare :graphic :berry-bush :path-cost 15 :standable? true
               :grow-days 6 :fertility-min 0.5 :fertility-sensitivity 0.5
               :wild {:share 0.0049 :cluster-radius 5 :cluster-weight 250}
@@ -94,17 +70,6 @@
             :category :food :nutrition 0.9 :appeal -5 :stack-limit 10 :path-cost 7}
  :berries  {:kind :item :holds-out 60 :ticker-type :long :material :berries :graphic :berries :category :food
             :nutrition 0.05 :raw? true :keeps-days 14 :stack-limit 75 :path-cost 7}
- ;; Crops as they come from the field. :after-eating is the memory it leaves: raw rice is no
- ;; pleasure, so people go a long way round for anything better.
- :rice     {:kind :item :holds-out 60 :ticker-type :long :material :rice :graphic :rice :category :food
-            :nutrition 0.05 :raw? true :appeal -82 :after-eating :ate-raw-food
-            :keeps-days 40 :stack-limit 75 :path-cost 7}
- :potatoes {:kind :item :holds-out 60 :ticker-type :long :material :potatoes :graphic :potatoes :category :food
-            :nutrition 0.05 :raw? true :appeal -82 :after-eating :ate-raw-food
-            :keeps-days 30 :stack-limit 75 :path-cost 7}
- :corn     {:kind :item :holds-out 60 :ticker-type :long :material :corn :graphic :corn :category :food
-            :nutrition 0.05 :raw? true :appeal -82 :after-eating :ate-raw-food
-            :keeps-days 60 :stack-limit 75 :path-cost 7}
  :stone    {:kind :item :holds-out 150 :ticker-type :long :material :stone :graphic :rock  :category :resources
             :stack-limit 75 :path-cost 7}
  ;; A corpse is an ITEM (haulable to a stockpile, RimWorld-style) minted by
@@ -117,8 +82,8 @@
  ;; JOB time (sim.job), never copied onto a built instance (not in template-keys).
  ;; Taking it down again is as much work, or :work-to-deconstruct, and gives back half
  ;; of the bill, or :refund of it.
- ;; A building is either :from-start? true or unlocked by a research node
- ;; (research.edn); a test fails when it is neither.
+ ;; A building is either :from-start? true or opened by something that has to be learned
+ ;; (builtin/research); a test fails when it is neither.
  ;; :holds-roof? true makes it a support for the roof around it (sim.roof-support).
  :wall     {:kind :building :holds-out 430 :label "Stone wall" :ticker-type :long :material :stone
             :about "Blocks the way and holds up a roof. Slow to build."
@@ -165,16 +130,6 @@
             :architect {:in :structure :order 30 :by :span}
             :graphic :door :blocks-path? false :portal? true :holds-roof? true :open-ticks 19
             :cost {:wood 25} :work-to-build 175}
- ;; Where research is done. :bench-for names the WORK TYPE done at it, so any
- ;; building with :bench-for :research is a research bench. The researcher works from a
- ;; cell beside it.
- :research-bench {:kind :building :holds-out 162 :ticker-type :long :material :wood :from-start? true
-                  :about "Where somebody with Research work learns new things."
-                  :architect {:in :furniture :order 10}
-                  :label "Research bench"
-                  :graphic :research-bench :path-cost 25 :size [2 1]
-                  :bench-for :research
-                  :cost {:wood 75} :work-to-build 576}
  ;; A bed, headboard at the top cell. Any building with a :sleep-quality is a bed.
  ;; The number is how fast a sleeper rests; the bare ground is :ground-sleep in
  ;; rules.edn. It must not block paths: the sleeper lies on it. :heal-per-day is what lying in it adds to healing (sim.health).
@@ -184,21 +139,4 @@
             :label "Bed"
             :graphic :bed :blocks-path? false :path-cost 21 :size [1 2]
             :sleep-quality 1.0 :heal-per-day 4
-            :cost {:wood 45} :work-to-build 165}
- ;; What was here before the colony (sim.places). :found-only? things can never be built, so
- ;; no research names them. Their :cost only says what taking them down gives back.
- ;; One with :open-work is a container, and that is how many ticks it takes to open it. What
- ;; is in it is on the instance, as :holds, until then (sim.finds).
- :old-wall {:kind :building :holds-out 430 :label "Old wall" :ticker-type :never :material :stone :found-only? true
-            :graphic :old-wall :blocks-path? true :holds-roof? true
-            :cost {:stone 5} :work-to-deconstruct 279}
- :old-crate {:kind :building :holds-out 100 :label "Old crate" :ticker-type :never :material :wood :found-only? true
-             :graphic :old-crate :path-cost 21 :open-work 50
-             :cost {:wood 20} :work-to-deconstruct 60}
- :casket   {:kind :building :label "Sleeping casket" :ticker-type :never :material :stone :found-only? true
-            :graphic :casket :path-cost 21 :size [1 2] :open-work 150
-            :light {:radius 4 :color [0.35 0.85 0.95] :intensity 0.5}
-            :cost {:stone 20} :work-to-deconstruct 400}
- :gravestone {:kind :building :holds-out 195 :label "Gravestone" :ticker-type :never :material :stone :found-only? true
-              :graphic :gravestone :path-cost 21
-              :cost {:stone 10} :work-to-deconstruct 100}}
+            :cost {:wood 45} :work-to-build 165}}

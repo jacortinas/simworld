@@ -12,7 +12,7 @@
    [sim.pathgrid :as pathgrid]
    [sim.regions  :as regions]
    [sim.rng      :as rng]
-   [sim.trigger  :as trigger]
+   [sim.think    :as think]
    [sim.weather  :as weather]))
 
 (set! *warn-on-reflection* true)
@@ -66,7 +66,7 @@
   (filterv #(and (entity/built? %)
                  (:gather-spot? (defs/thing (:def %)))
                  (regions/reachable? world from (:pos %))
-                 (not (trigger/unsafe? world (:pos %))))
+                 (not (think/unsafe? world (:pos %))))
            (entity/buildings world)))
 
 (def ^:private just-outside
@@ -104,7 +104,7 @@
                   (and (party/open-ground? world cell)
                        (regions/reachable? world from cell)
                        (not (pathgrid/portal? doors x y))
-                       (not (trigger/unsafe? world cell))))
+                       (not (think/unsafe? world cell))))
         spots   (when (seq ours) (filter good? (near-one-of (seed world :spot) ours)))
         apart?  (fn [cell] (every? #(<= (double elbow-room) (party/distance cell %)) ours))]
     (or (first (filter apart? spots)) (first spots))))

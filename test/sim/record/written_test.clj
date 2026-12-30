@@ -4,6 +4,7 @@
   (:require
    [clojure.string     :as str]
    [clojure.test       :refer [deftest is testing use-fixtures]]
+   [research.research :as research]
    [sim.defs           :as defs]
    [fire.blaze          :as blaze]
    [fire.burning        :as burning]
@@ -12,20 +13,19 @@
    [fire.fire           :as fire]
    [sim.health         :as health]
    [sim.letters        :as letters]
-   [sim.mental         :as mental]
+   [breakdowns.breakdowns :as breakdowns]
    [sim.mood           :as mood]
    [sim.plug           :as plug]
    [sim.record         :as record]
    [sim.record.camp    :refer [camp everywhere hear pawn the ticks written]]
    [sim.record.words   :as words]
-   [sim.research       :as research]
    [sim.schedule       :as schedule]
    [sim.simulation     :as simulation]
    [social.brawl   :as brawl]
    [social.opinion :as opinion]
    [sim.storyteller    :as storyteller]
-   [sim.trigger        :as trigger]
-   [sim.zone           :as zone]))
+   [sim.zone           :as zone]
+   [triggers.triggers  :as trigger]))
 
 (use-fixtures :each (fn [t] (defs/load!) (t)))
 
@@ -227,7 +227,7 @@
 ;; --- what goes on in their heads ------------------------------------------------------------
 
 (defn- broken "`w` after Ana, 1, has broken down." [w]
-  (mental/start-break w (entity/entity w 1) (first mental/breaks)))
+  (breakdowns/start-break w (entity/entity w 1) (first breakdowns/breaks)))
 
 (deftest a-breakdown-has-its-reasons
   (let [[w fight] (record/note (camp (pawn "Ana" 5 :traits [:pessimist]) (pawn "Bo" 6)) {:kind :brawl :who 2 :to 1})

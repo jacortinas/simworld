@@ -3,7 +3,8 @@
   (:require
    [clojure.edn     :as edn]
    [clojure.java.io :as io]
-   [clojure.string  :as str]))
+   [clojure.string  :as str]
+   [sim.changes     :as changes]))
 
 (defn- code [dir]
   (filter #(str/ends-with? (str %) ".clj") (sort (file-seq (io/file dir)))))
@@ -14,7 +15,7 @@
   "{folder what its mod.edn says} of every part of the game in builtin."
   (into (sorted-map)
         (for [file (file-seq (io/file "builtin")) :when (= "mod.edn" (.getName ^java.io.File file))]
-          [(.getName (.getParentFile ^java.io.File file)) (edn/read-string (slurp file))])))
+          [(.getName (.getParentFile ^java.io.File file)) (edn/read-string {:readers changes/readers} (slurp file))])))
 
 (def ^:private draws "The files of the parts that draw."
   (set (for [[folder {:keys [screen art]}] parts, file (concat screen art)] (str "builtin/" folder "/" file))))

@@ -8,7 +8,4 @@
  :wood   {:char \w :weight 0.7 :reacts {:catches 1.0}}
  :food   {:char \f :weight 0.3 :reacts {:catches 1.0}}
  :berries {:char \b :weight 0.03 :reacts {:catches 1.0}}
- :rice    {:char \r :weight 0.03 :reacts {:catches 1.0}}
- :potatoes {:char \p :weight 0.03 :reacts {:catches 1.0}}
- :corn    {:char \n :weight 0.03 :reacts {:catches 1.0}}
  :corpse {:char \c :weight 2.0 :reacts {:catches 0.7}}}

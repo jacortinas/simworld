@@ -8,7 +8,7 @@
      - what one could not walk through is a plain wall now, and a door a plain door. It may have held up a roof, and
        a house must not come down on its people because a mod is missing.
      - whoever carried it, or was about to do something with it, thinks again.
-     - a field on which it was to grow gets another crop that grows in such ground. If there is none, it is a field no more.
+     - a zone that was for it is for something else, if its kind knows what (:mended of the point :zone), or a zone no more.
      - one of ours is a person, whatever they were made from, and stays.
 
    OURS: RimWorld takes such things out too, and says so in its log only."
@@ -16,13 +16,12 @@
    [clojure.string  :as str]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
-   [sim.farming     :as farming]
-   [sim.finds       :as finds]
+   [sim.events      :as events]
    [sim.job         :as job]
    [sim.letters     :as letters]
+   [sim.plug        :as plug]
    [sim.reservation :as reservation]
    [sim.text        :as text]
-   [sim.tile        :as tile]
    [sim.zone        :as zone]))
 
 (set! *warn-on-reflection* true)
@@ -54,7 +53,7 @@
   "`world` without the thing `e`."
   [world {:keys [id pos delivered] :as e}]
   (as-> world w
-    (cond-> w (entity/sealed? e) (finds/let-out e))
+    (events/handle w (events/event :unknown {:thing e}))
     (cond-> w (= :pawn (:kind e)) (entity/drop-carried id))
     (entity/remove-entity w id)
     (reduce entity/add-entity w (in-its-place e))
@@ -68,36 +67,25 @@
                           (sorted-map) things)]
     (str label " x" n)))
 
-(defn- still-hidden
-  "`triggers` without what is gone of the things they would bring on to the map (sim.trigger)."
-  [triggers]
-  (mapv #(cond-> % (:bring %) (update :bring (partial filterv known?))) triggers))
-
-(defn- lost-fields
-  "The zones of `world` whose crop is gone."
+(defn- other-state
+  "[[key what it is now, what to say of it] ...] for what systems remember of things that are gone (:mended of the point :state)."
   [world]
-  (filterv #(and (:crop %) (nil? (defs/thing (:crop %)))) (:zones world)))
+  (for [{:keys [id mended]} (plug/entries :state)
+        :let  [[v says] (when mended (mended world))]
+        :when says]
+    [id v says]))
 
-(defn- crop-instead
-  "What can grow on the ground of `zone` in place of what is gone, or nil."
-  [world zone]
-  (let [beds (into #{} (map (fn [[x y]] (:bed (tile/terrain-info (tile/tile-at (:grid world) x y))))) (:cells zone))]
-    (first (filter #(contains? beds (:bed (defs/thing %))) (farming/first-crops world)))))
-
-(defn- sown-anew
-  "`world` in which something else grows on `zone`."
-  [world {:keys [id] :as zone}]
-  (if-let [crop (crop-instead world zone)]
-    (zone/change world id {:crop crop})
-    (zone/remove-zone world id)))
-
-(defn- of-field
-  "What the letter says of `zone`."
-  [world zone]
-  (str "what was sown in " (str/lower-case (zone/label zone))
-       (if-let [crop (crop-instead world zone)]
-         (str " (now " (str/lower-case (farming/crop-name crop)) ")")
-         ", and the zone with it")))
+(defn- mended
+  "[`world` with all its zones for something that there is, what to say of those that were not]. Of a kind that is gone
+   nobody knows any more what it was called."
+  [world]
+  (reduce (fn [[w said :as as-it-was] {:keys [id] :as z}]
+            (let [{:keys [mended] :as kind} (zone/kind z)
+                  [z' says :as better] (if kind (when mended (mended w z)) [nil ::zone])]
+              (cond (nil? better) as-it-was
+                    z'            [(zone/change w id z') (conj said says)]
+                    :else         [(zone/remove-zone w id) (conj said says)])))
+          [world []] (:zones world)))
 
 (defn cleared
   "`world`, with the map in view rid of all things whose def is gone, and a letter about it. The same if there is none."
@@ -105,14 +93,15 @@
   (let [gone    (sort-by :id (remove known? (entity/all-entities world)))
         people  (filter person-of-ours? gone)
         things  (remove person-of-ours? gone)
-        hidden  (still-hidden (:triggers world))
-        fields  (lost-fields world)
-        what    (cond-> (into (vec (counted things)) (map (partial of-field world)) fields)
-                  (not= hidden (vec (:triggers world))) (conj "something that nobody has found yet"))]
+        others  (other-state world)
+        [_ lost] (mended world)
+        zones   (count (filter #{::zone} lost))
+        what    (-> (cond-> (vec (counted things)) (pos? zones) (conj (str "zone x" zones)))
+                    (into (remove #{::zone}) lost) (into (map peek) others))]
     (as-> world w
       (reduce #(entity/update-entity %1 (:id %2) assoc :def :colonist) w people)
       (cond-> w (seq things) (hands-off (into #{} (map :id) things)))
       (reduce taken-out w things)
-      (reduce sown-anew w fields)
-      (cond-> w (seq what) (-> (assoc :triggers hidden)
+      (first (mended w))
+      (cond-> w (seq what) (-> (as-> w (reduce (fn [w [k v _]] (assoc w k v)) w others))
                                (letters/post {:def :things-gone :params {:what (text/in-words what)}}))))))

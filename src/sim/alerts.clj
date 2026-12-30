@@ -18,10 +18,10 @@
    iterates the sorted :kinds index), and :pawn-id is the first of them. One about something
    that stands somewhere has :thing-ids instead, and one about a place :cells;
    :tab is the tab of their pane that says more, and :go what else to open, a pane, a tool or
-   a node of research (sim.ui.go). :says is the explanation, with links as in topics.edn.
+   what a system has to show (sim.ui.go). :says is the explanation, with links as in topics.edn.
 
    Whoever says what is wrong with ONE person asks `trouble`: the first that holds of
-   bleeding, starving, down, breaking down, hurt, idle. So nobody has two colors at once.
+   bleeding, starving, down, hurt, idle, and what else is plugged in at :trouble. So nobody has two colors at once.
 
    Two deliberate non-goals:
 
@@ -48,10 +48,9 @@
    [sim.holdings :as holdings]
    [sim.job    :as job]
    [sim.maps   :as maps]
-   [sim.mental :as mental]
+   [sim.lock     :as lock]
    [sim.mood   :as mood]
    [sim.plug   :as plug]
-   [sim.research :as research]
    [sim.rest   :as rest]
    [sim.think  :as think]
    [sim.zone   :as zone]))
@@ -109,8 +108,7 @@
            (and (job/stroll? job) (not= :forced (:priority job)))
            (< (long (:clock world 0)) (long (or idle-until 0)))))))
 
-(def ^:private troubles
-  "What can be wrong with somebody, the worst first."
+(plug/add-all! :trouble
   [{:id :bleeding :severity :critical :sign :bleeding :tab :health :says "is bleeding to death"
     :when (fn [_w p] (health/bleeding-out? p))}
    {:id :emergency :severity :critical :sign :patient :tab :health :says "needs a doctor at once"
@@ -119,19 +117,16 @@
     :when (fn [w p] (mood/feels? w p :starving))}
    {:id :down     :severity :critical :sign :patient :tab :health :says "is down"
     :when (fn [_w p] (health/downed? p))}
-   {:id :breaking :severity :warn :sign :mood :tab :mood :says "has broken down"
-    :when (fn [_w p] (some? (mental/break-label p)))}
-   {:id :close-to-breaking :severity :warn :sign :mood :tab :mood :says "may break down"
-    :when (fn [w p] (some? (mental/break-risk w p)))}
-   {:id :hurt     :severity :warn :sign :patient :tab :health :says "is hurt"
+   {:id :hurt     :order 70 :severity :warn :sign :patient :tab :health :says "is hurt"
     :when (fn [_w p] (health/needs-tending? p))}
-   {:id :idle     :severity :note :sign :feet :tab :skills :says "has nothing to do"
+   {:id :idle     :order 80 :severity :note :sign :feet :tab :skills :says "has nothing to do"
     :when idle?}])
 
 (defn trouble
-  "The worst that is wrong with `pawn` right now, {:id :severity :sign :tab :says}, or nil."
+  "The worst that is wrong with `pawn` right now, {:id :severity :sign :tab :says}, or nil: the first that holds of all that can
+   be (point :trouble)."
   [world pawn]
-  (some #(when ((:when %) world pawn) (dissoc % :when)) troubles))
+  (some #(when ((:when %) world pawn) (select-keys % [:id :severity :sign :tab :says])) (plug/entries :trouble)))
 
 ;; --- detectors -------------------------------------------------------------
 
@@ -231,43 +226,6 @@
        :pawn-ids (mapv :id wounded)
        :label    "Nobody can treat them"})))
 
-(defn break-alert
-  "Mental breaks in progress. mental/break-label doubles as the detector: it is
-   nil for a pawn who is fine."
-  [_world pawns]
-  (let [a (aggregate (living pawns)
-                     #(some? (mental/break-label %))
-                     #(str (pawn-name %) ": " (str/lower-case (mental/break-label %)))
-                     #(str % " have broken down"))]
-    (cond-> a
-      (= 1 (:count a)) (assoc :shorter [(str (first (str/split (:label a) #":")) " broke down")]))))
-
-(defn- by-break-risk
-  "{:extreme [pawn ...] :major [...] :minor [...]}: the living whose mood is under their line."
-  [world pawns]
-  (dissoc (group-by #(mental/break-risk world %) (living pawns)) nil))
-
-(defn major-break-risk-alert
-  "Somebody's mood is far under their line: a breakdown is a matter of hours. The label
-   says how deep the worst of them is."
-  [world pawns]
-  (let [{:keys [extreme major]} (by-break-risk world pawns)
-        how (if extreme "about to break" "close to breaking")]
-    (aggregate (sort-by :id (concat extreme major))
-               any?
-               #(str (pawn-name %) " is " how)
-               #(str % " are " how))))
-
-(defn minor-break-risk-alert
-  "Somebody's mood is under their line. Quiet while the worse alert is up."
-  [world pawns]
-  (let [{:keys [extreme major minor]} (by-break-risk world pawns)]
-    (when-not (or extreme major)
-      (aggregate minor
-                 any?
-                 #(str (pawn-name %) " is unhappy")
-                 #(str % " are unhappy")))))
-
 (defn stored-food
   "How many full stomachs the food in stockpiles comes to. Food elsewhere on the map is not laid
    in: it may be anywhere, and the player should be told to bring it home."
@@ -297,28 +255,12 @@
   [world k]
   (filter #(k (defs/thing (:def %))) (entity/buildings world)))
 
-(defn no-research-advice
-  "A research bench stands idle because nothing has been chosen, and there is something
-   to choose."
-  [world _pawns]
-  (when (and (nil? (research/current world))
-             (some #(research/available? world %) (research/nodes))
-             (some research/bench? (entity/buildings world)))
-    {:count 1 :label "Choose what to research"}))
-
-(defn bench-advice
-  "There is something to learn and nowhere to do it."
-  [world _pawns]
-  (when (and (some #(research/available? world %) (research/nodes))
-             (empty? (with-key world :bench-for)))
-    {:count 1 :label "Build a research bench"}))
-
 (defn bed-advice
   "Fewer beds than people, though the colony can build them. Those that are planned count."
   [world pawns]
   (let [beds (count (with-key world :sleep-quality))
         lack (- (count (living pawns)) beds)]
-    (when (and (pos? lack) (nil? (research/locked-by world :bed)))
+    (when (and (pos? lack) (nil? (lock/by world :bed)))
       {:count lack :label (if (= 1 lack) "Build a bed" (str "Build " lack " beds"))})))
 
 (defn stockpile-advice
@@ -338,27 +280,17 @@
     :says "They cannot get up, nor eat by themselves. Somebody with Doctor work carries them to a [free bed](free-bed)."}
    {:id :needs-tending :severity :critical :sign :patient :tab :health :detect tending-alert
     :says "Wounds without a bandage. [Treatment](treatment) stops the bleeding, and they close faster."}
-   {:id :break-risk-major :severity :critical :sign :mood :tab :mood :detect major-break-risk-alert
-    :says "A matter of hours until they [break down](breaking). Their pane says what weighs on them."}
-   {:id :no-doctor     :severity :warn     :sign :doctor :tab :health :go :work :detect no-doctor-alert
+   {:id :no-doctor :order 60 :severity :warn     :sign :doctor :tab :health :go :work :detect no-doctor-alert
     :says "Nobody who is on their feet has Doctor work. [Give it to somebody](work)."}
-   {:id :mental-break  :severity :warn     :sign :mood :tab :mood  :detect break-alert
-    :says "They do as they like for most of a day, and take no orders. It passes, and they feel better for it."}
-   {:id :break-risk-minor :severity :warn  :sign :mood :tab :mood :detect minor-break-risk-alert
-    :says "Low enough that they may [break down](breaking) in the next days."}
-   {:id :exhausted     :severity :warn     :sign :rest :tab :mood  :detect exhausted-alert
+   {:id :exhausted :order 90 :severity :warn     :sign :rest :tab :mood  :detect exhausted-alert
     :says "They will fall asleep where they stand. They go to a [free bed](free-bed) by themselves when they are let."}
-   {:id :low-food      :severity :warn     :sign :food :tab :mood  :detect low-food-alert
+   {:id :low-food :order 100 :severity :warn     :sign :food :tab :mood  :detect low-food-alert
     :says "Less than two and a half days of eating lie in stockpiles. What lies about elsewhere is not counted. Ways to get [food](food)."}
-   {:id :idle          :severity :note     :sign :feet :tab :skills :go :work :detect idle-alert
+   {:id :idle :order 110 :severity :note     :sign :feet :tab :skills :go :work :detect idle-alert
     :says "Nothing to do of the work they are [set to](work)."}
-   {:id :no-research   :severity :advice   :sign :research :go :research :detect no-research-advice
-    :says "The bench stands idle. [Choose something](research) to learn."}
-   {:id :no-bench      :severity :advice   :sign :research :go :build/research-bench :detect bench-advice
-    :says "Better walls, beds and fields have to be learned first, at a [research bench](build/research-bench)."}
-   {:id :beds          :severity :advice   :sign :bed :go :build/bed :detect bed-advice
+   {:id :beds :order 140 :severity :advice   :sign :bed :go :build/bed :detect bed-advice
     :says "Who has no bed sleeps on the ground and is the worse for it all day. [Build one](build/bed)."}
-   {:id :no-stockpile  :severity :advice   :sign :haul :go :zone-stockpile :detect stockpile-advice
+   {:id :no-stockpile :order 150 :severity :advice   :sign :haul :go :zone-stockpile :detect stockpile-advice
     :says "Things lie where they fell. Food in a [stockpile](zone-stockpile) is found, counted and close by."}])
 
 (def ^:private grades {:critical 0 :warn 1 :note 2 :advice 3})

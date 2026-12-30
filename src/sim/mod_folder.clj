@@ -213,17 +213,32 @@
 
 (defn- require-files! [paths] (run! (comp require namespace-of) paths))
 
+(defn with-bridges
+  "`mods`, all that are there beside the parts of the game, each with its :bridges, what it has for others of them (:with).
+   It knows of those and needs them in that sense, but if the other one builds on it as well: then neither has the last word."
+  [mods]
+  (let [there (into (set (own-names)) (map :name) mods)
+        mods  (map #(assoc % :bridges (filterv (comp there :to) (:with %))) mods)
+        all   (changes/all-needed (into {} (for [{:keys [name needs bridges]} mods] [name (concat needs (map :to bridges))])))]
+    (for [{:keys [name needs bridges] :as mod} mods]
+      (assoc mod :needs (into (vec needs) (comp (map :to) (remove (set needs)) (remove #(contains? (set (all %)) name))) bridges)))))
+
 (defn load-own!
   "Load the rules and the content of every mod of the game itself. One with a fault is a fault of the game: it throws."
   []
-  (let [mods (in-order (mapv #(assoc (read-one %) :dir %) (folders @own-folder)))]
-    (doseq [{:keys [code] :as mod} mods]
+  (let [mods  (with-bridges (in-order (mapv #(assoc (read-one %) :dir %) (folders @own-folder))))
+        parts (for [{:keys [name bridges]} mods, part bridges] (assoc part :name name))]
+    (doseq [{:keys [code] :as mod} (concat mods parts)]
       (binding [defs/*code-to-come?* true]
         (add-content! mod)
         (require-files! code)))
     (add-changes! mods)
     (pastime/plug-in!)
-    (reset! own (mapv (fn [{:keys [code screen art] :as mod}] (assoc mod :files (into #{} (map namespace-of) (concat code screen art)))) mods))
+    (reset! own (mapv (fn [{:keys [code screen art bridges] :as mod}]
+                        (let [screen (into (vec screen) (mapcat :screen) bridges)]
+                          (assoc mod :screen screen
+                                 :files (into #{} (map namespace-of) (concat code (mapcat :code bridges) screen art)))))
+                      mods))
     nil))
 
 (defn load-own-screens!

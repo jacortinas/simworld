@@ -23,15 +23,13 @@
    [sim.defs        :as defs]
    [sim.entity      :as entity]
    [sim.events      :as events]
-   [sim.farming     :as farming]
    [sim.flora       :as flora]
    [sim.food        :as food]
    [sim.health      :as health]
    [sim.log         :as log]
+   [sim.moment      :as moment]
    [sim.movement    :as movement]
    [sim.plug        :as plug]
-   [sim.regions     :as regions]
-   [sim.research    :as research]
    [sim.reservation :as reservation]
    [sim.rest        :as rest]
    [sim.rng         :as rng]
@@ -131,7 +129,7 @@
 
 (defn open
   "A job to OPEN the sealed container `container-id` (a crate, a casket) from the cell `stand`
-   beside it. What is in it is out once that is done (sim.finds). Stops when it is no longer
+   beside it. What is in it is out once that is done (event :opened). Stops when it is no longer
    marked."
   [container-id stand]
   {:type         :open
@@ -188,22 +186,6 @@
    :path          nil
    :path-index    0})
 
-(defn research
-  "A job to RESEARCH the colony's current node at bench `bench-id`, from the cell
-   `stand` beside it. It ends after one session, so that a researcher looks up now and
-   then to eat, sleep or do something more urgent. Reserves the bench."
-  [bench-id stand]
-  {:type       :research
-   :state      :pending
-   :priority   :normal
-   :source     :auto-assigned
-   :bench-id   bench-id
-   :stand      stand
-   :phase      :go-to-bench    ; :go-to-bench | :work
-   :ticks      0
-   :path       nil
-   :path-index 0})
-
 (defn sleep
   "A job to SLEEP: walk to bed `bed-id` and lie down on it, or with no bed, lie down
    right here, until rested. Reserves the bed."
@@ -237,21 +219,6 @@
    :tree-id    tree-id
    :stand      stand
    :phase      :go-to-tree    ; :go-to-tree | :chop
-   :path       nil
-   :path-index 0})
-
-(defn sow
-  "A job to SOW `crop` on `cell`, from `stand` beside it or on it. The work done banks on the
-   JOB, so somebody called away starts over, as in RimWorld. Reserves the cell."
-  [crop cell stand]
-  {:type       :sow
-   :state      :pending
-   :priority   :normal
-   :source     :auto-assigned
-   :crop       crop
-   :cell       cell
-   :stand      stand
-   :phase      :go-to-cell    ; :go-to-cell | :sow
    :path       nil
    :path-index 0})
 
@@ -935,8 +902,8 @@
              (let [units (harvest world pawn tree)]
                (td/cat-delta
                 {:ops (-> (if picked?
-                            [(td/update-op tree-id {:growth regrows-from :chop? false})
-                             (research/deed-op :bush-picked pid)]
+                            (into [(td/update-op tree-id {:growth regrows-from :chop? false})]
+                                  (moment/deed-ops :bush-picked pid))
                             [(td/remove-op tree-id)])
                           (into (place-ops units (:pos pawn)))
                           (cond-> (seq units) (conj (td/event-op (events/event :harvested {:pawn pid :gives units :of (:def tree)})))))
@@ -946,53 +913,6 @@
                         :at    (:pos tree)
                         :yield units}]}
                 (mark-state-delta pawn :complete))))))))))
-
-(def ^:private site-check-ticks
-  "How often a sower looks whether something is to be built there, which takes a look at
-   every building."
-  50)
-
-(defn- sow-delta
-  [world pawn]
-  (let [job  (:job pawn)
-        pid  (:id pawn)
-        {:keys [crop cell]} job]
-    (cond
-      (done? job) td/empty-delta
-
-      ;; Another crop is wanted by now, or none, or something has come up there, or somebody
-      ;; has planned a building.
-      (or (not (farming/wants? world crop cell))
-          (and (schedule/due? (long (:clock world)) (long site-check-ticks) (long pid))
-               (entity/building-at world cell)))
-      (mark-state-delta pawn :failed)
-
-      :else
-      (case (:phase job)
-        :go-to-cell
-        (let [[result d] (movement/walk-toward world pawn (:stand job))]
-          (case result
-            :arrived (td/cat-delta d (next-phase-delta pid :sow))
-            :failed  (td/cat-delta d (mark-state-delta pawn :failed))
-            :walking (td/cat-delta d (mark-in-progress-delta pawn))))
-
-        :sow
-        (let [done (+ (double (:sow-progress job 0)) (skill/work-speed world pawn :grow))]
-          (td/cat-delta
-           (work-xp-delta pawn :grow)
-           (cond
-             (< done (double (:sow-work (defs/thing crop))))
-             (td/delta [(td/assoc-in-op pid [:job :sow-progress] done)])
-
-             ;; Since the last look.
-             (entity/building-at world cell)
-             (mark-state-delta pawn :failed)
-
-             :else
-             (td/cat-delta
-              {:ops [(td/add-op (entity/make-flora crop cell 0.0))]
-               :log [{:type :job/sowed :pawn pid :crop crop :at cell}]}
-              (mark-state-delta pawn :complete)))))))))
 
 (defn- mine-delta
   [world pawn]
@@ -1034,12 +954,12 @@
            (if (< (+ (double (get-in world [:mine-progress cell] 0)) speed) (double mine-work))
              (td/delta [(td/tally-world-op [:mine-progress cell] speed)])
              (td/cat-delta
-              {:ops (into [(td/set-terrain-op cell mine-floor)
-                           (td/holder-gone-op cell pid)
-                           (td/disj-world-op [:mine-cells] cell)
-                           (td/dissoc-world-op [:mine-progress] cell)
-                           (research/deed-op :rock-mined pid)]
-                          (place-ops found cell))
+              {:ops (-> [(td/set-terrain-op cell mine-floor)
+                         (td/holder-gone-op cell pid)
+                         (td/disj-world-op [:mine-cells] cell)
+                         (td/dissoc-world-op [:mine-progress] cell)]
+                        (into (moment/deed-ops :rock-mined pid))
+                        (into (place-ops found cell)))
                :log [{:type  :job/mined
                       :pawn  pid
                       :cell  cell
@@ -1294,44 +1214,6 @@
   [{:keys [job]}]
   (when (and (= :work (:phase job)) (not (done? job))) (:bench-id job)))
 
-(def ^:const research-session-ticks
-  "How long one sitting at the bench lasts, about an hour and a half on the colony's clock."
-  2000)
-
-(defn- research-delta
-  [world pawn]
-  (let [job   (:job pawn)
-        pid   (:id pawn)
-        node  (research/current world)
-        bench (entity/entity world (:bench-id job))]
-    (cond
-      (done? job) td/empty-delta
-
-      ;; Learned, or the player stopped it: a good end. The points are in the world,
-      ;; so nothing is lost, and a changed mind simply sends the work to the new node.
-      (nil? node) (mark-state-delta pawn :complete)
-
-      (not (and bench (research/bench? bench))) (mark-state-delta pawn :failed)
-
-      :else
-      (case (:phase job)
-        :go-to-bench
-        (let [[result d] (movement/walk-toward world pawn (:stand job))]
-          (case result
-            :arrived (td/cat-delta d (next-phase-delta pid :work))
-            :failed  (td/cat-delta d (mark-state-delta pawn :failed))
-            :walking (td/cat-delta d (mark-in-progress-delta pawn))))
-
-        :work
-        (let [ticks (inc (long (:ticks job 0)))]
-          (td/cat-delta
-           (work-xp-delta pawn :research)
-           (td/delta (conj (research/work-ops node (* (skill/work-speed world pawn :research) (double (terms/value world :research))) pid)
-                           (td/assoc-in-op pid [:job :ticks] ticks)))
-           (if (< ticks (long research-session-ticks))
-             td/empty-delta
-             (mark-state-delta pawn :complete))))))))
-
 (defn- sleep-delta
   [world pawn]
   (let [job (:job pawn)
@@ -1370,7 +1252,7 @@
                (td/cat-delta
                 (if (or bed (:patient? job) (not (entity/ours? pawn)))   ; a stranger teaches us nothing
                   td/empty-delta
-                  (td/delta [(research/deed-op :slept-on-ground pid)]))
+                  (td/delta (moment/deed-ops :slept-on-ground pid)))
                 (mark-state-delta pawn :complete))
                td/empty-delta))))))))
 
@@ -1391,7 +1273,6 @@
 (plug/add! :job {:id :chop :go-on chop-delta :claims (reservation/under :tree-id)})
 ;; These claim their CELL, not an entity: one sower to a furrow, one miner to a rock, one roofer to a roof.
 ;; Claims are compared as values, so a cell works like an id.
-(plug/add! :job {:id :sow :go-on sow-delta :claims (reservation/under :cell)})
 (plug/add! :job {:id :mine :go-on mine-delta :claims (reservation/under :cell)})
 (plug/add! :job {:id :build-roof :go-on build-roof-delta :claims (reservation/under :cell)})
 (plug/add! :job {:id :remove-roof :go-on remove-roof-delta :claims (reservation/under :cell)})
@@ -1399,5 +1280,4 @@
 (plug/add! :job {:id :rescue :go-on rescue-delta :claims (reservation/under :patient-id :bed-id)})
 ;; One doctor to a patient: the writes to their :health stay disjoint.
 (plug/add! :job {:id :tend :go-on tend-delta :claims (reservation/under :patient-id)})
-(plug/add! :job {:id :research :go-on research-delta :claims (reservation/under :bench-id)})
 (plug/add! :job {:id :sleep :go-on sleep-delta :claims (reservation/under :bed-id)})

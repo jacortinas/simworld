@@ -12,11 +12,12 @@
    and winds more. The mushrooms are picked and grow again, where RimWorld's are gone. A ripe one shines and a
    picked one does not, so whoever eats the light sits in the dark."
   (:require
+   [sim.area        :as area]
+   [sim.cargo       :as cargo]
    [gridnoise.noise :as noise]
    [sim.curve       :as curve]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
-   [sim.finds       :as finds]
    [sim.flora       :as flora]
    [sim.fog         :as fog]
    [sim.gloom       :as gloom]
@@ -24,8 +25,7 @@
    [sim.plug        :as plug]
    [sim.rng         :as rng]
    [sim.roof        :as roof]
-   [sim.tile        :as tile]
-   [sim.trigger     :as trigger])
+   [sim.tile        :as tile])
   (:import
    (java.util ArrayDeque Random)))
 
@@ -265,9 +265,9 @@
   "World with what somebody left at the end of `cave`, and a word for whoever walks in."
   [world seed {:keys [way]}]
   (let [end        (peek way)
-        [goods _]  (finds/roll-goods seed (defs/entry :cave :left-behind))
+        [goods _]  (cargo/rolls seed (defs/entry :cave :left-behind))
         in         (nth way (min 6 (dec (count way))))
-        round      (fn [[x y] n] (trigger/grow [x y 1 1] n))
+        round      (fn [[x y] n] (area/grow [x y 1 1] n))
         trigger    (fn [script cell n] {:script script :place (round cell 0) :area (round cell n) :targets [cell]})]
     (-> world
         (entity/add-entity (assoc (entity/make-built :old-crate end) :holds {:goods goods}))

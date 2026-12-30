@@ -13,7 +13,7 @@
    [sim.mod-folder  :as mod-folder]
    [sim.mods        :as mods]
    [sim.plug        :as plug]
-   [sim.trigger     :as trigger]))
+   [sim.rhythm      :as rhythm]))
 
 (set! *warn-on-reflection* true)
 
@@ -28,7 +28,7 @@
    function made them all, there is only the :owner to tell."
   []
   (let [entries (for [{:keys [f] :as part} (plug/parts)] [f (dissoc part :f)])
-        methods (for [[id f] (methods trigger/act)] [f {:what :script :id id :owner (owner-of (.getName (class f)))}])]
+        methods (for [[id f] (methods rhythm/beat)] [f {:what :clock :id id :owner (owner-of (.getName (class f)))}])]
     (reduce (fn [m [f who]]
               (let [c (.getName (class f))]
                 (if (and (fn? f) (not (str/starts-with? c "clojure.")))

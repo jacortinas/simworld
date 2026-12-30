@@ -1,3 +1,6 @@
 {:name    "Travelers"
+ :needs   ["Research"]
  :content ["travelers.edn"]
- :code    ["plans.clj" "travelers.clj"]}
+ :changes {:storyteller {:grandmother {:taste {:visitors 1.4}}}}
+ :code    ["plans.clj" "travelers.clj"]
+ :with    {"Farming" {:changes {:faction {:saltwalkers {:goods {:rice 1.2}}}}}}}

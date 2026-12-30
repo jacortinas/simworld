@@ -51,14 +51,13 @@
    - Systems do not call each other. One announces what happened (sim.events) and whoever
      cares listens, as many as like. What one pawn does to another goes that way too, for a
      job may only write to what it has reserved.
-   - Two things are no entry but a multimethod, and a system adds a method: trigger/act (what a script can do) and
-     rhythm/beat (the clocks of a storyteller).")
+   - One thing is no entry but a multimethod, and a system adds a method: rhythm/beat (the clocks of a storyteller).")
 
 (set! *warn-on-reflection* true)
 
 (def points
   "point -> [the keys an entry must have besides :id, or [one of several], what it is]."
-  {:state        [#{:fresh} "What a system remembers in the world, under the key :id. (fresh world) is what it starts with, in a new world or an old save. It is its map's, unless the entry says :of :game (sim.maps); (going-on? world), if given, says whether a map has to go on for its sake when none of ours is there"]
+  {:state        [#{:fresh} "What a system remembers in the world, under the key :id. (fresh world) is what it starts with, in a new world or an old save. It is its map's, unless the entry says :of :game (sim.maps); (going-on? world), if given, says whether a map has to go on for its sake when none of ours is there. (mended world), if given, is for when an old save is opened: nil, or [what is under :id now, what to say of it] if some of what it remembers was of things that the game has lost"]
    :once         [#{[:person :world]} "What a save from before this was there needs, once when it is opened and not again in that game, unless this was away in between, as a mod can be: so leave alone what is right already. Either (person world pawn) -> pawn, of everybody, so ask entity/ours? if it is for ours only; whoever is made later has to be made with it. Or (world world) -> world, on every map in turn: to put what a system remembers there into another shape than it had in an older version of the system"]
    :person       [#{:what} "A key of a person that a system keeps something under, and :what that is: the namespace that plugs it in owns it, and nobody else writes it but :through the functions that are named, if any. See sim.person, where those of the core stand"]
    :tick/normal  [#{:run} "(run world nil) -> world, on every tick. Throttle it with schedule/due?"]
@@ -70,7 +69,8 @@
    :incident     [#{:happen} "(happen world size) -> world: the storyteller's incident :id, whose content is an :incident def. The size of a danger is a factor, 1 being the ordinary one (sim.danger); of anything else it is 1. (room? world), if given, says whether it can happen now"]
    :place        [#{:for :cells} "Where on the map is a good place for what comes from outside and is meant as :for, a :present or a :danger: (cells world) -> cells, in tile order, none if it cannot say. Who asks has the last word on which will do"]
 
-   :think/state  [#{:when :give} "What has somebody wholly in its grip: if (when world pawn), then (give world pawn ctx), a job or nil, and nothing else, and no orders are taken unless it says :takes-orders? true. Who was drafted is so no longer, unless it says :stays-drafted? true. :minds as for a reflex"]
+   :think/state  [#{:when :give} "What has somebody wholly in its grip: if (when world pawn), then (give world pawn ctx), a job or nil, and nothing else, and no orders are taken unless it says :takes-orders? true. Who was drafted is so no longer, unless it says :stays-drafted? true. Whoever is in one that says :beside-themselves? true is not bored, no match for a fight, and nobody carries them to bed. :minds as for a reflex"]
+   :trouble      [#{:severity :sign :tab :says :when} "What can be wrong with somebody, for the colonist bar and the table of people: (when world pawn), and what it :says after their name, \"is hurt\". They show the first that holds, so the :order is by how bad it is; the core's go from bleeding, 10, to idle, 80. The :alert that tells of all who have it is an entry of its own"]
    :think/reflex [#{:when :give} "What comes before all work. :minds is the set of minds that have it, #{:colonist} if not given, or :all. :even-drafted? true if people have it while they are drafted (draft.draft)"]
    :think/idle   [#{:give} "What to do when there is nothing else to do. :minds as for a reflex"]
    :pastime      [#{:kind :odds :give} "One way to spend free time, of the :kind people get bored of: (give world pawn ctx) -> a job or nil, as a giver does; (odds world pawn), how likely it is beside the others, a stroll being 1.0, and 0 for not now. The job that comes of it says :pastime id. Whoever has another reason to want some asks think/pastime"]
@@ -103,7 +103,14 @@
    :mood         [#{:thoughts} "(thoughts world pawn) -> [{:id :label :offset} ...], what weighs on somebody or cheers them right now; :from can be the id of the fact in the record that it comes from, or (from world pawn) that finds it when somebody asks. What lasts is a memory instead (mood/add-thought)"]
    :expects      [#{:expects} "What people expect of life here, and the mood that comes of it: (expects world pawn) -> {:label :offset :says}, or nil to leave it to the next. The first answer in order holds. The core's comes last: a poor colony that expects very little, +30"]
    :remembered   [#{:lines} "What is worth saying of somebody, living or dead: (lines world id) -> [{:says :weight} ...], a sentence each, and how much it weighs beside what others say, 0 to 1: the share of all that the colony has of it is a good measure. Somebody dead is on no map any more, so whoever has something to say of them has kept it. For the letter of a death, the Life tab, a gravestone, see sim.remembered"]
-   :deed         [#{} "Something the colony can do or suffer that gives an idea: a node of research.edn names it by its :id, and whoever sees it happen counts it (research/deed-op in a job, research/count-deed elsewhere). :needs, if any, are the things it cannot be done without"]
+   :unsafe       [#{:unsafe?} "(unsafe? world cell): is that no place to be without a reason? Nobody strolls there, sits down there or looks for shelter there; who is sent there goes"]
+   :scripted     [#{:act} "What a script can do, see triggers.triggers: (act world action trigger pawn-id) -> world, for {:do :id ...} in a :script def"]
+   :deed         [#{} "Something the colony can do or suffer that may count for something, as an idea for research, whose node names it by its :id. Whoever sees it done says so (moment/deed-ops in a job, moment/deed-done elsewhere). :needs, if any, are the things it cannot be done without"]
+   :deed-done    [#{:ops} "What comes of a deed in the very tick it is done: (ops deed pawn-id) -> ops of sim.tick-delta, of the kind that may come from many pawns at once"]
+   :one-of-us    [#{:welcome} "(welcome world pawn-id) -> world, in the moment somebody is one of ours, a founder too. Of those who come later there is the event :joined as well, a tick after"]
+   :lock         [#{:by :label} "What has to come before a thing can be built or sown, see sim.lock: (by world thing) -> an id of yours, or nil; (label id) is what the player reads. A :link of yours should lead there"]
+   :word         [#{:in-words} "How the detail :id of a fact in the record is written in a sentence: (in-words value)"]
+   :content-check [#{:problems} "What has to hold in content that no spec can see: (problems) -> a sentence for everything that is wrong"]
    :learns       [#{:factor} "What makes somebody learn faster or slower: (factor pawn skill) -> a number that all they learn is multiplied by. No world: it is asked where there is none. It is asked in every tick of work, so it has to be quick"]
    :alert        [#{:severity :detect} "(detect world colonists) -> an alert or nil, see sim.alerts"]
    :doing        [#{:says} "What somebody with a job of type :id is doing, or who is in the state :id: a few words like \"Hauling wood\", or (says world pawn job) that gives them"]
@@ -114,10 +121,14 @@
    :tile-note    [#{:note} "(note world cell) -> a short line about a cell that people can see, for the note at the bottom left, or nil"]
    :main-tab     [#{:label :sign} "A button on the bottom bar. It opens the pane :id at the bottom left, or calls (:do)"]
    :architect    [#{:label} "A category of the build menu"]
+   :zone         [#{:label :color} "A kind of zone that the player paints on the ground (sim.zone): what one is called, \"Growing zone\", and its [r g b a]. (takes? world zone cell), can that cell be part of one like it, which can be walked on and is in no zone; (fresh world), what is on a new one, a map or several, as one for each ground there is, and (ground zone), what two must have in common to be one. For its pane (says world zone) -> [s tone], how it does, (full world zone), how full it is, and :left, what becomes of what is there when it is deleted; (note world zone), what the note at the bottom left says after its name. (mended world zone), when an old save is opened: nil, or [zone' what to say] if the game has lost what it was for, zone' being nil if it is to go. The tool that paints it is one more entry, see tools/zoning"]
+   :zone-pane    [#{:settings} "What can be set of a zone of the kind :id, in its pane: (settings world zone [x y w]) -> {:h how high, :parts [part ...]}, see sim.ui.kit. A click changes it with command/change-zone!"]
    :tools        [#{:ids :tool} "Tools that come of content, so that a def of anybody's has its own: (ids) -> the ids of all, (tool id) -> what one would plug in at :tool, or nil if the id is none of these"]
    :tool         [#{:in :label :icon :drag?} "A tool in category :in of the build menu, see sim.tools. A building needs none: its def says :architect"]
    :pane         [#{:pane} "A pane of the interface: (pane frame) -> a pane, several or nil, on the screens in the set :on, #{:play} if not given. (ahead world), if given, asks beforehand and beside the game what takes long and is kept; see sim.ui.scene. One that a building :opens is as wide as :w, and lies at `layout/bottom-left`"]
    :image        [#{:draw} "The picture graphics/<id>.png, see sim.art.forge"]
+   :link         [#{:there? :open!} "What a text or a button can lead to besides panes, tools and topics: (there? id), is it one of yours, and (open! id) shows it"]
+   :hitbox       [#{:areas} "Areas of the map that F5 shows with their names: (areas world) -> [{:area [x y w h] :label :color [r g b]} ...]"]
    :minimap      [#{:color :px :tiles} "Dots on the minimap, at the cells (tiles world); :color is the name of one in sim.ui.panel"]
    :layer        [#{:at :draw} "Something to draw on the map, (draw frame), see sim.screens.play for :at and the frame. (dispose!), if given, frees what it holds on the graphics card when the window closes; (rehearse world), if given, is worlds to be drawn once behind the loading screen, with what this one may not have yet"]
 

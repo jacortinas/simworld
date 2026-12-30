@@ -15,12 +15,12 @@
 
 (def ^:private layers
   "From the bottom up. What is not named is a feature, or the shell if it draws."
-  '[[:kernel      plug defs changes rng curve calendar log text differs derived field schedule store events keys temperature settings]
-    [:world       tile roof entity zone maps world reservation tick-delta damage elements letters record record.hands holdings
+  '[[:kernel      plug defs changes rng curve calendar log text differs derived area lock field schedule store events keys temperature settings]
+    [:world       tile roof entity zone maps world reservation tick-delta moment damage elements letters record record.hands holdings
                   terms danger rhythm cargo look person]
-    [:space       pathgrid regions rooms fog gloom light roof-support roof-plan pathfinding distance movement door trigger]
-    [:people      health stats skill mood rest pawngen research food]
-    [:runtime     job mental think ai simulation formation]
+    [:space       pathgrid regions rooms fog gloom light roof-support roof-plan pathfinding distance movement door]
+    [:people      health stats skill mood rest pawngen food]
+    [:runtime     job think ai simulation formation]
     [:environment weather heat flora]
     [:features]
     [:shell       command actions orders choosing tools inspect detail doing people alerts under-way save saves keeping clock app
@@ -32,18 +32,16 @@
   '{;; the ops of a tick are one closed list, and some of them are about mood and roofs
     sim.tick-delta #{sim.mood sim.roof-support}
     ;; puts a new world together, and has the lists of all systems loaded
-    sim.world      #{sim.first-names sim.pawngen sim.research sim.systems sim.worldgen}
+    sim.world      #{sim.first-names sim.pawngen sim.systems sim.worldgen}
     sim.simulation #{sim.flora sim.roof-collapse sim.storyteller sim.systems}
     ;; what can be zoned and dug hangs on what anybody has seen, and seeing on who is awake
     sim.zone       #{sim.gloom}
     sim.gloom      #{sim.rest}
     ;; how fast somebody walks is a stat
     sim.movement   #{sim.stats}
-    ;; sowing and felling still stand in the kit of jobs and among the core's givers
-    sim.job        #{sim.farming sim.flora}
-    sim.think      #{sim.farming sim.flora}
-    ;; what a script can do is written where scripts are read
-    sim.trigger    #{sim.mood sim.research sim.roof-collapse}
+    ;; felling still stands in the kit of jobs and among the core's givers
+    sim.job        #{sim.flora}
+    sim.think      #{sim.flora}
     ;; their buttons and alerts stand in the file of the system
     fire.blaze      #{sim.doing}
     draft.draft     #{sim.actions}

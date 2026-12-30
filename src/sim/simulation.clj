@@ -19,13 +19,11 @@
    [sim.letters    :as letters]
    [sim.log        :as log]
    [sim.maps       :as maps]
-   [sim.mental     :as mental]
    [sim.mood       :as mood]
    [sim.movement   :as movement]
    [sim.person]                      ; whose is what of a person
    [sim.plug       :as plug]
    [sim.record     :as record]
-   [sim.research   :as research]
    [sim.rest       :as rest]
    [sim.roof-collapse :as roof-collapse]
    [sim.schedule   :as schedule]
@@ -35,8 +33,7 @@
    [sim.systems]                     ; everything that plugs in from a file of its own
    [sim.terms      :as terms]
    [sim.think      :as think]
-   [sim.tick-delta :as tick-delta]
-   [sim.trigger    :as trigger]))
+   [sim.tick-delta :as tick-delta]))
 
 (set! *warn-on-reflection* true)
 
@@ -56,19 +53,19 @@
 (defn- need-loss
   "What `pawn` loses of need `k`, now at `level`, in one rare tick. The rate is content
    (resources/defs/needs.edn); the malnourished get hungry faster. Nobody tires asleep, and
-   boredom also waits out a mental break."
-  ^double [pawn k level]
+   boredom also waits until whoever is beside themselves has calmed down."
+  ^double [world pawn k level]
   (if (or (and (= :rest k) (rest/asleep? pawn))
-          (and (= :recreation k) (or (rest/asleep? pawn) (:mental-state pawn))))
+          (and (= :recreation k) (or (rest/asleep? pawn) (think/beside-themselves? world pawn))))
     0.0
     (cond-> (defs/need-decay k level)
       (= :food k) (* (health/hunger-factor pawn)))))
 
 (defn- decay-needs-map
   "`pawn`'s `needs` after one more rare tick. Pure needs-map -> needs-map."
-  [pawn needs]
+  [world pawn needs]
   (reduce-kv
-   (fn [m k v] (assoc m k (max 0.0 (- (double v) (need-loss pawn k v)))))
+   (fn [m k v] (assoc m k (max 0.0 (- (double v) (need-loss world pawn k v)))))
    {} needs))
 
 (defn decay-needs-system
@@ -86,7 +83,7 @@
                   world :pawn :needs
                   (fn [m id needs]
                     (if (schedule/due? clock interval id)
-                      (assoc m id (decay-needs-map (entity/entity world id) needs))
+                      (assoc m id (decay-needs-map world (entity/entity world id) needs))
                       m))
                   {})]
     (store/assoc-column world :needs decayed)))
@@ -126,7 +123,7 @@
 (defn collapse-system
   "Normal + sub-throttled (rare): watch whoever has no rest left. When their luck runs out
    (sim.rest/collapses?) they drop what they hold and fall asleep right there, even with a
-   bed next to them; it ends a mental break too (sim.mental). Somebody downed simply falls
+   bed next to them; it ends a mental break too (breakdowns.breakdowns). Somebody downed simply falls
    asleep where they lie."
   [world _due]
   (let [clock    (long (:clock world))
@@ -299,7 +296,6 @@
          [60  :mood            mood-system]
          ;; Whoever breaks down, collapses, bleeds to death or goes down in this tick does no
          ;; more work in it, and :choose finds them something else at once.
-         [70  :mental-break    mental/mental-break-system]
          [80  :collapse        collapse-system]
          [90  :health          health/health-system]
          [100 :give-up-waiting think/give-up-waiting-system]
@@ -307,12 +303,10 @@
          ;; What this tick's work and walking lead to: a noise, a trail, a finished node, a door
          ;; that opens for whoever stopped at it, a roof whose last hold was dug away.
          [120 :steps           steps-system]
-         [130 :research        research/research-system]
          [140 :doors           door/tick-doors-system]
          [150 :roof-collapse   roof-collapse/roof-collapse-system]
          ;; After all that opens a place, and before anybody plans with a map that is about to
          ;; change.
-         [160 :triggers        trigger/trigger-system]
          [170 :choose          redeliberate-idle-system]
          [180 :new-plants      flora/refill-system]]]
   (plug/add! :tick/normal {:id id :order order :run run}))

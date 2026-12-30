@@ -18,7 +18,6 @@
    [sim.ui.build-pane]
    [sim.ui.people-pane]
    [sim.ui.work-pane]
-   [sim.ui.research-pane]
    [sim.ui.colonist-pane]
    [sim.ui.zone-pane]
    [sim.ui.chosen-pane]

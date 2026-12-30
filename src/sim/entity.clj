@@ -179,7 +179,7 @@
 
 (defn sealed?
   "Is this entity a container that nobody has opened yet? What is in it is its :holds
-   (sim.finds)."
+   (places.finds)."
   [e]
   (some? (:holds e)))
 

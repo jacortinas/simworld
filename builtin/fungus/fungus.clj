@@ -1,6 +1,6 @@
 (ns fungus.fungus
   "The field in the dark: a crop that wants a fungal floor (groundwork.groundwork) and no light. It is sown,
-   grows and is harvested by the rules of all crops (sim.farming, sim.flora), which ask the content
+   grows and is harvested by the rules of all crops (farming.farming, sim.flora), which ask the content
    what it needs. What is here is its glow.
 
    Crops with a :glow shine once they are ripe. There may be hundreds of them, and a screen has room for

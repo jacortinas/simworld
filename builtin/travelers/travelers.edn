@@ -11,7 +11,7 @@
  {:saltwalkers {:label "Saltwalker" :plural "Saltwalkers" :peaceful? true
                 :about "The Saltwalkers carry salt from the coast to anybody who will have it, and have been on the road since before there were roads."
                 :dress {:coat :coat/poncho :coat-color :leather/bone :hat :hat/cowboy :hat-color :leather/navy}
-                :goods {:food 24 :rice 1.2}
+                :goods {:food 24}
                 :stories ["a dog that walked the salt road alone, twice, and was paid for it"
                           "a town that moves house every spring and always forgets one family"
                           "a storm that took the wagon, the oxen and the bill they owed"

@@ -10,7 +10,6 @@
    [sim.entity  :as entity]
    [sim.flora   :as flora]
    [sim.job     :as job]
-   [sim.mental  :as mental]
    [sim.plug    :as plug]
    [sim.rest    :as rest]
    [sim.think   :as think]))
@@ -39,7 +38,6 @@
 
 (plug/add-all! :doing
   [{:id :downed       :says "Unable to get up"}
-   {:id :mental-break :says (fn [_ pawn _] (or (mental/break-label pawn) "Not themselves"))}
    {:id :go-to        :says (fn [_ _ job] (if (job/stroll? job) "Strolling" "On their way"))}
    {:id :haul         :says (fn [world pawn job] (about "Hauling" (in-hand world pawn job)))}
    {:id :eat          :says "Eating"}
@@ -52,13 +50,11 @@
                               (let [plant (some->> (:tree-id job) (entity/entity world))]
                                 (about (if (and plant (= :harvest (flora/order plant))) "Picking" "Cutting")
                                        (thing-word world (:tree-id job)))))}
-   {:id :sow          :says (fn [_ _ job] (about "Sowing" (some-> (:crop job) defs/thing-label str/lower-case)))}
    {:id :mine         :says "Mining"}
    {:id :build-roof   :says "Building a roof"}
    {:id :remove-roof  :says "Taking down a roof"}
    {:id :rescue       :says (fn [world _ job] (about "Carrying" (first-name world (:patient-id job))))}
    {:id :tend         :says (fn [world _ job] (about "Treating" (first-name world (:patient-id job))))}
-   {:id :research     :says "Research"}
    {:id :sleep        :says (fn [_ pawn _] (if (rest/asleep? pawn) "Sleeping" (if (:patient? (:job pawn)) "Lying up" "Going to bed")))}])
 
 (defn says

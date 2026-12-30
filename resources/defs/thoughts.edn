@@ -20,12 +20,6 @@
    :says "A bed under the open sky is not enough. It takes a [roofed room](shelter)."}  ; bed or no bed
  :disturbed-sleep {:label "Disturbed sleep"    :mood-offset -0.01 :duration 30000 :stack-limit 3 :stack-falloff 1.0
    :says "Somebody walked through the room. Beds in rooms of their own prevent it."}
- :catharsis     {:label "Catharsis"            :mood-offset 0.40 :duration 90000 :stack-limit 5
-   :says "What a breakdown is good for."}   ; 3 days of relief after a breakdown
- :paid-respects {:label "Stood at an old grave" :mood-offset 0.04 :duration 30000
-   :says "A quiet moment."}  ; a quiet moment
- :had-idea      {:label "Had a bright idea"     :mood-offset 0.08 :duration 15000
-   :says "It will not last, but the idea will."}  ; half a day of feeling clever
  :turned-away   {:label "Turned somebody away"  :mood-offset -0.03 :duration 180000 :stack-limit 5
    :says "Somebody asked to join and was refused."}   ; 6 days
  :colonist-died {:label "A colonist died"       :mood-offset -0.03 :duration 180000 :stack-limit 5

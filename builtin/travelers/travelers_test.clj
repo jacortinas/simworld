@@ -4,6 +4,7 @@
   (:require
    [clojure.string  :as str]
    [clojure.test    :refer [deftest is testing use-fixtures]]
+   [research.research :as research]
    [sim.calendar    :as calendar]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
@@ -15,7 +16,6 @@
    [sim.party       :as party]
    [sim.pathgrid    :as pathgrid]
    [sim.plug        :as plug]
-   [sim.research    :as research]
    [sim.rest        :as rest]
    [sim.save        :as save]
    [sim.simulation  :as simulation]

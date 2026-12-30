@@ -1,4 +1,4 @@
-(ns sim.farming-test
+(ns farming.farming-test
   "A growing zone is sown, grows, is harvested without orders and sown again, by people who
    decide for themselves; and what keeps that from happening does."
   (:require
@@ -6,7 +6,7 @@
    [sim.calendar    :as calendar]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
-   [sim.farming     :as farming]
+   [farming.farming :as farming]
    [sim.flora       :as flora]
    [sim.food        :as food]
    [sim.job         :as job]
@@ -147,8 +147,8 @@
                (reduce entity/add-entity (farm [5 6] [5 6] :strawberry-plant) (cons (farmer level) plants)))]
     (is (= :go-to (:type (job-for (with 4)))))
     (is (= :sow (:type (job-for (with 5)))))
-    (is (= [false true] (map #(think/sower? (with %) :strawberry-plant) [4 5])))
-    (is (not (think/sower? (entity/update-entity (with 5) 1 assoc :work-priorities {:grow 0}) :strawberry-plant))
+    (is (= [false true] (map #(farming/sower? (with %) :strawberry-plant) [4 5])))
+    (is (not (farming/sower? (entity/update-entity (with 5) 1 assoc :work-priorities {:grow 0}) :strawberry-plant))
         "nor is one who does no farm work a sower")
     (testing "but anybody can fell the tree that is in the way"
       (is (= :chop (:type (job-for (with 4 (entity/make-tree [6 7]))))))

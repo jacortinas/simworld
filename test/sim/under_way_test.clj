@@ -3,10 +3,8 @@
    [clojure.string :as str]
    [clojure.test  :refer [deftest is]]
    [sim.entity    :as entity]
-   [sim.research  :as research]
    [sim.ui.colony :as colony]
-   [sim.under-way :as under-way]
-   [sim.zone      :as zone]))
+   [sim.under-way :as under-way]))
 
 (defn- line [w key] (first (filter #(= key (:key %)) (under-way/work w))))
 
@@ -18,15 +16,3 @@
     (is (= ["3 left" 0.0] ((juxt :value :progress) (line w [:site :wood-wall]))))
     (is (str/includes? (first (:lines (line w [:site :wood-wall]))) "15 wood"))
     (is (= [:entity (:id (first (entity/blueprints w)))] (:go (line w [:site :wood-wall]))))))
-
-(deftest research-says-how-far-it-is
-  (let [w (-> (colony/quiet) (research/choose :stonework) (assoc-in [:research :points :stonework] 3000.0))]
-    (is (= ["25%" 0.25] ((juxt :value :progress) (line w [:node :stonework]))))
-    (is (str/includes? (first (:lines (line w [:node :stonework]))) "waits for a"))))
-
-(deftest a-field-says-when-it-is-ripe
-  (let [[w id] (zone/paint (colony/quiet) :growing [3 3] [5 5] :props {:crop :rice-plant})]
-    (is (nil? (line w [:field id])) "not before it is sown")
-    (let [l (line (entity/add-entity w (entity/make-flora :rice-plant [3 3] 0.0)) [:field id])]
-      (is (= "Rice field" (:label l)))
-      (is (re-find #"^\d+ days$" (:value l))))))

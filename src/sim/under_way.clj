@@ -8,15 +8,10 @@
   (:require
    [sim.defs     :as defs]
    [sim.entity   :as entity]
-   [sim.farming  :as farming]
    [sim.plug     :as plug]
-   [sim.research :as research]
-   [sim.text     :as text]
-   [sim.zone     :as zone]))
+   [sim.text     :as text]))
 
 (set! *warn-on-reflection* true)
-
-(defn- percent [x] (str (Math/round (* 100.0 (double x))) "%"))
 
 (defn- built
   "How much of the work on `blueprint` is done, 0 to 1."
@@ -46,50 +41,14 @@
      :label    (defs/thing-label def-id)
      :sign     :build
      :value    (cond (< 1 n)      (str n " left")
-                     (pos? done) (percent done)
+                     (pos? done) (text/percent done)
                      lack         "needs goods")
      :progress done
      :lines    [(if lack (str "Still to be brought: " lack ".") "Everything it takes is there.")
                 "Somebody with [Build](work) work does the rest."]
      :go       [:entity (:id (first sites))]}))
 
-(defn- learning [world]
-  (when-let [node (research/current world)]
-    (let [cost (research/cost world node)
-          part (if (pos? cost) (min 1.0 (/ (research/points world node) cost)) 1.0)]
-      [{:key      [:node node]
-        :label    (:label (defs/research node))
-        :sign     :research
-        :value    (percent part)
-        :progress part
-        :lines    [(if (some research/bench? (entity/buildings world))
-                     "Somebody with [Research](work) work learns this at the bench."
-                     "It waits for a [research bench](build/research-bench).")]
-        :go       [:open :research]}])))
-
-(defn- fields [world]
-  (for [z (zone/zones world :growing)
-        :let [{:keys [cells sown growth held-up] :as field} (farming/summary world z)
-              days (Math/ceil (* (farming/days world z (:crop z)) (- 1.0 (double growth))))]
-        :when (pos? (long sown))]
-    {:key      [:field (:id z)]
-     :label    (str (farming/crop-name (:crop z)) " field")
-     :shorter  [(farming/crop-name (:crop z))]
-     :sign     :grow
-     :value    (cond (= :cold held-up) "too cold"
-                     (< days 1.0)      "nearly ripe"
-                     :else             (text/many (long days) "day" "days"))
-     :progress growth
-     :lines    [(str sown " of " cells " cells sown.")
-                (cond (= :cold held-up)   "Nothing grows in this cold."
-                      (farming/misplaced field) (farming/misplaced field)
-                      :else               "Harvested by itself when it is ripe, by somebody with [Grow](work) work.")]
-     :go       [:zone (:id z)]}))
-
-(plug/add-all! :under-way
-  [{:id :sites    :look sites}
-   {:id :research :look learning}
-   {:id :fields   :look fields}])
+(plug/add! :under-way {:id :sites :order 10 :look sites})
 
 (defn work
   "All there is under way."

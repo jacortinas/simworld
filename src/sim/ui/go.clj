@@ -2,7 +2,6 @@
   "Ways to get somewhere from a part of the interface: to a place on the map, or to what one of
    the names in content stands for."
   (:require
-   [sim.defs     :as defs]
    [sim.maps     :as maps]
    [sim.plug     :as plug]
    [sim.tools    :as tools]
@@ -48,18 +47,24 @@
 (defn- pane? [id]
   (some? (plug/entry :main-tab id)))
 
-(defn known?
-  "PURE: does `id` lead anywhere: a pane, a tool, a node of research?"
+(defn- link
+  "What of the point :link knows `id`, or nil."
   [id]
-  (boolean (or (pane? id) (tools/tool id) (defs/research id))))
+  (first (filter (fn [{:keys [there?]}] (there? id)) (plug/entries :link))))
+
+(defn known?
+  "PURE: does `id` lead anywhere: a pane, a tool, or what a system has to show (point :link)?"
+  [id]
+  (boolean (or (pane? id) (tools/tool id) (link id))))
 
 (defn to!
   "Open what `id` stands for: a pane, by its tab on the bottom bar; a tool, taken in hand, or what
-   it waits for; a node of research."
+   it waits for; or what a system has to show."
   [id]
   (let [{:keys [in one-of locked-by] :as tool} (tools/tool id)
-        node (if tool (when locked-by (locked-by @world/world)) (when (defs/research id) id))]
+        id'  (if tool (when locked-by (locked-by @world/world)) id)
+        {:keys [open!]} (link id')]
     (cond
-      node      (do (ui/look-at-node! node) (ui/open-pane! :research))
-      tool      (ui/take-tool! id in one-of)
+      open!      (open! id')
+      tool       (ui/take-tool! id in one-of)
       (pane? id) (ui/open-pane! id))))

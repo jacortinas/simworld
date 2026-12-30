@@ -13,17 +13,16 @@
    [sim.choosing :as choosing]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
-   [sim.farming  :as farming]
    [sim.flora    :as flora]
    [sim.formation :as formation]
    [sim.gloom    :as gloom]
    [sim.inspect  :as inspect]
    [sim.job      :as job]
    [sim.letters  :as letters]
+   [sim.lock     :as lock]
    [sim.maps     :as maps]
    [sim.orders   :as orders]
    [sim.plug     :as plug]
-   [sim.research :as research]
    [sim.settings :as settings]
    [sim.storyteller :as storyteller]
    [sim.think    :as think]
@@ -287,36 +286,27 @@
     (when-not (zone/zone @world/world id)
       (ui/select! nil))))
 
-(defn- paint-zone!
+(defn paint-zone!
   "Zone the dragged rectangle (tile coords `start`..`current`) as `kind`, see zone/paint, and
    select the zone it went to, so that its pane shows what can be set. It is added to the
    selected zone if it touches that one, and starts a new zone if not, as in RimWorld; with
    none selected, to one that it touches. One click on a zone of the kind selects that.
-   There is one of `props` for each ground that is painted, and the zone on the first of them is selected."
-  [kind start current props]
+   Where the kind has a new zone begin in more ways than one (:fresh of the point :zone), as one for each ground there is,
+   the zone of the first of them is selected."
+  [kind start current]
   (let [into-id  (ui/selected-zone)
+        fresh    (:fresh (plug/entry :zone kind) (constantly [nil]))
         paint    (fn [w]
                    (reduce (fn [[w id] props]
                              (let [[w new] (zone/paint w kind start current :into-id into-id :props props)]
                                [w (or id new)]))
-                           [w nil] props))
+                           [w nil] (fresh w)))
         [before] (swap-vals! world/world #(first (paint %)))
         [_ id]   (paint before)
         clicked  (when (= start current) (zone/zone-at before start))]
     (when-let [id (or id (when (= kind (:kind clicked)) (:id clicked)))]
       (ui/select-zone! id)))
   nil)
-
-(defn commit-stockpile!
-  "Make the dragged rectangle a stockpile, or part of one: see paint-zone!."
-  [start current]
-  (paint-zone! :stockpile start current [nil]))
-
-(defn commit-growing!
-  "Make the dragged rectangle a growing zone, or part of one: see paint-zone!. Nothing
-   happens where the colony does not know how to grow anything on that ground."
-  [start current]
-  (paint-zone! :growing start current (for [crop (farming/first-crops @world/world)] {:crop crop})))
 
 (defn erase-zone!
   "Take the dragged rectangle out of the zones of `kind`: the shift-drag twin of painting.
@@ -326,22 +316,10 @@
   (deselect-gone-zone!)
   nil)
 
-(defn grow!
-  "Have growing zone `id` sown with `crop`, if the colony knows how and it would grow there. What
-   else grows there is cleared."
-  [id crop]
-  (swap! world/world
-         (fn [w]
-           (if (some #{crop} (some->> (zone/zone w id) (farming/choices w)))
-             (zone/change w id {:crop crop})
-             w)))
-  nil)
-
-(defn toggle-field!
-  "Switch `what` of growing zone `id` off, or on again: :sow?, sowing (what is ripe is
-   harvested all the same), or :cut?, cutting the other plants in it."
-  [id what]
-  (swap! world/world #(zone/change % id {what (not (get (zone/zone % id) what true))}))
+(defn change-zone!
+  "Change zone `id` as (f world zone) says: what is to be another way about it, or nil to leave it as it is."
+  [id f]
+  (swap! world/world (fn [w] (if-let [props (some->> (zone/zone w id) (f w))] (zone/change w id props) w)))
   nil)
 
 (defn delete-zone!
@@ -353,7 +331,7 @@
 
 (defn can-place?
   "May the player put `def-id` at `origin`: does the colony know how to build it (see
-   sim.research/locked-by), which it never does for a :found-only? thing, is every cell of its footprint free,
+   sim.lock/by), which it never does for a :found-only? thing, is every cell of its footprint free,
    and all of it ground that it can stand :on, where the def names some? `size` defaults to the def's own
    :size. What the build cursor shows and every build command obeys."
   ([world def-id origin] (can-place? world def-id origin (:size (defs/thing def-id) [1 1])))
@@ -361,7 +339,7 @@
    (let [{:keys [found-only? on]} (defs/thing def-id)
          ground (fn [[x y]] (tile/tile-at (:grid world) x y))]
      (and (not found-only?)
-          (nil? (research/locked-by world def-id))
+          (nil? (lock/by world def-id))
           (can-build? world origin size)
           (or (nil? on) (every? (comp on ground) (entity/footprint {:pos origin :size size})))))))
 
@@ -647,10 +625,4 @@
   [choice]
   (swap! world/world storyteller/change choice)
   (settings/choose! :terms choice)
-  nil)
-
-(defn toggle-research!
-  "Research `node` from now on, or stop if it is already the one being researched."
-  [node]
-  (swap! world/world #(research/choose % (when-not (= node (research/current %)) node)))
   nil)

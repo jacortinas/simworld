@@ -27,3 +27,13 @@
         (let [[k s'] (rng/next-int s (inc (- (long many) (long few))))
               n      (min (+ (long few) (long k)) limit (long (/ silver worth)))]
           (recur (- silver (* n worth)) (conj sizes n) (long s')))))))
+
+(defn rolls
+  "[[item-def units] ...] for something that holds more than one kind of goods, and seed'. `spec` is as for `roll`, and
+   how often to draw from it, :rolls."
+  [seed {:keys [rolls] :as spec}]
+  (loop [goods [], seed seed, n (long rolls)]
+    (if (zero? n)
+      [goods seed]
+      (let [[item sizes seed] (roll seed spec)]
+        (recur (into goods (map #(vector item %)) sizes) seed (dec n))))))

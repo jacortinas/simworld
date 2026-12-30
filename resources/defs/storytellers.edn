@@ -64,7 +64,7 @@
   :clocks [{:kind :once :of :calm :at 132000}
            {:kind :mean-time :of :calm :from 150000 :mtb 210000}
            {:kind :cycle :of :danger :from 390000 :on 240000 :off 240000 :count [1 1] :apart 0}]
-  :taste    {:visitors 1.4 :flashstorm 0.5}
+  :taste    {:flashstorm 0.5}
   :rest-after-loss     180000
   :bends    {:skills :never-fade}
   :wanted-by-colonists [[0 8] [1 2] [3 1] [4 0.5] [5 0]]

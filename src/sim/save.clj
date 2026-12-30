@@ -19,7 +19,6 @@
    [sim.gone       :as gone]
    [sim.maps       :as maps]
    [sim.mods       :as mods]
-   [sim.research   :as research]
    [sim.roof       :as roof]
    [sim.schedule   :as schedule]
    [sim.systems    :as systems]
@@ -151,15 +150,6 @@
       (> (long v) (long version))   (throw (cannot "This colony is from a newer version of the game and cannot be opened." nil))
       :else (try (whole world) (catch Throwable t (throw (cannot not-ready t)))))))
 
-(defn- before-research
-  "Bring a colony from before research and sleep up to date: it already builds in stone,
-   and its colonists' rest fell to nothing back when that meant nothing, so they start
-   fresh instead of all dropping at once."
-  [world]
-  (reduce (fn [w {:keys [id]}] (entity/update-entity w id assoc-in [:needs :rest] 1.0))
-          (assoc world :research (assoc research/empty-state :done #{:stonework}))
-          (entity/pawns world)))
-
 (defn load!
   "The world in the file of `slot`, whatever its version, for scripts and the REPL; the atom is not touched.
    What an old one has not got it gets, as well as can be. Throws if the file is missing or broken."
@@ -170,6 +160,5 @@
          world (cond-> world
                  (nil? (:next-entity-id world)) (assoc :next-entity-id (inc (entity/max-entity-id world)))
                  (nil? (:mine-cells world))     (assoc :mine-cells #{})
-                 (nil? (:roof-grid world))      roof/ensure-grid
-                 (nil? (:research world))       (-> indexed before-research))]
+                 (nil? (:roof-grid world))      roof/ensure-grid)]
      (whole world))))

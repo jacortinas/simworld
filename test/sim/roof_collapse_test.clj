@@ -1,6 +1,6 @@
 (ns sim.roof-collapse-test
   "Roof collapse: when a holder is removed, stranded roof caves in. A thin one hurts whoever
-   is under it; an overhead mountain buries its cell. Headless, like sim.mental-test."
+   is under it; an overhead mountain buries its cell. Headless, like breakdowns.breakdowns-test."
   (:require
    [clojure.test      :refer [deftest is testing use-fixtures]]
    [sim.command       :as command]
