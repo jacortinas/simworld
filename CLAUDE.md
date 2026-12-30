@@ -677,6 +677,9 @@ where we differ and why.
   `:image`, `:minimap`, `:layer`, `:light`, `:heat`, `:weather-odds`, `:underfoot`, `:wet`, `:element`, `:reaction`, `:shun`,
   `:stat`, `:worldgen`, `:catch-up`. The core's own parts come in by the same door. Order is a NUMBER (the core's
   are 10, 20, 30...), never the order of loading; an id belongs to the file that added it.
+  To change what somebody else's entry DOES, wrap it (`plug/wrap!`): the function gets the one that was there as `before`, any
+  number can do so to one entry, and none has to know of another. It reaches what comes in at a point, not a function called
+  by name. Two mods with `:instead? true` on one entry disagree, and are settled on the page of mods.
   Where there is exactly one answer per kind of thing it is a multimethod instead:
   `job/advance-delta`, `reservation/reserved-targets`, `trigger/act`. If a system needs
   something the core cannot do, add a point to the core, not the system. `sim.plug-test`

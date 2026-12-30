@@ -29,8 +29,7 @@
   "{class name of a function -> {:what :id :owner}} of all that is plugged in. If several entries share one, as when one
    function made them all, there is only the :owner to tell."
   []
-  (let [entries (for [point (keys plug/points), {:keys [id owner] :as e} (plug/entries point), [_ f] e]
-                  [f {:what point :id id :owner owner}])
+  (let [entries (for [{:keys [f] :as part} (plug/parts)] [f (dissoc part :f)])
         methods (for [[what multi] {:job job/advance-delta, :claim reservation/reserved-targets, :script trigger/act}
                       [id f] (methods multi)]
                   [f {:what what :id id :owner (owner-of (.getName (class f)))}])]

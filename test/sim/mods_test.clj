@@ -5,6 +5,7 @@
    [clojure.string   :as str]
    [clojure.test     :refer [deftest is testing use-fixtures]]
    [sim.blame        :as blame]
+   [sim.calendar     :as calendar]
    [sim.defs         :as defs]
    [sim.entity       :as entity]
    [sim.job          :as job]
@@ -15,6 +16,7 @@
    [sim.settings     :as settings]
    [sim.simulation   :as simulation]
    [sim.systems]
+   [sim.think        :as think]
    [sim.trigger      :as trigger]
    [sim.world        :as world]))
 
@@ -255,6 +257,9 @@
      "Elm"   {"mod.edn" {:name "Elm" :needs ["Alder"] :content ["x.edn"] :changes {:thought {:cedar/glad {:mood-offset 0.07}}}} "x.edn" (memory "elm" 0.01)}
      "Fir"   (rule "Fir" "(ns fir.x (:require [sim.plug :as plug])) (plug/add! :pastime {:id :fir/hum :kind :walk :odds (constantly 9.0) :give (constantly nil)}) (plug/add! :state {:id :fir/n :fresh (constantly 0)}) (plug/add! :tick/normal {:id :fir/n :run (fn [w _] (update w :tale (fnil conj []) :fir))})")
      "Gum"   (rule "Gum" "(ns gum.x (:require [sim.plug :as plug])) (plug/add! :pastime {:id :gum/sing :kind :walk :odds (constantly 9.0) :give (constantly nil)}) (plug/add! :tick/normal {:id :gum/n :order 7 :run (fn [w _] (update w :tale (fnil conj []) :gum))})")
+     "Ivy"   (rule "Ivy" "(ns ivy.x (:require [sim.plug :as plug])) (plug/wrap! :tick/normal :gum/n {:id :ivy/louder :run (fn [before w due] (update (before w due) :tale conj :ivy))})")
+     "Daisy" (rule "Daisy" "(ns daisy.x (:require [sim.plug :as plug])) (plug/wrap! :tick/normal :gum/n {:id :daisy/softer :run (fn [before w due] (update (before w due) :tale conj :daisy))}) (plug/wrap! :tick/normal :fir/n {:id :daisy/a :instead? true :label \"A\" :run (fn [w _] (update w :tale conj :a))})")
+     "Larch" (rule "Larch" "(ns larch.x (:require [sim.plug :as plug])) (plug/wrap! :tick/normal :fir/n {:id :larch/b :instead? true :label \"B\" :run (fn [w _] (update w :tale conj :b))})")
      "Bad"   {"mod.edn" {:name "Bad" :content ["x.edn"] :changes {:thing {:no-such {:refund 1.0}}}} "x.edn" (memory "bad" 0.02)}
      "Worse" {"mod.edn" {:name "Worse" :needs ["Bad"]}}
      "Hazel" {"mod.edn" {:name "Hazel" :changes {:thought {:bad/glad {:mood-offset 0.05}}}}}}))
@@ -283,7 +288,7 @@
   (let [names    (sort (keys crowd))
         numbered (fn [names] (into {} (map-indexed (fn [i name] [name (format "%02d-x" i)])) names))
         one      (game-with (numbered names))]
-    (is (= ["Alder" "Ash" "Birch" "Cedar" "Elm" "Fir" "Gum"] (:mods one)))
+    (is (= ["Alder" "Ash" "Birch" "Cedar" "Daisy" "Elm" "Fir" "Gum" "Ivy" "Larch"] (:mods one)))
     (is (= {"Bad" "it changes :thing :no-such, and there is none" "Worse" "it needs the mod Bad, which was left out itself"
             "Hazel" "it changes :thought :bad/glad, and there is none"}
            (into {} (map (juxt :name :why)) (:left-out one))))
@@ -292,8 +297,8 @@
       (is (= [:berry-bush :sunflower] (sort (take-last 2 (get-in content [:research :planting :unlocks])))))
       (is (= 0.07 (get-in content [:thought :cedar/glad :mood-offset])) "Elm builds on Alder, and has the last word")
       (is (= (:refund (defs/thing :torch)) (get-in content [:thing :torch :refund])) "nobody has it where two disagree"))
-    (is (= [[:thing :torch :refund]] (map :at (:clashes one))))
-    (is (= [:gum :fir] (take 2 (get-in one [:day :tale]))))
+    (is (= [[:plug :tick/normal :fir/n] [:thing :torch :refund]] (map :at (:clashes one))))
+    (is (= [:gum :ivy :daisy :fir] (take 4 (get-in one [:day :tale]))) "one wraps the other, by name, and where two are there in place of a thing it is as it was")
     (doseq [order [(reverse names) (shuffle names) (shuffle names) (shuffle names)], :let [other (game-with (numbered order))], part (keys one)]
       (is (= (part one) (part other)) (str part " " (vec order))))))
 
@@ -361,3 +366,125 @@
   (is (= ["Quiet" "Songs"] (mods/names)))
   (is (= [["Seven" true]] (map (juxt :name #(str/includes? (:why %) "seven")) (mods/left-out))))
   (is (= [111 2] [(:holds-out (defs/thing :wall)) (:verses (defs/entry :songs/song :songs/reel))])))
+
+;; ---------------------------------------------------------------------------
+;; Changing what another one does
+;; ---------------------------------------------------------------------------
+
+(def ^:private monks
+  {"mod.edn" {:name "Monks" :code ["monks.clj"]}
+   "monks.clj" "(ns monks.fast (:require [sim.plug :as plug] [sim.calendar :as calendar]))
+                (defn fast-day? [world] (zero? (mod (calendar/day world) 7)))
+                (plug/wrap! :think/reflex :eat
+                  {:id :monks/fast
+                   :give (fn [before world pawn ctx] (when-not (fast-day? world) (before world pawn ctx)))})"})
+
+(defn- hungry
+  "Ana, with nothing in her stomach to speak of and a meal beside her, on `day`."
+  [day]
+  (-> (camp)
+      (entity/update-entity 1 assoc :needs {:food 0.1 :rest 1.0})
+      (entity/add-entity (entity/make-item :food [6 5]))
+      (assoc :clock (calendar/tick-of day 12))))
+
+(defn- does-next [world] (:type (think/deliberate world (entity/entity world 1))))
+
+(deftest monks-eat-nothing-on-a-fast-day
+  (mod! "monks" monks)
+  (is (= [:eat :eat] (map (comp does-next hungry) [6 7])))
+  (load!)
+  (is (= ["Monks"] (mods/names)) (pr-str (mods/left-out)))
+  (is (= :eat (does-next (hungry 6))) "as anybody")
+  (is (not= :eat (does-next (hungry 7))))
+  (is (= :eat (does-next (hungry 8))))
+  (testing "and it goes with the mod"
+    (@#'mods/back-to! *before*)
+    (is (= :eat (does-next (hungry 7))))))
+
+(deftest two-mods-in-the-place-of-one-thing-are-settled-by-the-player
+  (let [path (str *folder* "-settings.edn")
+        rule (fn [name job & [needs]]
+               {"mod.edn" (cond-> {:name name :code ["x.clj"]} needs (assoc :needs needs))
+                "x.clj"   (let [p (str/lower-case name)]
+                            (str "(ns " p ".x (:require [sim.plug :as plug])) (plug/wrap! :think/reflex :eat {:id :" p "/way :instead? true :label \"Everybody " job "s\""
+                                 " :give (fn [_ _ _] {:type :" job "})})"))})
+        now  (fn [] [(does-next (hungry 6)) (map :holds (mods/disagreements))])
+        anew (fn [] (@#'mods/back-to! *before*) (reset! state {:loaded [] :left-out []}) (load!))]
+    (io/make-parents (io/file path))
+    (try
+      (binding [settings/*path* path]
+        (settings/load!)
+        (mod! "a" (rule "Ash" "pray"))
+        (load!)
+        (is (= [:pray []] (now)) "one alone has its way")
+        (mod! "b" (rule "Birch" "sing"))
+        (is (str/includes? (anew) "look at Ash and Birch disagree about :plug :think/reflex :eat, so it stays as it was"))
+        (is (= [:eat [nil]] (now)))
+        (let [[clash] (mods/clashes)]
+          (is (= [["Ash" :instead "Everybody prays"] ["Birch" :instead "Everybody sings"]] (map (juxt :by :does :with) (:wants clash))))
+          (mods/decide! clash "Birch")
+          (is (= [:sing ["Birch"]] (now)))
+          (is (= [] (mods/clashes)))
+          (mods/decide! clash :nobody)
+          (is (= [:eat [:nobody]] (now))))
+        (testing "and that holds when the game is started anew, as trust does"
+          (mods/decide! (first (mods/disagreements)) "Ash")
+          (settings/load!)
+          (anew)
+          (is (= [:pray ["Ash"]] (now)))
+          (settings/choose! :mods {})
+          (mods/trust! "Birch" true)
+          (is (= [:sing ["Birch"]] (now)))
+          (mods/trust! "Birch" false)
+          (is (= [:eat [nil]] (now))))
+        (testing "one that changes what is there comes round whichever holds"
+          (mod! "monks" monks)
+          (mods/decide! (first (mods/disagreements)) "Ash")
+          (anew)
+          (is (= [:pray ["Ash"]] (now)))
+          (is (not= :pray (does-next (hungry 7)))))
+        (testing "where they are not settled it is as the game has it, also if that is a part of it in place of another"
+          (settings/choose! :mods {})
+          (@#'mods/back-to! *before*)
+          (reset! state {:loaded [] :left-out []})
+          (binding [*ns* (create-ns 'sim.pretend)]
+            (plug/wrap! :think/reflex :eat {:id :pretend/ours :instead? true :label "x" :give (fn [_ _ _] {:type :ours})}))
+          (load!)
+          (is (= [:ours [nil]] (now)))
+          (mods/decide! (first (mods/disagreements)) "Ash")
+          (is (= :pray (does-next (hungry 6)))))
+        (testing "who builds on the other has the last word, and nobody is asked"
+          (settings/choose! :mods {})
+          (mod! "b" (rule "Birch" "sing" ["Ash"]))
+          (anew)
+          (is (= [:sing []] (now)))))
+      (finally (io/delete-file path true) (settings/load!) (defs/choose! {})))))
+
+(deftest a-mod-that-wraps-what-is-not-there-is-left-out
+  (let [code (fn [mod & s] {"mod.edn" {:name mod :code ["x.clj"]} "x.clj" (str "(ns " (str/lower-case mod) ".x (:require [sim.plug :as plug]))" (str/join s))})]
+    (doseq [[dir files] {"1" (code "A" "(plug/wrap! :think/reflex :eet {:id :a/x :give (fn [_ _ _ _])})")
+                         "2" (code "B" "(plug/wrap! :think/reflex :eat {:id :b/x :giv (fn [_ _ _ _])})")
+                         "3" (code "C" "(plug/wrap! :think/reflex :eat {:id :fast :give (fn [_ _ _ _])})")
+                         "4" (code "D" "(plug/wrap! :think/reflex :eat {:id :d/x :instead? true :give (fn [_ _ _])})")
+                         "5" (code "E" "(plug/wrap! :think/reflex :eat {:id :e/x :give 3})")
+                         "6" (code "F" "(plug/wrap! :think/reflexes :eat {:id :f/x :give (fn [_ _ _ _])})")
+                         "7" (code "G" "(doseq [id [:g/x :g/y]] (plug/wrap! :think/reflex :eat {:id id :instead? true :label \"G\" :give (fn [_ _ _])}))")
+                         "8" (code "H" "(plug/wrap! :think/reflex :a/x {:id :h/x :give (fn [_ _ _ _])})")}]
+      (mod! dir files))
+    (load!)
+    (is (= [] (mods/names)))
+    (doseq [[dir reason] {"1" "it changes :eet at :think/reflex, and there is none. Did you mean :eat?"
+                          "2" "it changes a function :giv of :eat at :think/reflex, and there is none"
+                          "3" "what is wrapped round :eat at :think/reflex as :fast has to begin with the name of the mod, as :c/fast"
+                          "4" "has to say what comes of that, as :label"
+                          "5" "has a :give that is not a function"
+                          "6" "There is no point :think/reflexes to plug into"
+                          "7" "it puts two things in the place of :eat at :think/reflex"
+                          "8" "it changes :a/x at :think/reflex, and there is none"}]
+      (is (str/includes? (str (why dir)) reason) dir))
+    (is (= :eat (does-next (hungry 6))))))
+
+(deftest what-throws-in-a-wrap-is-told-to-be-its
+  (mod! "monks" (update monks "monks.clj" str/replace "(zero? (mod (calendar/day world) 7))" "(throw (ex-info \"no bell\" {}))"))
+  (load!)
+  (is (= "fast, a part of the mod Monks" (blame/in-words (blame/who (try (does-next (hungry 6)) (catch Throwable t t)))))))

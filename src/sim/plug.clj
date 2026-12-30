@@ -18,6 +18,17 @@
      4. <name>_test.clj, beside it.
    If that is not enough, the core lacks a point: add the point, not the system, to the core.
 
+   TO CHANGE WHAT ANOTHER ONE DOES, wrap its entry (`wrap!`). Monks who eat nothing on a fast day, and else as anybody:
+
+     (plug/wrap! :think/reflex :eat
+       {:id   :monks/fast
+        :give (fn [before world pawn ctx]
+                (when-not (fast-day? world) (before world pawn ctx)))})
+
+   The function gets what was there first, as `before`, and then what that would have got. Any number can wrap one entry:
+   for each, `before` is all the others that come after it, and at last the entry itself. Whoever does not go by what was
+   there at all says so, with :instead? true, and there can only be one of those.
+
    RULES
    - Order is a number and never the order of loading: entries come by :order, then by :id.
      The core's own are 10, 20, 30 and so on, so there is room between them. An entry without
@@ -101,7 +112,13 @@
    :minimap      [#{:color :px :tiles} "Dots on the minimap, at the cells (tiles world); :color is the name of one in sim.ui.panel"]
    :layer        [#{:at :draw} "Something to draw on the map, (draw frame), see sim.screens.play for :at and the frame. (dispose!), if given, frees what it holds on the graphics card when the window closes; (rehearse world), if given, is worlds to be drawn once behind the loading screen, with what this one may not have yet"]})
 
-(defonce ^:private plugged (atom {}))   ; {point {:by-id {id entry} :in-order [entry ...]}}
+(defonce ^:private plugged
+  ;; {point {:own      {id entry}, as they were plugged in
+  ;;         :wraps    {id of an entry {id wrap}}
+  ;;         :holds    {id of an entry id of the wrap that is there in its place}, where several would be
+  ;;         :by-id    {id entry}, wrapped
+  ;;         :in-order [entry ...], the same}}
+  (atom {}))
 
 (defn entries
   "Everything plugged in at `point`, in order. The same object until something is added."
@@ -113,27 +130,60 @@
   [point id]
   (get-in @plugged [point :by-id id]))
 
-(defn- in-order [by-id]
-  {:by-id by-id :in-order (vec (sort-by (juxt :order :id) (vals by-id)))})
-
 (def ^:const ^:private after-the-core 1000)
+
+(def ^:private about-a-wrap "What a wrap says of itself. All else in it is a function." [:id :order :owner :label :instead?])
+(defn- functions [wrap] (apply dissoc wrap about-a-wrap))
+
+(defn- lacks
+  "The first of the functions that `wrap` changes which `entry` has not, or nil."
+  [entry wrap]
+  (first (remove #(fn? (get entry %)) (sort (keys (functions wrap))))))
+
+(defn- round
+  "`f` round `before`: a function of what `before` takes."
+  [f before]
+  (fn
+    ([] (f before))
+    ([a] (f before a))
+    ([a b] (f before a b))
+    ([a b c] (f before a b c))
+    ([a b c & more] (apply f before a b c more))))
+
+(defn- wrapped
+  "`entry` with those of `wraps` round it that fit. What is there in its place comes first, if it is the only one or `holds`."
+  [entry wraps holds]
+  (let [fit     (sort-by (juxt :order :id) (remove #(lacks entry %) wraps))
+        instead (filter :instead? fit)
+        one     (if (next instead) (first (filter #(= holds (:id %)) instead)) (first instead))]
+    (reduce (fn [entry wrap] (reduce-kv (fn [e k f] (update e k #(round f %))) entry (functions wrap)))
+            (merge entry (functions one))
+            (reverse (remove :instead? fit)))))
+
+(defn- worked-out [{:keys [own wraps holds] :as at-point}]
+  (let [by-id (reduce-kv (fn [m id all] (cond-> m (contains? m id) (update id wrapped (vals all) (get holds id)))) (or own {}) wraps)]
+    (assoc at-point :by-id by-id :in-order (vec (sort-by (juxt :order :id) (vals by-id))))))
+
+(defn- check-point! [point]
+  (when-not (points point) (throw (ex-info (str "There is no point " point " to plug into") {:point point}))))
+
+(defn- check-owner! [had owner point id]
+  (when-let [other (:owner had)]
+    (when (not= owner other)
+      (throw (ex-info (str id " at " point " belongs to " other ", so " owner " cannot take it") {:point point :id id})))))
 
 (defn add!
   "Plug `entry` in at `point`. Returns its :id."
   [point {:keys [id] :as entry}]
-  (let [[needs] (or (points point)
-                    (throw (ex-info (str "There is no point " point " to plug into") {:point point})))
-        missing (remove #(contains? entry %) (conj needs :id))
+  (check-point! point)
+  (let [missing (remove #(contains? entry %) (conj (first (points point)) :id))
         owner   (ns-name *ns*)]
     (when (seq missing)
       (throw (ex-info (str "What " owner " plugs in at " point " lacks " (vec missing)) {:point point :entry entry})))
     (swap! plugged update point
-           (fn [{:keys [by-id]}]
-             (when-let [other (:owner (get by-id id))]
-               (when (not= owner other)
-                 (throw (ex-info (str id " at " point " belongs to " other ", so " owner " cannot take it")
-                                 {:point point :id id}))))
-             (in-order (assoc by-id id (merge {:order after-the-core} entry {:owner owner})))))
+           (fn [at-point]
+             (check-owner! (get-in at-point [:own id]) owner point id)
+             (worked-out (assoc-in at-point [:own id] (merge {:order after-the-core} entry {:owner owner})))))
     id))
 
 (defn add-all!
@@ -141,6 +191,59 @@
   [point more]
   (doseq [[i entry] (map-indexed vector more)]
     (add! point (merge {:order (* 10 (inc (long i)))} entry))))
+
+(defn wrap!
+  "Change what the entry `target` at `point` does, whoever brought it, and whether it is there yet or not. `wrap` has
+     :id        its own name
+     :give ...  under the name of each function of the entry that it changes, a function that gets the one that was there and
+                then all that this would get: (give before world pawn ctx)
+     :order     of several round one entry, that with the lowest number is asked first, and has the others as its `before`;
+                then by :id. 1000 if not given
+     :instead?  true if it does not go by what was there. Then its functions get no `before`, and take the place of the entry's
+                own, under all that others put round it. Of several such none holds, but the one that is chosen (`hold!`)
+     :label     for :instead?, what comes of it, in a few words, as the player may have to choose: \"Nobody eats on a fast day\"
+   Returns its :id."
+  [point target {:keys [id instead? label] :as wrap}]
+  (check-point! point)
+  (let [owner  (ns-name *ns*)
+        fault! (fn [& words] (throw (ex-info (apply str "What " owner " wraps round " target " at " point " " words) {:point point :id id})))]
+    (cond (nil? id)                                    (fault! "lacks an :id")
+          (empty? (functions wrap))                    (fault! "changes nothing: it has no function, as :give")
+          (not-every? fn? (vals (functions wrap)))     (fault! "has a " (some (fn [[k f]] (when-not (fn? f) k)) (functions wrap)) " that is not a function")
+          (and instead? (not (string? label)))         (fault! "is there in its place, and has to say what comes of that, as :label \"Nobody eats on a fast day\""))
+    (swap! plugged update point
+           (fn [at-point]
+             (check-owner! (get-in at-point [:wraps target id]) owner point id)
+             (worked-out (assoc-in at-point [:wraps target id] (merge {:order after-the-core} wrap {:owner owner})))))
+    id))
+
+(defn wraps
+  "All there are: [{:point :target :id :owner :order :instead? :label ...} ...], and :lacks what is not there to be changed,
+   the entry or a function of it, in words."
+  []
+  (for [[point {:keys [own wraps]}] (sort-by key @plugged), [target all] (sort-by (comp str key) wraps), wrap (sort-by (juxt :order :id) (vals all))
+        :let [entry (get own target), k (when entry (lacks entry wrap))]]
+    (cond-> (assoc wrap :point point :target target)
+      (nil? entry) (assoc :lacks (str target " at " point))
+      k            (assoc :lacks (str "a function " k " of " target " at " point)))))
+
+(defn hold!
+  "Of wraps that would each be there in the place of an entry, let those in `chosen` hold, {[point target] id}, and no other."
+  [chosen]
+  (let [by-point (reduce-kv (fn [m [point target] id] (assoc-in m [point target] id)) {} chosen)]
+    (swap! plugged (fn [all]
+                     (reduce (fn [all point]
+                               (if (= (by-point point) (get-in all [point :holds]))
+                                 all
+                                 (assoc all point (worked-out (assoc (all point) :holds (by-point point))))))
+                             all (keys all)))))
+  nil)
+
+(defn parts
+  "Whose each function is that is plugged in: [{:what point :id :owner :f} ...], entries and what is wrapped round them."
+  []
+  (for [[point {:keys [own wraps]}] @plugged, {:keys [id owner] :as e} (concat (vals own) (mapcat vals (vals wraps))), [_ f] e :when (fn? f)]
+    {:what point :id id :owner owner :f f}))
 
 (defn plugged-in
   "All that is plugged in now, to go back to it later (`back-to!`)."
@@ -154,9 +257,9 @@
   nil)
 
 (defn remove!
-  "Unplug `id` from `point`: for the REPL and for tests."
+  "Unplug `id` from `point`, an entry or a wrap: for the REPL and for tests."
   [point id]
-  (swap! plugged update point #(in-order (dissoc (:by-id %) id)))
+  (swap! plugged update point (fn [at-point] (worked-out (-> at-point (update :own dissoc id) (update :wraps update-vals #(dissoc % id))))))
   nil)
 
 (defn view

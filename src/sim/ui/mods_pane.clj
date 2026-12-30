@@ -30,12 +30,12 @@
 
 (defn- disagreement
   "One of them, with a button for each who could have their way."
-  [{:keys [wants was holds trusted?] :as clash} decide!]
+  [{:keys [wants holds trusted?] :as clash} decide!]
   (fn [[x y w]]
     (let [x (long x) y (long y) w (long w)
           button (fn [who]
                    (let [want (first (filter #(= who (:by %)) wants))]
-                     {:label (if want (str who ": " (notice/briefly want)) (str "The game: " (notice/as-it-was was)))
+                     {:label (if want (str who ": " (notice/briefly want)) (str "The game: " (notice/as-it-was clash)))
                       :tip   (if want (str who " " (notice/wants want) ".") "As it is without what these mods say of it.")
                       :on?   (= who holds)
                       :do    #(decide! clash who)}))
