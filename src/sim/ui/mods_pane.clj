@@ -55,11 +55,11 @@
     (let [{:keys [h parts]} (kit/flow [(+ (long x) 24) y (- (long w) 24)] [{:s name :bold? true} {:s (str ": " (kit/shortened why)) :color :dim}])]
       {:h (+ (long h) 8) :parts (cons (kit/sign [x (+ (long y) 2) 16 16] :alert :warn) parts)})))
 
-(defn- in-the-game [name trusted? trust!]
+(defn- in-the-game [name version trusted? trust!]
   (let [label "Always trust", tw (kit/grid (+ 24 (kit/width-of label)))]
     (fn [[x y w]]
       {:h     28
-       :parts (cons (kit/text [x y (- (long w) tw 12) 24] name)
+       :parts (cons (kit/text [x y (- (long w) tw 12) 24] (str name (when version (str " " version))))
                     (kit/tick [(- (+ (long x) (long w)) tw) y tw 24] label trusted? #(trust! name (not trusted?))
                               {:tip (str "Where mods disagree and you have picked nothing, have it as " name " wants it.")}))})))
 
@@ -70,10 +70,10 @@
           {:h 0 :parts []} blocks))
 
 (defn page
-  "PURE: the page in a `room` about the mods called `names`, those of them that are `trusted`, those `out`, [{:name :why} ...],
+  "PURE: the page in a `room` about the mods called `names`, their `versions`, {name version}, those of them that are `trusted`, those `out`, [{:name :why} ...],
    and what they disagree about, `clashes` (sim.mods/disagreements). A button there calls (`decide!` clash who), and a tick
    (`trust!` name on?)."
-  [[_ rh :as room] {:keys [names trusted out clashes]} {:keys [decide! trust!]}]
+  [[_ rh :as room] {:keys [names versions trusted out clashes]} {:keys [decide! trust!]}]
   (let [w 680 p 16 inner (- w p p)
         open   (count (remove :holds clashes))
         blocks (concat
@@ -83,7 +83,7 @@
                 (when (seq out)
                   (concat [(head "Left out, for a fault of theirs")] (map left-out out) [(space 12)]))
                 (when (seq names)
-                  (cons (head "In the game") (map #(in-the-game % (contains? trusted %) trust!) names)))
+                  (cons (head "In the game") (map #(in-the-game % (get versions %) (contains? trusted %) trust!) names)))
                 (when (and (empty? names) (empty? out))
                   [(said "There are no mods. A mod is a folder: put it into the folder \"mods\" beside your saves, and start the game again.\n\n"
                          "Take mods only from people you trust. One can do to this computer whatever the game itself can.")]))
@@ -101,7 +101,7 @@
                                    "What you pick holds for every colony, also those you have begun." {:color :dim})])))))
 
 (defn- standing []
-  {:names (mods/names) :trusted (mods/trusted) :out (mods/left-out) :clashes (mods/disagreements)})
+  {:names (mods/names) :versions (mods/versions) :trusted (mods/trusted) :out (mods/left-out) :clashes (mods/disagreements)})
 
 (plug/add! :pane {:id :mods :order 250 :on #{:main-menu}
                   :pane (fn [{:keys [room ui]}]

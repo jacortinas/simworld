@@ -25,6 +25,7 @@
    [clojure.string  :as str]
    [sim.calendar    :as calendar]
    [sim.maps        :as maps]
+   [sim.mods        :as mods]
    [sim.save        :as save])
   (:import
    (java.awt.image BufferedImage)
@@ -164,7 +165,7 @@
 (defn- lacks-mods?
   "Was `from` played with a mod that `world` is played without?"
   [world from]
-  (boolean (seq (remove (set (:mods world)) (:mods from)))))
+  (boolean (seq (mods/without (:mods from) (:mods world)))))
 
 (defn- tidy!
   "Of the `line` of the game `id` only a few of its own stay, those in which the colony had come furthest, and nothing half

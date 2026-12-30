@@ -38,6 +38,9 @@
     (is (= [wall :nobody] (press pane "The game: 645")))
     (is (= ["Mason" true] (press (page (assoc there :clashes [] :names ["Mason"])) "Always trust")))))
 
+(deftest a-mod-that-says-which-version-it-is-has-that-beside-its-name
+  (is (str/includes? (all-said (page (assoc there :versions {"Mason" "1.2"}))) "Mason 1.2")))
+
 (deftest what-something-does-can-be-chosen-too
   (let [pane (page (assoc there :clashes [eating]))]
     (doseq [s ["How this works: eat" "Monks: Nobody eats on a fast day" "Feast: Everybody eats twice" "The game: as usual"]]

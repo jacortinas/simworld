@@ -47,7 +47,18 @@
    as a cost of :stoen, is none: the terminal tells of it (sim.content-check), and the mod is there. Of two mods with one
    name neither is loaded, as nobody can say which is meant.
 
-   A game remembers which mods it is played with. If one of them is not there when a save is opened, a letter says so."
+   A game remembers which mods it is played with. If one of them is not there when a save is opened, a letter says so.
+
+   WHO CHANGES THEIR MOD LATER breaks nothing, neither the colonies of others nor the mods that build on it:
+
+      :renamed {:kitchen/stove :kitchen/oven}  ; what has another name now. Old saves have it under the new one, and mods that
+                                               ; speak of the old name go on (sim.renames). Never give an old name to anything new
+      :was     [\"Cooking\"]                   ; what the mod itself was called before
+      :version \"1.2\"                         ; for whoever builds on it, who can say :needs [[\"Kitchen\" \"1.2\"]]
+      :with    {\"Fields\" {:patches [\"for-fields.edn\"] :code [\"fields.clj\"]}} ; only if that mod is there, and after it:
+                                               ; :content, :patches, :changes, :code and :screen, as above
+
+   What a mod remembers in the world in another shape than before, it puts right at the point :once."
   (:require
    [clojure.java.io :as io]
    [clojure.string  :as str]
@@ -58,6 +69,7 @@
    [sim.mod-folder  :as mod-folder]
    [sim.pastime     :as pastime]
    [sim.plain       :as plain]
+   [sim.renames     :as renames]
    [sim.plug        :as plug]
    [sim.settings    :as settings]
    [sim.text        :as text])
@@ -70,16 +82,21 @@
 (def folder (or (System/getProperty "sim.mods") "mods"))
 
 (defonce ^:private state
-  ;; :loaded   [{:name :folder :needs :namespaces #{symbol}} ...], in order
+  ;; :loaded   [{:name :version :folder :needs :namespaces #{symbol} :renamed :was} ...], in order
+  ;; :old-names what of theirs has another name now, a table of sim.renames
   ;; :left-out [{:name :why} ...], and :read? once the player has been told
   ;; :instead  what several want to do in the place of one thing, as `disagreements` has it
   ;; :later    #{path}, what the player does not want to be asked about in this run
   (atom {:loaded [] :left-out []}))
 
 (defn names "The names of the mods that are in the game, in order." [] (mapv :name (:loaded @state)))
+(defn versions "{name version} of those that say which they are." [] (into {} (keep (fn [{:keys [name version]}] (when version [name version]))) (:loaded @state)))
 (defn left-out "[{:name :why} ...], the mods that are not, for a fault of theirs." [] (:left-out @state))
 (defn unread "Of `left-out`, those that the player has not been told of." [] (if (:read? @state) [] (left-out)))
 (defn read! "The player has been told who was left out." [] (swap! state assoc :read? true) nil)
+
+(defn now-called "`x`, any data, with the names of now in place of old ones (sim.renames)." [x] (renames/now (:old-names @state renames/none) x))
+(defn- mod-now [mod-name] (renames/mod-now (:old-names @state renames/none) mod-name))
 
 (defn disagreements
   "All that mods disagree about, by where it is, whether the player has settled it (:holds) or not, see sim.changes. What
@@ -224,12 +241,15 @@
 
 (defn- check-names!
   "All that `mod` has brought since `before` is called after it."
-  [{:keys [prefix plain content code screen]} before]
-  (let [need   (fn [what x] (mod-folder/fault! what " " x " has to begin with the name of the mod, as "
-                                               (cond (not (keyword? x)) (str prefix "." (last (str/split (str x) #"\.")))
-                                                     (= "icon" (namespace x)) (keyword prefix (str "icon-" (name x)))
-                                                     :else                    (keyword prefix (name x)))))
-        strange (fn [ids] (first (remove #(named-after? prefix %) ids)))]
+  [{:keys [prefix content code screen renamed]} before]
+  (let [need   (fn [what x]
+                 (when-let [now (get renamed x)]
+                   (mod-folder/fault! what " " x " is there, and :renamed says that this is called " now " now. An old name cannot be given to anything new"))
+                 (mod-folder/fault! what " " x " has to begin with the name of the mod, as "
+                                    (cond (not (keyword? x)) (str prefix "." (last (str/split (str x) #"\.")))
+                                          (= "icon" (namespace x)) (keyword prefix (str "icon-" (name x)))
+                                          :else                    (keyword prefix (name x)))))
+        strange (fn [ids] (first (filter #(or (not (named-after? prefix %)) (contains? renamed %)) ids)))]
     (doseq [n (keep mod-folder/namespace-of (concat code screen)) :when (not (or (= prefix (str n)) (str/starts-with? (str n) (str prefix "."))))]
       (need "the namespace" n))
     (doseq [path content, [category entries] (defs/read-content path), :let [id (strange (keys entries))] :when id]
@@ -260,10 +280,11 @@
 (defn- faulty [{:keys [dir]} t] {:name (.getName ^File dir) :why (why dir t)})
 
 (defn- load-one!
-  "Bring in the content and the code of `mod`, one of `mods`: nil. Or nothing of it, and [the mod at fault, what is left out and
-   why]. That can be another one, as when this one says what a sort of content has to be like."
-  [mod mods]
-  (let [before (as-it-is), own (own-namespace mod)]
+  "Bring in the content and the code of `mod`, one of `mods`, or `part` of it, one of its :bridges: nil. Or nothing of it, and
+   [the mod at fault, what is left out and why]. That can be another one, as when this one says what a sort of content has to be like."
+  [whole mods & [part]]
+  (let [before (as-it-is), own (own-namespace whole)
+        mod    (if part (merge (dissoc whole :plain :content :code :screen) part) whole)]
     (try
       (mod-folder/add-content! mod)
       (doseq [path (mod-folder/needed-first (concat (:code mod) (:screen mod)))] (load-code! path (ns-name own)))
@@ -271,12 +292,14 @@
       (when-let [taken (seq (taken-methods before))]
         (mod-folder/fault! "there is a method " (text/in-words taken) " already"))
       (defs/load!)
-      (swap! state update :loaded conj
-             {:name (:name mod) :folder (.getName ^File (:dir mod)) :needs (:needs mod)
-              :namespaces (into #{} (comp (map ns-name) (remove (:namespaces before))) (all-ns))})
+      (let [new (into #{} (comp (map ns-name) (remove (:namespaces before))) (all-ns))]
+        (swap! state update :loaded
+               (if part
+                 (partial mapv #(cond-> % (= (:name mod) (:name %)) (update :namespaces into new)))
+                 #(conj % (assoc (select-keys mod [:name :version :needs :renamed :was :with]) :folder (.getName ^File (:dir mod)) :namespaces new)))))
       nil
       (catch Throwable t
-        (let [guilty (to-blame t mods mod)]
+        (let [guilty (to-blame t mods whole)]
           (back-to! before)
           [guilty (faulty guilty t)])))))
 
@@ -320,22 +343,44 @@
         (when (empty? guilty) (throw t))
         (map (fn [mod] [mod (faulty mod t)]) guilty)))))
 
+(defn- with-bridges
+  "`mods`, all that are there, each with its :bridges, what it has for others of them (:with). It knows of those and needs
+   them in that sense, but if the other one builds on it as well: then neither has the last word."
+  [mods]
+  (let [there (into (set (mod-folder/own-names)) (map :name) mods)
+        mods  (map #(assoc % :bridges (filterv (comp there :to) (:with %))) mods)
+        all   (changes/all-needed (into {} (for [{:keys [name needs bridges]} mods] [name (concat needs (map :to bridges))])))]
+    (for [{:keys [name needs bridges] :as mod} mods]
+      (assoc mod :needs (into (vec needs) (comp (map :to) (remove (set needs)) (remove #(contains? (set (all %)) name))) bridges)))))
+
+(defn- load-bridges!
+  "Bring in the :bridges of `mods`, once all of these are there: nil, or [the mod at fault, what is left out and why]."
+  [mods]
+  (let [needs (into {} (map (juxt :name :needs)) mods)]
+    (swap! state update :loaded (partial mapv #(assoc % :needs (needs (:name %))))))
+  (some (fn [[mod part]] (load-one! mod mods part)) (for [mod (sort-by :name mods), part (:bridges mod)] [mod part])))
+
 (defn- load-round!
   "Load all of `mods` but those that are `out`, {name what is left out and why}. Those that prove to be at fault too late to go on
    without them, {name what is left out and why}, or nil when all is well."
   [mods out]
   (loop [waiting (remove (comp out :name) mods), there [], out out]
     (let [names (into (set (mod-folder/own-names)) (map :name) there)
-          out!  (fn [mod said] (swap! state update :left-out conj said) (assoc out (:name mod) said))]
+          out!  (fn [mod said] (swap! state update :left-out conj said) (assoc out (:name mod) said))
+          code  (fn [load! & args] (binding [defs/*code-to-come?* true, plug/*wait?* true, plug/*called* now-called] (apply load! args)))]
       (if-let [mod (mod-folder/ready waiting names)]
-        (let [others (remove #{mod} waiting), [guilty said] (binding [defs/*code-to-come?* true, plug/*wait?* true] (load-one! mod mods))]
+        (let [others (remove #{mod} waiting)
+              old    (mod-folder/too-old mod (versions))
+              [guilty said] (if old [mod {:name (.getName ^File (:dir mod)) :why old}] (code load-one! mod mods))]
           (cond (nil? guilty)  (recur others (conj there mod) out)
                 (= mod guilty) (recur others there (out! mod said))
                 :else          {(:name guilty) said}))
         (if (seq waiting)
           (let [[mod why] (mod-folder/stuck waiting names (set (keys out)))]
             (recur (remove #{mod} waiting) there (out! mod {:name (.getName ^File (:dir mod)) :why why})))
-          (some->> (bring-together! there) (into {} (map (fn [[mod said]] [(:name mod) said])))))))))
+          (let [there (with-bridges there)]
+            (some->> (or (some-> (code load-bridges! there) vector) (bring-together! there))
+                     (into {} (map (fn [[mod said]] [(:name mod) said]))))))))))
 
 (defn- in-the-folder
   "[mods, what is left out and why] of the mods in `dir`, by their names."
@@ -346,20 +391,64 @@
         ours   (into #{"sim" "mod" "icon"} (map plain/prefix) (mod-folder/own-names))
         alike  (group-by :prefix (remove :out all))
         folder #(.getName ^File (:dir %))
-        clash  (fn [{:keys [name prefix] :as mod}]
+        claims (reduce (fn [m [old mod]] (update m old (fnil conj []) mod)) {}
+                       (for [{:keys [was prefix] :as mod} (remove :out all), old (distinct (map second was)) :when (not= old prefix)] [old mod]))
+        ;; why it cannot have been called what it says it was
+        other  (fn [mod old]
+                 (cond (ours old)  "the game has something of that name"
+                       (alike old) (str "that mod is here as well, in " (folder (first (alike old))))
+                       :else       (when-let [more (seq (remove #{mod} (claims old)))]
+                                     (str "so does what is in " (text/in-words (sort (map folder more)))))))
+        clash  (fn [{:keys [name prefix was] :as mod}]
                  (let [others (sort (map folder (remove #{mod} (alike prefix))))]
-                   (cond (ours prefix) (str "a mod cannot be called " name ", as the game has something of that name")
-                         (seq others)  (str "there is another mod called " name ", in " (text/in-words others) ". Take one of them away"))))]
+                   (or (cond (ours prefix) (str "a mod cannot be called " name ", as the game has something of that name")
+                             (seq others)  (str "there is another mod called " name ", in " (text/in-words others) ". Take one of them away"))
+                       (some (fn [[old-name old]]
+                               (when-let [why (when (not= old prefix) (other mod old))]
+                                 (str "it says that it was called " old-name ", and " why)))
+                             was))))]
     (reduce (fn [[mods out] mod]
               (if-let [said (or (:out mod) (some->> (clash mod) (hash-map :name (folder mod) :why)))]
                 [mods (conj out said)]
                 [(conj mods mod) out]))
             [[] []] (concat (sort-by :name (remove :out all)) (sort-by (comp :name :out) (filter :out all))))))
 
+(defn- as-called-now
+  "`mods`, each with the names of now in what it needs, in what it has for others, and, by its `now`, in what is read of it."
+  [mods table]
+  (let [mod-now (partial renames/mod-now table)]
+    (map #(-> (assoc % :now (partial renames/now table))
+              (update :needs (partial mapv mod-now))
+              (update :at-least update-keys mod-now)
+              (update :with (partial mapv (fn [part] (update part :to mod-now)))))
+         mods)))
+
+(defn- settings-now!
+  "What the player has chosen holds for what has another name now as well."
+  []
+  (doseq [[k f] {:mods #(update-vals (now-called %) (fn [who] (cond-> who (string? who) mod-now))), :trusted #(into #{} (map mod-now) %), :terms now-called}
+          :let [was (settings/chosen-of k), now (f was)] :when (not= was now)]
+    (settings/choose! k now)))
+
+(defn- slips-of-the-pen
+  "Names in what mods say of old names and of each other that are nearly written as one that is there. If nothing is like
+   it all may be well: the other mod is not here, or what was renamed is something that only code knows."
+  []
+  (let [there (names)
+        ids   (into #{} (filter keyword?) (concat (mapcat (comp keys val) (defs/content)) (mapcat (comp keys :by-id val) (plug/plugged-in))))]
+    (concat (for [{:keys [name with]} (:loaded @state), {:keys [written to]} with :when (not (some #{to} (concat there (mod-folder/own-names))))
+                  :let [meant (text/did-you-mean (keyword written) (map keyword (remove #{name} there)))] :when meant]
+              (str name " has something for the mod " written ", which is not here." (str/replace meant " :" " ")))
+            (for [{:keys [name renamed]} (:loaded @state), [old _] (sort renamed)
+                  :let [now (now-called old), meant (when-not (ids now) (text/did-you-mean now (filter #(= (namespace now) (namespace %)) ids)))] :when meant]
+              (str name " says that " old " is called " now " now, and there is none." meant)))))
+
 (defn- slips
   "What there is to say of the content (sim.content-check). That it cannot be looked through is no reason not to play."
   []
-  (try (into (vec (content-check/problems)) (map changes/told) (remove :holds (:instead @state)))
+  (try (-> (vec (content-check/problems))
+           (into (map changes/told) (remove :holds (:instead @state)))
+           (into (slips-of-the-pen)))
        (catch Exception e [(str "the content could not be looked through: " (or (ex-message e) e))])))
 
 (defn load-all!
@@ -370,7 +459,12 @@
    (let [before     (as-it-is)
          was        @state
          [mods bad] (in-the-folder dir)
+         table      (renames/table (concat (mod-folder/own-mods) mods))
+         mods       (as-called-now mods table)
+         was        (assoc was :old-names table)
          said       (when (seq mods) (set (slips)))]
+     (swap! state assoc :old-names table)
+     (settings-now!)
      (defs/choose! {:picks (settings/chosen-of :mods) :trusted (trusted)})
      (loop [out {}]
        (reset! state (-> (dissoc was :read?) (update :left-out into bad) (update :left-out into (vals out))))
@@ -389,7 +483,12 @@
 (defn missing
   "The names, of `those` that a game was played with, of the mods that are not here."
   [those]
-  (remove (set (names)) those))
+  (remove (set (names)) (map mod-now those)))
+
+(defn without
+  "The names, of `those` that a game was played with once, of the mods that a game with the mods `these` has not."
+  [those these]
+  (remove (set (map mod-now these)) (map mod-now those)))
 
 (defn compared
   "`world`, as it comes out of a save, with a letter if it was played with mods that are not here. From now on it is
