@@ -18,6 +18,7 @@
    [sim.elements        :as elements]
    [sim.entity          :as entity]
    [sim.events          :as events]
+   [sim.gone            :as gone]
    [sim.health          :as health]
    [sim.heat            :as heat]
    [sim.inspect         :as inspect]
@@ -54,6 +55,7 @@
    [sim.ui.side-list    :as side-list]
    [sim.ui.systems]
    [sim.weather         :as weather]
+   [sim.zone            :as zone]
    [fire.wet             :as wet]
    [sim.world           :as world]
    [sim.worldgen        :as worldgen]))
@@ -142,6 +144,14 @@
                    :drag? false :on-click (constantly nil)}]
    [:tools        {:id :pretend/spells :ids (constantly [:pretend/frost])
                    :tool #(when (= :pretend/frost %) {:id % :in :magic :order 30 :label "Frost" :icon :icon/open :drag? false :on-click (constantly nil)})}]
+   [:zone         {:id :pretend/pit :label "Pit" :color [1 0 0 0.5]
+                   :takes? (fn [_ {:keys [depth]} [x _]] (<= depth x)) :ground :depth :fresh (constantly [{:depth 3} {:depth 6}])
+                   :says (fn [_ {:keys [depth]}] [(str "It is " depth " deep.") :warn]) :full (constantly "Nobody in it")
+                   :note (fn [_ {:keys [depth]}] (str depth " deep"))
+                   :mended (fn [_ {:keys [depth] :as z}] (case (long depth) 99 [(assoc z :depth 6) "the bottom of a pit"] 100 [nil "a pit"] nil))}]
+   [:zone-pane    {:id :pretend/pit
+                   :settings (fn [_ {:keys [id]} [x y w]]
+                               {:h 40 :parts (kit/button [x y w 28] "Deeper" {:do #(command/change-zone! id (fn [_ {:keys [depth]}] {:depth (inc depth)}))})})}]
    [:pane         {:id :pretend/taunts :order 1 :on #{:pretend} :pane (fn [{[w] :room}] (kit/pane :pretend/taunts [0 0 w 40] nil))}]
    [:light        {:id :pretend/torches
                    :lights (fn [w] (for [{:keys [id pos]} (remove entity/ours? (entity/pawns w))]
@@ -397,6 +407,29 @@
     (is (= 0.5 (left "Ana" :recreation)) "they are not bored")
     (is (every? #(< (double (left "Bo" %)) 0.5) [:food :recreation]))
     (is (< (double (left "Ana" :food)) 0.5))))
+
+(deftest it-has-a-kind-of-zone
+  (let [[w id] (zone/paint (colony) :pretend/pit [0 0] [4 1] :props {:depth 3})
+        cells  (fn [w] (into {} (map (juxt :depth (comp count :cells))) (zone/zones w :pretend/pit)))
+        view   (fn [w id] (colony-panes/pane (colony-panes/frame [1280 800] w {:selected-zone id}) :zone))
+        said   (colony-panes/words (view w id))]
+    (is (= {3 4} (cells w)) "where its rule lets it")
+    (is (= {3 4 6 2} (cells (first (zone/paint w :pretend/pit [6 0] [6 1] :props {:depth 6})))))
+    (is (every? #(str/includes? said %) ["Pit 1" "It is 3 deep." "Nobody in it" "Deeper" "Delete"]))
+    (is (some #{"  Pit 1: 3 deep"} (inspect/describe-tile w [3 0])))
+    (testing "painted and changed by the player"
+      (colony-panes/with-atoms
+       (fn []
+         (reset! world/world (colony))
+         (command/paint-zone! :pretend/pit [0 0] [8 0])
+         (is (= {3 6} (cells @world/world)) "the first takes what it can, and nothing is left for the second")
+         (colony-panes/click! (view @world/world 1) "Deeper")
+         (is (= {4 6} (cells @world/world))))))
+    (testing "what the game has lost is mended, or goes, and a kind that is gone goes too"
+      (let [old (fn [z] (gone/cleared (assoc (colony) :zones [(merge {:id 1 :kind :pretend/pit :cells #{[3 3]}} z)])))
+            see (fn [w] [(map :depth (zone/zones w)) (get-in (first (letters/letters w)) [:params :what])])]
+        (is (= [[[3] nil] [[6] "the bottom of a pit"] [[] "a pit"] [[] "zone 1"]]
+               (map (comp see old) [{:depth 3} {:depth 99} {:depth 100} {:kind :nobodys/moat}])))))))
 
 (deftest it-has-a-line-under-the-stock
   (is (= [] (:notes (stock/shown (colony)))))

@@ -50,7 +50,6 @@
                               (let [plant (some->> (:tree-id job) (entity/entity world))]
                                 (about (if (and plant (= :harvest (flora/order plant))) "Picking" "Cutting")
                                        (thing-word world (:tree-id job)))))}
-   {:id :sow          :says (fn [_ _ job] (about "Sowing" (some-> (:crop job) defs/thing-label str/lower-case)))}
    {:id :mine         :says "Mining"}
    {:id :build-roof   :says "Building a roof"}
    {:id :remove-roof  :says "Taking down a roof"}

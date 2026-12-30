@@ -23,7 +23,6 @@
    [sim.defs        :as defs]
    [sim.entity      :as entity]
    [sim.events      :as events]
-   [sim.farming     :as farming]
    [sim.flora       :as flora]
    [sim.food        :as food]
    [sim.health      :as health]
@@ -237,21 +236,6 @@
    :tree-id    tree-id
    :stand      stand
    :phase      :go-to-tree    ; :go-to-tree | :chop
-   :path       nil
-   :path-index 0})
-
-(defn sow
-  "A job to SOW `crop` on `cell`, from `stand` beside it or on it. The work done banks on the
-   JOB, so somebody called away starts over, as in RimWorld. Reserves the cell."
-  [crop cell stand]
-  {:type       :sow
-   :state      :pending
-   :priority   :normal
-   :source     :auto-assigned
-   :crop       crop
-   :cell       cell
-   :stand      stand
-   :phase      :go-to-cell    ; :go-to-cell | :sow
    :path       nil
    :path-index 0})
 
@@ -947,53 +931,6 @@
                         :yield units}]}
                 (mark-state-delta pawn :complete))))))))))
 
-(def ^:private site-check-ticks
-  "How often a sower looks whether something is to be built there, which takes a look at
-   every building."
-  50)
-
-(defn- sow-delta
-  [world pawn]
-  (let [job  (:job pawn)
-        pid  (:id pawn)
-        {:keys [crop cell]} job]
-    (cond
-      (done? job) td/empty-delta
-
-      ;; Another crop is wanted by now, or none, or something has come up there, or somebody
-      ;; has planned a building.
-      (or (not (farming/wants? world crop cell))
-          (and (schedule/due? (long (:clock world)) (long site-check-ticks) (long pid))
-               (entity/building-at world cell)))
-      (mark-state-delta pawn :failed)
-
-      :else
-      (case (:phase job)
-        :go-to-cell
-        (let [[result d] (movement/walk-toward world pawn (:stand job))]
-          (case result
-            :arrived (td/cat-delta d (next-phase-delta pid :sow))
-            :failed  (td/cat-delta d (mark-state-delta pawn :failed))
-            :walking (td/cat-delta d (mark-in-progress-delta pawn))))
-
-        :sow
-        (let [done (+ (double (:sow-progress job 0)) (skill/work-speed world pawn :grow))]
-          (td/cat-delta
-           (work-xp-delta pawn :grow)
-           (cond
-             (< done (double (:sow-work (defs/thing crop))))
-             (td/delta [(td/assoc-in-op pid [:job :sow-progress] done)])
-
-             ;; Since the last look.
-             (entity/building-at world cell)
-             (mark-state-delta pawn :failed)
-
-             :else
-             (td/cat-delta
-              {:ops [(td/add-op (entity/make-flora crop cell 0.0))]
-               :log [{:type :job/sowed :pawn pid :crop crop :at cell}]}
-              (mark-state-delta pawn :complete)))))))))
-
 (defn- mine-delta
   [world pawn]
   (let [job   (:job pawn)
@@ -1391,7 +1328,6 @@
 (plug/add! :job {:id :chop :go-on chop-delta :claims (reservation/under :tree-id)})
 ;; These claim their CELL, not an entity: one sower to a furrow, one miner to a rock, one roofer to a roof.
 ;; Claims are compared as values, so a cell works like an id.
-(plug/add! :job {:id :sow :go-on sow-delta :claims (reservation/under :cell)})
 (plug/add! :job {:id :mine :go-on mine-delta :claims (reservation/under :cell)})
 (plug/add! :job {:id :build-roof :go-on build-roof-delta :claims (reservation/under :cell)})
 (plug/add! :job {:id :remove-roof :go-on remove-roof-delta :claims (reservation/under :cell)})

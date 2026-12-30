@@ -1,0 +1,3 @@
+;; Fields (farming.farming). What can be sown is any plant with :sow-work, see things.edn.
+{:rule
+ {:farm-fertility {:value 0.7}}}   ; the poorest soil a growing zone can lie on

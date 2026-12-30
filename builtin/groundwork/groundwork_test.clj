@@ -7,7 +7,7 @@
    [sim.command      :as command]
    [sim.defs         :as defs]
    [sim.entity       :as entity]
-   [sim.farming      :as farming]
+   [farming.farming :as farming]
    [sim.flora        :as flora]
    [sim.gloom        :as gloom]
    [groundwork.groundwork   :as groundwork]

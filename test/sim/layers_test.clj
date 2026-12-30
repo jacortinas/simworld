@@ -39,9 +39,9 @@
     sim.gloom      #{sim.rest}
     ;; how fast somebody walks is a stat
     sim.movement   #{sim.stats}
-    ;; sowing and felling still stand in the kit of jobs and among the core's givers
-    sim.job        #{sim.farming sim.flora}
-    sim.think      #{sim.farming sim.flora}
+    ;; felling still stands in the kit of jobs and among the core's givers
+    sim.job        #{sim.flora}
+    sim.think      #{sim.flora}
     ;; what a script can do is written where scripts are read
     sim.trigger    #{sim.mood sim.research sim.roof-collapse}
     ;; their buttons and alerts stand in the file of the system

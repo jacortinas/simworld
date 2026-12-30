@@ -1,0 +1,4 @@
+{:name    "Farming"
+ :content ["farming.edn"]
+ :code    ["farming.clj"]
+ :screen  ["pane.clj"]}

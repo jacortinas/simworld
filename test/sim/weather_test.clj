@@ -1,7 +1,7 @@
 (ns sim.weather-test
   "What the weather is, how one kind turns into the next, and that a kind nobody has heard of is
    only an entry in EDN. How warm it is on ordinary days and in a cold snap is in
-   sim.farming-test, where it matters most."
+   farming.farming-test, where it matters most."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
    [sim.defs     :as defs]

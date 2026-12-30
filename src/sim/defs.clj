@@ -106,7 +106,7 @@
 (s/def ::cluster-radius (s/and number? pos?))                          ; wild: "near one of its kind", in cells
 (s/def ::cluster-weight (s/and number? pos?))                          ; wild: how much likelier it is there
 (s/def ::wild           (s/keys :req-un [::share] :opt-un [::cluster-radius ::cluster-weight]))
-;; --- crops: sown by hand (sim.farming, sim.job :sow) ---
+;; --- crops: sown by hand (farming.farming, sim.job :sow) ---
 (s/def ::sow-work       (s/and int? pos?))                             ; ticks of labor to sow one cell
 (s/def ::needs-dark?    boolean?)                                      ; it grows under a roof, and only while it is dark there
 (s/def ::sow-min-skill  (s/int-in 0 21))                               ; the Plants level it takes

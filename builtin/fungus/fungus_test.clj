@@ -5,10 +5,11 @@
    [clojure.string   :as str]
    [clojure.test     :refer [deftest is testing]]
    [sim.calendar     :as calendar]
+   [farming.pane :as field]
    [sim.command      :as command]
    [sim.defs         :as defs]
    [sim.entity       :as entity]
-   [sim.farming      :as farming]
+   [farming.farming :as farming]
    [sim.flora        :as flora]
    [sim.heat         :as heat]
    [sim.inspect      :as inspect]
@@ -21,7 +22,7 @@
    [sim.tools        :as tools]
    [sim.ui-state     :as ui]
    [sim.ui.systems]
-   [sim.ui.zone-pane :as zone-pane]
+   [farming.pane :as field]
    [sim.under-way    :as under-way]
    [sim.weather      :as weather]
    [sim.world        :as world]
@@ -102,8 +103,8 @@
       (is (= 6 (count (growing (run w 1000)))))
       (is (zero? (grown-by w 1000)))
       (is (= :cold (:held-up (farming/summary w (first (:zones w))))))
-      (is (empty? (farming/to-sow cellar #{}))))
-    (is (= 6 (count (farming/to-sow cellar #{}))))))
+      (is (empty? (farming/to-sow cellar (delay #{})))))
+    (is (= 6 (count (farming/to-sow cellar (delay #{})))))))
 
 (defn- hut
   "A wooden hut with a field in it on the last night of a hard frost, twelve hours before dawn. With a `fire?`
@@ -143,7 +144,7 @@
   (let [grass (world/initial-world {:width 12 :height 12})
         both  (-> grass (set-ground (cells-of 6 0 11 11) :fungal-floor) (set-roof (cells-of 6 0 11 11) :thin))
         crops (fn [w] (map (juxt :crop #(count (:cells %))) (:zones w)))
-        drag  (fn [w a b] (playing w #(do (command/commit-growing! a b) @world/world)))
+        drag  (fn [w a b] (playing w #(do (command/paint-zone! :growing a b) @world/world)))
         locked (:locked-by (tools/tool :zone-growing))]
     (testing "with nothing learned and no such floor, there is nothing to sow"
       (is (= :planting (locked grass)))
@@ -159,14 +160,14 @@
         (is (= [[:potato-plant 6] [:cellar-cap 18]] (crops (drag w [8 3] [9 6]))) "a zone grows on its own ground")
         (is (= [[:rice-plant :potato-plant :corn-plant :strawberry-plant] [:cellar-cap]] (map #(farming/choices w %) (:zones w))))
         (playing w (fn []
-                     (command/grow! (:id (first (:zones w))) :cellar-cap)
+                     (field/grow! (:id (first (:zones w))) :cellar-cap)
                      (is (= :potato-plant (:crop (first (:zones @world/world)))) "nor is it sown with what would not grow")))))))
 
 (deftest the-player-is-told-of-it
   (let [w  (entity/add-entity (planted cellar 0.5) (farmer [4 6]))
         z  (first (:zones w))
-        says #(first (zone-pane/state-of-things % (first (:zones %))))]
-    (is (= "Ripe in 6 days in the dark." (ffirst (:lines (zone-pane/crop-tip w z :cellar-cap)))))
+        says #(first (farming/says % (first (:zones %))))]
+    (is (= "Ripe in 6 days in the dark." (ffirst (:lines (field/crop-tip w z :cellar-cap)))))
     (is (= "Sown and harvested without orders." (says w)))
     (is (= "2 cells have too much light or no roof. This grows in the dark." (says (set-roof w [[5 4] [6 4]] nil))))
     (is (= "All of it is other ground than this grows on." (says (set-ground w (:cells z) :deep-water))))

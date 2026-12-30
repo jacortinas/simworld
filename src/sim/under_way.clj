@@ -8,11 +8,9 @@
   (:require
    [sim.defs     :as defs]
    [sim.entity   :as entity]
-   [sim.farming  :as farming]
    [sim.plug     :as plug]
    [sim.research :as research]
-   [sim.text     :as text]
-   [sim.zone     :as zone]))
+   [sim.text     :as text]))
 
 (set! *warn-on-reflection* true)
 
@@ -67,29 +65,9 @@
                      "It waits for a [research bench](build/research-bench).")]
         :go       [:open :research]}])))
 
-(defn- fields [world]
-  (for [z (zone/zones world :growing)
-        :let [{:keys [cells sown growth held-up] :as field} (farming/summary world z)
-              days (Math/ceil (* (farming/days world z (:crop z)) (- 1.0 (double growth))))]
-        :when (pos? (long sown))]
-    {:key      [:field (:id z)]
-     :label    (str (farming/crop-name (:crop z)) " field")
-     :shorter  [(farming/crop-name (:crop z))]
-     :sign     :grow
-     :value    (cond (= :cold held-up) "too cold"
-                     (< days 1.0)      "nearly ripe"
-                     :else             (text/many (long days) "day" "days"))
-     :progress growth
-     :lines    [(str sown " of " cells " cells sown.")
-                (cond (= :cold held-up)   "Nothing grows in this cold."
-                      (farming/misplaced field) (farming/misplaced field)
-                      :else               "Harvested by itself when it is ripe, by somebody with [Grow](work) work.")]
-     :go       [:zone (:id z)]}))
-
 (plug/add-all! :under-way
   [{:id :sites    :look sites}
-   {:id :research :look learning}
-   {:id :fields   :look fields}])
+   {:id :research :look learning}])
 
 (defn work
   "All there is under way."
