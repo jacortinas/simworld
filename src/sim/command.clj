@@ -595,9 +595,9 @@
                            (think/next-priority (get-in p [:work-priorities wt-id])))))
   nil)
 
-(defn- answer-letter!
-  "Change the world by (f world id), which deals with letter `id`, on the map it came from, and close the dialog if
-   it was showing that letter. World writes, so the letter dialog's verbs live here at the
+(defn answer-letter!
+  "Change the world by (f world id), the :do of one of `letters/answers` to letter `id`, on the map it came from,
+   and close the dialog if it was showing that letter. World writes, so the letter dialog's verbs live here at the
    bridge (opening a letter is pure view state and calls
    ui/set-open-letter! directly)."
   [f id]

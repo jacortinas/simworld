@@ -19,12 +19,13 @@
       :params {kw str}                           ; only when it has any
       :expires n                                 ; tick at which it goes by itself
       :joiner pawn                               ; the person asking to join in it
-      :at cell :hurt? true}                      ; who is there already, and badly hurt
+      :at cell :hurt? true                       ; who is there already, and badly hurt
+      :about data}                               ; what whoever posted it has to know to go on
    :map is the one it comes from (sim.maps), where its targets are and an answer has its effect.
    :subject is the instance half of the title (\"Colonist died: Mira\");
    :targets is what the dialog's Jump-to centers the camera on; :params fills the
-   {words in braces} of the def's :body. A letter with a :joiner is a question: it is
-   accepted or rejected (sim.storyteller), not dismissed. No :read? flag
+   {words in braces} of the def's :body. A letter that has `answers` is a question: it is
+   answered, not dismissed. No :read? flag
    yet: opening the dialog is transient view state, and un-dismissed letters
    staying visibly pending IS the RimWorld behavior. Ids mint from
    :next-letter-id (the :next-zone-id pattern)."
@@ -32,6 +33,7 @@
    [clojure.string :as str]
    [sim.defs :as defs]
    [sim.log  :as log]
+   [sim.plug :as plug]
    [sim.temperature :as temperature]))
 
 (set! *warn-on-reflection* true)
@@ -43,7 +45,7 @@
 
 (defn post
   "Append a letter to `world`'s feed: {:def kw, :subject str?, :targets ids?, :params?,
-   :expires?, :joiner?, :at?, :hurt?, :fact?}, the last being the id of the fact in the record that it
+   :expires?, :joiner?, :at?, :hurt?, :about?, :fact?}, the last being the id of the fact in the record that it
    tells of (sim.record.words says how). Mints the id, stamps the tick, and logs :letter/posted. The ONE
    writer; producers never touch :letters directly."
   [world {:keys [def subject targets] :as letter}]
@@ -54,7 +56,7 @@
                    :map     (:map-id world 1)
                    :subject subject
                    :targets (vec targets)}
-                  (select-keys letter [:params :expires :joiner :at :hurt?])
+                  (select-keys letter [:params :expires :joiner :at :hurt? :about])
                   (when-let [fact (:fact letter)] {:fact fact}))]
     (-> world
         (assoc :letters (conj (letters world) l) :next-letter-id (inc id))
@@ -96,6 +98,18 @@
   (first (filter #(= id (:id %)) (letters world))))
 
 ;; --- those who wait for an answer -------------------------------------------
+
+(defn answers
+  "What the player can answer to `letter`, left to right, from the point :letter-answer: {:label :do}, with a
+   :tip and :cannot? if there is something against it. (do world letter-id) is the world with that answer
+   given, which takes the letter away."
+  [world letter]
+  (into [] (mapcat #((:answers %) world letter)) (plug/entries :letter-answer)))
+
+(defn question?
+  "Does `letter` wait for an answer?"
+  [world letter]
+  (boolean (seq (answers world letter))))
 
 (defn waiting
   "The people who ask something in a letter and are somewhere on the map in view, as pawns to draw:

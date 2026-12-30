@@ -51,6 +51,7 @@
    [sim.ui.colony       :as colony-panes]
    [sim.ui.kit          :as kit]
    [sim.ui.scene        :as scene]
+   [sim.ui.side-list    :as side-list]
    [sim.ui.systems]
    [sim.weather         :as weather]
    [sim.wet             :as wet]
@@ -100,6 +101,11 @@
                    :level (fn [_ pawn] (get-in pawn [:needs :pretend/plunder] 0.0))
                    :tone  (fn [_ pawn] (when-not (get-in pawn [:needs :pretend/plunder]) :bad))}]
    [:stock-note   {:id :pretend/loot :note (fn [w] (when-let [n (get-in w [:pretend/raids :loot])] (str "They have " n " of our crates.")))}]
+   [:letter-answer {:id :pretend/ransom
+                    :answers (fn [w {:keys [about]}]
+                               (when-let [price (:pretend/ransom about)]
+                                 [{:label "Pay" :do (fn [w id] (-> (letters/dismiss w id) (assoc-in [:pretend/raids :paid] price)))}
+                                  {:label "Fight" :do letters/dismiss :cannot? (empty? (entity/colonists w)) :tip "Nobody is left."}]))}]
    [:command      {:id :pretend/taunt
                    :obey (fn [w {:keys [id]} cell]
                            (when (some #(= cell (:pos %)) (remove entity/ours? (entity/pawns w)))
@@ -337,6 +343,19 @@
 (deftest it-has-a-line-under-the-stock
   (is (= [] (:notes (stock/shown (colony)))))
   (is (= ["They have 3 of our crates."] (:notes (stock/shown (assoc-in (colony) [:pretend/raids :loot] 3))))))
+
+(deftest its-letter-can-be-answered
+  (let [w       (letters/post (colony) {:def :pretend/raid :about {:pretend/ransom 50}})
+        letter  (first (letters/letters w))
+        [pay]   (letters/answers w letter)
+        paid    ((:do pay) w (:id letter))]
+    (is (= ["Pay" "Fight"] (map :label (letters/answers w letter))))
+    (is (letters/question? w letter))
+    (is (not (letters/question? w (dissoc letter :about))) "news of a raid are no question")
+    (is (= [50 []] [(get-in paid [:pretend/raids :paid]) (letters/letters paid)]))
+    (testing "it stands with what needs the player"
+      (is (= [[:letter (:id letter)]] (map :key (side-list/needs w))))
+      (is (= [:needs] (map :id (filter (fn [g] (some #(= [:letter (:id letter)] (:key %)) (:lines g))) (side-list/groups w))))))))
 
 (deftest it-has-a-word-to-say-about-a-cell
   (is (some #{"  Smells of raiders"} (inspect/describe-tile (colony) [9 9])))

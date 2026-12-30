@@ -401,6 +401,12 @@
               (entity/colonists world))
       world)))
 
+(plug/add! :letter-answer
+  {:id :joiner :order 10
+   :answers (fn [_world letter]
+              (when (:joiner letter)
+                [{:label "Let them join" :do welcome} {:label "Turn them away" :do turn-away}]))})
+
 (def ^:const ^:private scatter 5)       ; cells from the spot within which pods come down
 (def ^:const ^:private max-scatter 16)  ; and how far they may go when it is crowded there
 
