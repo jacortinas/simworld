@@ -571,6 +571,25 @@
         (is (= (inc (count before)) (count (there))))
         (is (= left (count (letters/letters (save/open (:slot (keeping/to-continue)))))))))))
 
+(deftest what-was-played-with-a-mod-stays-when-one-plays-on-without-it
+  (begin-new! "a")
+  (swap! world/world assoc :mods ["Kitchen"])
+  (play-on! 6)
+  (let [with-it (fn [] (set (map :slot (filter #(= ["Kitchen"] (:mods %)) (saved)))))
+        before  (with-it)]
+    (is (= saves/own-kept (count before)))
+    (open! (keeping/to-continue))
+    (is (= [] (:mods @world/world)))
+    (let [without (play-on! 7)]
+      (is (= before (with-it)) "all of them")
+      (is (some? (:line without)))
+      (testing "and without it one line is enough"
+        (open! without)
+        (is (= (:line without) (:line (play-on! 1))))))
+    (testing "with the mod back it goes on where it was"
+      (let [old (first (filter (comp before :slot) (saved)))]
+        (is (nil? (:line (saves/entry (saves/add! (assoc (save/open (:slot old)) :mods ["Kitchen"]) {:kind :own :at 1 :from old})))))))))
+
 (deftest looking-at-an-old-save-that-cannot-be-drawn-marks-that-one
   (begin-new! "a")
   (play-to! 5)

@@ -12,7 +12,8 @@
    A LINE is one way that a colony has gone. Whoever goes back to an old save and plays on from there has the
    same colony twice, and wants to keep both, so each line has a few saves of its own. The :line of a save is a number,
    and stands in the small file alone: a world does not know its line. The first line of a colony has none, and neither
-   have saves from before there were lines, which count as one.
+   have saves from before there were lines, which count as one. Playing on without a mod is another way as well: what came of
+   that mod is gone there, and the saves that still have it must not make room for those that have not.
 
    A save that could not be drawn says so too, :undrawn?. It is whole, and may be opened again with a
    later version of the game, but Continue leaves it out until somebody has.
@@ -160,6 +161,11 @@
                   (or (> (long (:saved-at %)) (long (or saved-at 0))) (> (game-time %) (game-time from))))
             (of-line id line (all))))
 
+(defn- lacks-mods?
+  "Was `from` played with a mod that `world` is played without?"
+  [world from]
+  (boolean (seq (remove (set (:mods world)) (:mods from)))))
+
 (defn- tidy!
   "Of the `line` of the game `id` only a few of its own stay, those in which the colony had come furthest, and nothing half
    written of the game. Never those in `spared`, and the one just written has to be of them: it is what the player was at last.
@@ -184,13 +190,13 @@
      :picture {:w :h :rgba}, how it looks there, or nil
      :undrawn? true if it could not be drawn
      :from    the save that `world` was played on from, as in `all`, nil for a new colony. If that is the latest of its line,
-              this one is of the same line, and else the first of a new one
+              and no mod it had is missing now, this one is of the same line, and else the first of a new one
      :spare   a slot that has to stay whatever its age, as somebody is about to open it
    Returns its slot."
   [world {:keys [kind at camera picture spare undrawn? from]}]
   (let [id   (:game-id world)
         at   (after-all at)
-        line (if (or (nil? from) (end-of-line? id from)) (:line from) at)
+        line (if (or (nil? from) (and (end-of-line? id from) (not (lacks-mods? world from)))) (:line from) at)
         slot (str id "-" at (when (= :by-hand kind) "-by-hand"))]
     (save/save! world slot)
     (tell! slot (cond-> (assoc (about world) :kind kind :saved-at at :camera camera)
