@@ -1,0 +1,17 @@
+;; A storm without rain over one part of the map (lightning.lightning). What an ordinary thunderstorm is,
+;; and how often lightning strikes in it, is said in weather.edn: whatever weather says :strikes has it.
+{:incident
+ {:flashstorm     {:label "Flashstorm" :weight 0.4 :min-refire 450000
+                  :weather :flashstorm :danger :lesser
+                  :by-size {:hard  [[0.1 0.3] [0.3 0.5] [0.6 0.75] [1 1] [1.55 1.45] [2.2 2] [3.3 2.6]]
+                            :lasts [[0.1 0.7] [1 1] [2.2 1.3] [3.3 1.45]]}}}
+
+ :weather
+ {:flashstorm
+  {:label "Flashstorm" :lasts [2250 3000] :sets-in 300 :then #{:clear :fog}
+   :gale 1.25 :strikes 107 :within [45 60] :dims 0.36
+   :says "Lightning strikes one part of the map again and again. It is over in two hours or so."}}
+
+ :letter
+ {:flashstorm     {:label "Flashstorm" :envelope :threat
+                  :body "A storm without rain has come up over one part of the map, and lightning will strike there again and again. It lasts two hours or so, and it never strikes under a roof."}}}

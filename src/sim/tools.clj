@@ -76,15 +76,20 @@
                   (command/cancel-deconstruct! tx ty)
                   (command/deconstruct-building! tx ty)))}])
 
+(defn tool-id
+  "The id of the tool that builds `def-id`: :build/bed, and with all of the id in it for one of a mod, :build/drum/drum."
+  [def-id]
+  (keyword "build" (subs (str def-id) 1)))
+
 (defn- building-tool
   "The tool that builds `def-id`, or nil if the player cannot."
   [def-id]
   (when-let [{:keys [in order by one-of choice]} (:architect (defs/thing def-id))]
-    {:id        (keyword "build" (name def-id))
+    {:id        (tool-id def-id)
      :in        in
      :order     order
      :label     (defs/thing-label def-id)
-     :icon      (keyword "icon" (name def-id))
+     :icon      (defs/sign def-id)
      :about     (:about (defs/thing def-id))
      :one-of    one-of
      :choice    choice
@@ -103,11 +108,14 @@
   "The tool for `mode`, or nil when `mode` is the default :select (no tool in hand)."
   [mode]
   (or (plug/entry :tool mode)
+      (some #((:tool %) mode) (plug/entries :tools))
       (when (= "build" (some-> mode namespace))
-        (building-tool (keyword (name mode))))))
+        (building-tool (keyword (name mode))))))   ; the whole id is in the name, see tool-id
 
 (defn tools
   "Every tool, in the order of the menu."
   []
   (sort-by (juxt :order :id)
-           (concat (plug/entries :tool) (keep building-tool (defs/ids :thing)))))
+           (concat (plug/entries :tool)
+                   (for [{:keys [ids tool]} (plug/entries :tools), id (ids)] (tool id))
+                   (keep building-tool (defs/ids :thing)))))

@@ -1,0 +1,5 @@
+{:name    "Fungus"
+ :needs   ["Caves" "Groundwork"]
+ :content ["fungus.edn"]
+ :code    ["fungus.clj"]
+ :art     ["art.clj"]}

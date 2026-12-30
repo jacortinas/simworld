@@ -1,20 +1,12 @@
 (ns sim.ui.systems
   "Everything of the interface, one line for every file that plugs in panes, layers, tools or
-   buttons of the bottom bar. See sim.plug."
+   buttons of the bottom bar. See sim.plug. What the parts in `builtin` draw comes after it."
   (:require
-   [sim.plug]
+   [sim.mod-folder :as mod-folder]
+   [sim.systems]
    ;; one to a line, with nothing else on it: git then merges two new ones by itself
-   [sim.render.layers.speech]
-   [sim.render.layers.torch]
-   [sim.render.layers.trails]
-   [sim.render.layers.dirt]
-   [sim.render.layers.traffic]
    [sim.render.layers.heat]
-   [sim.render.layers.fire]
-   [sim.render.layers.snow]
    [sim.render.layers.sky]
-   [sim.render.layers.groundwork]
-   [sim.ui.groundwork-tools]
    [sim.render.layers.line-up]
    [sim.ui.cell-note]
    [sim.ui.stock-pane]
@@ -39,3 +31,5 @@
    [sim.ui.saves-pane]
    [sim.ui.mods-notice]
    ))
+
+(mod-folder/load-own-screens!)

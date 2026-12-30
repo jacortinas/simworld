@@ -1,22 +1,19 @@
 (ns sim.record.death
   "What stood round a death. sim.health writes down who died, and of what; this adds what nobody can
-   ask for later: how cold it was, who was there, how far they would have had to go for a fire or for
-   food. It hears of a death one tick after it, before anybody else does, as sim.health stands below
+   ask for later: how cold it was, who was there, how far they would have had to go for food. What else
+   there is to say is for the systems that know it (point :death-scene): friends, or the nearest fire. It hears of a death one tick after it, before anybody else does, as sim.health stands below
    all that is asked here."
   (:require
    [sim.calendar       :as calendar]
    [sim.defs           :as defs]
    [sim.distance       :as distance]
    [sim.entity         :as entity]
-   [sim.fuel           :as fuel]
    [sim.health         :as health]
    [sim.heat           :as heat]
    [sim.pathgrid       :as pathgrid]
    [sim.plug           :as plug]
    [sim.record         :as record]
    [sim.rest           :as rest]
-   [sim.roof           :as roof]
-   [sim.social.opinion :as opinion]
    [sim.stock          :as stock]
    [sim.tile           :as tile]
    [sim.weather        :as weather]))
@@ -60,28 +57,22 @@
 
 (defn- surroundings
   "What there is to say of the place `at` where `person` died."
-  [world {:keys [id social] :as person} at]
+  [world {:keys [id] :as person} at]
   (let [left   (entity/colonists world)
         ticks  (distance/from world [at])
         items  (entity/items world)
         held   (stock/held world)
-        fires  (filterv #(pos? (fuel/ticks-left world %)) (fuel/fires world))
-        far    (fn [n things] (let [[steps] (nearest world ticks things)] (cond-> {:count n} steps (assoc :steps steps))))
-        [_ {[x y] :pos}] (nearest world ticks fires)
-        who    (fn [standing] (mapv :id (filter #(= standing (opinion/standing (opinion/opinion world % person))) left)))
-        days   (days-here world id)
-        said   (:says (last (filter #(= id (:by %)) (:log social))))]
+        found  (fn [things] (nearest world ticks things))
+        far    (fn [n things] (let [[steps] (found things)] (cond-> {:count n} steps (assoc :steps steps))))
+        days   (days-here world id)]
     (cond-> {:degrees (Math/round (heat/degrees world at))
              :outside (Math/round (weather/degrees world))
              :near    (into (sorted-map) (comp (filter #(close-by? at (:pos %))) (map (juxt :id state))) left)
-             :liked   (who :friend)
-             :hated   (who :rival)
              :left    (count left)
-             :fire    (cond-> (far (count fires) fires) x (assoc :roofed? (roof/roofed? world x y)))
              :food    (far (meals held) (filter #(:nutrition (defs/thing (:def %))) items))
              :wood    (far (:wood held 0) (filter #(= :wood (:def %)) items))}
       days (assoc :days days)
-      said (assoc :said said))))
+      :always (into (mapcat (fn [{:keys [scene]}] (scene world person found))) (plug/entries :death-scene)))))
 
 (defn- look-round [world {:keys [fact at person]}]
   (cond-> world (and fact at) (record/add fact (surroundings world person at))))

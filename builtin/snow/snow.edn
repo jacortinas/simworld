@@ -1,0 +1,14 @@
+;; Snow on the ground (snow.snow). RimWorld's numbers. Depth goes from 0 to 1, and each cell is looked
+;; at 36 times a day. Pure content: edit + (reload-defs!).
+{:snow
+ {:ground
+  {:gain  0.046              ; a look at a cell under the open sky adds, in a snowfall of 1
+   ;; A look at a cell where it is t degrees takes away :slowly x t x t, and from :thaws-from on
+   ;; :quickly x t. Below 0 nothing.
+   :melts {:slowly 0.00058 :thaws-from 10 :quickly 0.0058}
+   :trodden 0.02             ; and every step on it. RimWorld takes a twentieth of that
+   ;; What it is called from which depth on, and the ticks it adds to a step.
+   :stages [{:from 0.03 :label "A dusting of snow" :ticks 0}
+            {:from 0.25 :label "Thin snow"         :ticks 2}
+            {:from 0.50 :label "Snow"              :ticks 4}
+            {:from 0.75 :label "Deep snow"         :ticks 6}]}}}

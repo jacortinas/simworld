@@ -1,0 +1,3 @@
+{:name    "Fuel"
+ :content ["fuel.edn"]
+ :code    ["fuel.clj"]}

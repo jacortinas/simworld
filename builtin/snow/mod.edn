@@ -1,0 +1,4 @@
+{:name    "Snow"
+ :content ["snow.edn"]
+ :code    ["snow.clj"]
+ :screen  ["layer.clj"]}

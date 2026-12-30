@@ -1,0 +1,5 @@
+{:name    "Torches"
+ :content ["torches.edn"]
+ :code    ["torches.clj"]
+ :screen  ["layer.clj"]
+ :art     ["art.clj"]}

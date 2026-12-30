@@ -1,6 +1,9 @@
 # sim, RimWorld-style colony simulation
 
-Clojure 1.12 on JVM. Desktop-only. The code is in `src/sim`, the namespaces are `sim.*`.
+Clojure 1.12 on JVM. Desktop-only. The core is in `src/sim`, namespaces `sim.*`.
+FEATURES are in `builtin`, one folder each, written as mods are (`builtin/own-mods.md`): namespace `<folder>.<file>`, with their
+content, pictures and tests beside them. Nothing in `src` may name one, and one names another only if its `mod.edn` `:needs` it
+(`sim.layers-test`). A new feature is a new folder there. If the core cannot do what it needs, add a point to the core first.
 
 ## Core rules follow RimWorld
 
@@ -128,7 +131,7 @@ where we differ and why.
   a cell of their own. A right-drag is a line, with pale figures; they come from the rule the order goes by
   (`command/lined-up`). `sim.formation`: no two on one cell, never behind a wall, into a fire, or where
   somebody drafted stands; the dark shows nothing, but a click there sends one in to look.
-  DRAFTED (`sim.draft`, `:drafted {:since tick}`) is a STATE after all others: it gives the job `:stand` and
+  DRAFTED (`draft.draft`, `:drafted {:since tick}`) is a STATE after all others: it gives the job `:stand` and
   no work, food or sleep. A reflex holds for them only if it says `:even-drafted?` (getting out of a fire).
   It ends when they fall, break down or brawl, after 5,000 ticks without an order, and, OURS, at no food or
   rest at all. "Are they free?" is `think/state-of`; "do they take orders?" is `think/obeys?`.
@@ -164,7 +167,7 @@ where we differ and why.
   test for `:material :food`. `think/food-for` chooses for whoever will EAT it: raw food
   only below `:raw-below` (12%), then the nearest, give or take `:appeal` and what is about
   to spoil. `:keeps-days` dates a new stack (`:spoils-at`, a tick; merged stacks average it),
-  and `simulation/spoil-system` throws it out on the `:long` band. `sim.larder` puts that tick
+  and `simulation/spoil-system` throws it out on the `:long` band. `larder.larder` puts that tick
   off in the cold: slower under 10 degrees where it lies, not at all from 0 down. `:after-eating` is a
   memory a food leaves: raw crops cost 7 points of mood for a day, berries none. NOT built:
   cooking, hunting, food poisoning. Wild berries feed about three people on a 160x160 map.
@@ -184,14 +187,14 @@ where we differ and why.
   the hour; at the worst of an ordinary cold snap -5 in the afternoon and -19 before dawn. Growth stops from 6 down to 0,
   nothing is sown at 0 or below, and each crop dies somewhere between -1 and -4, as real ones do (OURS; RimWorld's from -10 down): 2 to 4 hours after the letter
   (`flora/frost-system`, one letter per snap): a full snap takes the field.
-- **Groundwork (`sim.groundwork`, content in `groundwork.edn`): work turns one ground into another.** The player
+- **Groundwork (`groundwork.groundwork`, content in `groundwork.edn`): work turns one ground into another.** The player
   marks cells for a kind of it, builders see to them after all else there is to build, for no material. A new floor
   is an entry (`:makes`, `:needs-roof?`) and a terrain that says `:lay-work`; its tool, mark and button come of that,
   and NO `if` NAMES ONE. `:smooth` makes smooth walls and floors of rock (RimWorld's work: 3,250 and 1,400 ticks);
   whoever wakes in a room with nothing rough left in it is glad of it (OURS: there is no beauty yet).
   Which orders can be done is asked of the world (`open-orders`), and only that is drawn, told or worked on, so no mark
   shows what nobody has seen. An order whose cell changed is forgotten. NOT built: taking a floor up again.
-- **The field in the dark (`fungus.edn`, `sim.fungus`).** `:fungal-floor` is laid under any roof, and a zone on it grows
+- **The field in the dark (`fungus.edn`, `fungus.fungus`).** `:fungal-floor` is laid under any roof, and a zone on it grows
   cellar caps: 6 mushrooms in 6 days, known from the start, about 32 cells a person (plan for 40). A crop with `:bed` goes by the
   ground laid for it and not by fertility; `:needs-dark?` ones by `light/standing-glow` (a torch in a hand does not count).
   Light and cold only STOP it, and cold is that of its own cell: a hut at -19 outside grows with one fire
@@ -269,20 +272,20 @@ where we differ and why.
   `:chop?` mark and share the `:chop` job and work type (labelled "Plants"). One order is one
   picking; only clearing a site (`:clears?`) takes a bush away. `:standable?` ones do not
   stop anybody from standing, or a stack from lying, in them.
-- **Worn trails (`sim.trails`, content in `trails.edn`).** Grass wears down where people walk and
+- **Worn trails (`trails.trails`, content in `trails.edn`).** Grass wears down where people walk and
   grows back when they stop, in at most 17 days. Strolls do not count (`job/stroll?`). OURS, RimWorld has none. ONLY TO LOOK AT, by
   decision: no speed, no route, no plant depends on it, so that roads the player builds one day
   keep their whole reward. `(:trails world)` is `{cell [steps tick]}`; fading is worked out when
   read. Ground wears if its terrain def says `:wears`. Never write wear into the grid.
-- **Dirt indoors (`sim.dirt`, content in `dirt.edn`).** Boots take it up on ground that is
+- **Dirt indoors (`dirt.dirt`, content in `dirt.edn`).** Boots take it up on ground that is
   `:dirties?` and lose it step by step under a roof and on the doorstep, so a floor is dirtiest
   behind the door and along the ways people really take. `(:dirt world)` is
   `{cell {:at tick :by {[dx dy] units}}}`: by the step it came with, which is what prints are
   drawn from. RimWorld's amounts and its score for a room (-5 a unit over the cells); OURS: averages
-  for its dice, and any indoor ground takes it, as nobody can lay a floor yet. `sim.render.dirt/marks` says which
+  for its dice, and any indoor ground takes it, as nobody can lay a floor yet. `dirt.marks/marks` says which
   mark lies where; the pictures and the layer are stand-ins. The note at the
   bottom left says how dirty a room is (point `:tile-note`). NOT built: cleaning, minding it, trash, blood.
-- **Where people walk (`sim.traffic`, content in `traffic.edn`).** Every step of ours is counted
+- **Where people walk (`traffic.traffic`, content in `traffic.edn`).** Every step of ours is counted
   on its cell, work and strolls apart (half of all steps are strolls), and half of it is
   forgotten in five days. Plain whole numbers in `(:traffic world)`, saved, today's folded into the
   past one row a tick. OURS, RimWorld has none. The player sees it with the Traffic button or `F6`:
@@ -347,13 +350,13 @@ where we differ and why.
   (`:gives (fn [world] [{:cell :degrees :until} ...])`; a building needs only `:heat` in its def);
   below nothing it would cool. `sim.field` is the flow itself and knows nothing of warmth: smoke can use it.
   Who stands on this (`exposure`, `refuge`, `larder`) ASKS `sim.heat`, as one asks `sim.light`.
-  FUEL (`sim.fuel`): what says `:fuel` in its def burns it. A campfire holds 20 wood, burns 10 a day and
+  FUEL (`fuel.fuel`): what says `:fuel` in its def burns it. A campfire holds 20 wood, burns 10 a day and
   goes out (`:out?`: no light, no warmth); below a third somebody hauls more, unasked, and in a
   frost before they eat or sleep. OURS: torches need none.
-  PEOPLE (`sim.exposure`, `exposure.edn`, RimWorld's numbers): 8.4 to 26 suits everybody, as there are no
+  PEOPLE (`exposure.exposure`, `exposure.edn`, RimWorld's numbers): 8.4 to 26 suits everybody, as there are no
   clothes; beyond it they mind, and from 10 degrees beyond it they get `:hypothermia` or `:heatstroke`,
   which weakens, lays low at 62% and kills at 100. At -19 that takes about a day.
-  WHERE THEY GO (`sim.refuge`): from 20% (RimWorld: 35%) they drop what they do and go to the best warm
+  WHERE THEY GO (`refuge.refuge`): from 20% (RimWorld: 35%) they drop what they do and go to the best warm
   place, stay until they are over it (the very hungry eat first, up to 50%), leave a freezing bed for a warm floor (`:unfit-bed`), and spend
   idle time by a fire. Warm places are looked for once per heat step for all (`refuge/havens`). A warm cave helps only those who know it: nobody flees to where none of ours has been.
   A cold snap KILLS a colony without a warm room within 2 days (in the open, by level: gentle and mild all live, lenient
@@ -362,8 +365,8 @@ where we differ and why.
   HOT AIR RISES (`:rising`, OURS): under the open sky half of what is more than 20 degrees over the
   outside goes with every step, so a grass fire warms nobody's winter; a roofed room is an oven.
   NOT built: clothes, frostbite, coolers, smoke that chokes.
-- **Elements (`sim.elements`): how things act on each other.** Warmth (`sim.heat`), wet (`sim.wet`),
-  flame (`sim.fire`), and whatever comes to be one. THREE RULES: elements change things, elements change
+- **Elements (`sim.elements`): how things act on each other.** Warmth (`sim.heat`), wet (`fire.wet`),
+  flame (`fire.fire`), and whatever comes to be one. THREE RULES: elements change things, elements change
   each other, and a thing never changes a thing, it gives off an element. So a spell, a bomb or a
   leaking pipe is one entry, and no `if` names it. LASTING: the points `:heat` and `:wet`, or that key in
   a building's def. AT ONCE: `(elements/pour world cells {:warmth -500 :wet 300 :flame 0.6})`, the op
@@ -371,11 +374,11 @@ where we differ and why.
   def, its material's or the terrain's: `:catches` (1 is wood; none does not burn), `:lights-at`. A new
   element is an entry at `:element`, what it does in that moment one at `:reaction`.
   `sim.elements-test` plugs in a fireball, a frost bomb, a pipe and rain: keep it so.
-- **Damage (`sim.damage`, `sim.repair`).** `:holds-out` in a thing def is what it takes (RimWorld's hit
+- **Damage (`sim.damage`, `repair.repair`).** `:holds-out` in a thing def is what it takes (RimWorld's hit
   points), `:damage` on the entity what is gone, absent while whole. ONE writer, `damage/harm`
   (`td/harm-op`); what has had enough is removed and announced, `:destroyed`. Builders mend, unasked, for
   no material. Combat is meant to use it.
-- **Fire (`sim.fire`, content in `fire.edn`).** `fire/grown` is the whole rule: the next size from this
+- **Fire (`fire.fire`, content in `fire.edn`).** `fire/grown` is the whole rule: the next size from this
   size, how well it burns, the degrees of its cell and how wet that is. `(:fires world)` is `{cell size}`,
   0.1 to 1.75, looked at every 75 ticks by turns. A fire gives warmth back at `:heat`, harms what is on
   its cell, and from size 1 throws sparks, downwind more often, two cells far and never three. So a
@@ -384,13 +387,13 @@ where we differ and why.
   rules of `sim.roof-collapse`. Burnt ground, `(:burnt world)`, is black and cannot burn for 6 days.
   LIT BY: the event `:struck`, a torch dropped by who falls down (1 in 4), heat. Campfires are safe.
   RimWorld's numbers at 14 degrees in still air; OURS: cold and wet, heat by the cell, wind, burning walls.
-  PEOPLE (`sim.burning`): `(:burning pawn)` is a fire on them, by the same rule. They drop everything and
+  PEOPLE (`fire.burning`): `(:burning pawn)` is a fire on them, by the same rule. They drop everything and
   roll; air over 176 degrees burns too. Nobody goes into either of their own accord: the point `:shun`
   says where, `pathgrid/shuns?`. Whoever CHOOSES a target for somebody asks `regions/goes-to?`, never
   only `reachable?`, or they choose what burns again and again and stand about.
-  FIGHTING (`sim.firefighting`): the first work type. Within 10 cells of a building or zone of ours
+  FIGHTING (`fire.firefighting`): the first work type. Within 10 cells of a building or zone of ours
   people drop their work or wake up for it, one to a fire, never into burning air. OURS: no home area.
-  THE PLAYER (`sim.blaze`): a letter that stops the game and says what lit it, an alert, and a letter of
+  THE PLAYER (`fire.blaze`): a letter that stops the game and says what lit it, an alert, and a letter of
   what it took. Speed on 250x250: 400 fires 0.2 ms a tick, none 0.003.
   Try it: `(fire!)` lights what is under the mouse, `(pour! {:warmth -500 :wet 300} 2)` is a frost bomb.
 - **One game, many maps (`sim.maps`).** The atom holds the map in view and, beside it, what is the GAME's: the clock,
@@ -417,10 +420,10 @@ where we differ and why.
   RimWorld's weights times what everybody has to say (point `:weather-odds`; an incident with
   `:brings {:snow 5}` does it that way), and when those have turned against it, it is over sooner. Anybody puts one on by the event `:weather`.
   In 200 days: 11 storms, rain 11% of the time, fog 6%; snow only in a cold snap, as there are no seasons.
-  Rain soaks whoever is out in it (a memory) and slows them (`sim.outdoors`); those with nothing to do keep under a roof.
-  SNOW (`sim.snow`) lies by the cell, `(:snow world)`, melts by `sim.heat`, so round a fire it goes first, and is slow to walk
+  Rain soaks whoever is out in it (a memory) and slows them (`outdoors.outdoors`); those with nothing to do keep under a roof.
+  SNOW (`snow.snow`) lies by the cell, `(:snow world)`, melts by `sim.heat`, so round a fire it goes first, and is slow to walk
   in (point `:underfoot`). OURS: a step presses down twenty times as much, so ways stay open.
-  LIGHTNING (`sim.lightning`) is the event `:struck`; whoever announces one has the bolt with it. It sets alight what burns (`sim.fire`).
+  LIGHTNING (`lightning.lightning`) is the event `:struck`; whoever announces one has the bolt with it. It sets alight what burns (`fire.fire`).
   Incidents: `:flashstorm` (one part of the map) and `:heat-wave` (17 warmer; OURS comes in any season). In the open all
   live through that, at 9% heatstroke; a room in the rock stays at 23 or less while it is 38 outside.
   Outside is what has no roof over the cell. NOT built: sounds.
@@ -498,7 +501,7 @@ where we differ and why.
   was planned was only ever worked out from the clocks and goes, what has begun keeps its size, one letter.
   THE PAGE (`sim.ui.terms-pane`) is the same before a game and in one: a draft until it is confirmed. Its strips of sixty days
   are the real director at work on a small colony (`sim.sixty-days`), so they cannot say anything else than the game does.
-- **Relationships (`sim.social`, content in `social.edn`).** Colonists within 6 cells and in
+- **Relationships (`social.social`, content in `social.edn`).** Colonists within 6 cells and in
   sight talk about ten times a day each, which stops nobody from anything. Which kind of talk
   it is hangs on how the two fit (`opinion/fit`) and on what the speaker thinks of the other.
   What one remembers is stored on the pawn (`:social :about`), by the other's id, with their
@@ -522,7 +525,7 @@ where we differ and why.
   person, by whose hand, who was close by, how far the fire or the food was, and who will miss them.
   A new kind of fact is an entry in `facts.edn` (`:line` in a life, `:told` as a cause, `:says` in a letter) and the line
   of code that writes it. 40 facts a person are kept and 60 of the colony, those that weigh most, and all causes of those (`tidied`, once a day).
-- **Travelers (`sim.travelers`, content in `travelers.edn`).** Three peoples (`:faction` defs)
+- **Travelers (`travelers.travelers`, content in `travelers.edn`).** Three peoples (`:faction` defs)
   cross the map or come to sit for some hours. A group is a PARTY (`sim.party`), saved in
   `(:travelers world)`, with ONE plan for all of them and a stage (`:coming :staying :leaving`);
   a pawn of it only knows `:travel {:party id :meals n}` and has the mind `:traveler`. They wait
@@ -665,10 +668,9 @@ where we differ and why.
   nothing in `sim`, so the require graph loads defs before any construction
   (`sim.entity` → `sim.defs`). Entities carry a `:def` back-ref; construction
   fails fast on an unknown def-id (use-time lookups still degrade).
-- **Systems PLUG IN (`sim.plug`), the core never names one.** A new system is files of its
-  own: `src/sim/<name>.clj`, one content file (`defs/add-content!`), a test, and one line in
-  `sim.systems` (`sim.ui.systems` for what draws, `sim.art.systems` for pictures; the three
-  lists merge by union). Read the docstring of `sim.plug` before you start one: it has the
+- **Systems PLUG IN (`sim.plug`), the core never names one.** A new system is a folder
+  in `builtin` with a `mod.edn`, and no list has to hear of it. (`sim.systems` and `sim.ui.systems` list only what the core
+  itself stands on.) Read the docstring of `sim.plug` before you start one: it has the
   steps, the rules and the table of POINTS: `:state`, `:tick/normal|rare|long`, `:step`, `:event`,
   `:incident`, `:place`, `:think/state|reflex|idle|view`, `:unfit-bed`, `:work/type|giver|skilled`, `:command`, `:action`,
   `:mood`, `:alert`, `:doing`, `:under-way`, `:detail-tab`, `:tile-note`, `:pane`, `:main-tab`, `:architect`, `:tool`,
@@ -699,11 +701,11 @@ where we differ and why.
   ANYTHING MAY SHINE: plug `{:id :lights (fn [world] [light ...])}` in at the point `:light`
   (a building needs only `:light` in its def). It is then drawn, throws shadows, shows the dark to who looks
   and counts for speed, without a word to any of them. `:carrier` makes it go with a pawn.
-  `sim.torches` (`torches.edn`): in the dark people walk and work a fifth slower and mind it after
+  `torches.torches` (`torches.edn`): in the dark people walk and work a fifth slower and mind it after
   a while (RimWorld). OURS: a torch in a free hand, for nothing, that makes work a tenth slower and shows what nobody knows.
   Who lights one is the term `:torches`, a rule of the house: never, always, or, as is usual, when in the dark with a
   way that leads on to a cell nobody knows, so known ground is walked and dug in the dark. The action Torch goes before it, until
-  they sleep; strangers always carry theirs. `:torch` is a lamp that stands, advised where much work is done in the dark. `sim.caves` (`caves.edn`): tunnels in every mountain with room, roofed but for the
+  they sleep; strangers always carry theirs. `:torch` is a lamp that stands, advised where much work is done in the dark. `caves.caves` (`caves.edn`): tunnels in every mountain with room, roofed but for the
   mouth, with mushrooms that glow until picked and a crate at the end of the longest.
   A factor on speed is the point `:stat` (`stats/stat-now`); a pass of worldgen is `:worldgen`.
 - **Sides and minds.** `:faction` on a pawn is its side, absent for ours; `:mind` decides
@@ -1054,7 +1056,9 @@ old compiled loop body until `start!` respawns it.
 
 - `src/sim/plug.clj`: where systems plug in: `points` (the table), `add!`/`add-all!`,
   `entries`, `entry`, `view` (a value derived from a point, worked out once).
-  `src/sim/systems.clj`, `src/sim/ui/systems.clj`, `src/sim/art/systems.clj`: the lists.
+  `src/sim/mod_folder.clj`: reads a `mod.edn`, and loads the parts in `builtin`. `src/sim/mods.clj`: mods of the player, in the
+  folder `mods`; one with a fault is left out whole. `src/sim/plain.clj`: a mod in one file, in plain words. `src/sim/pastime.clj`:
+  ways to spend free time, as content.
 - `src/sim/events.clj`: the queue, `handle` (every listener in turn), the list of events.
 - `src/sim/defs.clj`: the Def DB: `defonce` content registry loaded from
   `resources/defs/*.edn` at ns-load, spec-validated. Lookups `terrain`/
@@ -1125,29 +1129,29 @@ old compiled loop body until `start!` respawns it.
   `stockpile-cells`, `label`.
 - `src/sim/farming.clj`: PURE: `crops`, `known-crops`, `first-crop`, `to-harvest`, `to-sow`,
   `in-the-way`, `wants?` (what a sower asks every tick), `summary` (for the pane).
-- `src/sim/groundwork.clj`: `becomes`, `maker` (what can be made of a cell as things are), `open-orders`, `mark`, `unmark`,
+- `builtin/groundwork/groundwork.clj`: `becomes`, `maker` (what can be made of a cell as things are), `open-orders`, `mark`, `unmark`,
   the job, its giver, waking. `ui/groundwork_tools.clj`: a tool for each kind. `render/layers/groundwork.clj`: the marks.
 - `src/sim/weather.clj`: PURE: `degrees` (outside), `parts`, `blend`, `coming-down`, `wind`, `odds`, `put-on`, `shown` (the
-  kind to call it by), `growth-factor`. `src/sim/outdoors.clj`: `out?`, who gets wet and slow.
-  `src/sim/snow.clj`: `depth`, `stage`, `snow-system` (a 167th of the cells every 5 ticks), `tread`.
-  `src/sim/lightning.clj`: `lightning-system`, the last strikes, the flashstorm.
+  kind to call it by), `growth-factor`. `builtin/outdoors/outdoors.clj`: `out?`, who gets wet and slow.
+  `builtin/snow/snow.clj`: `depth`, `stage`, `snow-system` (a 167th of the cells every 5 ticks), `tread`.
+  `builtin/lightning/lightning.clj`: `lightning-system`, the last strikes, the flashstorm.
 - `src/sim/field.clj`: PURE: `field`, `cells`, `flow`: a whole number for every cell that flows to its
   neighbours, by `:side` and `:up` shares of 4096. The numbers lie in an `IntBuffer`, so that worlds stay
   equal by content; never write to one a world holds.
 - `src/sim/heat.clj`: `degrees`, `step`, `sources`, `shares` (derived, kept), `heat-system`.
-- `src/sim/fuel.clj`: `ticks-left`, `units-left`, `room`, `burn-system`, the `:refuel` job, its giver, its
+- `builtin/fuel/fuel.clj`: `ticks-left`, `units-left`, `room`, `burn-system`, the `:refuel` job, its giver, its
   reflex in a frost, the alert.
-- `src/sim/exposure.clj`: `discomfort`, `harmful?`, `suffer`, `exposure-system`, the moods.
-  `src/sim/refuge.clj`: `havens`, `best-haven`, the `:shelter` job, its reflexes and alerts.
-  `src/sim/larder.clj`: `pace`, `keep-system`.
+- `builtin/exposure/exposure.clj`: `discomfort`, `harmful?`, `suffer`, `exposure-system`, the moods.
+  `builtin/refuge/refuge.clj`: `havens`, `best-haven`, the `:shelter` job, its reflexes and alerts.
+  `builtin/larder/larder.clj`: `pace`, `keep-system`.
 - `src/sim/elements.clj`: `pour`, `reacts`, `round` (the cells of a burst), `given-by-buildings`.
-  `src/sim/wet.clj`: `share` (0 dry to 1 soaked), `wet-system`.
-- `src/sim/damage.clj`: `harm`, `share`, `holds-out`. `src/sim/repair.clj`: the `:repair` job.
-- `src/sim/fire.clj`: PURE `grown`, `spark-catches`, `heat-lights`; `size`, `burns?`, `fuel` (what burns on a
+  `builtin/fire/wet.clj`: `share` (0 dry to 1 soaked), `wet-system`.
+- `src/sim/damage.clj`: `harm`, `share`, `holds-out`. `builtin/repair/repair.clj`: the `:repair` job.
+- `builtin/fire/fire.clj`: PURE `grown`, `spark-catches`, `heat-lights`; `size`, `burns?`, `fuel` (what burns on a
   cell), `danger` (for the storyteller and the weather), `fire-system`, the gathered lights: the fires
   of 4x4 cells shine as one, as only 128 lights are drawn.
-- `src/sim/burning.clj`: catching fire, `:roll-about`, `:get-out`. `src/sim/firefighting.clj`: `to-fight`,
-  the `:fight-fire` job, `alarm-system`. `src/sim/blaze.clj`: the letters and the alert.
+- `builtin/fire/burning.clj`: catching fire, `:roll-about`, `:get-out`. `builtin/fire/firefighting.clj`: `to-fight`,
+  the `:fight-fire` job, `alarm-system`. `builtin/fire/blaze.clj`: the letters and the alert.
 - `src/sim/render/film.clj`: something thin over many cells, from one byte a cell and a few lines of
   GLSL: trails, burnt ground, glowing air. `render/flames.clj`: PURE: flames and sparks at a moment, no
   particle is kept. `render/layers/fire.clj` draws them.
@@ -1197,8 +1201,8 @@ old compiled loop body until `start!` respawns it.
   `pick-incident`, `storyteller-system`, `change`, what the core's incidents do,
   `ask-to-join`/`welcome`/`turn-away` (the letter of somebody who waits for a yes, at the
   map's edge or `:at` a cell, maybe `:hurt?`), `active?` (is an incident lingering).
-- `src/sim/social.clj`: plugs relationships in: specs, gratitude, grief by opinion, founders,
-  daily forgetting. `src/sim/social/opinion.clj`: PURE: `fit`, `remember`, `forget`, `reasons`,
+- `builtin/social/social.clj`: plugs relationships in: specs, gratitude, grief by opinion, founders,
+  daily forgetting. `builtin/social/opinion.clj`: PURE: `fit`, `remember`, `forget`, `reasons`,
   `opinion`, `standing`, `circle`, `thoughts`. `social/talk.clj`: `talk-system` (one round a
   second, neighbours by 6-cell squares; who sees whom is `light/sees?`), `weight`, `talk`. `social/words.clj`: the
   sentence told of a talk, and the last 12 each colonist keeps. `social/brawl.clj`: `chance`,
@@ -1206,22 +1210,22 @@ old compiled loop body until `start!` respawns it.
   tab. `render/layers/speech.clj`: bubbles, dust and blows,
   lines to friends and rivals. `art/social.clj`: the pictures.
 - `src/sim/party.clj`: a group of strangers with one plan: `come-in`, `way`, `gathered?`,
-  `call-off`, the `:depart` job. `src/sim/travel_plans.clj`: PURE: where they go in, stop, sit
-  and leave. `src/sim/travelers.clj`: the two incidents, `look-after` (one party's stages), what
+  `call-off`, the `:depart` job. `builtin/travelers/plans.clj`: PURE: where they go in, stop, sit
+  and leave. `builtin/travelers/travelers.clj`: the two incidents, `look-after` (one party's stages), what
   they do meanwhile (their `:think` entries), tale and present.
 - `src/sim/trigger.clj`: `trigger-system`, `act` (the actions), and the rectangle helpers
   `cells`/`grow`/`inside?`/`middle` that places share.
 - `src/sim/places.clj`: PURE: `settle` (worldgen's pass), `put-ruin`, `put-vault`.
 - `src/sim/finds.clj`: what containers hold (`roll-goods`, `roll-sleepers`) and the
   listener of `:opened`. `src/sim/cargo.clj`: `roll`, goods for so much silver.
-- `src/sim/trails.clj`: `worn` (0 to 1 for a cell), `wear-down` (who begins a step wears the
+- `builtin/trails/trails.clj`: `worn` (0 to 1 for a cell), `wear-down` (who begins a step wears the
   cell; what has healed is forgotten once a day). `render/layers/trails.clj` draws it: a film
   after the water (`wear`), looked at anew every 250 ticks.
-- `src/sim/dirt.clj`: `ways` and `units` (what lies on a cell), `cleanliness`, `describe`,
-  `doorsteps`, `tread-in`. `src/sim/render/dirt.clj`: PURE: `marks` (all on one cell, from its
+- `builtin/dirt/dirt.clj`: `ways` and `units` (what lies on a cell), `cleanliness`, `describe`,
+  `doorsteps`, `tread-in`. `builtin/dirt/marks.clj`: PURE: `marks` (all on one cell, from its
   ways), `floor` (all cells, looking only at what changed). `render/layers/dirt.clj` draws them,
   `art/dirt.clj` is their pictures.
-- `src/sim/traffic.clj`: `count-steps`, and PURE questions: `steps`, `visits` (steps a day within 8
+- `builtin/traffic/traffic.clj`: `count-steps`, and PURE questions: `steps`, `visits` (steps a day within 8
   cells), `heat` (both for the whole map), `haunts` (beds, people, and the busy cells they
   step on), `far` (ticks on foot from those), `spots` (by
   a range of walk and of visits), `within-sight`, `out-of-reach`, `crossings`, `ways`. Its memos hang

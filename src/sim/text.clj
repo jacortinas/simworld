@@ -120,6 +120,20 @@
              (quot size 1000))
            "k"))))
 
+(defn- letters-apart
+  "How many letters have to be put in, taken out or changed to make `b` of `a`."
+  [a b]
+  (peek (reduce (fn [above [i c]]
+                  (reduce (fn [row [j d]] (conj row (min (inc (long (peek row))) (inc (long (above (inc (long j))))) (+ (long (above j)) (if (= c d) 0 1)))))
+                          [(inc (long i))] (map-indexed vector b)))
+                (vec (range (inc (count b)))) (map-indexed vector a))))
+
+(defn did-you-mean
+  "\" Did you mean :drum?\", the one of the keywords `there` are that is nearly written as `id`, or nil."
+  [id there]
+  (when-let [[apart best] (first (sort (for [k there] [(letters-apart (name id) (name k)) k])))]
+    (when (<= (long apart) (min 3 (max 1 (quot (count (name id)) 2)))) (str " Did you mean " best "?"))))
+
 (defn in-words
   "\"a, b and c\"."
   ^String [parts]

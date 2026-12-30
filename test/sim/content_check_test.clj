@@ -42,7 +42,7 @@
            {:script {:grave-found {:does [{:do :lettr}]}}} ":script :grave-found :does :do: there is no :lettr"
            {:script {:grave-found {:does [{:do :letter :letter :grave}]}}} ":script :grave-found :does :letter: there is no :letter :grave"
            {:graphic {:torch {:image "graphics/troch.png"}}} ":graphic :torch has no picture: there is no graphics/troch.png"
-           {:graphic {:icon/bed :remove}}                  ":thing :bed is in the build menu without a sign: there is no :graphic :icon/bed"
+           {:graphic {:icon/bed :remove :bed :remove}}     ":thing :bed is in the build menu without a sign: there is no :graphic :icon/bed, and it has no picture"
            {:research {:planting {:unlocks [:rice-plan]}}} ":planting unlocks :rice-plan, which does not exist"}]
     (let [found (with-slip patch)]
       (is (some #{said} found) (str said "\n" (str/join "\n" found)))))

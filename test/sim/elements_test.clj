@@ -12,7 +12,7 @@
    [sim.plug            :as plug]
    [sim.save            :as save]
    [sim.tick-delta      :as td]
-   [sim.wet             :as wet]))
+   [fire.wet             :as wet]))
 
 (def ^:private pretend
   {:fireball   {:radius 1.5 :elements {:warmth 300 :flame 0.6}}

@@ -1,0 +1,4 @@
+{:name    "Traffic"
+ :content ["traffic.edn"]
+ :code    ["traffic.clj"]
+ :screen  ["layer.clj"]}

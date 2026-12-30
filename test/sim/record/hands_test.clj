@@ -5,7 +5,7 @@
    [sim.damage         :as damage]
    [sim.defs           :as defs]
    [sim.entity         :as entity]
-   [sim.fire           :as fire]
+   [fire.fire           :as fire]
    [sim.job            :as job]
    [sim.record         :as record]
    [sim.record.hands   :as hands]

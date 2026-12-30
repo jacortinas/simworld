@@ -62,7 +62,7 @@
 
 (defn light-of
   "The light that entity `e` gives by its def, or nil. An unbuilt fire is a plan and not a fire,
-   and an opened casket has gone out, as has a fire with no wood left (sim.fuel)."
+   and an opened casket has gone out, as has a fire with no wood left (fuel.fuel)."
   [{:keys [id pos def kind opened? out?] :as e}]
   (when-let [l (and pos (not opened?) (not out?)
                     (or (not= :building kind) (entity/built? e))

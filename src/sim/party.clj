@@ -10,7 +10,7 @@
    Here is what every party needs, whatever it came for: how it gets on to the map, who of it
    is still there, how it keeps together on the way, how it looks after its hurt, and how it
    gets off again with those who cannot walk. What it came for is the business of whoever sent
-   it (sim.travelers).
+   it (travelers.travelers).
 
    Whoever leaves is simply gone from the map, with the friend in their arms: nobody has
    died, so there is no event."

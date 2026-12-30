@@ -7,6 +7,7 @@
    [clojure.test    :refer [deftest is testing]]
    [sim.entity      :as entity]
    [sim.simulation  :as simulation]
+   [sim.sources     :as sources]
    [sim.systems]
    [sim.world       :as world]
    [sim.zone        :as zone]))
@@ -57,9 +58,6 @@
     (doall (mapcat #(tree-seq coll? seq %)
                    (take-while #(not= ::end %) (repeatedly #(read {:eof ::end} r)))))))
 
-(defn- sources [dir]
-  (filter #(str/ends-with? (str %) ".clj") (file-seq (io/file dir))))
-
 (defn- offenders
   "[file form] for all in `files` that `bad?` says yes to."
   [files bad?]
@@ -68,7 +66,7 @@
 (def ^:private not-rules
   "What may ask the wall clock or be random: the screen, the clock itself, a new game's seed;
    and sim.rng, which defines a shuffle of its own."
-  #"src/sim/(render|ui|screens|art)/.*|src/sim/(app|clock|core|input|keeping|render|rng|screens)\.clj")
+  #"src/sim/(app|clock|core|input|keeping|rng)\.clj")
 
 (defn- by-chance?
   "Does `form` give another answer each time the same story is played?"
@@ -81,7 +79,7 @@
 
 (deftest the-rules-of-the-game-leave-nothing-to-chance
   (testing "every roll comes from the seed (sim.rng), and time is the tick count"
-    (let [files (remove #(re-matches not-rules (str %)) (sources "src/sim"))]
+    (let [files (remove #(or (sources/draws? %) (re-matches not-rules (str %))) sources/all)]
       (is (< 40 (count files)))
       (is (empty? (offenders files by-chance?))))))
 
@@ -90,23 +88,25 @@
 
 (deftest every-roll-goes-by-the-seed-of-the-game-or-by-that-of-the-map
   (testing "rng/for-game for who people are and what comes to them, rng/for-map for what belongs to the place"
-    (let [files (remove #(re-matches keeps-the-seeds (str %)) (sources "src/sim"))
+    (let [files (remove #(re-matches keeps-the-seeds (str %)) sources/all)
           words '#{:rng-seed :ground-seed rng-seed}]
       (is (empty? (offenders files words))))))
 
 (deftest no-rule-asks-which-game-it-is
   (testing ":game-id is drawn at random and only says which saves belong together"
-    (let [files (remove #(re-matches #"src/sim/(app|maps|save|saves|keeping)\.clj" (str %)) (sources "src/sim"))]
+    (let [files (remove #(re-matches #"src/sim/(app|maps|save|saves|keeping)\.clj" (str %)) sources/all)]
       (is (empty? (offenders files '#{:game-id}))))))
 
 (deftest no-test-writes-among-the-saves-of-the-player
-  (doseq [f (remove #(str/ends-with? (str %) "written_rules_test.clj") (sources "test/sim"))       ; it has the words in it
+  (doseq [f (remove #(str/ends-with? (str %) "written_rules_test.clj") sources/tests)       ; it has the words in it
           :let [text (slurp f)]
           :when (re-find #"save/(save!|by-itself!|by-hand!)|saves/add!" text)]
     (is (re-find #"binding \[save/\*save-dir\*" text) (str f " saves without a folder of its own"))))
 
 (deftest only-the-panel-mixes-colors
-  (let [files (remove #(re-find #"/panel\.clj$" (str %)) (mapcat sources ["src/sim/ui" "src/sim/screens"]))]
+  (let [files (remove #(re-find #"/panel\.clj$" (str %)) (filter #(or (re-find #"src/sim/(ui|screens)/" (str %))
+                                 (and (re-find #"^builtin/" (str %)) (str/includes? (slurp %) "[sim.ui.")))
+                            sources/all))]
     (is (< 15 (count files)))
     (is (empty? (offenders files #(and (seq? %) (contains? '#{Color. com.badlogic.gdx.graphics.Color.} (first %))))))))
 
@@ -124,8 +124,8 @@
 
 (deftest nobody-is-made-to-drop-what-they-do-but-by-interrupt
   (testing "by hand one forgets what they carry, and it is in nobody's hands for ever"
-    (let [files (remove #(or (re-find #"/(render|ui|art|screens)/" (str %)) (re-matches takes-a-job-away (str %)))
-                        (sources "src/sim"))]
+    (let [files (remove #(or (sources/draws? %) (re-matches takes-a-job-away (str %)))
+                        sources/all)]
       (is (< 100 (count files)))
       (is (empty? (offenders files clears-a-job?)))))
   (testing "in every way that it has been written"

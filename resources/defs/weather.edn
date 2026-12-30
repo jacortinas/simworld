@@ -14,7 +14,7 @@
 ;;   :falls     {what how-hard}, 1 being a good rain; what it can be is in :falling below
 ;;   :pace      how fast people walk under the open sky, 1 if omitted
 ;;   :wind      what the wind is multiplied by, 1 if omitted, and :gale what it is at least
-;;   :strikes   how often lightning strikes in a day (sim.lightning); :within [least most] cells
+;;   :strikes   how often lightning strikes in a day (lightning.lightning); :within [least most] cells
 ;;              of one spot, if not all over the map
 ;; HOW IT LOOKS (sim.render.sky)
 ;;   :dims      how much of the daylight it takes, 0 to 1
@@ -52,11 +52,7 @@
   :heavy-snow
   {:label "Heavy snow" :weight 4 :lasts [8000 80000] :degrees [-270 -0.5]
    :falls {:snow 1.2} :pace 0.8 :wind 1.5 :dims 0.24 :haze 0.45
-   :says "People walk a fifth slower in it. It stays on the ground until it is warmer, and deep snow is slow to walk in."}
-  :flashstorm
-  {:label "Flashstorm" :lasts [2250 3000] :sets-in 300 :then #{:clear :fog}
-   :gale 1.25 :strikes 107 :within [45 60] :dims 0.36
-   :says "Lightning strikes one part of the map again and again. It is over in two hours or so."}}
+   :says "People walk a fifth slower in it. It stays on the ground until it is warmer, and deep snow is slow to walk in."}}
 
  ;; What can come down.
  ;;   :thought   what whoever is out in it remembers

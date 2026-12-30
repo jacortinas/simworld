@@ -1,8 +1,0 @@
-;; Worn trails (sim.trails). OURS, RimWorld has none. Only to look at: no number here makes
-;; anybody faster. Which ground wears is :wears in terrain.edn.
-;; A cell stepped on n times a day settles at about 7n steps.
-;; Pure content: edit + (reload-defs!).
-{:rule
- {:trail-from      {:value 3}      ; this many steps on a cell before anything shows
-  :trail-full      {:value 30}     ; and this many until the grass is worn through
-  :trail-half-life {:value 5}}}    ; days in which half of it grows back: a bare cell takes 17

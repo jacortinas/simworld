@@ -21,7 +21,7 @@
    [sim.plug         :as plug]
    [sim.rng          :as rng]
    [sim.roof         :as roof]
-   [sim.social.brawl :as brawl]
+   [social.brawl :as brawl]
    [sim.storyteller  :as storyteller]
    [sim.systems]
    [sim.world        :as world]

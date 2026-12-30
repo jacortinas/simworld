@@ -9,7 +9,7 @@
    [sim.defs         :as defs]
    [sim.events       :as events]
    [sim.letters      :as letters]
-   [sim.lightning    :as lightning]
+   [lightning.lightning    :as lightning]
    [sim.storyteller]
    [sim.terms        :as terms]
    [sim.weather      :as weather]

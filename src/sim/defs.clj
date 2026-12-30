@@ -57,11 +57,11 @@
 (s/def ::mottle?        boolean?)
 (s/def ::blend-priority int?)                   ; higher paints its fringe over lower; absent = hard edge
 (s/def ::waves          (s/and number? #(<= 0.0 (double %) 1.0)))   ; moving water, and how strong its waves are
-(s/def ::wears          (s/and number? #(<= 0.0 (double %) 1.0)))   ; how much of a trail shows on it (sim.trails)
-(s/def ::dirties?       boolean?)               ; boots get dirty on it (sim.dirt)
-(s/def ::lay-work       (s/and int? pos?))      ; ticks of labor to make another ground into it (sim.groundwork)
+(s/def ::wears          (s/and number? #(<= 0.0 (double %) 1.0)))   ; how much of a trail shows on it (trails.trails)
+(s/def ::dirties?       boolean?)               ; boots get dirty on it (dirt.dirt)
+(s/def ::lay-work       (s/and int? pos?))      ; ticks of labor to make another ground into it (groundwork.groundwork)
 (s/def ::bed            keyword?)               ; terrain: what grows on it, and nothing else does; crop: the ground it wants
-(s/def ::holds-snow?    boolean?)               ; does snow stay on it (sim.snow), true if not given
+(s/def ::holds-snow?    boolean?)               ; does snow stay on it (snow.snow), true if not given
 (s/def ::density        (s/and number? #(<= 0.0 (double %) 1.0)))   ; expected decals per cell
 (s/def ::graphics       (s/coll-of keyword? :kind vector? :min-count 1))
 (s/def ::clutter        (s/keys :req-un [::density ::graphics]))
@@ -159,7 +159,7 @@
 (s/def ::flame?    boolean?)                                      ; a fire: it flickers
 (s/def ::smoke     (s/and number? pos?))                          ; how thickly it smokes, 1 = a campfire
 (s/def ::light     (s/keys :req-un [::radius ::color] :opt-un [::intensity ::flame? ::smoke ::at-most]))
-(s/def ::glow      ::light)                                         ; of a field that is ripe, many plants together (sim.fungus)
+(s/def ::glow      ::light)                                         ; of a field that is ripe, many plants together (fungus.fungus)
 ;; --- warmth (sim.heat): so many :degrees on its cell every 10 ticks, while the cells round it are
 ;; colder than :until.
 (s/def ::degrees   number?)
@@ -174,11 +174,11 @@
 (s/def ::soaked?   boolean?)                   ; ground: water
 (s/def ::units     number?)
 (s/def ::wet       (s/keys :req-un [::units]))
-;; --- fuel (sim.fuel): what it burns, how much of it it :holds, and goes through :per-day; the :graphic is
+;; --- fuel (fuel.fuel): what it burns, how much of it it :holds, and goes through :per-day; the :graphic is
 ;; what it looks like while it does not burn. It burns :in-use? only, while somebody works at it, or all the time.
 (s/def ::in-use?   boolean?)
 (s/def ::fuel      (s/keys :req-un [::material ::holds ::per-day] :opt-un [::graphic ::in-use?]))
-(s/def ::cave      (s/keys :req-un [::share ::group ::radius]))   ; a plant of caves (sim.caves)
+(s/def ::cave      (s/keys :req-un [::share ::group ::radius]))   ; a plant of caves (caves.caves)
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]
                              :opt-un [::label ::about ::architect ::from-start? ::found-only? ::on ::ask-first ::opens ::open-work ::bench-for ::sleep-quality ::heal-per-day ::nutrition ::raw? ::appeal ::after-eating ::keeps-days ::stack-limit
@@ -527,9 +527,15 @@
                (io/resource resource-path))]
     (cond-> (try (edn/read-string (slurp r))
                  (catch Exception e (throw (ex-info (str resource-path " cannot be read: " (ex-message e)) {:resource resource-path} e))))
+      (get-in @added [:how resource-path]) ((get-in @added [:how resource-path]))
       (absolute? resource-path) (with-pictures r))
     (throw (ex-info (str "Def resource not found on classpath: " resource-path)
                     {:resource resource-path}))))
+
+(def ^:dynamic *code-to-come?*
+  "True while a mod is being loaded, as its content comes before its code: it may have entries of a category that only the
+   code will speak for (add-category!). Whoever sets this calls load! afterwards, and then there has to be one."
+  false)
 
 (defn- validate-category!
   "Validate every entry in `m` against its category spec. Returns `m` on
@@ -537,6 +543,7 @@
   [category m]
   (let [spec (or (entry-spec category)
                  (get-in @added [:specs category])
+                 (when *code-to-come?* any?)
                  (throw (ex-info (str "There is no category " category " of defs") {:category category})))]
     (doseq [[k entry] m]
       (when-not (s/valid? spec entry)
@@ -629,9 +636,10 @@
 
 (defn add-content!
   "Load the content of a system as well, now and at every load!: the resource at `path` is a
-   map {category {id entry}}. An id that somebody else has already is an error."
-  [path]
-  (bring! update :paths conj path))
+   map {category {id entry}}. An id that somebody else has already is an error. With `how`, (how map) makes such a map
+   of one that is written otherwise (sim.plain)."
+  ([path] (bring! update :paths conj path))
+  ([path how] (bring! #(-> % (update :paths conj path) (assoc-in [:how path] how)))))
 
 (defn add-patch!
   "Lay the patch at `path` over the content, now and at every load!, see the top of this file. It comes after all content, and
@@ -754,6 +762,12 @@
    sim.entity/make-thing's fail-fast)."
   [k]
   (get-in @db [:thing k]))
+
+(defn sign
+  "The graphic that stands for the building `k` on a button: :icon/<name> if there is one, else how it looks."
+  [k]
+  (let [icon (keyword "icon" (name k))]
+    (if (entry :graphic icon) icon (:graphic (thing k)))))
 
 (defn thing-label
   "What the player reads for thing `k`: the def's :label, else its id in words."

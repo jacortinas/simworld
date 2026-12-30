@@ -1,0 +1,3 @@
+{:name    "Exposure"
+ :content ["exposure.edn"]
+ :code    ["exposure.clj"]}

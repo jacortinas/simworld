@@ -24,7 +24,7 @@
   :fading   {:usual {:from 10
                      :per-day [30 60 120 180 300 540 840 1200 1800 2400 3600]
                      :level-lost-at -1000}}
-  ;; When somebody lights a torch by themselves (sim.torches): :never, :unknown or :always.
+  ;; When somebody lights a torch by themselves (torches.torches): :never, :unknown or :always.
   :torches  {:usual :unknown}}
 
  ;; What the player settles for themselves, whoever tells the story and however hard it is.

@@ -7,7 +7,7 @@
    [sim.entity         :as entity]
    [sim.events         :as events]
    [sim.simulation     :as simulation]
-   [sim.social.brawl   :as brawl]
+   [social.brawl   :as brawl]
    [sim.systems]
    [sim.think          :as think]
    [sim.world          :as world]))

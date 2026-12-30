@@ -1,0 +1,3 @@
+{:name    "Travelers"
+ :content ["travelers.edn"]
+ :code    ["plans.clj" "travelers.clj"]}

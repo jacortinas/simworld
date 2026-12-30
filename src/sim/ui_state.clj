@@ -201,7 +201,7 @@
   (:debug-hitboxes? (swap! ui-state update :debug-hitboxes? not)))
 
 (defn traffic-view
-  "What the traffic overlay shows, :people or :ways (sim.render.layers.traffic); nil when it is
+  "What the traffic overlay shows, :people or :ways (traffic.layer); nil when it is
    off."
   []
   (:traffic-view @ui-state))

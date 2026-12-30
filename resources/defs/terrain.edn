@@ -17,10 +17,10 @@
 ;; hard seam. ABSENT means "never blends, never receives", so built walls stay
 ;; crisp. Rock is drawn over the ground beside it (sim.render.rock).
 ;; :wears is how much of the wear shows, 0 to 1, where people walk all the time
-;; (sim.trails). It is only drawn on what is green.
-;; :holds-snow? false is ground on which none stays (sim.snow).
-;; :dirties? true is ground that sticks to boots, which carry it indoors (sim.dirt).
-;; :reacts is how it burns (sim.fire): high grass on so much of it as it :covers, and what is there
+;; (trails.trails). It is only drawn on what is green.
+;; :holds-snow? false is ground on which none stays (snow.snow).
+;; :dirties? true is ground that sticks to boots, which carry it indoors (dirt.dirt).
+;; :reacts is how it burns (fire.fire): high grass on so much of it as it :covers, and what is there
 ;; :holds-out so much damage. :soaked? true is water: nothing burns on it.
 ;; Retune any of it and (reload-defs!), which also re-bakes the terrain texture.
 ;; :clutter scatters tiny decals over the ground: :density is the EXPECTED number

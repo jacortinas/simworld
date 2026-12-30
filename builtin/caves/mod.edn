@@ -1,0 +1,4 @@
+{:name    "Caves"
+ :content ["caves.edn"]
+ :code    ["caves.clj"]
+ :art     ["art.clj"]}

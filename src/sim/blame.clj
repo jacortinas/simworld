@@ -11,6 +11,7 @@
   (:require
    [clojure.string  :as str]
    [sim.job         :as job]
+   [sim.mod-folder  :as mod-folder]
    [sim.mods        :as mods]
    [sim.plug        :as plug]
    [sim.reservation :as reservation]
@@ -51,12 +52,12 @@
   (let [classes (map #(.getClassName ^StackTraceElement %) (.getStackTrace (at-the-root t)))
         known   (known)
         owners  (into #{} (map :owner) (vals known))
-        ours?   (fn [owner] (and owner (or (owners owner) (str/starts-with? (str owner) "sim."))))]
+        ours?   (fn [owner] (and owner (or (owners owner) (mod-folder/of-the-game? owner))))]
     (or (some known classes)
         (some->> (map owner-of classes) (filter ours?) first (hash-map :owner)))))
 
 (defn in-words
-  "\"snow, a part of sim.snow\"; what `who` says. Of a mod its name."
+  "\"snow, a part of snow.snow\"; what `who` says. Of a mod its name."
   [{:keys [id owner]}]
   (let [whose (if-let [mod (mods/whose owner)] (str "the mod " mod) (str owner))]
     (if id (str (name id) ", a part of " whose) whose)))

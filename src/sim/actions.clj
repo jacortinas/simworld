@@ -5,7 +5,7 @@
    be done. This file merges the entries for all the chosen: one button for each that is for at least one
    of them, and it acts on those who can.
 
-   The core's own are at the bottom. A system adds its own in its own file, as sim.draft does."
+   The core's own are at the bottom. A system adds its own in its own file, as draft.draft does."
   (:require
    [sim.choosing :as choosing]
    [sim.entity   :as entity]

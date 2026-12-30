@@ -11,6 +11,7 @@
    [sim.job         :as job]
    [sim.mood        :as mood]
    [sim.simulation  :as simulation]
+   [sim.sources     :as sources]
    [sim.terms       :as terms]
    [sim.tick-delta  :as td]
    [sim.tile        :as tile]
@@ -74,8 +75,7 @@
 ;; --- where they are gone by -----------------------------------------------------------
 
 (deftest nothing-is-set-that-nobody-goes-by
-  (let [asked (set (for [f     (file-seq (io/file "src"))
-                         :when (str/ends-with? (str f) ".clj")
+  (let [asked (set (for [f     sources/all
                          [_ id] (re-seq #"\(terms/value world (:[a-z-]+)\)" (slurp f))]
                      (keyword (subs id 1))))]
     (is (= (set (defs/ids :term)) (disj asked :id)) "every term is asked for, and there is no other")

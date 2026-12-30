@@ -1,0 +1,6 @@
+{:name    "Fire"
+ :needs   ["Exposure" "Snow"]
+ :content ["fire.edn"]
+ :code    ["wet.clj" "fire.clj" "burning.clj" "firefighting.clj" "blaze.clj"]
+ :screen  ["flames.clj" "layer.clj"]
+ :art     ["art.clj"]}

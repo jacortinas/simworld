@@ -7,18 +7,18 @@
    [sim.entity      :as entity]
    [sim.field       :as field]
    [sim.flora       :as flora]
-   [sim.fuel        :as fuel]
+   [fuel.fuel        :as fuel]
    [sim.heat        :as heat]
    [sim.maps        :as maps]
    [sim.plug        :as plug]
    [sim.record      :as record]
    [sim.simulation  :as simulation]
-   [sim.snow        :as snow]
+   [snow.snow        :as snow]
    [sim.systems]
    [sim.tile        :as tile]
-   [sim.traffic     :as traffic]
+   [traffic.traffic     :as traffic]
    [sim.weather     :as weather]
-   [sim.wet         :as wet]
+   [fire.wet         :as wet]
    [sim.world       :as world]))
 
 (def ^:private day calendar/ticks-per-day)

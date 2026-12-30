@@ -1,7 +1,0 @@
-;; Drafted people (sim.draft). Pure content: edit + (reload-defs!).
-{:rule
- {:draft-lasts {:value 5000}}   ; ticks without an order until they go back to their life; RimWorld's 10,000 at our pace
-
- :letter
- {:left-post {:label "Left their post" :short "{subject} left their post" :envelope :neutral
-              :body "{name} is too {why} to stand there any longer and has gone to see to it."}}}

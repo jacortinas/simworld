@@ -1,0 +1,5 @@
+{:name    "Social"
+ :content ["social.edn"]
+ :code    ["opinion.clj" "words.clj" "brawl.clj" "talk.clj" "tab.clj" "social.clj"]
+ :screen  ["speech.clj"]
+ :art     ["art.clj"]}

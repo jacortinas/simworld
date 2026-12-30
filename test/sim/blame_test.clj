@@ -56,7 +56,7 @@
   (is (= {:owner 'sim.flora} (blame/who (try (flora/days-to-grow :nothing :grass) (catch Throwable t t)))))
   (is (= {:owner 'sim.flora} (blame/who (ex-info "round it" {} (try (flora/days-to-grow :nothing :grass) (catch Throwable t t))))))
   (is (nil? (blame/who (doto (Exception. "from nowhere") (.setStackTrace (make-array StackTraceElement 0))))))
-  (is (= "snow, a part of sim.snow" (blame/in-words {:what :tick/normal :id :snow :owner 'sim.snow})))
+  (is (= "snow, a part of snow.snow" (blame/in-words {:what :tick/normal :id :snow :owner 'snow.snow})))
   (is (= "sim.flora" (blame/in-words {:owner 'sim.flora}))))
 
 (deftest the-clock-tells-it

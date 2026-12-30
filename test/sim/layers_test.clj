@@ -2,12 +2,16 @@
   "Which part of the game may stand on which. Nobody requires what is above them: a system can be left
    out, or rewritten, and nothing under it will notice.
 
+   The parts of the game in `builtin` stand on all of the rules, beside each other. Nobody knows them by name but
+   those that say so in their mod.edn.
+
    Anybody may ask what is at or below their own layer a question. To make a system do something one
    announces what happened (sim.events); who writes what of a person is in sim.person."
   (:require
    [clojure.java.io :as io]
    [clojure.string  :as str]
-   [clojure.test    :refer [deftest is testing]]))
+   [clojure.test    :refer [deftest is testing]]
+   [sim.sources     :as sources]))
 
 (def ^:private layers
   "From the bottom up. What is not named is a feature, or the shell if it draws."
@@ -17,7 +21,7 @@
     [:space       pathgrid regions rooms fog gloom light roof-support roof-plan pathfinding distance movement door trigger]
     [:people      health stats skill mood rest pawngen research food]
     [:runtime     job mental think ai simulation formation]
-    [:environment weather heat wet snow fire flora traffic]
+    [:environment weather heat flora]
     [:features]
     [:shell       command actions orders choosing tools inspect detail doing people alerts under-way save saves keeping clock app
                   input core ui-state render screens]])
@@ -41,10 +45,10 @@
     ;; what a script can do is written where scripts are read
     sim.trigger    #{sim.mood sim.research sim.roof-collapse}
     ;; their buttons and alerts stand in the file of the system
-    sim.blaze      #{sim.doing}
-    sim.draft      #{sim.actions}
-    sim.stock      #{sim.alerts}
-    sim.torches    #{sim.actions}})
+    fire.blaze      #{sim.doing}
+    draft.draft     #{sim.actions}
+    sim.stock       #{sim.alerts}
+    torches.torches #{sim.actions}})
 
 (def ^:private layer-of
   (into {} (for [[i [_ & names]] (map-indexed vector layers), n names] [(symbol (str "sim." n)) i])))
@@ -52,9 +56,18 @@
 (def ^:private features 6)
 (def ^:private shell 7)
 
+(defn- in-parts
+  "{namespace the folder in `builtin` that it lies in}, by the files under `ks` of every mod.edn."
+  [ks]
+  (into {} (for [[folder says] sources/parts, file (mapcat says ks)]
+             [(symbol (str folder "." (str/replace (str/replace file ".clj" "") "_" "-"))) folder])))
+
+(def ^:private parts (in-parts [:code :screen :art]))
+(def ^:private drawn (in-parts [:screen :art]))
+
 (defn- layer [ns]
   (or (layer-of ns)
-      (if (re-find #"^sim\.(render|ui|art|screens)\." (str ns)) shell features)))
+      (if (or (drawn ns) (re-find #"^sim\.(render|ui|art|screens)\." (str ns))) shell features)))
 
 (defn- ns-form [file]
   (with-open [r (java.io.PushbackReader. (io/reader file))] (read r)))
@@ -63,13 +76,13 @@
   (for [clause clauses :when (and (sequential? clause) (= :require (first clause)))
         lib    (rest clause)
         :let   [lib (if (sequential? lib) (first lib) lib)]
-        :when  (str/starts-with? (str lib) "sim.")]
+        :when  (or (parts lib) (str/starts-with? (str lib) "sim."))]
     lib))
 
 (def ^:private requires
   "{namespace #{what it requires}} of all the game."
   (delay (into (sorted-map)
-               (for [file (file-seq (io/file "src/sim")) :when (str/ends-with? (str file) ".clj")
+               (for [file sources/all
                      :let [form (ns-form file)]]
                  [(second form) (into (sorted-set) (required-by form))]))))
 
@@ -87,9 +100,32 @@
   (is (= exceptions (upward @requires))
       "what is new here requires upward: announce an event, or plug in at a point. What is gone from here comes off the list"))
 
+(defn- strangers
+  "{namespace #{what it requires of a part that it does not say it needs}} in `requires`."
+  [requires]
+  (let [folder-of (into {} (map (fn [[folder {:keys [name]}]] [name folder])) sources/parts)
+        needs     (update-vals sources/parts #(into #{} (map folder-of) (:needs %)))]
+    (into (sorted-map)
+          (for [[ns libs] requires
+                :let [own      (parts ns)
+                      not-said (into (sorted-set) (filter #(when-let [of (parts %)] (not (or (= own of) (contains? (get needs own) of))))) libs)]
+                :when (seq not-said)]
+            [ns not-said]))))
+
+(deftest nobody-knows-a-part-by-name
+  (is (< 15 (count sources/parts)))
+  (is (= {} (strangers @requires))
+      "the core never requires a part, and a part only what its mod.edn :needs. Announce an event, or add a point")
+  (is (= '{sim.tile #{fire.fire}, draft.draft #{fire.wet}}
+         (strangers '{sim.tile #{fire.fire} draft.draft #{fire.wet sim.job} repair.repair #{fire.fire} fire.blaze #{fire.fire}}))))
+
+(deftest every-file-of-a-part-is-named-in-its-mod-edn
+  (is (= (into #{} (filter #(str/starts-with? % "builtin/")) (map str sources/all))
+         (into #{} (for [[folder {:keys [code screen art]}] sources/parts, file (concat code screen art)] (str "builtin/" folder "/" file))))))
+
 (deftest a-wrong-one-is-found
-  (is (= '{sim.tile #{sim.fire sim.think}, sim.fire #{sim.ui.kit}, sim.heat #{sim.a-new-one}}
-         (upward '{sim.tile #{sim.defs sim.fire sim.think}, sim.fire #{sim.heat sim.ui.kit}, sim.a-new-one #{sim.fire}, sim.heat #{sim.a-new-one}})))
+  (is (= '{sim.tile #{sim.flora sim.think}, sim.flora #{sim.ui.kit}, sim.heat #{sim.a-new-one}}
+         (upward '{sim.tile #{sim.defs sim.flora sim.think}, sim.flora #{sim.heat sim.ui.kit}, sim.a-new-one #{sim.flora}, sim.heat #{sim.a-new-one}})))
   (testing "however it is written"
     (is (= '[sim.job sim.heat] (required-by '(ns sim.x "says" (:refer-clojure :exclude [take]) (:require [clojure.set :as set] [sim.job :as job] sim.heat) (:import (java.util List))))))))
 
