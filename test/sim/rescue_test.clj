@@ -81,6 +81,14 @@
                 (partition 2 1 trip))
         "one tick behind them, all the way")))
 
+(deftest whoever-fell-in-the-middle-of-a-step-is-lifted-when-it-is-over
+  (let [w     (ward [{:health no-legs} {}] [15 8])
+        [w _] (until w #(= [4 4] (:pos (person % 1))) 2000)
+        w     (entity/update-entity w (:id (person w 0)) assoc :move {:from [3 5] :to [3 4] :elapsed 0.0 :cost 60.0})
+        [w n] (until w #(:carried-by (person % 0)) 2000)]
+    (is (<= 59 n 62) "whoever came for them waited, no longer than that")
+    (is (nil? (:move (person w 0))))))
+
 (deftest carrying-somebody-is-slow
   (let [w     (ward [{:health no-legs} {}] [15 8])
         [w _] (until w #(:move (person % 1)) 2000)

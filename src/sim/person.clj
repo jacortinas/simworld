@@ -32,9 +32,9 @@
      :what "The tick until which they stand about"}
     {:id :strolled?    :by '#{sim.job sim.ai}        :through '[sim.job/interrupt]
      :what "Whether what they did last was a stroll, after which comes a pause"}
-    {:id :carrying     :by '#{sim.entity sim.job}    :through '[sim.entity/pick-up sim.entity/drop-carried sim.job/used-up-delta]
+    {:id :carrying     :by '#{sim.entity sim.job}    :through '[sim.entity/pick-up sim.entity/drop-carried sim.job/used-up-delta sim.job/lift-delta]
      :what "The id of what they hold, goods or a friend"}
-    {:id :carried-by   :by '#{sim.entity sim.job}    :through '[sim.entity/drop-carried]
+    {:id :carried-by   :by '#{sim.entity sim.job}    :through '[sim.entity/drop-carried sim.job/lift-delta]
      :what "Who carries them"}
     {:id :own-bed      :by '#{sim.job}
      :what "The bed they last lay down in"}

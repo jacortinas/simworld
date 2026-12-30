@@ -1162,6 +1162,18 @@
            (rare-due? world pawn))   (lie-delta world pawn bed (rest/after-rare-tick pawn bed))
       :else                          (mark-in-progress-delta pawn))))
 
+(defn lift-delta
+  "Delta by which `pawn`, who has come to where `friend` lies, takes them in their arms and goes on to
+   `next-phase`. Whoever fell in the middle of a step finishes it first, like everybody: until then `pawn`
+   waits, or the two would be on their way to different cells."
+  [{pid :id} friend next-phase]
+  (if (:move friend)
+    td/empty-delta
+    (td/cat-delta {:ops [(td/update-op pid {:carrying (:id friend)})
+                         (td/update-op (:id friend) {:carried-by pid})]
+                   :log [{:type :job/lifted :pawn pid :patient (:id friend)}]}
+                  (next-phase-delta pid next-phase))))
+
 (defmethod advance-delta :rescue
   [world pawn]
   (let [job     (:job pawn)
@@ -1180,12 +1192,7 @@
         :go-to-patient
         (let [[result d] (movement/walk-toward world pawn (:pos patient))]
           (case result
-            :arrived (td/cat-delta
-                      d
-                      {:ops [(td/update-op pid {:carrying (:id patient)})
-                             (td/update-op (:id patient) {:carried-by pid})]
-                       :log [{:type :job/lifted :pawn pid :patient (:id patient)}]}
-                      (next-phase-delta pid :go-to-bed))
+            :arrived (td/cat-delta d (lift-delta pawn patient :go-to-bed))
             :failed  (td/cat-delta d (mark-state-delta pawn :failed))
             :walking (td/cat-delta d (mark-in-progress-delta pawn))))
 

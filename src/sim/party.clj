@@ -195,11 +195,7 @@
       (= :go-to-friend phase)
       (let [[result d] (movement/walk-toward world pawn (:pos friend))]
         (case result
-          :arrived (td/cat-delta d
-                                 {:ops [(td/update-op pid {:carrying friend-id})
-                                        (td/update-op friend-id {:carried-by pid})]
-                                  :log [{:type :job/lifted :pawn pid :patient friend-id}]}
-                                 (job/next-phase-delta pid :go-to-edge))
+          :arrived (td/cat-delta d (job/lift-delta pawn friend :go-to-edge))
           :failed  (td/cat-delta d (job/mark-state-delta pawn :failed))
           :walking (td/cat-delta d (job/mark-in-progress-delta pawn))))
 
