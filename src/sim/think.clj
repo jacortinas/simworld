@@ -15,7 +15,6 @@
    `deliberate` is pure: (world, pawn) -> job-or-nil. A giver mints a job (plain data);
    `sim.ai/redeliberate` routes it through `sim.job/assign`."
   (:require
-   [sim.calendar    :as calendar]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
    [sim.flora       :as flora]
@@ -24,7 +23,6 @@
    [sim.pathgrid    :as pathgrid]
    [sim.plug        :as plug]
    [sim.regions     :as regions]
-   [sim.research    :as research]
    [sim.reservation :as reservation]
    [sim.rest        :as rest]
    [sim.rng         :as rng]
@@ -778,35 +776,6 @@
               (job/rescue (:id q) (:id bed)))))
         (patients-for pawn ctx health/downed?)))
 
-(defn- behind?
-  "Is `cell` directly behind (north of) building `b`? A colonist working there faces the
-   player over the bench instead of turning their back or hiding it."
-  [b [x y]]
-  (let [[ox oy] (:pos b)
-        [w _]   (:size b [1 1])]
-    (and (= (long y) (dec (long oy)))
-         (<= (long ox) (long x) (+ (long ox) (long w) -1)))))
-
-(defn- give-research
-  "While something is being researched, the nearest free bench this pawn can work at,
-   from behind it when there is room. The bench is reserved, so a bench is a seat: a
-   second researcher needs a second bench."
-  [world pawn ctx]
-  (when (research/current world)
-    (let [pos        (:pos pawn)
-          claims     (:claims ctx)
-          candidates (for [b     (entity/buildings world)
-                           :when (and (research/bench? b)
-                                      (reservation/reservable? claims (:id b) (:id pawn)))
-                           :let  [stand (nearest-stand world pawn ctx (adjacent-stand-cells world b)
-                                                       #(if (behind? b %) 0 1))]
-                           :when stand]
-                       [b stand])]
-      (when (seq candidates)
-        (let [[b stand] (first (sort-by (fn [[b _]] [(manhattan pos (:pos b)) (:id b)])
-                                        candidates))]
-          (job/research (:id b) stand))))))
-
 (defn give-sleep
   "Go to bed, or with no bed to go to, lie down on the ground right here."
   [world pawn ctx]
@@ -861,9 +830,7 @@
 (plug/add! :pastime    {:id :stroll :kind :walk :odds (constantly 1.0) :give give-wander})
 
 ;; First be treated, treat others, then stay in bed until healed, then what takes a moment and
-;; no skill (Basic: opening things), all before building. Research is what is left to do when
-;; all else is done, so a colony that wants to learn faster gives somebody a better priority
-;; for it.
+;; no skill (Basic: opening things), all before building.
 (plug/add-all! :work/type
   [{:id :patient  :label "Patient"  :sign :patient  :handless? true}
    {:id :doctor   :label "Doctor"   :sign :doctor}
@@ -872,8 +839,7 @@
    {:id :build    :label "Build"    :sign :build}
    {:id :mine     :order 70 :label "Mine"     :sign :mine}
    {:id :chop     :order 80 :label "Plants"   :sign :plants}
-   {:id :haul     :order 90 :label "Haul"     :sign :haul}
-   {:id :research :order 100 :label "Research" :sign :research}])
+   {:id :haul     :order 90 :label "Haul"     :sign :haul}])
 
 ;; Haulers bring material to building sites too, once nothing is left lying about.
 (plug/add-all! :work/giver
@@ -892,8 +858,7 @@
    {:id :mine        :work {:mine 10}            :give give-mine}
    {:id :chop        :work {:chop 10}            :give give-chop}
    {:id :haul        :work {:haul 10}            :give give-haul}
-   {:id :merge       :work {:haul 40}            :give give-merge}
-   {:id :research    :work {:research 10}        :give give-research}])
+   {:id :merge       :work {:haul 40}            :give give-merge}])
 
 ;; ---------------------------------------------------------------------------
 ;; The work-priority matrix (the Work pane).

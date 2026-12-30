@@ -2,9 +2,9 @@
   (:require
    [clojure.string    :as str]
    [clojure.test      :refer [deftest is testing]]
+   [research.research :as research]
    [sim.defs          :as defs]
    [sim.plug          :as plug]
-   [sim.research      :as research]
    [sim.tools         :as tools]
    [sim.ui-state      :as ui]
    [sim.ui.build-pane :as bp]

@@ -1,6 +1,0 @@
-;; Research tiers -- loaded by sim.defs into (:tier db). Content, not code.
-;; Each tier asks one question. A node belongs to the tier whose question it helps
-;; answer (:tier in research.edn). The Research tab shows a tier once it has nodes.
-{1 {:label "Camp"       :question "Do we live through the week?"}
- 2 {:label "Homestead"  :question "Can we stop living hand to mouth?"}
- 3 {:label "Settlement" :question "What kind of colony are we?"}}

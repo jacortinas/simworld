@@ -33,7 +33,6 @@
 
  ;; Furniture bigger than a cell. :whole? is one picture over the whole footprint;
  ;; :cover is what a bed puts back over whoever sleeps in it, in the same variant.
- :research-bench {:image "graphics/research-bench.png" :draw-size [2 1] :whole? true}
  :bed       {:image "graphics/bed.png"       :grid [3 1] :pick :seed :draw-size [1 2] :whole? true :cover :bed-cover}
  :bed-cover {:image "graphics/bed-cover.png" :grid [3 1] :pick :seed :draw-size [1 2]}
 
@@ -60,13 +59,11 @@
 
  :icon/tab-architect {:image "graphics/icon-tab-architect.png"}
  :icon/tab-work      {:image "graphics/icon-tab-work.png"}
- :icon/tab-research  {:image "graphics/icon-tab-research.png"}
  :icon/tab-menu      {:image "graphics/icon-tab-menu.png"}
  :icon/wall          {:image "graphics/icon-wall.png"}
  :icon/wood-wall     {:image "graphics/icon-wood-wall.png"}
  :icon/door          {:image "graphics/icon-door.png"}
  :icon/campfire      {:image "graphics/icon-campfire.png"}
- :icon/research-bench {:image "graphics/icon-research-bench.png"}
  :icon/bed           {:image "graphics/icon-bed.png"}
  :icon/stockpile     {:image "graphics/icon-stockpile.png"}
  :icon/grow-zone     {:image "graphics/icon-grow-zone.png"}

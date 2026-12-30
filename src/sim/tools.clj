@@ -6,7 +6,7 @@
      :drag? false a CLICK gesture: left-click fires (:on-click tool) [tx ty shift?]
      :drag? true  a RECTANGLE gesture: left-DRAG paints a preview rect, and
                   (:on-commit tool) [start current erase?] fires on release
-     :locked-by   if it waits for research: world -> the node, or nil
+     :locked-by   if something has to come first (sim.lock): world -> the id of that, or nil
      :about       a sentence or two that say what it does, for the build menu
    Either way the handlers call commands (sim.command, or a system's own) and no other file
    has to know the tool: sim.input dispatches the gestures through here, and
@@ -25,7 +25,7 @@
    [sim.command :as command]
    [sim.defs    :as defs]
    [sim.plug    :as plug]
-   [sim.research :as research]))
+   [sim.lock     :as lock]))
 
 (set! *warn-on-reflection* true)
 
@@ -92,7 +92,7 @@
      :about     (:about (defs/thing def-id))
      :one-of    one-of
      :choice    choice
-     :locked-by #(research/locked-by % def-id)
+     :locked-by #(lock/by % def-id)
      :builds    def-id
      :by        by
      :drag?     (some? by)

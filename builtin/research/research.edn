@@ -1,0 +1,76 @@
+;; Research nodes.
+;;
+;; THE RULE: no filler. Every node unlocks something real; "+10% speed" is not a node.
+;; research.checks holds the other rules, and a test runs them over this file.
+;;
+;;   :tier      which question the node helps answer (:tier below)
+;;   :points    work to learn it: one point per tick for a colonist with Intellectual 8,
+;;              so 12000 is about ten hours at the bench
+;;   :requires  nodes that must be finished first
+;;   :unlocks   the thing-defs that can be built, or sown, from then on
+;;   :how       one sentence on how to go about it, for the letter that says it is learned
+;;   :idea      something the colony does or suffers that makes the node cheaper, once
+;;              (by :idea-saves below):
+;;     :deed    what is counted (sim.moment)
+;;     :count   how many times it must happen
+;;     :hint    what the Research tab tells the player; {count} is filled in
+;;     :story   what the letter says when it lands; {name} is whoever did the most
+;; A backstory can carry an idea too, as that of the miner does in mod.edn: :ideas, the nodes this
+;; person already has an idea about when they join.
+{:research
+ {:stonework {:label "Stonework" :tier 1 :points 12000
+              :unlocks [:wall]
+              :idea {:deed  :rock-mined :count 20
+                     :hint  "Dig out {count} rock"
+                     :story "{name} has swung a pick at enough rock to see how it wants to split."}}
+  :carpentry {:label "Carpentry" :tier 1 :points 12000
+              :unlocks [:bed]
+              :idea {:deed  :slept-on-ground :count 1
+                     :hint  "Somebody sleeps on the bare ground"
+                     :story "{name} slept on the bare ground and woke up stiff, thinking about a proper bed."}}}
+
+ ;; Each tier asks one question. A node belongs to the tier whose question it helps answer. The
+ ;; Research pane shows a tier once it has nodes.
+ :tier
+ {1 {:label "Camp"       :question "Do we live through the week?"}
+  2 {:label "Homestead"  :question "Can we stop living hand to mouth?"}
+  3 {:label "Settlement" :question "What kind of colony are we?"}}
+
+ :thing
+ {;; Where research is done. :bench-for names the WORK TYPE done at it, so any
+  ;; building with :bench-for :research is a research bench. The researcher works from a
+  ;; cell beside it.
+  :research-bench {:kind :building :holds-out 162 :ticker-type :long :material :wood :from-start? true
+                   :about "Where somebody with Research work learns new things."
+                   :architect {:in :furniture :order 10}
+                   :label "Research bench"
+                   :graphic :research-bench :path-cost 25 :size [2 1]
+                   :bench-for :research
+                   :cost {:wood 75} :work-to-build 576}}
+
+ :graphic
+ {:research-bench      {:image "graphics/research-bench.png" :draw-size [2 1] :whole? true}
+  :icon/tab-research   {:image "graphics/icon-tab-research.png"}
+  :icon/research-bench {:image "graphics/icon-research-bench.png"}}
+
+ :letter
+ {:idea           {:label "Idea" :envelope :good
+                   :body "{story}\n\n{node} will now take less work to research."}
+  :idea-brought   {:label "Idea" :envelope :good
+                   :body "{name} did this kind of work before coming here ({title}) and still remembers how it goes.\n\n{node} will now take less work to research."}
+  :research-done  {:label "Research done" :short "{subject} learned" :envelope :good
+                   :body "The colony has worked out {node}.\n\nNew to the colony: {opens}.{how}"}}
+
+ :thought
+ {:had-idea {:label "Had a bright idea" :mood-offset 0.08 :duration 15000    ; half a day of feeling clever
+             :says "It will not last, but the idea will."}}
+
+ :fact
+ {:learned {:weight 25 :line {:who "Worked out {node}."}}}
+
+ :term
+ {:research {:order 60 :usual 1.0 :shown :percent :label "Research"
+             :says "How much an hour at the bench is worth."}}
+
+ :rule
+ {:idea-saves {:value 0.3}}}    ; an idea takes this share off a node, once

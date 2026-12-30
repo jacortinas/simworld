@@ -30,6 +30,7 @@
 
    There is no goodwill, no trade and no wealth yet, so nothing of theirs hangs on it."
   (:require
+   [research.research :as research]
    [clojure.spec.alpha :as s]
    [clojure.string  :as str]
    [sim.calendar    :as calendar]
@@ -49,7 +50,6 @@
    [sim.plug        :as plug]
    [sim.record      :as record]
    [sim.regions     :as regions]
-   [sim.research    :as research]
    [sim.rest        :as rest]
    [sim.rng         :as rng]
    [sim.rooms       :as rooms]

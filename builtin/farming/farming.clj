@@ -18,9 +18,9 @@
    [sim.flora    :as flora]
    [sim.health   :as health]
    [sim.job      :as job]
+   [sim.lock     :as lock]
    [sim.movement :as movement]
    [sim.plug     :as plug]
-   [sim.research :as research]
    [sim.reservation :as reservation]
    [sim.schedule :as schedule]
    [sim.skill    :as skill]
@@ -44,7 +44,7 @@
 (defn known-crops
   "The crops the colony knows how to grow."
   [world]
-  (remove #(research/locked-by world %) (crops)))
+  (remove #(lock/by world %) (crops)))
 
 (defn- bed
   "The ground that is grown on in zone `z`, by the :bed its crop wants (fungus.edn), nil being soil."
@@ -69,7 +69,7 @@
   (let [known (known-crops world)]
     (when-not (or (some soil? known)
                   (some (beds world) (map #(:bed (defs/thing %)) known)))
-      (some #(research/locked-by world %) (crops)))))
+      (some #(lock/by world %) (crops)))))
 
 (defn first-crop
   "What a new growing zone on soil is sown with until the player chooses: potatoes, which do well

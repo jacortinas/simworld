@@ -4,6 +4,7 @@
   (:require
    [clojure.string :as str]
    [clojure.test   :refer [deftest is testing use-fixtures]]
+   [research.research :as research]
    [sim.area       :as area]
    [sim.command    :as command]
    [sim.defs       :as defs]
@@ -11,7 +12,6 @@
    [sim.job]
    [sim.letters    :as letters]
    [sim.plug       :as plug]
-   [sim.research   :as research]
    [sim.roof       :as roof]
    [sim.simulation :as simulation]
    [sim.tile       :as tile]
@@ -180,4 +180,4 @@
     (is (plug/entry :scripted do) (str id " " do))
     (when letter  (is (defs/letter letter) (str id " " letter)))
     (when thought (is (defs/thought thought)))
-    (when node    (is (defs/research node)))))
+    (when node    (is (research/node-of node)))))

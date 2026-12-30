@@ -4,6 +4,7 @@
   (:require
    [clojure.string     :as str]
    [clojure.test       :refer [deftest is testing use-fixtures]]
+   [research.research :as research]
    [sim.defs           :as defs]
    [fire.blaze          :as blaze]
    [fire.burning        :as burning]
@@ -18,7 +19,6 @@
    [sim.record         :as record]
    [sim.record.camp    :refer [camp everywhere hear pawn the ticks written]]
    [sim.record.words   :as words]
-   [sim.research       :as research]
    [sim.schedule       :as schedule]
    [sim.simulation     :as simulation]
    [social.brawl   :as brawl]

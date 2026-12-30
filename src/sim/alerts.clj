@@ -18,7 +18,7 @@
    iterates the sorted :kinds index), and :pawn-id is the first of them. One about something
    that stands somewhere has :thing-ids instead, and one about a place :cells;
    :tab is the tab of their pane that says more, and :go what else to open, a pane, a tool or
-   a node of research (sim.ui.go). :says is the explanation, with links as in topics.edn.
+   what a system has to show (sim.ui.go). :says is the explanation, with links as in topics.edn.
 
    Whoever says what is wrong with ONE person asks `trouble`: the first that holds of
    bleeding, starving, down, hurt, idle, and what else is plugged in at :trouble. So nobody has two colors at once.
@@ -48,9 +48,9 @@
    [sim.holdings :as holdings]
    [sim.job    :as job]
    [sim.maps   :as maps]
+   [sim.lock     :as lock]
    [sim.mood   :as mood]
    [sim.plug   :as plug]
-   [sim.research :as research]
    [sim.rest   :as rest]
    [sim.think  :as think]
    [sim.zone   :as zone]))
@@ -255,28 +255,12 @@
   [world k]
   (filter #(k (defs/thing (:def %))) (entity/buildings world)))
 
-(defn no-research-advice
-  "A research bench stands idle because nothing has been chosen, and there is something
-   to choose."
-  [world _pawns]
-  (when (and (nil? (research/current world))
-             (some #(research/available? world %) (research/nodes))
-             (some research/bench? (entity/buildings world)))
-    {:count 1 :label "Choose what to research"}))
-
-(defn bench-advice
-  "There is something to learn and nowhere to do it."
-  [world _pawns]
-  (when (and (some #(research/available? world %) (research/nodes))
-             (empty? (with-key world :bench-for)))
-    {:count 1 :label "Build a research bench"}))
-
 (defn bed-advice
   "Fewer beds than people, though the colony can build them. Those that are planned count."
   [world pawns]
   (let [beds (count (with-key world :sleep-quality))
         lack (- (count (living pawns)) beds)]
-    (when (and (pos? lack) (nil? (research/locked-by world :bed)))
+    (when (and (pos? lack) (nil? (lock/by world :bed)))
       {:count lack :label (if (= 1 lack) "Build a bed" (str "Build " lack " beds"))})))
 
 (defn stockpile-advice
@@ -304,10 +288,6 @@
     :says "Less than two and a half days of eating lie in stockpiles. What lies about elsewhere is not counted. Ways to get [food](food)."}
    {:id :idle :order 110 :severity :note     :sign :feet :tab :skills :go :work :detect idle-alert
     :says "Nothing to do of the work they are [set to](work)."}
-   {:id :no-research :order 120 :severity :advice   :sign :research :go :research :detect no-research-advice
-    :says "The bench stands idle. [Choose something](research) to learn."}
-   {:id :no-bench :order 130 :severity :advice   :sign :research :go :build/research-bench :detect bench-advice
-    :says "Better walls, beds and fields have to be learned first, at a [research bench](build/research-bench)."}
    {:id :beds :order 140 :severity :advice   :sign :bed :go :build/bed :detect bed-advice
     :says "Who has no bed sleeps on the ground and is the worse for it all day. [Build one](build/bed)."}
    {:id :no-stockpile :order 150 :severity :advice   :sign :haul :go :zone-stockpile :detect stockpile-advice

@@ -1,0 +1,8 @@
+;; How to sow has to be learned, where there is anything to be learned.
+{:research
+ {:planting  {:label "Planting" :tier 1 :points 12000
+              :unlocks [:rice-plant :potato-plant :corn-plant :strawberry-plant]
+              :how "Lay out a growing zone (Build, Zones), then click it to choose what grows there."
+              :idea {:deed  :bush-picked :count 5
+                     :hint  "Pick {count} berry bushes"
+                     :story "{name} has picked enough berries to wonder why they should only grow where they please."}}}}

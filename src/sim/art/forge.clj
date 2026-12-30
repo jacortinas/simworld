@@ -43,7 +43,6 @@
     :door-side  {:draw t/door-side! :fills? true}
     :campfire   {:draw t/campfire!  :grid [4 1]}
     :campfire-out {:draw t/campfire-out!}
-    :research-bench {:draw t/research-bench! :cell [256 128]}
     :bed        {:draw t/bed!       :grid [3 1] :cell [128 256]}
     :bed-cover  {:draw t/bed-cover! :grid [3 1] :cell [128 256]}
     :tree       {:draw t/tree!      :grid [8 1] :cell [192 288]}

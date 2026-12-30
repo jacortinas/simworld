@@ -30,7 +30,7 @@
 
 (def of-core
   "Whose the keys of the core are. What is :derived is never saved."
-  {:game    #{:clock :rng-seed :storyteller :research :letters :next-letter-id :next-entity-id :log
+  {:game    #{:clock :rng-seed :storyteller :letters :next-letter-id :next-entity-id :log
               :game-id :next-map-id :home-map}
    :map     #{:map-id :grid :roof-grid :entities :zones :next-zone-id :mine-cells :mine-progress
               :roof-cells :no-roof-cells :events :active-incidents :colony-name :still-since

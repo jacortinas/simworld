@@ -33,7 +33,6 @@
                 :line {:who "Bandaged {to}{n}." :to "Bandaged by {who}{n}."}}
   :fell-asleep {:weight 15 :one-for [:who] :line {:who "Fell asleep on the spot."}}
 
-  :learned     {:weight 25 :line {:who "Worked out {node}."}}
   :opened      {:weight 20 :one-for [:who :thing] :line {:who "Opened {thing}."}}
   :found       {:weight 20 :one-for [:who :what] :line {:who "Found {what}."}}
   :fed-fire    {:weight 10 :one-for [:who] :alike-within 300000 :line {:who "Fed the fire{n}."}}

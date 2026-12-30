@@ -9,9 +9,13 @@
    [clojure.set         :as set]
    [clojure.string      :as str]
    [clojure.test        :refer [deftest is testing use-fixtures]]
+   [sim.lock            :as lock]
+   [sim.moment          :as moment]
+   [research.research :as research]
    [sim.alerts          :as alerts]
    [sim.art.signs       :as signs]
    [sim.command         :as command]
+   [sim.content-check   :as content-check]
    [sim.defs            :as defs]
    [sim.detail          :as detail]
    [sim.eating          :as eating]
@@ -36,7 +40,6 @@
    [sim.record          :as record]
    [sim.record.words    :as words]
    [sim.remembered      :as remembered]
-   [sim.research        :as research]
    [sim.render.layers.debug-hitboxes :as hitboxes]
    [sim.save            :as save]
    [sim.simulation      :as simulation]
@@ -51,6 +54,7 @@
    [sim.ui.build-pane   :as build-pane]
    [sim.ui.colonist-bar :as colonist-bar]
    [sim.ui.colony       :as colony-panes]
+   [sim.ui.go           :as go]
    [sim.ui.kit          :as kit]
    [sim.ui.scene        :as scene]
    [sim.ui.side-list    :as side-list]
@@ -67,7 +71,7 @@
 (defn- gloat [world {:keys [name]}]
   (reduce (fn [w {:keys [id]}]
             (entity/update-entity w id update :thoughts mood/add-thought :pretend/gloating))
-          (reduce #(record/noted %1 {:kind :pretend/mocked :who (:id %2) :how "loudly"})
+          (reduce #(record/noted %1 {:kind :pretend/mocked :who (:id %2) :how "loudly" :pretend/shout :coward})
                   (update-in world [:pretend/raids :deaths] conj name)
                   (entity/colonists world))
           (remove entity/ours? (entity/pawns world))))
@@ -141,6 +145,13 @@
                                                            [{:says "Was robbed of a hat." :weight 0.2} {:says "Was robbed of everything." :weight 0.9}]))}]
    [:remembered   {:id :pretend/feared :lines (fn [w id] (when (get-in w [:pretend/raids :robbed id]) [{:says "Feared nobody." :weight 0.5}]))}]
    [:deed         {:id :pretend/was-robbed :needs #{:chest}}]
+   [:deed-done    {:id :pretend/grudge :ops (fn [deed pawn-id] (when (= :pretend/was-robbed deed) [(td/tally-world-op [:pretend/raids :grudges pawn-id] 1)]))}]
+   [:one-of-us    {:id :pretend/marked :welcome (fn [w pawn-id] (update-in w [:pretend/raids :marked] (fnil conj []) pawn-id))}]
+   [:lock         {:id :pretend/ransom :by (fn [w thing] (when (and (= :door thing) (get-in w [:pretend/raids :sealed])) :pretend/seal))
+                   :label {:pretend/seal "A broken seal"}}]
+   [:link         {:id :pretend/seal :there? #{:pretend/seal} :open! (fn [_] (ui/open-pane! :pretend/taunts))}]
+   [:word         {:id :pretend/shout :in-words #(str/upper-case (name %))}]
+   [:content-check {:id :pretend/loot :problems (constantly ["Grub has no hat"])}]
    [:alert        {:id :pretend/raid :severity :critical
                    :detect (fn [w _] (when (some (complement entity/ours?) (entity/pawns w))
                                        {:count 1 :pawn-id nil :label "A raid"}))}]
@@ -295,7 +306,7 @@
         (is (= [:colonist-died] (map :def (letters/letters w))))
         (is (= ["Bo"] (get-in w [:pretend/raids :deaths])))
         (testing "and writes down a kind of fact that nobody in the core has heard of"
-          (is (some #{"Was mocked loudly."} (map :label (words/life w (:id (named w "Ana")))))))))
+          (is (some #{"Was mocked loudly as a COWARD."} (map :label (words/life w (:id (named w "Ana")))))))))
     (testing "one of theirs: nobody here mourns"
       (let [w (after "Grub")]
         (is (= #{} (recall w "Ana")))
@@ -328,10 +339,29 @@
         (is (str/includes? (words/said w (last (letters/letters w))) (str/join " " all)))))))
 
 (deftest its-deed-can-give-an-idea
-  (is (= #{:chest} (:needs ((research/deeds) :pretend/was-robbed))))
+  (is (= #{:chest} (:needs ((moment/deeds) :pretend/was-robbed))))
   (let [w (colony)]
-    (is (= 1 (research/deed-count (research/count-deed w :pretend/was-robbed (:id (named w "Ana"))) :pretend/was-robbed))))
-  (is (thrown? AssertionError (research/deed-op :pretend/nobody-counts-this 1))))
+    (is (= 1 (research/deed-count (moment/deed-done w :pretend/was-robbed (:id (named w "Ana"))) :pretend/was-robbed))))
+  (is (thrown? AssertionError (moment/deed-ops :pretend/nobody-counts-this 1))))
+
+(deftest it-hears-at-once-of-a-deed-and-of-whoever-joins
+  (let [w   (colony)
+        ana (:id (named w "Ana"))]
+    (is (= {ana 1} (get-in (moment/deed-done w :pretend/was-robbed ana) [:pretend/raids :grudges])))
+    (is (= [ana] (get-in (moment/one-of-us w ana) [:pretend/raids :marked])))))
+
+(deftest it-can-keep-something-from-being-built
+  (let [w (colony) sealed (assoc-in w [:pretend/raids :sealed] true)]
+    (is (= [true false] (map #(command/can-place? % :door [2 2]) [w sealed])))
+    (is (= "A broken seal" (lock/label (lock/by sealed :door))))
+    (testing "and what is in the way can be looked at"
+      (is (go/known? :pretend/seal))
+      (colony-panes/with-atoms #(do (reset! world/world sealed)
+                              (go/to! :build/door)
+                              (is (= :pretend/taunts (ui/open-pane))))))))
+
+(deftest its-content-is-checked-by-its-own-rules
+  (is (some #{"Grub has no hat"} (content-check/problems))))
 
 (deftest its-work-is-done-in-its-turn
   (let [w     (ticks (colony) 4)

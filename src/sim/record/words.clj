@@ -12,6 +12,7 @@
    [sim.defs        :as defs]
    [sim.derived     :as derived]
    [sim.letters     :as letters]
+   [sim.plug        :as plug]
    [sim.record      :as record]
    [sim.remembered  :as remembered]
    [sim.temperature :as temperature]
@@ -57,13 +58,12 @@
 (defn- uncapitalized [s] (str (str/lower-case (subs s 0 1)) (subs s 1)))
 
 (def ^:private in-words
-  "How a detail is written, by its key; any other stands as it is."
+  "How a detail is written, by its key; the point :word has more, and any other stands as it is."
   {:lit     #(when % (str " " %))
    :reasons #(text/in-words (map uncapitalized %))
    :of    #(:too (defs/hediff %) "weak")
    :roof  {#{:thin} "A roof" #{:thick} "The mountain" #{:thin :thick} "Roof and rock"}
    :part  #(str/lower-case (:label (get-in (defs/body :humanlike) [:parts %]) (name %)))
-   :node  #(:label (defs/research %) (name %))
    :thing #(let [label (str/lower-case (defs/thing-label %))]
              (str (if (re-find #"^[aeiou]" label) "an " "a ") label))})
 
@@ -90,12 +90,12 @@
     :from  (from world about fact)
     :died  (died (:of fact))
     (let [v (get fact k)]
-      (str ((in-words k identity) v)))))
+      (str ((or (in-words k) (:in-words (plug/entry :word k)) identity) v)))))
 
 (defn- filled
   "`s` with what its words stand for."
   [world about fact s]
-  (str/replace s #"\{([\w-]+)\}" (fn [[_ k]] (word world about fact (keyword k)))))
+  (str/replace s #"\{([\w./-]+)\}" (fn [[_ k]] (word world about fact (keyword k)))))
 
 (defn- by-part
   "The one of `sayings`, {:who s :to s} or a string for everybody, that is for the person `about` in

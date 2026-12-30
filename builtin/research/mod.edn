@@ -1,0 +1,12 @@
+;; Who dug for a living has an idea about stone when they come. The levels of difficulty are RimWorld's.
+{:name    "Research"
+ :content ["research.edn"]
+ :changes {:backstory  {:miner {:ideas #add [:stonework]}}
+           :skill      {:intellectual {:governs #add [:research]}}
+           :difficulty {:gentle {:sets {:research 1.2}}
+                        :mild {:sets {:research 1.2}}
+                        :hard {:sets {:research 0.95}}
+                        :cruel {:sets {:research 0.90}}}}
+ :code    ["research.clj" "bench.clj" "checks.clj"]
+ :screen  ["pane.clj"]
+ :art     ["art.clj"]}

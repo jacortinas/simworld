@@ -2,13 +2,13 @@
   "Sleep end to end: going to bed, what a bed is worth, running out of rest, waking."
   (:require
    [clojure.test   :refer [deftest is testing use-fixtures]]
+   [research.research :as research]
    [sim.calendar   :as calendar]
    [sim.defs       :as defs]
    [sim.entity     :as entity]
    [sim.job        :as job]
    [breakdowns.breakdowns :as breakdowns]
    [sim.mood       :as mood]
-   [sim.research   :as research]
    [sim.rest       :as rest]
    [sim.roof       :as roof]
    [sim.simulation :as simulation]

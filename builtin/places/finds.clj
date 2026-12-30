@@ -11,6 +11,7 @@
 
    RimWorld has hostile sleepers too. Ours have nobody to fight for, so they are all friends."
   (:require
+   [research.research :as research]
    [clojure.string  :as str]
    [sim.calendar    :as calendar]
    [sim.defs        :as defs]
@@ -21,7 +22,6 @@
    [sim.text :as text]
    [sim.pawngen     :as pawngen]
    [sim.plug        :as plug]
-   [sim.research    :as research]
    [sim.rng         :as rng]
    [sim.storyteller :as storyteller]))
 

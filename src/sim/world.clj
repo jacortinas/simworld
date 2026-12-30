@@ -11,8 +11,8 @@
    [sim.first-names :as first-names]
    [sim.log      :as log]
    [sim.maps     :as maps]
+   [sim.moment :as moment]
    [sim.pawngen  :as pawngen]
-   [sim.research :as research]
    [sim.rng      :as rng]
    [sim.roof     :as roof]
    [sim.schedule :as schedule]
@@ -70,8 +70,7 @@
        :rng-seed     seed
        :ground-seed  (rng/derive-seed seed rng/ground)
        :storyteller  {:def (:storyteller (terms/usual)) :since 0 :last-joined 0 :fired {} :recent []}  ; who tells the story, and what they remember (see sim.storyteller)
-       :active-incidents []       ; lingering incidents, {:def :since :until} (cold snap etc.)
-       :research     research/empty-state}  ; what the colony knows and is learning (see sim.research)
+       :active-incidents []}      ; lingering incidents, {:def :since :until} (cold snap etc.)
       begun))))
 
 (defn another-map
@@ -143,7 +142,7 @@
 (defn seed-colony
   "PURE: add one generated colonist per tile in `tiles` to `world`, from a single
    rng stream seeded by `seed` and threaded across them, so the same seed makes the
-   same colony. Each brings the ideas their past gives them. Returns world'. sim.app/seed-colony! is the thin atom wrapper that
+   same colony. Whoever wants to know of each at once does (sim.moment). Returns world'. sim.app/seed-colony! is the thin atom wrapper that
    picks the tiles and swaps this in (so the colony-generation LOGIC is headless-
    testable, not buried behind the GL enter-play flow)."
   [world seed tiles]
@@ -152,7 +151,7 @@
       w
       (let [[p s'] (pawngen/pawn s (nth tiles i) (first-names/taken w))
             [w p]  (entity/spawn w p)]
-        (recur (research/bring-ideas w (:id p)) (inc i) (long s'))))))
+        (recur (moment/one-of-us w (:id p)) (inc i) (long s'))))))
 
 (defn snapshot
   "Return the current world value. Equivalent to @world; named for clarity in

@@ -3,7 +3,6 @@
    [clojure.string :as str]
    [clojure.test  :refer [deftest is]]
    [sim.entity    :as entity]
-   [sim.research  :as research]
    [sim.ui.colony :as colony]
    [sim.under-way :as under-way]))
 
@@ -17,8 +16,3 @@
     (is (= ["3 left" 0.0] ((juxt :value :progress) (line w [:site :wood-wall]))))
     (is (str/includes? (first (:lines (line w [:site :wood-wall]))) "15 wood"))
     (is (= [:entity (:id (first (entity/blueprints w)))] (:go (line w [:site :wood-wall]))))))
-
-(deftest research-says-how-far-it-is
-  (let [w (-> (colony/quiet) (research/choose :stonework) (assoc-in [:research :points :stonework] 3000.0))]
-    (is (= ["25%" 0.25] ((juxt :value :progress) (line w [:node :stonework]))))
-    (is (str/includes? (first (:lines (line w [:node :stonework]))) "waits for a"))))

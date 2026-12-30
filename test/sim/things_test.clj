@@ -5,6 +5,7 @@
   (:require
    [clojure.string  :as str]
    [clojure.test    :refer [deftest is testing use-fixtures]]
+   [research.bench :as bench]
    [sim.actions     :as actions]
    [sim.command     :as command]
    [sim.defs        :as defs]
@@ -138,7 +139,7 @@
   (let [w       (assoc-in w [:research :current] :planting)
         [w p]   (cook w [10 9])
         bench   (:id (the w :pretend/oven))]
-    [(job/assign w (:id p) (job/research bench [10 9])) (:id p)]))
+    [(job/assign w (:id p) (bench/study bench [10 9])) (:id p)]))
 
 (defn- ticks [w n] (nth (iterate simulation/tick w) n))
 (defn- units [w] (fuel/units-left w (the w :pretend/oven)))

@@ -43,8 +43,7 @@
    {:id :remove-roof :phase :unroof :work :build}
    {:id :chop        :phase :chop   :work :chop}
    {:id :mine        :phase :mine   :work :mine}
-   {:id :tend        :phase :tend   :work :doctor}
-   {:id :research    :phase :work   :work :research}])
+   {:id :tend        :phase :tend   :work :doctor}])
 
 (defn- passion-at-work
   "The passion `pawn` has for what their hands are doing right now; nil when idle."

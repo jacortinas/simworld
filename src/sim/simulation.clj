@@ -24,7 +24,6 @@
    [sim.person]                      ; whose is what of a person
    [sim.plug       :as plug]
    [sim.record     :as record]
-   [sim.research   :as research]
    [sim.rest       :as rest]
    [sim.roof-collapse :as roof-collapse]
    [sim.schedule   :as schedule]
@@ -304,7 +303,6 @@
          ;; What this tick's work and walking lead to: a noise, a trail, a finished node, a door
          ;; that opens for whoever stopped at it, a roof whose last hold was dug away.
          [120 :steps           steps-system]
-         [130 :research        research/research-system]
          [140 :doors           door/tick-doors-system]
          [150 :roof-collapse   roof-collapse/roof-collapse-system]
          ;; After all that opens a place, and before anybody plans with a map that is about to

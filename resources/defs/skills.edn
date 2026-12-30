@@ -34,5 +34,5 @@
  :medicine     {:label "Medicine"     :governs #{:doctor}
                 :speed [0.4 0.06]   :capacities {:manipulation 1.0 :sight 0.8} :xp 10.0}
  :social       {:label "Social"       :governs #{:warden}}
- :intellectual {:label "Intellectual" :governs #{:research}
+ :intellectual {:label "Intellectual" :governs #{}
                 :speed [0.08 0.115] :capacities {:manipulation 0.5 :sight 0.5} :xp 0.2}}

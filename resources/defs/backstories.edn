@@ -1,8 +1,7 @@
 ;; Backstory defs: a pawn gets one :childhood + one :adulthood. The title is
 ;; flavor shown on the inspect panel; :skill-gains bias the skill roll at
 ;; generation (added to the base roll before clamping to 0-20). Every skill key
-;; must exist in skills.edn. :ideas names research nodes (research.edn) this person
-;; already has an idea about when they join. Pure content: edit + (reload-defs!).
+;; must exist in skills.edn. Pure content: edit + (reload-defs!).
 {;; --- childhoods ---
  :colony-kid {:slot :childhood :title "Colony Kid"   :skill-gains {:plants 2 :construction 1}}
  :street-rat {:slot :childhood :title "Street Rat"   :skill-gains {:melee 2 :social 1}}
@@ -14,8 +13,7 @@
  ;; --- adulthoods ---
  :medic      {:slot :adulthood :title "Field Medic"   :skill-gains {:medicine 4 :social 1}}
  :soldier    {:slot :adulthood :title "Soldier"       :skill-gains {:shooting 3 :melee 2}}
- :miner      {:slot :adulthood :title "Deep Miner"    :skill-gains {:mining 4 :construction 1}
-              :ideas [:stonework]}
+ :miner      {:slot :adulthood :title "Deep Miner"    :skill-gains {:mining 4 :construction 1}}
  :cook       {:slot :adulthood :title "Line Cook"     :skill-gains {:cooking 4 :plants 1}}
  :artisan    {:slot :adulthood :title "Artisan"       :skill-gains {:crafting 4 :intellectual 1}}
  :scholar    {:slot :adulthood :title "Scholar"       :skill-gains {:intellectual 4 :medicine 1}}

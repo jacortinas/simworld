@@ -3,6 +3,7 @@
    ui-state atoms (the two atoms command bridges) and restores them after."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
+   [research.research :as research]
    [sim.render.layers.mine-overlay :as mine-overlay]
    [sim.inspect :as inspect]
    [sim.world    :as world]
@@ -13,7 +14,6 @@
    [sim.entity   :as entity]
    [sim.events   :as events]
    [sim.letters  :as letters]
-   [sim.research :as research]
    [farming.pane :as farm]
    [sim.command  :as command]
    [sim.zone     :as zone]))
@@ -205,15 +205,6 @@
   (command/build! :bed 7 4)                               ; 2 tall: [7 4] [7 5]
   (is (= [[:research-bench [5 5] [2 1]] [:bed [7 4] [1 2]]]
          (mapv (juxt :def :pos :size) (entity/buildings @world/world)))))
-
-(deftest choosing-research-toggles
-  (world/reset-world!)
-  (command/toggle-research! :stonework)
-  (is (= :stonework (research/current @world/world)))
-  (command/toggle-research! :carpentry)
-  (is (= :carpentry (research/current @world/world)))
-  (command/toggle-research! :carpentry)
-  (is (nil? (research/current @world/world))))
 
 (deftest build-and-deconstruct-wall-mutate-the-world
   (world/reset-world!)

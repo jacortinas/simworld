@@ -17,8 +17,6 @@
              :says "What anything that grows gives: fields, bushes, mushrooms, and the wood of a tree."}
   :mining   {:order 50 :usual 1.0 :shown :percent :label "Mining"
              :says "How much stone comes out of the rock."}
-  :research {:order 60 :usual 1.0 :shown :percent :label "Research"
-             :says "How much an hour at the bench is worth."}
   ;; RimWorld's table. From level :from up a skill loses so much xp :per-day, and a level is lost
   ;; when the xp is as far below zero as :level-lost-at; without that it stops at zero.
   :fading   {:usual {:from 10

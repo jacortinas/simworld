@@ -5,12 +5,12 @@
    pawn-priorities default merge, and stack :count vs entity count."
   (:require
    [clojure.test :refer [deftest is testing use-fixtures]]
+   [research.research :as research]
    [sim.alerts   :as alerts]
    [sim.defs     :as defs]
    [sim.entity   :as entity]
    [sim.mood     :as mood]
    [sim.plug     :as plug]
-   [sim.research :as research]
    [sim.world    :as world]
    [sim.zone     :as zone]))
 

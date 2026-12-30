@@ -17,7 +17,6 @@
    [sim.changes         :as changes]
    [sim.defs            :as defs]
    [sim.plug            :as plug]
-   [sim.research-checks :as research-checks]
    [sim.rhythm          :as rhythm]))
 
 (set! *warn-on-reflection* true)
@@ -47,7 +46,6 @@
    [:graphic :cover]               :graphic
    [:skill :governs]               (plugged :work/type)
    [:backstory :skill-gains :key]  :skill
-   [:backstory :ideas]             :research
    [:hediff :on-skin]              :hediff
    [:hediff :death-letter]         :letter
    [:storyteller :taste :key]      :incident
@@ -158,4 +156,4 @@
 (defn problems
   "A sentence for everything in the content that leads nowhere, once all systems are there."
   []
-  (vec (concat (of-defs) (of-pictures) (of-buildings) (of-incidents) (of-patches) (research-checks/problems))))
+  (vec (concat (of-defs) (of-pictures) (of-buildings) (of-incidents) (of-patches) (mapcat (fn [{:keys [problems]}] (problems)) (plug/entries :content-check)))))

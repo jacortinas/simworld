@@ -3,12 +3,12 @@
    without a window."
   (:require
    [clojure.string   :as str]
+   [research.research :as research]
    [sim.defs         :as defs]
    [sim.entity       :as entity]
    [sim.health       :as health]
    [sim.letters      :as letters]
    [sim.record       :as record]
-   [sim.research     :as research]
    [sim.screens.main-menu]
    [sim.screens.pause-menu]
    [sim.screens.worldgen]

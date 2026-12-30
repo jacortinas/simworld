@@ -15,11 +15,11 @@
 
 (def ^:private layers
   "From the bottom up. What is not named is a feature, or the shell if it draws."
-  '[[:kernel      plug defs changes rng curve calendar log text differs derived area field schedule store events keys temperature settings]
-    [:world       tile roof entity zone maps world reservation tick-delta damage elements letters record record.hands holdings
+  '[[:kernel      plug defs changes rng curve calendar log text differs derived area lock field schedule store events keys temperature settings]
+    [:world       tile roof entity zone maps world reservation tick-delta moment damage elements letters record record.hands holdings
                   terms danger rhythm cargo look person]
     [:space       pathgrid regions rooms fog gloom light roof-support roof-plan pathfinding distance movement door]
-    [:people      health stats skill mood rest pawngen research food]
+    [:people      health stats skill mood rest pawngen food]
     [:runtime     job think ai simulation formation]
     [:environment weather heat flora]
     [:features]
@@ -32,7 +32,7 @@
   '{;; the ops of a tick are one closed list, and some of them are about mood and roofs
     sim.tick-delta #{sim.mood sim.roof-support}
     ;; puts a new world together, and has the lists of all systems loaded
-    sim.world      #{sim.first-names sim.pawngen sim.research sim.systems sim.worldgen}
+    sim.world      #{sim.first-names sim.pawngen sim.systems sim.worldgen}
     sim.simulation #{sim.flora sim.roof-collapse sim.storyteller sim.systems}
     ;; what can be zoned and dug hangs on what anybody has seen, and seeing on who is awake
     sim.zone       #{sim.gloom}

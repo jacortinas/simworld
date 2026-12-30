@@ -1,15 +1,16 @@
-(ns sim.research-test
+(ns research.research-test
   "Research end to end: choosing, the bench job, finishing, ideas and what is locked."
   (:require
    [clojure.string :as str]
    [clojure.test   :refer [deftest is testing use-fixtures]]
+   [research.research :as research]
    [sim.alerts     :as alerts]
    [sim.defs       :as defs]
    [sim.entity     :as entity]
    [sim.job        :as job]
    [sim.letters    :as letters]
+   [sim.moment     :as moment]
    [sim.mood       :as mood]
-   [sim.research   :as research]
    [sim.simulation :as simulation]
    [sim.think      :as think]
    [sim.tick-delta :as td]
@@ -35,7 +36,7 @@
         "a finished node cannot be chosen again")))
 
 (deftest prerequisites-hold-a-node-back
-  (with-redefs [defs/research {:a {:label "A" :points 10 :unlocks [:wall]}
+  (with-redefs [research/node-of {:a {:label "A" :points 10 :unlocks [:wall]}
                                :b {:label "B" :points 10 :unlocks [:bed] :requires [:a]}}]
     (let [w (base)]
       (is (not (research/available? w :b)))
@@ -122,7 +123,7 @@
 
 ;; --- ideas -----------------------------------------------------------------
 
-(defn- mined [w id n] (reduce (fn [w _] (research/count-deed w :rock-mined id)) w (range n)))
+(defn- mined [w id n] (reduce (fn [w _] (moment/deed-done w :rock-mined id)) w (range n)))
 
 (deftest an-idea-comes-to-whoever-did-the-most
   (let [w0 (-> (base) (add (entity/make-pawn "Mira" [2 2])) (add (entity/make-pawn "Bo" [3 3])))
@@ -175,7 +176,7 @@
     (is (some? (research/idea w :stonework)))))
 
 (deftest an-unregistered-deed-is-refused
-  (is (thrown? AssertionError (research/deed-op :no-such-deed 1))))
+  (is (thrown? AssertionError (moment/deed-ops :no-such-deed 1))))
 
 ;; --- around it -------------------------------------------------------------
 

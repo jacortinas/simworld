@@ -82,8 +82,8 @@
  ;; JOB time (sim.job), never copied onto a built instance (not in template-keys).
  ;; Taking it down again is as much work, or :work-to-deconstruct, and gives back half
  ;; of the bill, or :refund of it.
- ;; A building is either :from-start? true or unlocked by a research node
- ;; (research.edn); a test fails when it is neither.
+ ;; A building is either :from-start? true or opened by something that has to be learned
+ ;; (builtin/research); a test fails when it is neither.
  ;; :holds-roof? true makes it a support for the roof around it (sim.roof-support).
  :wall     {:kind :building :holds-out 430 :label "Stone wall" :ticker-type :long :material :stone
             :about "Blocks the way and holds up a roof. Slow to build."
@@ -130,16 +130,6 @@
             :architect {:in :structure :order 30 :by :span}
             :graphic :door :blocks-path? false :portal? true :holds-roof? true :open-ticks 19
             :cost {:wood 25} :work-to-build 175}
- ;; Where research is done. :bench-for names the WORK TYPE done at it, so any
- ;; building with :bench-for :research is a research bench. The researcher works from a
- ;; cell beside it.
- :research-bench {:kind :building :holds-out 162 :ticker-type :long :material :wood :from-start? true
-                  :about "Where somebody with Research work learns new things."
-                  :architect {:in :furniture :order 10}
-                  :label "Research bench"
-                  :graphic :research-bench :path-cost 25 :size [2 1]
-                  :bench-for :research
-                  :cost {:wood 75} :work-to-build 576}
  ;; A bed, headboard at the top cell. Any building with a :sleep-quality is a bed.
  ;; The number is how fast a sleeper rests; the bare ground is :ground-sleep in
  ;; rules.edn. It must not block paths: the sleeper lies on it. :heal-per-day is what lying in it adds to healing (sim.health).

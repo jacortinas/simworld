@@ -58,6 +58,7 @@
    [sim.first-names :as first-names]
    [sim.log     :as log]
    [sim.maps    :as maps]
+   [sim.moment :as moment]
    [sim.mood    :as mood]
    [sim.pathgrid :as pathgrid]
    [sim.pawngen :as pawngen]
@@ -65,7 +66,6 @@
    [sim.record  :as record]
    [sim.record.hands :as hands]
    [sim.regions :as regions]
-   [sim.research :as research]
    [sim.rhythm  :as rhythm]
    [sim.rng     :as rng]
    [sim.roof    :as roof]
@@ -386,7 +386,7 @@
         (-> (letters/dismiss w letter-id)
             (assoc-in [:storyteller :last-joined] (long (:clock world 0)))
             (cond-> (not at) (letters/post {:def :newcomer :subject name :targets [id] :params {:name name}}))
-            (research/bring-ideas id)
+            (moment/one-of-us id)
             (events/enqueue (events/event :joined {:pawn id}))
             (log/append {:type :incident/wanderer-joins :name name :at cell}))))))
 

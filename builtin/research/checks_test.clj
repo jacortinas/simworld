@@ -1,15 +1,15 @@
-(ns sim.research-checks-test
+(ns research.checks-test
   "The rules the research tree has to keep, run over the bundled content, plus one broken
    example per rule to prove that each rule can fail."
   (:require
    [clojure.string      :as str]
    [clojure.test        :refer [deftest is testing use-fixtures]]
+   [research.checks :as checks]
+   [research.research :as research]
    [sim.defs            :as defs]
    [sim.entity          :as entity]
    [sim.job             :as job]
    [sim.plug :as plug]
-   [sim.research        :as research]
-   [sim.research-checks :as checks]
    [sim.simulation      :as simulation]
    [sim.tile            :as tile]
    [sim.world           :as world]))
@@ -87,7 +87,7 @@
                                 (assoc :job (assoc (job/sleep nil) :state :in-progress))))))})
 
 (deftest every-deed-is-counted-when-it-happens
-  (is (= (set (keep #(when (= 'sim.research (:owner %)) (:id %)) (plug/entries :deed))) (set (keys playing)))
+  (is (= (set (keep #(when (= 'sim.moment (:owner %)) (:id %)) (plug/entries :deed))) (set (keys playing)))
       "a new deed needs an example of somebody doing it")
   (doseq [[deed start] playing]
     (testing deed

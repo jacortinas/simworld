@@ -5,11 +5,11 @@
   (:require
    [clojure.string     :as str]
    [clojure.test       :refer [deftest is testing]]
+   [research.research :as research]
    [sim.actions        :as actions]
    [sim.entity         :as entity]
    [sim.letters        :as letters]
    [sim.plug           :as plug]
-   [sim.research       :as research]
    [sim.ui.colony      :as colony]
    [sim.ui.crash-notice :as crash-notice]
    [sim.ui.mods-notice  :as mods-notice]

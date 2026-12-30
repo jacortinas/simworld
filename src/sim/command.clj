@@ -19,10 +19,10 @@
    [sim.inspect  :as inspect]
    [sim.job      :as job]
    [sim.letters  :as letters]
+   [sim.lock     :as lock]
    [sim.maps     :as maps]
    [sim.orders   :as orders]
    [sim.plug     :as plug]
-   [sim.research :as research]
    [sim.settings :as settings]
    [sim.storyteller :as storyteller]
    [sim.think    :as think]
@@ -331,7 +331,7 @@
 
 (defn can-place?
   "May the player put `def-id` at `origin`: does the colony know how to build it (see
-   sim.research/locked-by), which it never does for a :found-only? thing, is every cell of its footprint free,
+   sim.lock/by), which it never does for a :found-only? thing, is every cell of its footprint free,
    and all of it ground that it can stand :on, where the def names some? `size` defaults to the def's own
    :size. What the build cursor shows and every build command obeys."
   ([world def-id origin] (can-place? world def-id origin (:size (defs/thing def-id) [1 1])))
@@ -339,7 +339,7 @@
    (let [{:keys [found-only? on]} (defs/thing def-id)
          ground (fn [[x y]] (tile/tile-at (:grid world) x y))]
      (and (not found-only?)
-          (nil? (research/locked-by world def-id))
+          (nil? (lock/by world def-id))
           (can-build? world origin size)
           (or (nil? on) (every? (comp on ground) (entity/footprint {:pos origin :size size})))))))
 
@@ -625,10 +625,4 @@
   [choice]
   (swap! world/world storyteller/change choice)
   (settings/choose! :terms choice)
-  nil)
-
-(defn toggle-research!
-  "Research `node` from now on, or stop if it is already the one being researched."
-  [node]
-  (swap! world/world #(research/choose % (when-not (= node (research/current %)) node)))
   nil)

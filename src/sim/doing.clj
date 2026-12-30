@@ -55,7 +55,6 @@
    {:id :remove-roof  :says "Taking down a roof"}
    {:id :rescue       :says (fn [world _ job] (about "Carrying" (first-name world (:patient-id job))))}
    {:id :tend         :says (fn [world _ job] (about "Treating" (first-name world (:patient-id job))))}
-   {:id :research     :says "Research"}
    {:id :sleep        :says (fn [_ pawn _] (if (rest/asleep? pawn) "Sleeping" (if (:patient? (:job pawn)) "Lying up" "Going to bed")))}])
 
 (defn says

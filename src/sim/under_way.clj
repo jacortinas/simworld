@@ -9,12 +9,9 @@
    [sim.defs     :as defs]
    [sim.entity   :as entity]
    [sim.plug     :as plug]
-   [sim.research :as research]
    [sim.text     :as text]))
 
 (set! *warn-on-reflection* true)
-
-(defn- percent [x] (str (Math/round (* 100.0 (double x))) "%"))
 
 (defn- built
   "How much of the work on `blueprint` is done, 0 to 1."
@@ -44,30 +41,14 @@
      :label    (defs/thing-label def-id)
      :sign     :build
      :value    (cond (< 1 n)      (str n " left")
-                     (pos? done) (percent done)
+                     (pos? done) (text/percent done)
                      lack         "needs goods")
      :progress done
      :lines    [(if lack (str "Still to be brought: " lack ".") "Everything it takes is there.")
                 "Somebody with [Build](work) work does the rest."]
      :go       [:entity (:id (first sites))]}))
 
-(defn- learning [world]
-  (when-let [node (research/current world)]
-    (let [cost (research/cost world node)
-          part (if (pos? cost) (min 1.0 (/ (research/points world node) cost)) 1.0)]
-      [{:key      [:node node]
-        :label    (:label (defs/research node))
-        :sign     :research
-        :value    (percent part)
-        :progress part
-        :lines    [(if (some research/bench? (entity/buildings world))
-                     "Somebody with [Research](work) work learns this at the bench."
-                     "It waits for a [research bench](build/research-bench).")]
-        :go       [:open :research]}])))
-
-(plug/add-all! :under-way
-  [{:id :sites    :look sites}
-   {:id :research :look learning}])
+(plug/add! :under-way {:id :sites :order 10 :look sites})
 
 (defn work
   "All there is under way."

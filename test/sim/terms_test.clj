@@ -6,6 +6,7 @@
    [clojure.set     :as set]
    [clojure.string  :as str]
    [clojure.test    :refer [deftest is testing use-fixtures]]
+   [research.bench :as bench]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
    [sim.job         :as job]
@@ -126,7 +127,7 @@
                  (let [[w {bench :id}] (entity/spawn (played-by (meadow) level) (entity/make-built :research-bench [8 8]))
                        w (assoc-in w [:research :current] :carpentry)
                        [w {:keys [id]}] (entity/spawn w (assoc (entity/make-pawn "Ana" [5 5]) :job
-                                                                  (assoc (job/research bench [5 5]) :phase :work :state :in-progress)))]
+                                                                  (assoc (bench/study bench [5 5]) :phase :work :state :in-progress)))]
                    (get-in (td/apply-delta w (job/advance-delta w (entity/entity w id))) [:research :points :carpentry])))]
     (is (near? 1.2 (/ (points :gentle) (points :fair)) 1e-9))
     (is (near? 0.9 (/ (points :cruel) (points :fair)) 1e-9))))

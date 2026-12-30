@@ -55,12 +55,4 @@
 
   :rice     {:image "graphics/rice.png"     :grid [3 1] :pick :stack :steps [2 75]}
   :potatoes {:image "graphics/potatoes.png" :grid [3 1] :pick :stack :steps [2 75]}
-  :corn     {:image "graphics/corn.png"     :grid [3 1] :pick :stack :steps [2 75]}}
-
- :research
- {:planting  {:label "Planting" :tier 1 :points 12000
-              :unlocks [:rice-plant :potato-plant :corn-plant :strawberry-plant]
-              :how "Lay out a growing zone (Build, Zones), then click it to choose what grows there."
-              :idea {:deed  :bush-picked :count 5
-                     :hint  "Pick {count} berry bushes"
-                     :story "{name} has picked enough berries to wonder why they should only grow where they please."}}}}
+  :corn     {:image "graphics/corn.png"     :grid [3 1] :pick :stack :steps [2 75]}}}

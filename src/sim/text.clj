@@ -140,3 +140,5 @@
   (if (< 1 (count parts))
     (str (str/join ", " (butlast parts)) " and " (last parts))
     (str (first parts))))
+
+(defn percent "A share, 0 to 1, as the player reads it." [x] (str (Math/round (* 100.0 (double x))) "%"))

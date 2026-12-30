@@ -1,7 +1,8 @@
 ;; Who grew up on a farm has an idea about planting when they come.
 {:name    "Farming"
  :content ["farming.edn"]
- :changes {:backstory {:farmhand {:ideas #add [:planting]}}}
+ :with    {"Research" {:content ["with-research.edn"]
+                       :changes {:backstory {:farmhand {:ideas #add [:planting]}}}}}
  :code    ["farming.clj"]
  :screen  ["pane.clj"]
  :art     ["art.clj"]}

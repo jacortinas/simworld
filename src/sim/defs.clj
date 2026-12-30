@@ -141,7 +141,7 @@
 (s/def ::one-of    string?)                                            ; several share a place in the menu, the name of that,
 (s/def ::choice    string?)                                            ; and what this one is called there
 (s/def ::architect (s/keys :req-un [::in ::order] :opt-un [::by ::one-of ::choice]))     ; the player can build it; the icon is :icon/<its id>, see `sign`
-(s/def ::from-start?   boolean?)                                       ; buildable with no research (sim.research)
+(s/def ::from-start?   boolean?)                                       ; buildable from the start, whatever else has to be learned
 (s/def ::found-only?   boolean?)                                       ; nobody can build it: it was here before the colony
 (s/def ::open-work     (s/and int? pos?))                              ; a container: ticks to open it
 (s/def ::on            (s/coll-of keyword? :kind set?))                ; the terrains it can be built on; absent = all one can walk on
@@ -238,8 +238,7 @@
 (s/def ::slot            #{:childhood :adulthood})
 (s/def ::title           string?)
 (s/def ::skill-gains     (s/map-of keyword? int?))
-(s/def ::ideas           (s/coll-of keyword? :kind vector?))   ; research nodes this person has an idea about
-(s/def ::backstory-entry (s/keys :req-un [::slot ::title] :opt-un [::skill-gains ::ideas]))
+(s/def ::backstory-entry (s/keys :req-un [::slot ::title] :opt-un [::skill-gains]))
 
 ;; --- memory thoughts: stored, decaying mood memories (sim.mood) ---
 (s/def ::duration (s/and int? pos?))                                   ; thought lifetime in ticks
@@ -363,23 +362,6 @@
           :opt-un [::weight ::gender ::rgb ::widths ::marks ::south ::east ::north ::brim ::flare ::open ::pattern ::grow
                    :sim.defs.look/from :sim.defs.look/to]))
 
-;; --- research (sim.research). What one def says about ANOTHER (does the unlocked
-;; thing exist, do prerequisites loop) is sim.research-checks' job, not a spec's.
-(s/def ::question string?)
-(s/def ::tier-entry (s/keys :req-un [::label ::question]))
-(s/def ::tier     pos-int?)
-(s/def ::points   pos-int?)
-(s/def ::requires (s/coll-of keyword? :kind vector?))
-(s/def ::unlocks  (s/coll-of keyword? :kind vector?))
-(s/def ::deed     keyword?)
-(s/def ::hint     string?)
-(s/def ::story    string?)
-(s/def ::how      string?)
-(s/def ::count    pos-int?)
-(s/def ::idea     (s/keys :req-un [::deed ::hint ::story ::count]))
-(s/def ::research-entry
-  (s/keys :req-un [::label ::tier ::points ::unlocks] :opt-un [::requires ::idea ::how]))
-
 ;; --- the sides people are on (entity/faction). The colony itself needs no def.
 ;; :label is what ONE of them is called, and what the player reads below their name; :plural is
 ;; all of them, :about a word on who they are. :dress is what every one of them wears, laid
@@ -417,8 +399,6 @@
    :body      ::body-entry
    :hediff    ::hediff-entry
    :look      ::look-entry
-   :research  ::research-entry
-   :tier      ::tier-entry
    :rule      ::rule-entry
    :faction   ::faction-entry
    :topic     ::topic-entry})
@@ -445,8 +425,6 @@
    :body      ["defs/bodies.edn"]
    :hediff    ["defs/hediffs.edn"]
    :look      ["defs/looks.edn"]
-   :research  ["defs/research.edn"]
-   :tier      ["defs/tiers.edn"]
    :rule      ["defs/rules.edn"]
    :topic     ["defs/topics.edn"]})
 
@@ -830,16 +808,6 @@
    bland letter rather than crashing."
   [k]
   (get-in @db [:letter k]))
-
-(defn research
-  "Research node `k` (research.edn), or nil."
-  [k]
-  (get-in @db [:research k]))
-
-(defn tier
-  "Research tier `n` (tiers.edn), or nil."
-  [n]
-  (get-in @db [:tier n]))
 
 (defn rule
   "The tuning number `k` (rules.edn); 0.0 when there is none."

@@ -27,7 +27,6 @@
   [{:id :build    :label "Build"    :sign :build}
    {:id :people   :label "People"   :sign :people}
    {:id :work     :label "Work"     :sign :work}
-   {:id :research :label "Research" :sign :research}
    {:id :menu     :label "Menu"     :sign :menu :order 10000 :do #(app/enter-pause-menu!)}])
 
 ;; --- how things are ----------------------------------------------------------

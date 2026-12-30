@@ -27,10 +27,9 @@
    [sim.food        :as food]
    [sim.health      :as health]
    [sim.log         :as log]
+   [sim.moment      :as moment]
    [sim.movement    :as movement]
    [sim.plug        :as plug]
-   [sim.regions     :as regions]
-   [sim.research    :as research]
    [sim.reservation :as reservation]
    [sim.rest        :as rest]
    [sim.rng         :as rng]
@@ -186,22 +185,6 @@
    :tend-progress 0
    :path          nil
    :path-index    0})
-
-(defn research
-  "A job to RESEARCH the colony's current node at bench `bench-id`, from the cell
-   `stand` beside it. It ends after one session, so that a researcher looks up now and
-   then to eat, sleep or do something more urgent. Reserves the bench."
-  [bench-id stand]
-  {:type       :research
-   :state      :pending
-   :priority   :normal
-   :source     :auto-assigned
-   :bench-id   bench-id
-   :stand      stand
-   :phase      :go-to-bench    ; :go-to-bench | :work
-   :ticks      0
-   :path       nil
-   :path-index 0})
 
 (defn sleep
   "A job to SLEEP: walk to bed `bed-id` and lie down on it, or with no bed, lie down
@@ -919,8 +902,8 @@
              (let [units (harvest world pawn tree)]
                (td/cat-delta
                 {:ops (-> (if picked?
-                            [(td/update-op tree-id {:growth regrows-from :chop? false})
-                             (research/deed-op :bush-picked pid)]
+                            (into [(td/update-op tree-id {:growth regrows-from :chop? false})]
+                                  (moment/deed-ops :bush-picked pid))
                             [(td/remove-op tree-id)])
                           (into (place-ops units (:pos pawn)))
                           (cond-> (seq units) (conj (td/event-op (events/event :harvested {:pawn pid :gives units :of (:def tree)})))))
@@ -971,12 +954,12 @@
            (if (< (+ (double (get-in world [:mine-progress cell] 0)) speed) (double mine-work))
              (td/delta [(td/tally-world-op [:mine-progress cell] speed)])
              (td/cat-delta
-              {:ops (into [(td/set-terrain-op cell mine-floor)
-                           (td/holder-gone-op cell pid)
-                           (td/disj-world-op [:mine-cells] cell)
-                           (td/dissoc-world-op [:mine-progress] cell)
-                           (research/deed-op :rock-mined pid)]
-                          (place-ops found cell))
+              {:ops (-> [(td/set-terrain-op cell mine-floor)
+                         (td/holder-gone-op cell pid)
+                         (td/disj-world-op [:mine-cells] cell)
+                         (td/dissoc-world-op [:mine-progress] cell)]
+                        (into (moment/deed-ops :rock-mined pid))
+                        (into (place-ops found cell)))
                :log [{:type  :job/mined
                       :pawn  pid
                       :cell  cell
@@ -1231,44 +1214,6 @@
   [{:keys [job]}]
   (when (and (= :work (:phase job)) (not (done? job))) (:bench-id job)))
 
-(def ^:const research-session-ticks
-  "How long one sitting at the bench lasts, about an hour and a half on the colony's clock."
-  2000)
-
-(defn- research-delta
-  [world pawn]
-  (let [job   (:job pawn)
-        pid   (:id pawn)
-        node  (research/current world)
-        bench (entity/entity world (:bench-id job))]
-    (cond
-      (done? job) td/empty-delta
-
-      ;; Learned, or the player stopped it: a good end. The points are in the world,
-      ;; so nothing is lost, and a changed mind simply sends the work to the new node.
-      (nil? node) (mark-state-delta pawn :complete)
-
-      (not (and bench (research/bench? bench))) (mark-state-delta pawn :failed)
-
-      :else
-      (case (:phase job)
-        :go-to-bench
-        (let [[result d] (movement/walk-toward world pawn (:stand job))]
-          (case result
-            :arrived (td/cat-delta d (next-phase-delta pid :work))
-            :failed  (td/cat-delta d (mark-state-delta pawn :failed))
-            :walking (td/cat-delta d (mark-in-progress-delta pawn))))
-
-        :work
-        (let [ticks (inc (long (:ticks job 0)))]
-          (td/cat-delta
-           (work-xp-delta pawn :research)
-           (td/delta (conj (research/work-ops node (* (skill/work-speed world pawn :research) (double (terms/value world :research))) pid)
-                           (td/assoc-in-op pid [:job :ticks] ticks)))
-           (if (< ticks (long research-session-ticks))
-             td/empty-delta
-             (mark-state-delta pawn :complete))))))))
-
 (defn- sleep-delta
   [world pawn]
   (let [job (:job pawn)
@@ -1307,7 +1252,7 @@
                (td/cat-delta
                 (if (or bed (:patient? job) (not (entity/ours? pawn)))   ; a stranger teaches us nothing
                   td/empty-delta
-                  (td/delta [(research/deed-op :slept-on-ground pid)]))
+                  (td/delta (moment/deed-ops :slept-on-ground pid)))
                 (mark-state-delta pawn :complete))
                td/empty-delta))))))))
 
@@ -1335,5 +1280,4 @@
 (plug/add! :job {:id :rescue :go-on rescue-delta :claims (reservation/under :patient-id :bed-id)})
 ;; One doctor to a patient: the writes to their :health stay disjoint.
 (plug/add! :job {:id :tend :go-on tend-delta :claims (reservation/under :patient-id)})
-(plug/add! :job {:id :research :go-on research-delta :claims (reservation/under :bench-id)})
 (plug/add! :job {:id :sleep :go-on sleep-delta :claims (reservation/under :bed-id)})

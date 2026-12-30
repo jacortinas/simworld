@@ -164,7 +164,6 @@
       :next-map-id      int?
       :next-zone-id     int?
       :no-roof-cells    cells?
-      :research         (with :current :points :done :ideas :deeds :by)
       :rng-seed         int?
       :roof-cells       cells?
       :roof-grid        (grid-of :cells)

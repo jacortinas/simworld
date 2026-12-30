@@ -8,7 +8,6 @@
    [sim.entity           :as entity]
    [sim.health           :as health]
    [sim.letters          :as letters]
-   [sim.research         :as research]
    [sim.think            :as think]
    [sim.ui-state         :as ui]
    [sim.ui.bottom-bar    :as bottom-bar]
@@ -16,7 +15,6 @@
    [sim.ui.colony        :as colony]
    [sim.ui.crash-notice  :as crash-notice]
    [sim.ui.letter-pane   :as letter-pane]
-   [sim.ui.research-pane :as research-pane]
    [sim.ui.size          :as size]
    [sim.ui.size-pane     :as size-pane]
    [sim.world            :as world]))
@@ -135,26 +133,6 @@
         said (colony/words (pane w {:chosen [them]} :colonist))]
     (is (str/includes? said "Caspian"))
     (is (not (str/includes? said "Rest")))))
-
-(deftest a-node-tells-what-to-expect
-  (let [said (fn [w node] (colony/words (pane w {:open :research :node node} :research)))
-        w    (colony/quiet)]
-    (is (every? #(str/includes? (said w :stonework) %)
-                ["Stonework" "Opens" "Stone wall" "Dig out 20 rock (0 so far): 30% less work" "0 of 12000" "no" "research bench" "Learn this"]))
-    (is (= [:ready :done] [(research-pane/status w :stonework) (research-pane/status (research/finish w :stonework) :stonework)]))
-    (is (str/includes? (said (research/finish w :stonework) :stonework) "We know this"))
-    (testing "an idea in hand, and more points than it leaves to do"
-      (let [s (said (-> w (assoc-in [:research :points :stonework] 9000.0) (assoc-in [:research :ideas :stonework] {:by "Mira" :pawn 1})) :stonework)]
-        (is (str/includes? s "Mira had an idea: 30% less work."))
-        (is (str/includes? s "8400 of 8400"))))
-    (playing w (fn []
-                 (colony/click! (pane w {:open :research :node :stonework} :research) "Learn this")
-                 (is (= :stonework (research/current @world/world)))
-                 (colony/click! (pane @world/world {:open :research :node :stonework} :research) "Stop")
-                 (is (nil? (research/current @world/world)))))))
-
-(deftest every-node-is-on-a-tab
-  (is (= (set (research/nodes)) (set (mapcat :nodes (research-pane/tiers))))))
 
 (deftest a-cell-of-the-work-table-gives-the-next-number
   (let [w (colony/person (colony/quiet) "Mira" [5 4])
