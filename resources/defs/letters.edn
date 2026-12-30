@@ -31,8 +31,6 @@
                   :body "It is getting hotter by the hour, up to {worst} in the afternoon, and it will stay hot for days. People sweat, and tempers get short.\n\nA closed room with a roof keeps off the worst. One cut into the mountain stays as cool as it always was: beds in there are worth the digging."}
  :heat-wave-over {:label "Heat wave over" :envelope :neutral
                   :body "The heat has broken. It is as warm as it was before."}
- :flashstorm     {:label "Flashstorm" :envelope :threat
-                  :body "A storm without rain has come up over one part of the map, and lightning will strike there again and again. It lasts two hours or so, and it never strikes under a roof."}
  :colonist-died  {:label "Colonist died" :short "{subject} died" :envelope :threat
                   :body "A colonist has died."}
  :colonist-starved {:label "Colonist starved" :short "{subject} starved" :envelope :threat

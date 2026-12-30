@@ -1,2 +1,3 @@
 {:name    "Lightning"
+ :content ["lightning.edn"]
  :code    ["lightning.clj"]}

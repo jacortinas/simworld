@@ -65,12 +65,29 @@
   [dir]
   (filter #(.isFile (io/file % "mod.edn")) (sort-by #(.getName ^File %) (.listFiles (io/file dir)))))
 
-(defn namespace-of
-  "The namespace that the code in the file at `path` begins with, or nil."
+(defn- ns-form
+  "The (ns ...) that the code in the file at `path` begins with, or nil."
   [^String path]
   (let [form (binding [*read-eval* false]
                (with-open [r (PushbackReader. (io/reader path))] (read {:eof nil :read-cond :allow} r)))]
-    (when (and (seq? form) (= 'ns (first form))) (second form))))
+    (when (and (seq? form) (= 'ns (first form))) form)))
+
+(defn namespace-of "The namespace of the code in the file at `path`, or nil." [path] (second (ns-form path)))
+
+(defn needed-first
+  "The files of code `paths` of one mod, each after those of them that it requires; else in the order they are in."
+  [paths]
+  (let [forms (into {} (map (juxt identity ns-form)) paths)
+        file  (into {} (keep (fn [[path form]] (when form [(second form) path]))) forms)
+        needs (fn [path] (into #{} (comp (filter #(and (seq? %) (#{:require :use} (first %)))) (mapcat rest)
+                                         (map #(if (sequential? %) (first %) %)) (keep file) (remove #{path}))
+                               (forms path)))]
+    (loop [waiting (vec paths), done []]
+      (if (empty? waiting)
+        done
+        (if-let [path (first (remove #(some (set waiting) (needs %)) waiting))]
+          (recur (filterv (complement #{path}) waiting) (conj done path))
+          (fault! (text/in-words (map #(.getName (io/file %)) waiting)) " require each other in a ring"))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Order

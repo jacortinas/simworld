@@ -108,6 +108,7 @@
   "The tool for `mode`, or nil when `mode` is the default :select (no tool in hand)."
   [mode]
   (or (plug/entry :tool mode)
+      (some #((:tool %) mode) (plug/entries :tools))
       (when (= "build" (some-> mode namespace))
         (building-tool (keyword (name mode))))))   ; the whole id is in the name, see tool-id
 
@@ -115,4 +116,6 @@
   "Every tool, in the order of the menu."
   []
   (sort-by (juxt :order :id)
-           (concat (plug/entries :tool) (keep building-tool (defs/ids :thing)))))
+           (concat (plug/entries :tool)
+                   (for [{:keys [ids tool]} (plug/entries :tools), id (ids)] (tool id))
+                   (keep building-tool (defs/ids :thing)))))

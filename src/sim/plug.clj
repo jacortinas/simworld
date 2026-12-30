@@ -94,6 +94,7 @@
    :tile-note    [#{:note} "(note world cell) -> a short line about a cell that people can see, for the note at the bottom left, or nil"]
    :main-tab     [#{:label :sign} "A button on the bottom bar. It opens the pane :id at the bottom left, or calls (:do)"]
    :architect    [#{:label} "A category of the build menu"]
+   :tools        [#{:ids :tool} "Tools that come of content, so that a def of anybody's has its own: (ids) -> the ids of all, (tool id) -> what one would plug in at :tool, or nil if the id is none of these"]
    :tool         [#{:in :label :icon :drag?} "A tool in category :in of the build menu, see sim.tools. A building needs none: its def says :architect"]
    :pane         [#{:pane} "A pane of the interface: (pane frame) -> a pane, several or nil, on the screens in the set :on, #{:play} if not given. (ahead world), if given, asks beforehand and beside the game what takes long and is kept; see sim.ui.scene. One that a building :opens is as wide as :w, and lies at `layout/bottom-left`"]
    :image        [#{:draw} "The picture graphics/<id>.png, see sim.art.forge"]

@@ -141,6 +141,15 @@
   (is (str/includes? (str (why "songs")) "Invalid :song def :songs/dirge") "what its code says of them holds for its own")
   (is (nil? (defs/spec-of :song))))
 
+(deftest code-comes-after-what-it-requires
+  (mod! "a" {"mod.edn" {:code ["c.clj" "b.clj" "a.clj"]} "a.clj" "(ns deep.a) (def x 1)"
+             "b.clj" "(ns deep.b (:require [deep.a :as a])) (def x (inc a/x))" "c.clj" "(ns deep.c (:require deep.b [clojure.set :as set])) (def x (inc deep.b/x))"})
+  (mod! "b" {"mod.edn" {:code ["x.clj" "y.clj"]} "x.clj" "(ns ring.x (:require ring.y))" "y.clj" "(ns ring.y (:require ring.x))"})
+  (load!)
+  (is (= ["a"] (mods/names)))
+  (is (= 3 @(resolve 'deep.c/x)))
+  (is (= "x.clj and y.clj require each other in a ring" (why "b"))))
+
 (deftest a-mod-waits-for-those-it-needs
   (let [has (fn [& names] {"mod.edn" (cond-> {} names (assoc :needs (vec names)))})]
     (mod! "1" (has "3" "2"))

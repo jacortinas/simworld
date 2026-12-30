@@ -16,9 +16,12 @@
   (swap! world/world (if erase? groundwork/unmark groundwork/mark) id (zone/cells-in-rect start current))
   nil)
 
-(plug/add-all! :tool
-  (for [id (sort (defs/ids :groundwork))]
-    (assoc (select-keys (groundwork/kind id) [:in :order :label :icon :about])
+(defn- tool [id]
+  (when-let [kind (groundwork/kind id)]
+    (assoc (select-keys kind [:in :order :label :icon :about])
            :id        id
            :drag?     true
            :on-commit (partial order! id))))
+
+;; By what there is each time, as a mod may bring another kind.
+(plug/add! :tools {:id :groundwork :tool tool :ids #(defs/ids :groundwork)})

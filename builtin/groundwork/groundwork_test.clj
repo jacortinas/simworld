@@ -336,6 +336,8 @@
         (with-redefs [clojure.java.io/resource (let [f clojure.java.io/resource]
                                                  (fn [p & more] (if (= p "planks") (.toURL (.toURI file)) (apply f p more))))]
           (defs/add-content! "planks")
+          (is (= "Planks" (:label (tools/tool :planks))) "and it has a button at once")
+          (is (contains? (set (map :id (tools/tools))) :planks))
           (let [w (-> (drawn "#......" "......." "......." ",,,,,,," "~~~~~~~" ",,,,,,," ",,,,,,,") lit)
                 w (reduce (fn [w x] (update w :roof-grid roof/set-roof x 3 :thin)) w (range 3))
                 w (-> (groundwork/mark w :planks (everywhere w)) (entity/add-entity (mason [3 3])))]

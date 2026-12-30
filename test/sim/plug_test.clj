@@ -135,6 +135,8 @@
    [:architect    {:id :magic :label "Magic"}]
    [:tool         {:id :pretend/hex :in :magic :order 20 :label "Hex" :icon :icon/open
                    :drag? false :on-click (constantly nil)}]
+   [:tools        {:id :pretend/spells :ids (constantly [:pretend/frost])
+                   :tool #(when (= :pretend/frost %) {:id % :in :magic :order 30 :label "Frost" :icon :icon/open :drag? false :on-click (constantly nil)})}]
    [:pane         {:id :pretend/taunts :order 1 :on #{:pretend} :pane (fn [{[w] :room}] (kit/pane :pretend/taunts [0 0 w 40] nil))}]
    [:light        {:id :pretend/torches
                    :lights (fn [w] (for [{:keys [id pos]} (remove entity/ours? (entity/pawns w))]
@@ -449,7 +451,8 @@
 
 (deftest its-buttons-are-there
   (let [magic (first (filter #(= :magic (:id %)) (build-pane/categories)))]
-    (is (= [:build/totem :pretend/hex] (map :id (:tools magic))) "a building needs no more than its def")
+    (is (= [:build/totem :pretend/hex :pretend/frost] (map :id (:tools magic))) "a building needs no more than its def")
+    (is (= "Frost" (:label (tools/tool :pretend/frost))))
     (is (= :totem (:builds (tools/tool :build/totem))))
     (let [grub (raider "Grub" [1 1])]
       (is (= [{:type :note :s "Nothing yet"}] (detail/rows (colony) grub :pretend/loot)))

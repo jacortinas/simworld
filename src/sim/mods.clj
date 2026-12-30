@@ -19,7 +19,7 @@
       :needs   [\"Fields\"]}             ; mods that have to be there, and are loaded before it. One of ours counts as well
 
    The files are named relative to the folder, and so is a picture that content of the mod names, if it lies there. They
-   are loaded in this order. The mods come after everything of ours, in the order of the names of their folders, but one
+   are loaded in this order, but for files of code: those that others of them :require come first. The mods come after everything of ours, in the order of the names of their folders, but one
    that :needs another waits for it.
 
    A mod can have a sort of content that nobody had before: entries of a category that its code speaks for, with
@@ -135,7 +135,7 @@
     (try
       (binding [defs/*code-to-come?* true]
         (mod-folder/add-content! mod)
-        (doseq [path (concat code screen)] (load-code! path own)))
+        (doseq [path (mod-folder/needed-first (concat code screen))] (load-code! path own)))
       (defs/load!)
       (binding [*ns* (create-ns own)] (pastime/plug-in!))
       (when-let [{:keys [category id]} (first (filter (comp (set patches) :path) (defs/unmet)))]
