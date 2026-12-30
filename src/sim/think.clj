@@ -65,8 +65,8 @@
         p  (long (get (pawn-priorities pawn) id 0))]
     (and (pos? p) (<= p (long (apply min on))))))
 
-(defn- bleeding-out? [_world pawn]
-  (and (health/bleeding-out? pawn) (most-urgent? pawn :patient)))
+(defn- emergency? [_world pawn]
+  (and (health/emergency? pawn) (most-urgent? pawn :patient)))
 
 (defn- on-call? [_world pawn]
   (and (most-urgent? pawn :doctor) (hands? pawn)))
@@ -740,11 +740,12 @@
          first)))
 
 (defn give-patient
-  "With a wound to dress and somebody to dress it, lie down and wait: a doctor cannot work
-   on a patient who walks about. In a bed, or with none free, right here."
+  "With a wound to dress, or something else to treat, and somebody to do it, lie down and wait: a doctor
+   cannot work on a patient who walks about. In a bed, or with none free, right here. In an emergency
+   whether there is a doctor or not."
   [world pawn ctx]
   (when (and (health/needs-tending? pawn)
-             (or (health/bleeding-out? pawn)
+             (or (health/emergency? pawn)
                  (some #(free-doctor? world pawn %) (entity/colonists world))))
     (job/lie-up (:id (bed-for world pawn ctx)))))
 
@@ -785,13 +786,13 @@
           (when-let [stand (nearest-stand world pawn ctx (adjacent-passable world (:pos q)))]
             (job/tend (:id q) stand)))
         (patients-for pawn ctx #(and (health/needs-tending? %)
-                                     (or (health/bleeding-out? %)
+                                     (or (health/emergency? %)
                                          (nil? (bed-to-carry-to world % ctx)))))))
 
 (defn- give-emergency-tend
-  "The nearest patient who will be dead within hours without a bandage."
+  "The nearest patient who cannot wait, as they will be dead within hours without a bandage."
   [world pawn ctx]
-  (give-tend world pawn (update ctx :patients #(delay (filterv health/bleeding-out? @%)))))
+  (give-tend world pawn (update ctx :patients #(delay (filterv health/emergency? @%)))))
 
 (defn- give-rescue
   "The nearest colonist lying where they fell, to carry to a bed."
@@ -859,7 +860,7 @@
 (defn give-up-waiting-system
   "Normal band, each pawn on its rare tick: somebody who lay down on the bare ground for a
    doctor gets up again when there is none to come any more. One in a bed is as well off
-   there, and one bleeding to death stays down whatever happens."
+   there, and in an emergency they stay down whatever happens."
   [world _due]
   (let [clock    (long (:clock world))
         interval (long (:rare schedule/bands))]
@@ -869,7 +870,7 @@
                 (if (and (:patient? job)
                          (nil? (:bed-id job))
                          (health/needs-tending? pawn)
-                         (not (health/bleeding-out? pawn))
+                         (not (health/emergency? pawn))
                          (nil? (reservation/claimant w id))
                          (not-any? #(free-doctor? w pawn %) (entity/colonists w)))
                   (job/interrupt w id)
@@ -894,7 +895,7 @@
 ;; A life at stake comes before food and sleep: whoever is bleeding to death lies down for the
 ;; doctor, and a doctor goes to them. Between that and sleep comes eating, 30 (sim.eating).
 (plug/add-all! :think/reflex
-  [{:id :bleeding :when bleeding-out? :give give-patient}
+  [{:id :bleeding :when emergency? :give give-patient}
    {:id :on-call  :when on-call?      :give give-emergency-tend}
    {:id :sleep    :when rest/tired?   :give give-sleep :order 40}])
 

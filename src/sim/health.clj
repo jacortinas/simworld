@@ -44,6 +44,7 @@
    [sim.events   :as events]
    [sim.look :as look]
    [sim.log      :as log]
+   [sim.plug     :as plug]
    [sim.record   :as record]
    [sim.rng      :as rng]
    [sim.schedule :as schedule]))
@@ -334,16 +335,31 @@
   (let [rate (bleed-rate pawn)]
     (and (pos? rate) (< (/ (blood pawn) rate) (double emergency)))))
 
-(defn needs-tending?
-  "Does the pawn carry an undressed wound? A bruise counts: it does not bleed, but it heals
-   faster bandaged. What give-tend and the tend job check."
+(defn- treatment-for
+  "What there is to do (an entry of :treat) for the first condition of `pawn` that wants one of `what`, a set."
+  [{:keys [conditions] :as pawn} what]
+  (when conditions
+    (some (fn [id]
+            (let [{:keys [wants] :as entry} (plug/entry :treat id)]
+              (when (and entry (what (wants pawn))) entry)))
+          (sort (keys conditions)))))
+
+(defn emergency?
+  "Does `pawn` need a doctor at once, before all else that they or the doctor might do?"
   [pawn]
-  (boolean (some open? (:health pawn))))
+  (or (bleeding-out? pawn) (some? (treatment-for pawn #{:now}))))
+
+(defn needs-tending?
+  "Is there anything a doctor could do for `pawn`: an undressed wound, or a condition that wants one? A bruise
+   counts: it does not bleed, but it heals faster bandaged. What give-tend and the tend job check."
+  [pawn]
+  (boolean (or (some open? (:health pawn)) (treatment-for pawn #{:now :soon}))))
 
 (defn wounded?
   "Has the pawn anything a bandage or rest would help? A part long gone is neither."
   [pawn]
-  (boolean (some #(or (not (missing? %)) (open? %)) (:health pawn))))
+  (boolean (or (some #(or (not (missing? %)) (open? %)) (:health pawn))
+               (treatment-for pawn #{:now :soon :rest}))))
 
 (defn downed?
   "Can the pawn act at all? Down when out cold, unable to walk or in too much pain. The ai
@@ -424,6 +440,19 @@
 ;; ---------------------------------------------------------------------------
 ;; Damage entry + death.
 ;; ---------------------------------------------------------------------------
+
+(defn treated
+  "`patient` after one treatment of `quality` by `doctor`: what cannot wait comes first, blood before all else,
+   then the wounds, then whatever else ails them."
+  [world doctor patient quality]
+  (let [open?   (some open? (:health patient))
+        dressed #(update patient :health tend-worst quality)
+        cure    (fn [{:keys [treat]}] (treat world doctor patient quality))]
+    (if-let [now (when-not (and open? (bleeding-out? patient)) (treatment-for patient #{:now}))]
+      (cure now)
+      (if open?
+        (dressed)
+        (if-let [soon (treatment-for patient #{:soon})] (cure soon) patient)))))
 
 (defn- pick-part
   "Seeded coverage-weighted pick among the parts `pawn` still has and `aim` (a predicate on

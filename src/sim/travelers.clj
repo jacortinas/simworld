@@ -467,7 +467,7 @@
   [world pawn ctx]
   (let [party (plan-of world pawn)]
     (when (or (not= :leaving (:stage party))
-              (some #(or (health/downed? %) (health/bleeding-out? %)) (party/members world party)))
+              (some #(or (health/downed? %) (health/emergency? %)) (party/members world party)))
       (party/give-bandage world pawn ctx party))))
 
 ;; ---------------------------------------------------------------------------

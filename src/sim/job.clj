@@ -1211,7 +1211,7 @@
                                                                 {:pos (:pos pawn)})])))))))))
 
 (def ^:const tend-work-ticks
-  "Ticks of tend labor (Medicine work-speed scaled) to dress ONE wound: about a quarter of
+  "Ticks of tend labor (Medicine work-speed scaled) for one treatment, of ONE wound: about a quarter of
    an hour on the colony's clock, as in RimWorld."
   300)
 
@@ -1228,6 +1228,13 @@
     (health/tend-quality doctor
                          (get-in doctor [:skills (skill/governing :doctor) :level])
                          roll)))
+
+(defn- what-changed
+  "What of `before` is another in `after`, one person, {key value}, nil for what is gone."
+  [before after]
+  (into {} (for [k (distinct (concat (keys before) (keys after)))
+                 :when (not (identical? (k before) (k after)))]
+             [k (k after)])))
 
 (defmethod advance-delta :tend
   [world pawn]
@@ -1263,11 +1270,10 @@
                td/empty-delta)
              (if (< done tend-work-ticks)
                (td/delta [(td/assoc-in-op pid [:job :tend-progress] done)])
-               ;; One wound dressed. Start on the next: with none left, the check above
+               ;; One treatment given. On to the next: with nothing left to do, the check above
                ;; ends the job.
-               {:ops [(td/assoc-in-op (:patient-id job) [:health]
-                                      (health/tend-worst (:health patient)
-                                                         (tend-quality world pawn patient)))
+               {:ops [(td/update-op (:patient-id job)
+                                    (what-changed patient (health/treated world pawn patient (tend-quality world pawn patient))))
                       (td/assoc-in-op pid [:job :tend-progress] 0.0)
                       (td/event-op (events/event :tended {:pawn pid :patient (:patient-id job)}))]
                 :log [{:type :job/tended :pawn pid :patient (:patient-id job)}]}))))))))

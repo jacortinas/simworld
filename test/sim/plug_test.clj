@@ -106,6 +106,9 @@
                                (when-let [price (:pretend/ransom about)]
                                  [{:label "Pay" :do (fn [w id] (-> (letters/dismiss w id) (assoc-in [:pretend/raids :paid] price)))}
                                   {:label "Fight" :do letters/dismiss :cannot? (empty? (entity/colonists w)) :tip "Nobody is left."}]))}]
+   [:treat        {:id :pretend/shakes
+                   :wants (fn [pawn] (let [x (health/condition pawn :pretend/shakes)] (cond (<= 0.5 x) :now (<= 0.3 x) :soon :else :rest)))
+                   :treat (fn [_ _ patient _] (health/with-condition patient :pretend/shakes (- (health/condition patient :pretend/shakes) 0.25)))}]
    [:command      {:id :pretend/taunt
                    :obey (fn [w {:keys [id]} cell]
                            (when (some #(= cell (:pos %)) (remove entity/ours? (entity/pawns w)))
@@ -356,6 +359,34 @@
     (testing "it stands with what needs the player"
       (is (= [[:letter (:id letter)]] (map :key (side-list/needs w))))
       (is (= [:needs] (map :id (filter (fn [g] (some #(= [:letter (:id letter)] (:key %)) (:lines g))) (side-list/groups w))))))))
+
+(deftest a-doctor-sees-to-its-illness
+  (let [ill   (fn [w who x] (entity/update-entity w (:id (named w who)) health/with-condition :pretend/shakes x))
+        asks  (fn [x] ((juxt health/emergency? health/needs-tending? health/wounded?) (named (ill (colony) "Ana" x) "Ana")))
+        needs #(reduce (fn [w p] (entity/update-entity w (:id p) assoc :needs {:food 1.0 :rest 1.0} :work-priorities {:pretend/party 0})) % (entity/colonists %))]   ; or they would dance
+    (is (= [[true true true] [false true true] [false false true]] (map asks [0.6 0.4 0.1])) "at once, soon, or rest alone")
+    (is (not (health/wounded? (named (colony) "Ana"))))
+    (testing "what cannot wait comes first, but for blood"
+      (let [cut   (fn [severity] (fn [p] (assoc p :health [{:def :cut :part :torso :severity severity :age 1}])))
+            after (fn [x severity] (let [p (health/treated (colony) nil ((cut severity) (named (ill (colony) "Ana" x) "Ana")) 0.5)]
+                                     [(health/condition p :pretend/shakes) (boolean (:tended? (first (:health p))))]))]
+        (is (= [0.5 false] (after 0.75 2.0)))
+        (is (= [0.75 true] (after 0.75 28.0)) "they bleed to death")
+        (is (= [0.375 true] (after 0.375 2.0)) "one that can wait")))
+    (testing "they lie down for it, are treated until it is over, and get up"
+      (let [days  (iterate simulation/tick (ill (needs (colony)) "Ana" 0.8))
+            ana   #(named % "Ana")
+            first-of (fn [pred] (first (keep-indexed (fn [i w] (when (pred w) i)) (take 4000 days))))]
+        (is (= "Ana needs a doctor at once" (:label (alerts/emergency-alert (first days) (entity/colonists (first days))))))
+        (is (< (first-of #(:patient? (:job (ana %)))) 5))
+        (is (< (first-of #(= :tend (:type (:job (named % "Bo"))))) 300) "after a stroll, at most")
+        (is (some? (first-of #(< (health/condition (ana %) :pretend/shakes) 0.3))) "three treatments")
+        (is (not (health/needs-tending? (ana (nth days 4000)))))
+        (is (not= :sleep (:type (:job (ana (nth days 4000))))) "with no bed to rest in")))
+    (testing "in an emergency also when there is nobody to do it"
+      (let [alone (fn [x] (let [w (ill (needs (colony)) "Ana" x)]
+                            (:patient? (:job (named (nth (iterate simulation/tick (entity/remove-entity w (:id (named w "Bo")))) 5) "Ana")))))]
+        (is (= [true nil] [(alone 0.8) (alone 0.4)]))))))
 
 (deftest it-has-a-word-to-say-about-a-cell
   (is (some #{"  Smells of raiders"} (inspect/describe-tile (colony) [9 9])))

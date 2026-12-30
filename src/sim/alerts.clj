@@ -113,6 +113,8 @@
   "What can be wrong with somebody, the worst first."
   [{:id :bleeding :severity :critical :sign :bleeding :tab :health :says "is bleeding to death"
     :when (fn [_w p] (health/bleeding-out? p))}
+   {:id :emergency :severity :critical :sign :patient :tab :health :says "needs a doctor at once"
+    :when (fn [_w p] (health/emergency? p))}
    {:id :starving :severity :critical :sign :food :tab :mood :says "is starving"
     :when (fn [w p] (mood/feels? w p :starving))}
    {:id :down     :severity :critical :sign :patient :tab :health :says "is down"
@@ -153,6 +155,15 @@
                  #(str % " are bleeding to death"))
       (with-the-drafted pawns)))
 
+(defn emergency-alert
+  "Those whom something else than a wound will kill unless a doctor comes."
+  [_world pawns]
+  (-> (aggregate (living pawns)
+                 #(and (health/emergency? %) (not (health/bleeding-out? %)))
+                 #(str (pawn-name %) " needs a doctor at once")
+                 #(str % " need a doctor at once"))
+      (with-the-drafted pawns)))
+
 (defn downed-alert
   "Colonists on the ground: alive but unable to act. A downed pawn cannot feed or tend itself."
   [_world pawns]
@@ -162,11 +173,11 @@
              #(str % " are down")))
 
 (defn tending-alert
-  "Undressed wounds, defined by health/needs-tending? and nowhere else. Those who are bleeding to
-   death are spoken of already."
+  "Undressed wounds, defined by health/needs-tending? and nowhere else. Those who cannot wait are
+   spoken of already."
   [_world pawns]
   (-> (aggregate (living pawns)
-                 #(and (health/needs-tending? %) (not (health/bleeding-out? %)))
+                 #(and (health/needs-tending? %) (not (health/emergency? %)))
                  #(str (pawn-name %) " is hurt")
                  #(str % " are hurt"))
       (with-the-drafted pawns)))
@@ -407,3 +418,7 @@
                         (let [others (filter #(and (not= % (maps/here world)) (maps/live? world %)) (maps/ids world))]
                           (vec (sort-by (comp grades :severity)
                                         (into (alerts world) (mapcat #(from-elsewhere world %)) others))))))))
+
+(plug/add! :alert
+  {:id :emergency :order 15 :severity :critical :sign :patient :tab :health :detect emergency-alert
+   :says "It will not wait. A [doctor](treatment) goes to them at once, if one is awake, and may have to try more than once."})

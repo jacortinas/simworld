@@ -187,7 +187,7 @@
           :walking (td/cat-delta d (job/mark-in-progress-delta pawn))))
 
       (or (< (worst pawn) (double (:stays-above (exposure/rules))))
-          (health/bleeding-out? pawn)
+          (health/emergency? pawn)
           (and (>= clock (long until))
                (or (pos? (off world (:pos pawn))) (eats-first? pawn))))
       (job/mark-state-delta pawn :complete)

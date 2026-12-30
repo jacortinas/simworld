@@ -75,9 +75,9 @@
 
 (defn gets-up-for-it?
   "Is `pawn`, lying down, hungry enough to get up, and is there food for them to get up for?
-   Not while they are bleeding to death: then they wait for the doctor."
+   Not in an emergency, as when they bleed to death: then they wait for the doctor."
   [world pawn rest-level]
-  (and (not (health/bleeding-out? pawn))
+  (and (not (health/emergency? pawn))
        (if (rest/bedridden? pawn)
          (<= (level pawn) 0.0)
          (< (level pawn) (double wake-to-eat-below)))
