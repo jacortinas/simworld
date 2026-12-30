@@ -2,13 +2,12 @@
   "A fault is planted at every kind of door that a system comes in by, and the right one is named."
   (:require
    [clojure.string :as str]
-   [clojure.test   :refer [deftest is testing use-fixtures]]
+   [clojure.test   :refer [deftest is testing]]
    [sim.blame      :as blame]
    [sim.clock      :as clock]
    [sim.entity     :as entity]
    [sim.events     :as events]
    [sim.flora      :as flora]
-   [sim.job        :as job]
    [sim.plug       :as plug]
    [sim.save       :as save]
    [sim.simulation :as simulation]
@@ -32,8 +31,6 @@
   (binding [*ns* (create-ns 'pretend.mod)] (plug/add! point (assoc entry :id :pretend/fault)))
   (try (f) (finally (plug/remove! point :pretend/fault))))
 
-(use-fixtures :each (fn [t] (t) (remove-method job/advance-delta :pretend/fault)))
-
 (defn- camp []
   (-> (systems/with-state (world/initial-world {:width 20 :height 20 :rng-seed 3}))
       (entity/add-entity (assoc (entity/make-pawn "Ana" [5 5]) :needs {:food 1.0 :rest 1.0}))
@@ -47,10 +44,10 @@
   (doseq [[point entry] faults]
     (plugged-in point entry
       #(is (= {:what point :id :pretend/fault :owner 'pretend.mod} (blame/who (thrown (camp)))) point)))
-  (testing "in a job, which is a method and no entry"
-    (defmethod job/advance-delta :pretend/fault [_ _] (boom))
-    (is (= {:what :job :id :pretend/fault :owner 'sim.blame-test}
-           (blame/who (thrown (entity/update-entity (camp) 1 assoc :job {:type :pretend/fault :state :pending})))))))
+  (testing "in a job"
+    (plugged-in :job {:go-on (fn [_ _] (boom))}
+      #(is (= {:what :job :id :pretend/fault :owner 'pretend.mod}
+              (blame/who (thrown (entity/update-entity (camp) 1 assoc :job {:type :pretend/fault :state :pending}))))))))
 
 (deftest what-nobody-plugged-in-is-told-by-its-file
   (is (= {:owner 'sim.flora} (blame/who (try (flora/days-to-grow :nothing :grass) (catch Throwable t t)))))

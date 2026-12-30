@@ -167,10 +167,7 @@
    :path        nil
    :path-index  0})
 
-(defmethod reservation/reserved-targets :refuel [{:keys [item-id building-id]}]
-  (cond-> [building-id] item-id (conj item-id)))
-
-(defmethod job/advance-delta :refuel
+(defn- refuel-delta
   [world pawn]
   (let [{:keys [building-id stand phase] :as job} (:job pawn)
         pid (:id pawn)
@@ -277,6 +274,7 @@
 ;; Before anything else is hauled: one trip keeps a fire for more than a day.
 (plug/add! :work/giver {:id :refuel :work {:haul 5} :give (partial give-refuel any?)})
 (plug/add! :think/reflex {:id :refuel :order 22 :when to-save-lives? :give (partial give-refuel (complement in-use-only?))})
+(plug/add! :job {:id :refuel :go-on refuel-delta :claims (reservation/under :building-id :item-id)})
 (plug/add! :doing {:id :refuel :says "Feeding the fire"})
 (plug/add! :tile-note {:id :fuel :order 10 :note note})
 (plug/add! :alert {:id :fire-low :severity :warn :sign :warmth :detect fire-alert

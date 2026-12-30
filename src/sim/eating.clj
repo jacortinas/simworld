@@ -150,7 +150,7 @@
                 (not self?) (assoc :fed-by pid))]}
        (job/mark-state-delta pawn :complete)))))
 
-(defmethod job/advance-delta :eat
+(defn- eat-delta
   [world pawn]
   (cond
     (job/done? (:job pawn))                td/empty-delta
@@ -158,7 +158,7 @@
     (= :consume (:phase (:job pawn)))      (eat-up-delta world pawn pawn meal-ticks)
     :else                                  (fetch-food-delta world pawn pawn #(sit-down-delta world pawn))))
 
-(defmethod job/advance-delta :feed
+(defn- feed-delta
   [world pawn]
   (let [job     (:job pawn)
         pid     (:id pawn)
@@ -236,5 +236,9 @@
 (plug/add! :think/view
   {:id :food :view (fn [world] (filterv #(and (:pos %) (food/food? %)) (entity/items world)))})
 ;; Before sleep, however tired they are, so that hunger does not get them up again.
+;; the food until it is in hand, as with :haul, and the seat they will eat it at
+(plug/add! :job {:id :eat :go-on eat-delta :claims (reservation/under :item-id :seat)})
+;; Both ends of the errand: who, and what for them.
+(plug/add! :job {:id :feed :go-on feed-delta :claims (reservation/under :patient-id :item-id)})
 (plug/add! :think/reflex {:id :eat :order 30 :when (fn [_ pawn] (food/hungry? pawn)) :give give-eat})
 (plug/add! :work/giver {:id :feed :work {:doctor 20} :give give-feed})

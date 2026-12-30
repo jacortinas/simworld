@@ -11,6 +11,7 @@
    [sim.job          :as job]
    [sim.letters      :as letters]
    [sim.mods         :as mods]
+   [sim.mood         :as mood]
    [sim.plug         :as plug]
    [sim.save         :as save]
    [sim.settings     :as settings]
@@ -56,8 +57,8 @@
    "code/oven.clj" "(ns kitchen.oven (:require [sim.plug :as plug]))
                     (defn warm [w _] (update w :oven-ticks (fnil inc 0)))
                     (plug/add! :tick/normal {:id :kitchen/oven :run warm})"
-   "code/cook.clj" "(ns kitchen.cook (:require [kitchen.oven :as oven] [sim.job :as job] [sim.tick-delta :as td]))
-                    (defmethod job/advance-delta :kitchen/cook [_ _] (throw (ex-info \"burnt\" {})))"})
+   "code/cook.clj" "(ns kitchen.cook (:require [kitchen.oven :as oven] [sim.plug :as plug]))
+                    (plug/add! :job {:id :kitchen/cook :go-on (fn [_ _] (throw (ex-info \"burnt\" {})))})"})
 
 (defn- camp []
   (entity/add-entity (world/initial-world {:width 20 :height 20 :rng-seed 3})
@@ -90,7 +91,8 @@
 (deftest of-a-faulty-mod-nothing-is-left
   (let [plug "(ns bad.code (:require [sim.plug :as plug] [sim.job :as job] [sim.trigger :as trigger]))
               (plug/add! :doing {:id :bad/ok :says \"x\"})
-              (defmethod job/advance-delta :bad/job [_ _] nil)\n"
+              (plug/add! :job {:id :bad/job :go-on (fn [_ _] nil)})
+              (defmethod trigger/act :bad/deed [_ _ _ _] nil)\n"
         code (fn [& s] {"mod.edn" {:code ["x.clj"]} "x.clj" (str/join s)})
         content (fn [in] {"mod.edn" {:content ["x.edn"]} "x.edn" in})
         named   (fn [name files] (assoc-in files ["mod.edn" :name] name))
@@ -101,9 +103,11 @@
          "03-taken"      [(content {:thing {:campfire {:kind :building}}}) "x.edn has a :thing :campfire, but there is one already"]
          "04-patch"      [{"mod.edn" {:patches ["x.edn"]} "x.edn" {:thing {:oak {:grow-days 15}}}} "it changes :thing :oak, and there is none"]
          "05-id"         [(named "Bad" (code plug "(plug/add! :event {:id :grief :on :pawn-died  :hear identity})")) "belongs to sim.simulation"]
-         "06-code"       [(named "Bad code" (code (str/replace plug "bad." "bad-code.") "\n(no-such-function)")) "Unable to resolve symbol: no-such-function in this context (x.clj, line 5)"]
-         "07-method"     [(named "Bad job" (code "(ns bad-job.code (:require [sim.job :as job])) (defmethod job/advance-delta :haul [_ _] nil)"))
-                          "there is a method :haul of sim.job/advance-delta already"]
+         "06-code"       [(named "Bad code" (code (str/replace plug "bad." "bad-code.") "\n(no-such-function)")) "Unable to resolve symbol: no-such-function in this context (x.clj, line 6)"]
+         "07-method"     [(named "Bad job" (code "(ns bad-job.code (:require [sim.trigger :as trigger])) (defmethod trigger/act :letter [_ _ _ _] nil)"))
+                          "there is a method :letter of sim.trigger/act already"]
+         "07b-job"       [(named "Bad job too" (code "(ns bad-job-too.code (:require [sim.plug :as plug])) (plug/add! :job {:id :haul :go-on identity})"))
+                          ":haul at :job belongs to sim.job, so bad-job-too.code cannot take it"]
          "08-namespace"  [(code "(ns sim.heat)") "there is a namespace sim.heat already"]
          "09-key"        [{"mod.edn" {:contents ["x.edn"]}} "mod.edn says :contents, and nobody knows what that is"]
          "10-no-file"    [{"mod.edn" {:content ["y.edn"]}} "there is no file y.edn"]
@@ -117,8 +121,10 @@
          "24-sign"       [(content {:graphic {:icon/pot {:image "graphics/torch.png"}}}) "the :graphic :icon/pot has to begin with the name of the mod, as :sign/icon-pot"]
          "18-plugged"    [(code "(ns plugged.x (:require [sim.plug :as plug])) (plug/add! :person {:id :hat :what \"x\"})")
                           "what is plugged in at :person as :hat has to begin with the name of the mod, as :plugged/hat"]
-         "19-job"        [(code "(ns job.x (:require [sim.job :as job])) (defmethod job/advance-delta :dance [_ _] nil)")
-                          "the method of sim.job/advance-delta for :dance has to begin with the name of the mod, as :job/dance"]
+         "19-job"        [(code "(ns job.x (:require [sim.plug :as plug])) (plug/add! :job {:id :dance :go-on identity})")
+                          "what is plugged in at :job as :dance has to begin with the name of the mod, as :job/dance"]
+         "19b-method"    [(named "Method" (code "(ns method.x (:require [sim.trigger :as trigger])) (defmethod trigger/act :dance [_ _ _ _] nil)"))
+                          "the method of sim.trigger/act for :dance has to begin with the name of the mod, as :method/dance"]
          "20-space"      [(code "(ns deep.x)") "the namespace deep.x has to begin with the name of the mod, as space.x"]
          "21-sort"       [(code "(ns sort.x (:require [sim.defs :as defs])) (defs/add-category! :song any?)") "the category of defs :song has to begin with"]
          "22-ours"       [{"mod.edn" {:name "Snow"}} "a mod cannot be called Snow, as the game has something of that name"]
@@ -134,7 +140,8 @@
       (is (= ["there is another mod called Pots, in 70-pots. Take one of them away" "there is another mod called pots, in 60-pots. Take one of them away"]
              (map why ["60-pots" "70-pots"])) "nobody can say which of them is meant")
       (is (= ["Kitchen"] (mods/names)) "and the good one is there"))
-    (is (not (contains? (methods job/advance-delta) :bad/job)))
+    (is (not (contains? (methods trigger/act) :bad/deed)))
+    (is (nil? (plug/entry :job :bad/job)))
     (is (nil? (find-ns 'bad.code)))
     (is (nil? (plug/entry :doing :bad/ok)))))
 
@@ -215,11 +222,12 @@
     (mod! "a" {"mod.edn" {:content ["x.edn"] :patches ["y.edn"] :code ["x.clj" "y.clj"]}
                "x.edn" {:letter {:a/oops {:label "Oops"}}}
                "y.edn" {:thing {:torch :remove}}
-               "x.clj" "(ns a.code (:require [clojure.spec.alpha :as s] [sim.defs :as defs] [sim.plug :as plug] [sim.job :as job] [sim.reservation :as reservation] [sim.trigger :as trigger]))
+               "x.clj" "(ns a.code (:require [clojure.spec.alpha :as s] [sim.defs :as defs] [sim.plug :as plug] [sim.rhythm :as rhythm] [sim.trigger :as trigger]))
                         (defs/add-category! :a/bad (s/map-of keyword? int?))
                         (plug/add! :doing {:id :bad/ok :says \"x\"})
-                        (defmethod job/advance-delta :haul [_ _] nil)
-                        (defmethod reservation/reserved-targets :bad/job [_] nil)
+                        (defmethod trigger/act :bring [_ _ _ _] nil)
+                        (defmethod rhythm/beat :bad/beat [_ _] nil)
+                        (plug/wrap! :function 'sim.flora/ripe? {:id :a/unripe :call (fn [_ _] false)})
                         (remove-method trigger/act :letter)"
                "y.clj" "(ns a.more (:require [a.code])) (throw (ex-info \"boom\" {}))"})
     (load!)
@@ -256,10 +264,10 @@
      "Alder" {"mod.edn" {:name "Alder" :changes {:thought {:cedar/glad {:mood-offset 0.09}} :thing {:torch {:refund 0.9}}}}}
      "Elm"   {"mod.edn" {:name "Elm" :needs ["Alder"] :content ["x.edn"] :changes {:thought {:cedar/glad {:mood-offset 0.07}}}} "x.edn" (memory "elm" 0.01)}
      "Fir"   (rule "Fir" "(ns fir.x (:require [sim.plug :as plug])) (plug/add! :pastime {:id :fir/hum :kind :walk :odds (constantly 9.0) :give (constantly nil)}) (plug/add! :state {:id :fir/n :fresh (constantly 0)}) (plug/add! :tick/normal {:id :fir/n :run (fn [w _] (update w :tale (fnil conj []) :fir))})")
-     "Gum"   (rule "Gum" "(ns gum.x (:require [sim.plug :as plug])) (plug/add! :pastime {:id :gum/sing :kind :walk :odds (constantly 9.0) :give (constantly nil)}) (plug/add! :tick/normal {:id :gum/n :order 7 :run (fn [w _] (update w :tale (fnil conj []) :gum))})")
+     "Gum"   (rule "Gum" "(ns gum.x (:require [sim.plug :as plug])) (plug/add! :pastime {:id :gum/sing :kind :walk :odds (constantly 9.0) :give (constantly nil)}) (defn word [] [:gum]) (plug/add! :tick/normal {:id :gum/n :order 7 :run (fn [w _] (update w :tale (fnil into []) (word)))})")
      "Ivy"   (rule "Ivy" "(ns ivy.x (:require [sim.plug :as plug])) (plug/wrap! :tick/normal :gum/n {:id :ivy/louder :run (fn [before w due] (update (before w due) :tale conj :ivy))})")
-     "Daisy" (rule "Daisy" "(ns daisy.x (:require [sim.plug :as plug])) (plug/wrap! :tick/normal :gum/n {:id :daisy/softer :run (fn [before w due] (update (before w due) :tale conj :daisy))}) (plug/wrap! :tick/normal :fir/n {:id :daisy/a :instead? true :label \"A\" :run (fn [w _] (update w :tale conj :a))})")
-     "Larch" (rule "Larch" "(ns larch.x (:require [sim.plug :as plug])) (plug/wrap! :tick/normal :fir/n {:id :larch/b :instead? true :label \"B\" :run (fn [w _] (update w :tale conj :b))})")
+     "Daisy" (rule "Daisy" "(ns daisy.x (:require [sim.plug :as plug])) (plug/wrap! :function 'gum.x/word {:id :daisy/hush :call (fn [before] (conj (before) :hush))}) (plug/wrap! :tick/normal :gum/n {:id :daisy/softer :run (fn [before w due] (update (before w due) :tale conj :daisy))}) (plug/wrap! :tick/normal :fir/n {:id :daisy/a :instead? true :label \"A\" :run (fn [w _] (update w :tale conj :a))})")
+     "Larch" (rule "Larch" "(ns larch.x (:require [sim.plug :as plug])) (plug/wrap! :function 'gum.x/word {:id :larch/twice :call (fn [before] (into (before) (before)))}) (plug/wrap! :tick/normal :fir/n {:id :larch/b :instead? true :label \"B\" :run (fn [w _] (update w :tale conj :b))})")
      "Bad"   {"mod.edn" {:name "Bad" :content ["x.edn"] :changes {:thing {:no-such {:refund 1.0}}}} "x.edn" (memory "bad" 0.02)}
      "Worse" {"mod.edn" {:name "Worse" :needs ["Bad"]}}
      "Hazel" {"mod.edn" {:name "Hazel" :changes {:thought {:bad/glad {:mood-offset 0.05}}}}}}))
@@ -298,7 +306,7 @@
       (is (= 0.07 (get-in content [:thought :cedar/glad :mood-offset])) "Elm builds on Alder, and has the last word")
       (is (= (:refund (defs/thing :torch)) (get-in content [:thing :torch :refund])) "nobody has it where two disagree"))
     (is (= [[:plug :tick/normal :fir/n] [:thing :torch :refund]] (map :at (:clashes one))))
-    (is (= [:gum :ivy :daisy :fir] (take 4 (get-in one [:day :tale]))) "one wraps the other, by name, and where two are there in place of a thing it is as it was")
+    (is (= [:gum :gum :hush :ivy :daisy :fir] (take 6 (get-in one [:day :tale]))) "one wraps the other, by name, and where two are there in place of a thing it is as it was")
     (doseq [order [(reverse names) (shuffle names) (shuffle names) (shuffle names)], :let [other (game-with (numbered order))], part (keys one)]
       (is (= (part one) (part other)) (str part " " (vec order))))))
 
@@ -401,6 +409,69 @@
     (@#'mods/back-to! *before*)
     (is (= :eat (does-next (hungry 7))))))
 
+(def ^:private devout
+  "They say grace for a hundred ticks before a meal, and nothing gets them down."
+  (update monks "monks.clj" str
+          "(require '[sim.tick-delta :as td])
+           (plug/wrap! :job :eat
+             {:id :monks/grace
+              :go-on (fn [before world {:keys [id job] :as pawn}]
+                       (let [said (:monks/grace job 0)]
+                         (if (and (= :consume (:phase job)) (< said 100))
+                           (td/delta [(td/assoc-in-op id [:job :monks/grace] (inc said))])
+                           (before world pawn))))})
+           (plug/wrap! :function 'sim.mood/target
+             {:id :monks/peace :call (fn [before world pawn] (max 0.7 (before world pawn)))})"))
+
+(defn- a-meal
+  "How many ticks Ana, wretched and hungry, takes to have eaten, and the mood she is heading for by then."
+  []
+  (loop [w (entity/update-entity (hungry 6) 1 update :thoughts into (repeat 3 {:def :colonist-died :age 0})), n 0]
+    (if (or (= n 2000) (< 0.5 (:food (:needs (entity/entity w 1)))))
+      [n (mood/target w (entity/entity w 1))]
+      (recur (simulation/tick w) (inc n)))))
+
+(deftest monks-change-how-they-eat-and-how-they-feel
+  (let [[ticks mood] (a-meal)]
+    (is (< 200 ticks 1000))
+    (is (< mood 0.6))
+    (mod! "monks" devout)
+    (load!)
+    (is (= ["Monks"] (mods/names)) (pr-str (mods/left-out)))
+    (is (= [(+ 100 ticks) 0.7] (a-meal)))
+    (testing "and all of it goes with the mod"
+      (@#'mods/back-to! *before*)
+      (is (= [ticks mood] (a-meal))))))
+
+(deftest a-function-in-two-hands-is-settled-as-anything-is
+  (let [path (str *folder* "-settings.edn")
+        rule (fn [name n] {"mod.edn" {:name name :code ["x.clj"]}
+                           "x.clj"   (let [p (str/lower-case name)]
+                                       (str "(ns " p ".x (:require [sim.plug :as plug])) (plug/wrap! :function 'sim.mood/target {:id :" p
+                                            "/x :instead? true :label \"Always " n "\" :call (fn [_ _] " n ")})"))})
+        now  (fn [] (mood/target (camp) (entity/entity (camp) 1)))
+        was  (now)]
+    (try
+      (binding [settings/*path* path]
+        (settings/load!)
+        (mod! "a" (rule "Ash" 0.11))
+        (mod! "b" (rule "Birch" 0.22))
+        (load!)
+        (is (= was (now)))
+        (let [[clash :as all] (mods/clashes)]
+          (is (= [[[:plug :function 'sim.mood/target] "mood target"]] (map (juxt :at :label) all)))
+          (mods/decide! clash "Birch")
+          (is (= 0.22 (now)))
+          (@#'mods/back-to! *before*)
+          (reset! state {:loaded [] :left-out []})
+          (is (= was (now)))
+          (settings/load!)
+          (load!)
+          (is (= 0.22 (now)) "and that holds when the game is started anew")
+          (mods/decide! clash :nobody)
+          (is (= was (now)))))
+      (finally (io/delete-file path true) (settings/load!) (defs/choose! {})))))
+
 (deftest two-mods-in-the-place-of-one-thing-are-settled-by-the-player
   (let [path (str *folder* "-settings.edn")
         rule (fn [name job & [needs]]
@@ -469,6 +540,11 @@
                          "5" (code "E" "(plug/wrap! :think/reflex :eat {:id :e/x :give 3})")
                          "6" (code "F" "(plug/wrap! :think/reflexes :eat {:id :f/x :give (fn [_ _ _ _])})")
                          "7" (code "G" "(doseq [id [:g/x :g/y]] (plug/wrap! :think/reflex :eat {:id id :instead? true :label \"G\" :give (fn [_ _ _])}))")
+                         "91" (code "I" "(plug/wrap! :function 'sim.mood/targte {:id :i/x :call (fn [_ _ _])})")
+                         "92" (code "J" "(plug/wrap! :function 'sim.job/harvest {:id :j/x :call (fn [_ _ _])})")
+                         "93" (code "K" "(plug/wrap! :function 'sim.flora/grow-system {:id :k/x :call (fn [_ _ _])})")
+                         "94" (code "L" "(plug/wrap! :function 'sim.mood/target {:id :l/x :give (fn [_ _ _])})")
+                         "95" (code "M" "(plug/wrap! :job :eat {:id :m/x :claim (fn [_ _])})")
                          "8" (code "H" "(plug/wrap! :think/reflex :a/x {:id :h/x :give (fn [_ _ _ _])})")}]
       (mod! dir files))
     (load!)
@@ -480,6 +556,11 @@
                           "5" "has a :give that is not a function"
                           "6" "There is no point :think/reflexes to plug into"
                           "7" "it puts two things in the place of :eat at :think/reflex"
+                          "91" "it changes sim.mood/targte, and there is none. Did you mean sim.mood/target?"
+                          "92" "it changes sim.job/harvest, which is private to its file"
+                          "93" "it changes sim.flora/grow-system, which comes in at :tick/rare as "
+                          "94" "it changes a function :give of sim.mood/target at :function, and there is none"
+                          "95" "it changes a function :claim of :eat at :job, and there is none"
                           "8" "it changes :a/x at :think/reflex, and there is none"}]
       (is (str/includes? (str (why dir)) reason) dir))
     (is (= :eat (does-next (hungry 6))))))

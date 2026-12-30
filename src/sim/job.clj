@@ -13,7 +13,7 @@
    item AND the pawn) emits one delta whose ops apply together. Assignment
    (`assign`) still threads a world: it is deliberation, not execution.
 
-   New job types are added by `defmethod advance-delta :their-type`."
+   A new kind of job is an entry at the point :job of sim.plug."
   ;; `deliver` deliberately shadows clojure.core/deliver (the promise fn, unused
   ;; here): the construction job reads as (job/deliver item bp), matching the
   ;; plain-verb constructors (go-to, haul, eat).
@@ -29,6 +29,7 @@
    [sim.health      :as health]
    [sim.log         :as log]
    [sim.movement    :as movement]
+   [sim.plug        :as plug]
    [sim.regions     :as regions]
    [sim.research    :as research]
    [sim.reservation :as reservation]
@@ -410,7 +411,7 @@
 
 ;; ---------------------------------------------------------------------------
 ;; What a kind of job is made of, here or in a system's file: each returns a DELTA (sim.tick-delta {:ops :log}). The
-;; defmethods compose them with td/cat-delta. Reads come off the snapshot
+;; kinds of job compose them with td/cat-delta. Reads come off the snapshot
 ;; pawn/world; writes are inert ops the reconcile applies.
 ;; ---------------------------------------------------------------------------
 
@@ -549,25 +550,27 @@
     (td/place-op (entity/make-item material cell n) cell)))
 
 ;; ---------------------------------------------------------------------------
-;; advance-delta: the public dispatch. (world, pawn) -> delta. Each method reads
+;; How each kind of job goes on, (world, pawn) -> delta: it reads
 ;; the snapshot world/pawn and returns the pawn's writes for this tick as inert
 ;; sim.tick-delta ops; sim.tick-delta/reconcile applies them ascending-by-id.
 ;; ---------------------------------------------------------------------------
 
-(defmulti advance-delta
-  (fn [_world pawn] (get-in pawn [:job :type])))
-
-(defmethod advance-delta :default
-  ;; A job that nobody knows any more: the mod that brought it is gone from an old colony, or a
-  ;; giver has a slip in it. It fails and is cleared away at once, so that whoever has it puts down
-  ;; what they carry and thinks again in this very tick, and does not stand there for ever.
+(defn- unknown-delta
+  "A job that nobody knows any more: the mod that brought it is gone from an old colony, or a
+   giver has a slip in it. It fails and is cleared away at once, so that whoever has it puts down
+   what they carry and thinks again in this very tick, and does not stand there for ever."
   [world {:keys [id job] :as pawn}]
   (if (or (nil? job) (done? job))
     td/empty-delta
     (td/cat-delta (fail-carrying-delta world pawn)
                   (td/delta [(td/update-op id {:job nil :idle-until nil})]))))
 
-(defmethod advance-delta :go-to
+(defn advance-delta
+  "What `pawn` does for their job in this tick, by its kind (point :job)."
+  [world pawn]
+  ((:go-on (plug/entry :job (get-in pawn [:job :type])) unknown-delta) world pawn))
+
+(defn- go-to-delta
   [world pawn]
   (let [job (:job pawn)]
     (if (done? job)
@@ -619,7 +622,7 @@
                    :at       (:pos item)}]}
            (next-phase-delta pid :go-to-dest)))))))
 
-(defmethod advance-delta :haul
+(defn- haul-delta
   [world pawn]
   (let [job  (:job pawn)
         dest (:destination job)]
@@ -666,7 +669,7 @@
     (td/cat-delta (td/delta [(td/assoc-in-op (:id pawn) [:job :sites] (subvec sites 1))])
                   (next-phase-delta (:id pawn) (if (= :deposit phase) :go-to-dest phase)))))
 
-(defmethod advance-delta :deliver
+(defn- deliver-delta
   [world pawn]
   (let [{:keys [material sites phase] :as job} (:job pawn)
         pid    (:id pawn)
@@ -739,7 +742,7 @@
       :else
       (td/delta [(td/assoc-in-op pid [:skills] skills)]))))
 
-(defmethod advance-delta :construct
+(defn- construct-delta
   [world pawn]
   (let [job   (:job pawn)
         pid   (:id pawn)
@@ -824,7 +827,7 @@
                         :at        (:pos bp)}]}
                 (mark-state-delta pawn :complete))))))))))
 
-(defmethod advance-delta :deconstruct
+(defn- deconstruct-delta
   [world pawn]
   (let [job (:job pawn)
         pid (:id pawn)
@@ -862,7 +865,7 @@
                       :at       (:pos b)}]}
               (mark-state-delta pawn :complete)))))))))
 
-(defmethod advance-delta :open
+(defn- open-delta
   [world pawn]
   (let [job (:job pawn)
         pid (:id pawn)
@@ -890,7 +893,7 @@
             :log [{:type :job/opened :pawn pid :container (:def c) :at (:pos c)}]}
            (mark-state-delta pawn :complete)))))))
 
-(defmethod advance-delta :chop
+(defn- chop-delta
   [world pawn]
   (let [job     (:job pawn)
         pid     (:id pawn)
@@ -949,7 +952,7 @@
    every building."
   50)
 
-(defmethod advance-delta :sow
+(defn- sow-delta
   [world pawn]
   (let [job  (:job pawn)
         pid  (:id pawn)
@@ -991,7 +994,7 @@
                :log [{:type :job/sowed :pawn pid :crop crop :at cell}]}
               (mark-state-delta pawn :complete)))))))))
 
-(defmethod advance-delta :mine
+(defn- mine-delta
   [world pawn]
   (let [job   (:job pawn)
         pid   (:id pawn)
@@ -1044,7 +1047,7 @@
                       :yield found}]}
               (mark-state-delta pawn :complete)))))))))
 
-(defmethod advance-delta :build-roof
+(defn- build-roof-delta
   [world pawn]
   (let [job     (:job pawn)
         pid     (:id pawn)
@@ -1078,7 +1081,7 @@
                 :log [{:type :job/roofed :pawn pid :cell cell :cells (count cells)}]}
                (mark-state-delta pawn :complete)))))))))
 
-(defmethod advance-delta :remove-roof
+(defn- remove-roof-delta
   [world pawn]
   (let [job     (:job pawn)
         pid     (:id pawn)
@@ -1148,7 +1151,7 @@
 (defn- rare-due? [world pawn]
   (schedule/due? (long (:clock world)) (long (:rare schedule/bands)) (:id pawn)))
 
-(defmethod advance-delta :downed
+(defn- downed-delta
   [world pawn]
   ;; Lie where you fell, or where they put you. Self-completes the moment capacities
   ;; recover, so the pawn redeliberates back into normal life. In a bed they sleep as
@@ -1174,7 +1177,7 @@
                    :log [{:type :job/lifted :pawn pid :patient (:id friend)}]}
                   (next-phase-delta pid next-phase))))
 
-(defmethod advance-delta :rescue
+(defn- rescue-delta
   [world pawn]
   (let [job     (:job pawn)
         pid     (:id pawn)
@@ -1243,7 +1246,7 @@
                  :when (not (identical? (k before) (k after)))]
              [k (k after)])))
 
-(defmethod advance-delta :tend
+(defn- tend-delta
   [world pawn]
   (let [job     (:job pawn)
         pid     (:id pawn)
@@ -1295,7 +1298,7 @@
   "How long one sitting at the bench lasts, about an hour and a half on the colony's clock."
   2000)
 
-(defmethod advance-delta :research
+(defn- research-delta
   [world pawn]
   (let [job   (:job pawn)
         pid   (:id pawn)
@@ -1329,7 +1332,7 @@
              td/empty-delta
              (mark-state-delta pawn :complete))))))))
 
-(defmethod advance-delta :sleep
+(defn- sleep-delta
   [world pawn]
   (let [job (:job pawn)
         pid (:id pawn)
@@ -1370,3 +1373,31 @@
                   (td/delta [(research/deed-op :slept-on-ground pid)]))
                 (mark-state-delta pawn :complete))
                td/empty-delta))))))))
+
+;; ---------------------------------------------------------------------------
+;; What each kind of job is
+;; ---------------------------------------------------------------------------
+
+(plug/add! :job {:id :go-to :go-on go-to-delta})
+;; The stack somebody goes to, until they have taken their share of it, and the cell it goes to as well, so that two
+;; loads never meet on one.
+(plug/add! :job {:id :haul :go-on haul-delta :claims (reservation/under :item-id :destination)})
+;; This does NOT claim its sites: many
+;; deliver to one blueprint, so over-commitment is bounded by what is already on its way (:deliveries of sim.think)
+(plug/add! :job {:id :deliver :go-on deliver-delta :claims (reservation/under :item-id)})
+(plug/add! :job {:id :construct :go-on construct-delta :claims (reservation/under :blueprint-id)})
+(plug/add! :job {:id :deconstruct :go-on deconstruct-delta :claims (reservation/under :building-id)})
+(plug/add! :job {:id :open :go-on open-delta :claims (reservation/under :container-id)})
+(plug/add! :job {:id :chop :go-on chop-delta :claims (reservation/under :tree-id)})
+;; These claim their CELL, not an entity: one sower to a furrow, one miner to a rock, one roofer to a roof.
+;; Claims are compared as values, so a cell works like an id.
+(plug/add! :job {:id :sow :go-on sow-delta :claims (reservation/under :cell)})
+(plug/add! :job {:id :mine :go-on mine-delta :claims (reservation/under :cell)})
+(plug/add! :job {:id :build-roof :go-on build-roof-delta :claims (reservation/under :cell)})
+(plug/add! :job {:id :remove-roof :go-on remove-roof-delta :claims (reservation/under :cell)})
+(plug/add! :job {:id :downed :go-on downed-delta :claims (reservation/under :bed-id)})
+(plug/add! :job {:id :rescue :go-on rescue-delta :claims (reservation/under :patient-id :bed-id)})
+;; One doctor to a patient: the writes to their :health stay disjoint.
+(plug/add! :job {:id :tend :go-on tend-delta :claims (reservation/under :patient-id)})
+(plug/add! :job {:id :research :go-on research-delta :claims (reservation/under :bench-id)})
+(plug/add! :job {:id :sleep :go-on sleep-delta :claims (reservation/under :bed-id)})

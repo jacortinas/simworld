@@ -28,7 +28,8 @@
        player is asked once (`clashes`, `decide!`), unless one of them :needs the other. They can change their mind at any
        time, or trust a mod to have its way in all such things (`disagreements`, `trust!`);
      - what is plugged in comes by the number it gives, then by name (sim.plug);
-     - any number of them can change what one thing of ours or of another mod does (plug/wrap!), each round the others. Only
+     - any number of them can change what one thing of ours or of another mod does (plug/wrap!), a job, a reflex or any public
+       function, each round the others. Functions are changed once all mods are there, so nobody gets half of it. Only
        those who do not go by what was there at all can disagree, and then it is settled as above;
      - ALL THAT A MOD BRINGS IS CALLED AFTER IT, so no two can bring the same: \"My Kitchen\" has :my-kitchen/oven for its
        defs, for what it plugs in, for its jobs, and its code is in namespaces that begin with my-kitchen. The only names
@@ -98,6 +99,15 @@
   [owner]
   (some (fn [{:keys [name namespaces]}] (when (contains? namespaces owner) name)) (:loaded @state)))
 
+(defn- called
+  "What the player reads for `target` at `point`: \"eat\"; of a function with where it is from, \"mood target\"."
+  [point target]
+  (let [label (:label (plug/entry point target))
+        plain (str/replace (name target) "-" " ")]
+    (cond (string? label)  label
+          (symbol? target) (str (last (str/split (namespace target) #"[.]")) " " plain)
+          :else            plain)))
+
 (defn- settle-instead!
   "Where several would be in the place of one thing (:instead? of plug/wrap!), let that one hold who has the last word, by the
    same rules as in content (sim.changes) and by what the player `said`. A mod comes before a part of the game itself."
@@ -111,7 +121,7 @@
                       (map (fn [{[_ point target] :at id :with}] [[point target] id])) stand))
     (swap! state assoc :instead
            (mapv (fn [{[_ point target] :at :as clash}]
-                   (-> (assoc clash :label (let [label (:label (plug/entry point target))] (if (string? label) label (str/replace (name target) "-" " "))))
+                   (-> (assoc clash :label (called point target))
                        (update :wants (partial mapv (fn [{:keys [by label]}] {:by by :does :instead :with label})))))
                  clashes))
     nil))
@@ -282,8 +292,9 @@
   "What is wrong with what `mod` wraps round others (plug/wrap!), in words, or nil."
   [mod]
   (let [its (filter #(= (:name mod) (whose (:owner %))) (plug/wraps))]
-    (or (when-let [{:keys [lacks point target]} (first (filter :lacks its))]
-          (str "it changes " lacks ", and there is none" (when-not (plug/entry point target) (str "." (text/did-you-mean target (map :id (plug/entries point)))))))
+    (or (when-let [{:keys [lacks why point target]} (first (filter :lacks its))]
+          (str "it changes " lacks ", " why (when-not (or (plug/entry point target) (not= "and there is none" why))
+                                              (str "." (text/did-you-mean target (plug/names-at point target))))))
         (when-let [[_ [{:keys [point target]}]] (first (filter (comp next val) (group-by (juxt :point :target) (filter :instead? its))))]
           (str "it puts two things in the place of " target " at " point)))))
 
@@ -300,6 +311,7 @@
                      (try (binding [*ns* (own-namespace mod)] (pastime/plug-in! #(= (:prefix mod) (namespace %)))) nil
                           (catch Throwable t [mod (faulty mod t)])))
                    mods))
+        (plug/in-place!)
         (seq (for [mod mods, :let [why (lost-wrap mod)] :when why] [mod {:name (.getName ^File (:dir mod)) :why why}]))
         (settle-instead! {:picks (settings/chosen-of :mods) :trusted (trusted)}))
     (catch Throwable t
@@ -316,7 +328,7 @@
     (let [names (into (set (mod-folder/own-names)) (map :name) there)
           out!  (fn [mod said] (swap! state update :left-out conj said) (assoc out (:name mod) said))]
       (if-let [mod (mod-folder/ready waiting names)]
-        (let [others (remove #{mod} waiting), [guilty said] (binding [defs/*code-to-come?* true] (load-one! mod mods))]
+        (let [others (remove #{mod} waiting), [guilty said] (binding [defs/*code-to-come?* true, plug/*wait?* true] (load-one! mod mods))]
           (cond (nil? guilty)  (recur others (conj there mod) out)
                 (= mod guilty) (recur others there (out! mod said))
                 :else          {(:name guilty) said}))

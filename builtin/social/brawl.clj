@@ -176,7 +176,7 @@
         (td/cat-delta d (job/mark-state-delta pawn :failed))
         d))))
 
-(defmethod job/advance-delta :brawl
+(defn- brawl-delta
   [world {:keys [id job] :as pawn}]
   (let [other   (some->> (foe world id) (entity/entity world))
         second? (not (began? world id))]
@@ -318,6 +318,7 @@
 
 (plug/add! :tick/normal {:id :brawls :run brawl-system})
 
+(plug/add! :job {:id :brawl :go-on brawl-delta})
 (plug/add! :doing {:id :brawl :says (fn [world pawn _]
                                       (if-let [f (some->> (foe world (:id pawn)) (entity/entity world))]
                                         (str "Fighting " (first (words/called f pawn)))

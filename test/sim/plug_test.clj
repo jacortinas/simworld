@@ -75,7 +75,7 @@
   (let [world' (entity/add-entity world (raider "Grub" [1 1]))]
     (letters/post world' {:def :pretend/raid :targets [(:next-entity-id world)]})))
 
-(defmethod job/advance-delta :pretend/dance [_world pawn]
+(defn- dance [_world pawn]
   (td/delta [(td/update-op (:id pawn) {:danced (inc (long (:danced pawn 0)))})]))
 
 (def ^:private raiders
@@ -91,6 +91,7 @@
                    :when (constantly true) :give (fn [_ _ _] (job/go-to [6 6]))}]
    [:think/view   {:id :pretend/raiders :view #(vec (remove entity/ours? (entity/pawns %)))}]
    [:work/type    {:id :pretend/party :label "Party" :order 1}]
+   [:job          {:id :pretend/dance :go-on dance}]
    [:work/giver   {:id :pretend/dance :work {:pretend/party 10}
                    :give (fn [_ _ ctx] (when (empty? @(:pretend/raiders ctx))
                                          {:type :pretend/dance :state :pending :phase :dance}))}]

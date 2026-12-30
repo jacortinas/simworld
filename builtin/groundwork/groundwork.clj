@@ -170,16 +170,13 @@
    :path       nil
    :path-index 0})
 
-(defmethod reservation/reserved-targets :groundwork [job]
-  [(:cell job)])
-
 (defn progress
   "How much of groundwork `id` on `cell` is done, 0 to 1, when it makes `terrain` of it."
   ^double [world id cell terrain]
   (/ (double (get-in world [:groundwork :done [id cell]] 0.0))
      (double (:lay-work (tile/terrain-info terrain) 1))))
 
-(defmethod job/advance-delta :groundwork
+(defn- groundwork-delta
   [world pawn]
   (let [{:keys [id cell stand phase] :as job} (:job pawn)
         [ordered terrain] (get (open-orders world) cell)]
@@ -291,6 +288,7 @@
 (plug/add! :state        {:id :groundwork :fresh (constantly {:orders {} :done {}})})
 (plug/add! :tick/normal  {:id :groundwork :order 165 :run tidy})
 (plug/add! :event        {:id :woke-in-finished-room :on :slept :hear remember-waking})
+(plug/add! :job          {:id :groundwork :go-on groundwork-delta :claims (reservation/under :cell)})
 (plug/add! :work/giver   {:id :groundwork :work {:build 75} :give give-groundwork})
 (plug/add! :work/skilled {:id :groundwork :phase :lay :work :build})
 (plug/add! :tile-note    {:id :groundwork :order 30 :note note})

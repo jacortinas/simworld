@@ -168,9 +168,7 @@
    :path       nil
    :path-index 0})
 
-(defmethod reservation/reserved-targets :shelter [{:keys [cell]}] [(standing-room cell)])
-
-(defmethod job/advance-delta :shelter
+(defn- shelter-delta
   [world pawn]
   (let [{:keys [cell phase until] :as job} (:job pawn)
         pid   (:id pawn)
@@ -367,6 +365,7 @@
 (plug/add! :unfit-bed {:id :too-cold :unfit? (fn [world cell] (exposure/harmful? (heat/degrees world cell)))})
 ;; Between what their body is like and what they do about it.
 (plug/add! :tick/normal {:id :call-away :order 95 :run call-away-system})
+(plug/add! :job {:id :shelter :go-on shelter-delta :claims (fn [{:keys [cell]}] [(standing-room cell)])})
 (plug/add! :doing {:id :shelter :says (fn [_ pawn _]
                                         (if (pos? (health/condition pawn (:condition (:heat (exposure/rules)))))
                                           "Cooling off" "Warming up"))})

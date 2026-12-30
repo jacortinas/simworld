@@ -672,16 +672,17 @@ where we differ and why.
   in `builtin` with a `mod.edn`, and no list has to hear of it. (`sim.systems` and `sim.ui.systems` list only what the core
   itself stands on.) Read the docstring of `sim.plug` before you start one: it has the
   steps, the rules and the table of POINTS: `:state`, `:tick/normal|rare|long`, `:step`, `:event`,
-  `:incident`, `:place`, `:think/state|reflex|idle|view`, `:unfit-bed`, `:work/type|giver|skilled`, `:command`, `:action`,
+  `:incident`, `:place`, `:think/state|reflex|idle|view`, `:unfit-bed`, `:job`, `:work/type|giver|skilled`, `:command`, `:action`,
   `:mood`, `:alert`, `:doing`, `:under-way`, `:detail-tab`, `:tile-note`, `:pane`, `:main-tab`, `:architect`, `:tool`,
   `:image`, `:minimap`, `:layer`, `:light`, `:heat`, `:weather-odds`, `:underfoot`, `:wet`, `:element`, `:reaction`, `:shun`,
   `:stat`, `:worldgen`, `:catch-up`. The core's own parts come in by the same door. Order is a NUMBER (the core's
   are 10, 20, 30...), never the order of loading; an id belongs to the file that added it.
   To change what somebody else's entry DOES, wrap it (`plug/wrap!`): the function gets the one that was there as `before`, any
-  number can do so to one entry, and none has to know of another. It reaches what comes in at a point, not a function called
-  by name. Two mods with `:instead? true` on one entry disagree, and are settled on the page of mods.
-  Where there is exactly one answer per kind of thing it is a multimethod instead:
-  `job/advance-delta`, `reservation/reserved-targets`, `trigger/act`. If a system needs
+  number can do so to one entry, and none has to know of another. What is no entry, any PUBLIC FUNCTION of the game, is wrapped
+  by its name at `:function` (`'sim.skill/success`): what is wrapped stands in the var until nobody wraps it any more. That does
+  not reach a function that was handed over as a value, so what is handed over at a point is refused there, and a function
+  that mods may want to change should be public and called by its name. Two mods with `:instead? true` on one entry disagree, and are settled on the page of mods.
+  Only `trigger/act` and `rhythm/beat` are multimethods instead. If a system needs
   something the core cannot do, add a point to the core, not the system. `sim.plug-test`
   plugs a pretend system into every point; keep it that way when you add one.
   Still closed (one file for all): `research/deeds`, the bases in `sim.stats`, the ops of
@@ -736,9 +737,8 @@ where we differ and why.
   precondition for parallel job execution (every worker must see entities in the
   same order). `all-entities` stays `vals`-order (its consumers sort if they need
   to). The counter for ids is in the world, as `:next-entity-id`.
-- **Job-as-data with multimethod dispatch.** `(defmulti job/advance ...)`,
-  dispatch on `(:type job)`. New job types are pure `defmethod` adds,
-  zero touches elsewhere, with what it claims as a method of `reservation/reserved-targets`.
+- **Job-as-data, and a kind of job is ONE entry.** `(plug/add! :job {:id :repair :go-on repair-delta :claims (reservation/under :building-id)})`:
+  how it goes on in a tick, and what nobody else may have meanwhile. `job/advance-delta` and `reservation/reserved-targets` ask it.
 - **AI is four plugged-in lists, not a cond.** `sim.think` walks, first valid leaf wins:
   STATES (downed, mental break: the first that holds decides ALONE, even when it has
   nothing for them), REFLEXES (bleeding to death, on call for somebody who is, hungry,
@@ -1090,10 +1090,10 @@ old compiled loop body until `start!` respawns it.
   same again. Fixed-timestep tick driver, which
   runs slow under overload rather than banking owed ticks;
   `start!`/`stop!` (liveness, one stop flag PER thread), `pause!`/`resume!`/`toggle-pause!` (sim-time)
-- `src/sim/job.clj`: defmulti `advance`, haul phases, `assign` (+ `prime-path`:
+- `src/sim/job.clj`: `advance-delta`, the core's kinds of job (plugged in at the end), `assign` (+ `prime-path`:
   eager go-to pathing at assign time), job constructors, state predicates, and the
   FSM transitions (`mark-state`/`next-phase`/`mark-in-progress`). The gliding
-  movement core was extracted OUT to `sim.movement`; the `advance` defmethods call
+  movement core was extracted OUT to `sim.movement`; the kinds of job call
   `movement/walk-toward`. Keep job to FSM + assignment.
 - `src/sim/movement.clj`: the gliding core shared by every walk-to-target job:
   `step-cost`, `plan` (a route from where a step in flight will end), `glide` (one tick of
@@ -1125,7 +1125,7 @@ old compiled loop body until `start!` respawns it.
   `for-walking` (`plan-cost`/`walk-cost`/`standable?`) with the trees.
 - `src/sim/reservation.clj`: PURE derived reservation queries
   (`reserved-targets`, `claimant`, `can-reserve?`) over pawns' active jobs; no
-  stored state, release is automatic. Depends only on `sim.entity`. For a caller
+  stored state, release is automatic. Never requires `sim.job`. For a caller
   checking MANY targets, build `claims` once (one O(pawns) pass: target ->
   lowest-claimant) and filter with `reservable?`, instead of `can-reserve?` per
   candidate (which re-scans all pawns). `claim` adds one pawn to that map; the

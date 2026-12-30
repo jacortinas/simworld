@@ -129,7 +129,7 @@
   [_world _pawn _ctx]
   {:type :roll-about :state :pending :priority :normal :source :auto-assigned :ticks 0})
 
-(defmethod job/advance-delta :roll-about
+(defn- roll-about-delta
   [_world {:keys [id job burning] :as pawn}]
   (cond
     (job/done? job)                           td/empty-delta
@@ -152,7 +152,7 @@
           job/go-to
           (assoc :type :get-out :dares? true)))
 
-(defmethod job/advance-delta :get-out
+(defn- get-out-delta
   [world {:keys [job pos move] :as pawn}]
   (cond
     (job/done? job)                                                td/empty-delta
@@ -205,5 +205,7 @@
 (plug/add! :tick/normal {:id :burning :order 159 :run burning-system})
 (plug/add! :think/state {:id :on-fire :order 15 :minds :all :stays-drafted? true :when (fn [_ pawn] (some? (:burning pawn))) :give roll-about})
 (plug/add! :think/reflex {:id :get-out :order 5 :minds :all :even-drafted? true :when in-it? :give way-out})
+(plug/add! :job {:id :roll-about :go-on roll-about-delta})
+(plug/add! :job {:id :get-out :go-on get-out-delta})
 (plug/add! :doing {:id :on-fire :says "On fire"})
 (plug/add! :doing {:id :get-out :says "Getting out of the fire"})
