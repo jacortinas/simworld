@@ -6,6 +6,7 @@
    [clojure.test     :refer [deftest is testing use-fixtures]]
    [sim.defs         :as defs]
    [sim.entity       :as entity]
+   [sim.farming      :as farming]
    [sim.job          :as job]
    [sim.letters      :as letters]
    [sim.maps         :as maps]
@@ -14,6 +15,7 @@
    [sim.save         :as save]
    [sim.simulation   :as simulation]
    [sim.systems      :as systems]
+   [sim.tile         :as tile]
    [sim.world        :as world]))
 
 (def ^:private moon
@@ -105,6 +107,25 @@
         w     (opened-without (assoc (meadow) :triggers [{:script :vault :area [1 1 2 2] :bring bring}]))]
     (is (= [[:old-crate]] (map (comp #(map :def %) :bring) (:triggers w))))
     (is (str/includes? (first (told w)) "nobody has found"))))
+
+(deftest a-field-of-it-gets-another-crop
+  (let [field  (fn [w id crop cells] (update w :zones (fnil conj []) {:id id :kind :growing :crop crop :cells (set cells)}))
+        ground (fn [w cells terrain] (reduce (fn [w [x y]] (update w :grid tile/set-tile x y terrain)) w cells))
+        soil   [[10 10] [11 10]], cellar [[20 20] [21 20]]
+        zones  (fn [w] (into {} (map (juxt :id :crop)) (:zones w)))
+        before (-> (meadow) (ground soil :grass) (ground cellar :fungal-floor)
+                   (field 1 :moon/rice soil) (field 2 :moon/rice cellar) (field 3 :rice-plant [[12 10]]))
+        known  (assoc-in before [:research :done] #{:planting})
+        w      (opened-without known)]
+    (is (= {1 :potato-plant 2 :cellar-cap 3 :rice-plant} (zones w)))
+    (is (str/includes? (first (told w)) "growing zone 1 (now potato"))
+    (is (every? some? (map #(farming/days w % (:crop %)) (:zones w))) "what the list at the right asks")
+    (is (= 300 (:clock (ticks w 300))))
+    (testing "and one for which there is none is a field no more"
+      (reset! @#'defs/db with-the-mod)
+      (let [w (opened-without before)]
+        (is (= {2 :cellar-cap 3 :rice-plant} (zones w)))
+        (is (str/includes? (first (told w)) "and the zone with it"))))))
 
 (deftest every-map-is-looked-over
   (let [w     (meadow)
