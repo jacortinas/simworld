@@ -8,6 +8,7 @@
    [sim.entity      :as entity]
    [sim.farming     :as farming]
    [sim.flora       :as flora]
+   [sim.food        :as food]
    [sim.job         :as job]
    [sim.letters     :as letters]
    [sim.log         :as log]
@@ -246,7 +247,7 @@
   (is (= [:rice-plant :potato-plant :cellar-cap :corn-plant :strawberry-plant] (farming/crops)))
   (doseq [crop (farming/crops)
           [material _] (:yield (defs/thing crop))]
-    (is (job/food? {:def material}) (str crop " is grown to be eaten")))
+    (is (food/food? {:def material}) (str crop " is grown to be eaten")))
   (testing "all that want soil wait for one idea"
     (let [w (world/initial-world {:width 4 :height 4})]
       (is (= :planting (farming/locked-by w)))

@@ -18,6 +18,7 @@
    [sim.entity      :as entity]
    [sim.health      :as health]
    [sim.letters     :as letters]
+   [sim.first-names :as first-names]
    [sim.text :as text]
    [sim.pawngen     :as pawngen]
    [sim.plug        :as plug]
@@ -110,7 +111,7 @@
    tells of all the caskets, or nil when they were empty."
   [world {:keys [holds] :as c} at]
   (let [{:keys [sleeper seed]} holds
-        [who seed] (pawngen/pawn seed at)
+        [who seed] (pawngen/pawn seed at (first-names/taken world))
         clock      (long (:clock world 0))]
     (case sleeper
       :well [(storyteller/ask-to-join world who {:def :sleeper-asks :at at :targets [at]})
@@ -141,6 +142,14 @@
     (letters/post world {:def     :caskets-opened
                          :targets [(:id casket)]
                          :params  {:what (str/join "\n" told)}})))
+
+(defn let-out
+  "`world` once the sealed `container` is open without anybody's doing: whoever slept in it wakes, and goods lie where
+   it stood. Nobody is there to read notes."
+  [world {:keys [id holds] :as container}]
+  (if (:sleeper holds)
+    (open-caskets world container)
+    (spill (empty-out world id) container)))
 
 (defn- opened
   "What happens when somebody has opened a container."

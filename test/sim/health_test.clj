@@ -278,6 +278,7 @@
           (is (nil? (entity/entity w1 pid)) "the pawn entity is gone")
           (is (some? corpse) "a corpse item exists at the pawn's position")
           (is (str/starts-with? (:name corpse) "Corpse of"))
+          (is (= pid (:id (:who corpse))) "it knows whose it is")
           (is (seq (log/of-type w1 :health/died)))
           (is (= [pid] (map (comp :id :person) (filter #(= :pawn-died (:type %)) (:events w1))))
               "a :pawn-died event was enqueued, once, and says who they were"))))))
@@ -704,3 +705,12 @@
       (let [w (hours (clinic n n [4 8] [8 8] [12 8]) 6)]
         (is (= n (count (entity/pawns w))))
         (is (not-any? health/needs-tending? (entity/pawns w)) (str n " colonists"))))))
+
+(deftest a-body-knows-whose-it-is
+  (let [w     (assoc (world/initial-world {:width 5 :height 5}) :clock 700)
+        dead  (fn [pawn] (let [[w p] (entity/spawn w pawn)] [(:id p) (:who (first (entity/items (health/kill w p))))]))
+        [a ana]    (dead (assoc (entity/make-pawn "Ana Bow" [2 2]) :age 31))
+        [o odo]    (dead (assoc (entity/make-pawn "Odo" [2 2]) :faction :kilners))]
+    (is (= {:id a :name "Ana Bow" :age 31 :died 700} ana))
+    (is (= [o "Odo" :kilners] ((juxt :id :name :side) odo)))
+    (is (= {:name "Ulf"} (:who (health/corpse {:name "Ulf"} [1 1]))) "one who was never here alive, and died nobody knows when")))

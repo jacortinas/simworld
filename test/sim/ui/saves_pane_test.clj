@@ -95,6 +95,9 @@
     (is (str/includes? (words :saves [(assoc (first saved) :version 0)]) "From an older version of the game."))
     (is (str/includes? (words :saves [(first saved)] :damaged #{"c"}) "It could not be opened."))
     (is (nil? (press (pane :saves [(nth saved 2)]) "Open")))
+    (is (str/includes? (words :saves [(assoc (first saved) :mods ["Kitchen" "Wolf"])]) "Mods missing: Kitchen, Wolf"))
+    (is (str/includes? (words :saves [(assoc (first saved) :undrawn? true)]) "The game stopped while it drew this one."))
+    (is (some? (press (pane :saves [(assoc (first saved) :undrawn? true)]) "Open")) "it may be better by now")
     (is (some? (press (pane :saves [(nth saved 2)]) "Delete")))
     (is (some? (press (pane :saves [(nth saved 3)]) "Open")) "one that nothing is known of may be tried")))
 

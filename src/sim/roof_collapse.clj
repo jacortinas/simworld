@@ -25,6 +25,7 @@
    [sim.defs         :as defs]
    [sim.entity       :as entity]
    [sim.health       :as health]
+   [sim.job          :as job]
    [sim.letters      :as letters]
    [sim.log          :as log]
    [sim.record       :as record]
@@ -59,8 +60,7 @@
              (not (health/downed? pawn))
              (not (#{:sleep :downed} (:type job)))
              (not= :forced (:priority job)))
-      (-> (entity/drop-carried world id)
-          (entity/update-entity id assoc :job nil :idle-until nil))
+      (job/interrupt world id)
       world)))
 
 (defn- strike

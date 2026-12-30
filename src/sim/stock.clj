@@ -15,7 +15,7 @@
    [sim.derived  :as derived]
    [sim.entity   :as entity]
    [sim.holdings :as holdings]
-   [sim.job      :as job]
+   [sim.food     :as food]
    [sim.plug     :as plug]
    [sim.text     :as text]))
 
@@ -53,9 +53,9 @@
   "How many packed meals the food in `held` comes to."
   ^long [held]
   (let [fills (transduce (comp (filter (fn [[k _]] (food? k)))
-                               (map (fn [[k n]] (* (long n) (job/nutrition {:def k})))))
+                               (map (fn [[k n]] (* (long n) (food/nutrition {:def k})))))
                          + 0.0 held)]
-    (long (/ (+ (double fills) 1e-6) (double (job/nutrition {:def :food}))))))
+    (long (/ (+ (double fills) 1e-6) (double (food/nutrition {:def :food}))))))
 
 (defn- places
   "\"30 in stockpiles, 5 being carried\" for one of holdings/held."
@@ -92,14 +92,20 @@
              :change  (change n (get then k 0))
              :lines   [(if (pos? (long n)) (str (text/in-words (places (where k))) ".") "None left.")]}))))
 
-(defonce ^:private latest (atom nil))    ; of each map [world content rows]
+(defonce ^:private latest (atom nil))    ; of each map [world content shown]
 
-(defn rows
-  "What to show, food first: [{:id :label :graphic :count :change :low? :lines} ...]. :change is
-   that of a day, nil when it is not known; :lines say where all of it is. Worked out once for each
-   world and content, however often it is asked."
+(defn shown
+  "What to show, {:rows :notes}. The rows, food first, are {:id :label :graphic :count :change :low? :lines}:
+   :change is that of a day, nil when it is not known; :lines say where all of it is. The notes are lines
+   for under them, from the point :stock-note. Worked out once for each world and content, however often
+   it is asked."
   [world]
   (let [[of content made] (derived/latest latest world)]
     (if (and (identical? of world) (identical? content (defs/content)))
       made
-      (nth (derived/remember! latest world [world (defs/content) (made-rows world)]) 2))))
+      (nth (derived/remember! latest world [world (defs/content)
+                                            {:rows  (made-rows world)
+                                             :notes (into [] (keep #((:note %) world)) (plug/entries :stock-note))}])
+           2))))
+
+(defn rows "The rows of `shown`." [world] (:rows (shown world)))

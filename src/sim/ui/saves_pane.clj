@@ -5,6 +5,7 @@
    [clojure.string   :as str]
    [sim.app          :as app]
    [sim.keeping      :as keeping]
+   [sim.mods         :as mods]
    [sim.plug         :as plug]
    [sim.render.photo :as photo]
    [sim.save         :as save]
@@ -66,11 +67,19 @@
         (< (long version) (long save/version)) "From an older version of the game."
         (> (long version) (long save/version)) "From a newer version of the game."))
 
+(defn warning
+  "What to know of a save before one opens it, or nil. It can be opened all the same."
+  [{:keys [undrawn? mods]}]
+  (let [missing (mods/missing mods)]
+    (cond undrawn?      "The game stopped while it drew this one."
+          (seq missing) (str (if (next missing) "Mods" "Mod") " missing: " (str/join ", " missing)))))
+
 (defn- row
   "One save, `entry`, from [x y] on. `asked?` is it the one that is to be deleted?"
   [[x y w] {:keys [slot name kind saved-at day time] n :people :as entry} damaged? asked? now]
   (let [x (long x) y (long y) w (long w)
         why  (why-not entry damaged?)
+        said (cond asked? "This cannot be undone." why why :else (warning entry))
         tx   (+ x 8 (long picture-w) 12)
         by   (+ y (long (kit/grid (quot (- (long row-h) 8 (long kit/button-h)) 2))))
         [yes no] (if asked? ["Delete for good" "Keep"] ["Open" "Delete"])
@@ -84,8 +93,8 @@
       {:part :paint :rect frame :draw (fn [batch rect _] (photo/draw-saved! batch rect slot))}
       (kit/text [tx (+ y 8) tw 24] (or name slot) {:size 20 :bold? true})
       (kit/text [tx (+ y 32) tw 20] (if day (str "Day " day ", " (when time (str time ", ")) (people n)) "Nothing more is known of it.") nil)
-      (if (or why asked?)
-        (kit/text [tx (+ y 52) tw 20] (if asked? "This cannot be undone." why) {:color :warn})
+      (if said
+        (kit/text [tx (+ y 52) tw 20] said {:color :warn})
         (kit/text [tx (+ y 52) tw 20] (str (when-saved saved-at now) (when (= :by-hand kind) ", saved by hand")) {:color :dim}))]
      (if asked?
        (concat (kit/button [yx by yw kit/button-h] yes {:delete? true :do #(do (keeping/delete! slot) (ui/ask-to-delete! nil))})

@@ -17,6 +17,7 @@
    [clojure.main   :as main]
    [sim.clock      :as clock]
    [sim.keeping    :as keeping]
+   [sim.mods       :as mods]
    [sim.render.gdx :as gdx]
    [sim.world      :as world])
   (:gen-class))
@@ -44,6 +45,8 @@
               (clock/stop!)
               ;; Ctrl C ends it without the window being closed.
               (keeping/close! @world/world))))
+  ;; Before the window, which looks at the pictures only once.
+  (mods/load-all!)
   (keeping/turn-on!)
   (when (some #{"repl"} args)
     (start-repl-thread!))

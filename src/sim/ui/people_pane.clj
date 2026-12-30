@@ -14,9 +14,18 @@
 (def ^:const ^:private head-h 28)
 (def ^:const ^:private line-h 32)
 
-(def ^:private columns
-  "[id label width], the last one having what is left."
-  [[:name "Name" 152] [:doing "Doing" 152] [:mood "Mood" 84] [:food "Food" 84] [:rest "Rest" 84] [:health "Health" 132] [:best "Best at" 0]])
+(def ^:const ^:private best-w "What the last column needs at least." 124)
+
+(defn- columns
+  "[id label width] for each, in `w` units, the last one having what is left. The needs (point :need-bar)
+   share what the others leave them, and have no more than `layout/need-w` each."
+  [w]
+  (let [needs  (plug/entries :need-bar)
+        before [[:name "Name" 152] [:doing "Doing" 152]]
+        health [:health "Health" 132]
+        left   (- (long w) best-w (long (reduce + (map peek (conj before health)))))
+        each   (min (long layout/need-w) (* 4 (quot left (* 4 (max 1 (count needs))))))]
+    (concat before (for [{:keys [id label]} needs] [id label each]) [health [:best "Best at" 0]])))
 
 (defn- laid-out
   "`columns` as [id label x width] in `w` units from `x`."
@@ -24,13 +33,15 @@
   (first (reduce (fn [[out cx] [id label cw]]
                    (let [cw (if (zero? (long cw)) (- (+ (long x) (long w)) (long cx)) (long cw))]
                      [(conj out [id label cx (- cw 8)]) (+ (long cx) cw)]))
-                 [[] x] columns)))
+                 [[] x] (columns w))))
 
-(defn- number [{:keys [n tone]} [x y w]]
+(defn- number
+  "How much of a need somebody has, with a bar beside it where there is room for one."
+  [{:keys [n tone]} [x y w]]
   (when n
-    (let [x (long x) y (long y)]
+    (let [x (long x) y (long y) bw (- (long w) 40)]
       (cons (kit/text [x y 32 line-h] (str n) {:bold? true :align :right :color (or tone :ink)})
-            (kit/bar [(+ x 40) (+ y 12) (- (long w) 40) 8] (/ (double n) 100.0) (or tone :calm))))))
+            (when (>= bw 16) (kit/bar [(+ x 40) (+ y 12) bw 8] (/ (double n) 100.0) (or tone :calm)))))))
 
 (defn- line [{:keys [ui tile-size]} {:keys [id pawn doing health best level] :as r} [x y w] cols]
   (let [y (long y) rect [x y w line-h] chosen? (some #{id} (:chosen ui))
@@ -44,7 +55,7 @@
       (text :doing doing {:color :dim})
       (text :health (:s health) {:color (or (:tone health) (if (= "Well" (:s health)) :dim :ink))})
       (text :best best {:color (if (zero? (long level)) :dim :ink)})]
-     (mapcat (fn [k] (let [[cx cw] (at k)] (number (k r) [cx y cw]))) [:mood :food :rest])
+     (mapcat (fn [[k need]] (let [[cx cw] (at k)] (number need [cx y cw]))) (:needs r))
      [(kit/press rect #(go/person! id nil tile-size))])))
 
 (defn- heads [{:keys [sort up?]} [x y w] cols]

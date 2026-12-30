@@ -1,8 +1,9 @@
 (ns sim.ui.crash-notice
-  "Says why time stands still when a tick has crashed (sim.clock/crash): what went wrong, and
-   where the colony as it was just before is kept. It stays for as long as the clock is down,
+  "Says why time stands still when a tick has crashed (sim.clock/crash): what went wrong, whose
+   code that was, and where the colony as it was just before is kept. It stays for as long as the clock is down,
    near the top, so that the colony can still be looked at."
   (:require
+   [sim.blame     :as blame]
    [sim.clock     :as clock]
    [sim.plug      :as plug]
    [sim.ui.kit    :as kit]
@@ -15,12 +16,13 @@
 
 (defn lines
   "PURE: what it says of `crash`, line by line."
-  [{:keys [tick error file]}]
-  [(str "Something went wrong after tick " tick ", and time cannot go on.")
-     (if file
-       (str "The colony as it was just before is saved in " file ".")
-       "The colony could not be saved.")
-     (kit/shortened error)])
+  [{:keys [tick error file who]}]
+  [(str "Something went wrong after tick " tick ", and time cannot go on."
+        (when who (str " It was in " (blame/in-words who) ".")))
+   (if file
+     (str "The colony as it was just before is saved in " file ".")
+     "The colony could not be saved.")
+   (kit/shortened error)])
 
 (defn panes
   "PURE: the notice of `crash` in a `room`."

@@ -18,6 +18,7 @@
    unspecified), so a same-seed roll is reproducible regardless of registry
    iteration order, the same reason reservations sort by id."
   (:require
+   [clojure.string :as str]
    [sim.curve  :as curve]
    [sim.defs   :as defs]
    [sim.entity :as entity]
@@ -59,6 +60,19 @@
   (let [[first  s1] (rng/pick state  (:names (defs/name-pool gender)))
         [family s2] (rng/pick s1     (:names (defs/name-pool :family)))]
     [(str first " " family) s2]))
+
+(defn- free-name
+  "`full`, a name out of the pool of `gender`; but if its first name is in the set `taken`, the next
+   one of the pool that is not, or after those the first of the longer list that is kept for this.
+   No dice are rolled for it. When there is none left at all, a clash is better than nobody."
+  [full gender taken]
+  (let [[given family] (str/split full #" " 2)]
+    (if-not (contains? taken given)
+      full
+      (let [pool   (:names (defs/name-pool gender))
+            longer (:names (defs/name-pool ({:male :male-more :female :female-more} gender)))
+            free   (remove taken (concat (rest (drop-while #(not= given %) pool)) pool longer))]
+        (str (or (first free) given) " " family)))))
 
 (defn- roll-age [state]
   (rng/pick-weighted state (range 14 100) #(curve/at age-weight (+ 0.5 (double %)))))
@@ -185,10 +199,11 @@
    rng `state`. Returns [pawn-entity state']. The generated identity overwrites the
    colonist def's empty :traits/:skills templates. A newcomer's mood starts in the middle.
    The look and the starting needs come from the identity, not from `state`, so tuning them
-   never changes who is generated."
-  [state pos]
+   never changes who is generated. Somebody whose first name is in the set `taken` gets another
+   (see `free-name`), and all else about them stays as it was rolled."
+  [state pos & [taken]]
   (let [[fields s'] (generate state)]
     [(-> (merge (entity/make-pawn (:name fields) pos) fields)
-         (assoc :mood 0.5 :look (look/roll fields))
+         (assoc :name (free-name (:name fields) (:gender fields) taken) :mood 0.5 :look (look/roll fields))
          (update :needs merge (starting-needs fields)))
      s']))

@@ -44,6 +44,7 @@
    [sim.events   :as events]
    [sim.look :as look]
    [sim.log      :as log]
+   [sim.plug     :as plug]
    [sim.record   :as record]
    [sim.rng      :as rng]
    [sim.schedule :as schedule]))
@@ -334,16 +335,31 @@
   (let [rate (bleed-rate pawn)]
     (and (pos? rate) (< (/ (blood pawn) rate) (double emergency)))))
 
-(defn needs-tending?
-  "Does the pawn carry an undressed wound? A bruise counts: it does not bleed, but it heals
-   faster bandaged. What give-tend and the tend job check."
+(defn- treatment-for
+  "What there is to do (an entry of :treat) for the first condition of `pawn` that wants one of `what`, a set."
+  [{:keys [conditions] :as pawn} what]
+  (when conditions
+    (some (fn [id]
+            (let [{:keys [wants] :as entry} (plug/entry :treat id)]
+              (when (and entry (what (wants pawn))) entry)))
+          (sort (keys conditions)))))
+
+(defn emergency?
+  "Does `pawn` need a doctor at once, before all else that they or the doctor might do?"
   [pawn]
-  (boolean (some open? (:health pawn))))
+  (or (bleeding-out? pawn) (some? (treatment-for pawn #{:now}))))
+
+(defn needs-tending?
+  "Is there anything a doctor could do for `pawn`: an undressed wound, or a condition that wants one? A bruise
+   counts: it does not bleed, but it heals faster bandaged. What give-tend and the tend job check."
+  [pawn]
+  (boolean (or (some open? (:health pawn)) (treatment-for pawn #{:now :soon}))))
 
 (defn wounded?
   "Has the pawn anything a bandage or rest would help? A part long gone is neither."
   [pawn]
-  (boolean (some #(or (not (missing? %)) (open? %)) (:health pawn))))
+  (boolean (or (some #(or (not (missing? %)) (open? %)) (:health pawn))
+               (treatment-for pawn #{:now :soon :rest}))))
 
 (defn downed?
   "Can the pawn act at all? Down when out cold, unable to walk or in too much pain. The ai
@@ -425,6 +441,19 @@
 ;; Damage entry + death.
 ;; ---------------------------------------------------------------------------
 
+(defn treated
+  "`patient` after one treatment of `quality` by `doctor`: what cannot wait comes first, blood before all else,
+   then the wounds, then whatever else ails them."
+  [world doctor patient quality]
+  (let [open?   (some open? (:health patient))
+        dressed #(update patient :health tend-worst quality)
+        cure    (fn [{:keys [treat]}] (treat world doctor patient quality))]
+    (if-let [now (when-not (and open? (bleeding-out? patient)) (treatment-for patient #{:now}))]
+      (cure now)
+      (if open?
+        (dressed)
+        (if-let [soon (treatment-for patient #{:soon})] (cure soon) patient)))))
+
 (defn- pick-part
   "Seeded coverage-weighted pick among the parts `pawn` still has and `aim` (a predicate on
    part defs) allows. [part-id or nil, advanced seed]; sorted iteration, deterministic."
@@ -473,11 +502,15 @@
                                 (entry :missing hp))))))
 
 (defn corpse
-  "The body of `pawn` at `pos`, still recognizably them."
-  [pawn pos]
-  (assoc (entity/make-item :corpse pos 1)
-         :name (str "Corpse of " (:name pawn "colonist"))
-         :look (look/of pawn)))
+  "The body of `pawn` at `pos`, still recognizably them. It knows :who they were: {:id :name :age :side :died},
+   with no :id for somebody who never was in the world alive, no :side for one of ours, and the tick they
+   :died if anybody can tell."
+  ([pawn pos] (corpse pawn pos nil))
+  ([{:keys [id name age faction] :as pawn} pos tick]
+   (assoc (entity/make-item :corpse pos 1)
+          :name (str "Corpse of " (or name "colonist"))
+          :who  (into {} (filter (comp some? val)) {:id id :name name :age age :side faction :died tick})
+          :look (look/of pawn))))
 
 (defn worst-first
   "The wounds of `pawn`, the worst first."
@@ -518,7 +551,7 @@
                  (:faction pawn) (assoc :faction (:faction pawn))
                  cause           (assoc :cause cause))
         lay-there (vec (entity/items-at world pos))
-        body   (corpse pawn pos)]
+        body   (corpse pawn pos (long (:clock world 0)))]
     ;; One stack to a cell: the body lies where they died, what lay there or in their hands
     ;; goes beside it.
     (-> (reduce #(entity/place %1 %2 pos) (entity/add-entity (record/over-for world pid) body) lay-there)

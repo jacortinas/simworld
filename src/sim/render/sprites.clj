@@ -20,7 +20,8 @@
   (:import
    (com.badlogic.gdx Gdx)
    (com.badlogic.gdx.graphics Color GL20 Pixmap Pixmap$Blending Pixmap$Format Texture Texture$TextureFilter)
-   (com.badlogic.gdx.graphics.g2d PixmapPacker SpriteBatch TextureAtlas TextureRegion)))
+   (com.badlogic.gdx.graphics.g2d PixmapPacker SpriteBatch TextureAtlas TextureRegion)
+   (java.io File)))
 
 (set! *warn-on-reflection* true)
 
@@ -130,7 +131,9 @@
                        [path [cols rows]]))
         loaded (into {}
                      (for [[path [cols rows]] sizes
-                           :let [file (.internal Gdx/files ^String path)]
+                           :let [file (if (.isAbsolute (File. ^String path))        ; of a mod
+                                       (.absolute Gdx/files ^String path)
+                                       (.internal Gdx/files ^String path))]
                            :when (.exists file)]
                        (let [src (Pixmap. file)
                              w   (quot (.getWidth src) (long cols))

@@ -17,6 +17,7 @@
    1.0 speed factor, so trait-less test pawns stay bit-identical."
   (:require [sim.defs   :as defs]
             [sim.health :as health]
+            [sim.plug   :as plug]
             [sim.stats  :as stats]))
 
 (set! *warn-on-reflection* true)
@@ -121,16 +122,18 @@
       :else                       (assoc entry :xp xp'))))
 
 (defn gain-xp
-  "Pure: `skills` (a pawn's :skills map) after one work tick in `skill-id`, or after `xp`
-   points for something that is done all at once. Passion and a full day count either way.
-   Returns {:skills skills' :leveled? bool :passion kw}, or nil when the map has no entry
+  "Pure: the :skills of `pawn` after one work tick in `skill-id`, or after `xp`
+   points for something that is done all at once. Passion, a full day and whatever else makes them learn
+   more or less (point :learns) count either way.
+   Returns {:skills skills' :leveled? bool :passion kw}, or nil when they have no entry
    for the skill (bare pawns don't train)."
-  ([skills skill-id]
-   (gain-xp skills skill-id (:xp (defs/skill skill-id) 0.0)))
-  ([skills skill-id xp]
+  ([pawn skill-id]
+   (gain-xp pawn skill-id (:xp (defs/skill skill-id) 0.0)))
+  ([{:keys [skills] :as pawn} skill-id xp]
    (when-let [{:keys [level passion] :as entry} (get skills skill-id)]
      (let [entry' (learn entry (* (double xp)
                                   (double (passion-xp-mult passion 1.0))
+                                  (reduce (fn ^double [^double a {:keys [factor]}] (* a (double (factor pawn skill-id)))) 1.0 (plug/entries :learns))
                                   (if (> (double (:xp-today entry 0.0)) (double full-day-xp))
                                     (double saturated)
                                     1.0)))]

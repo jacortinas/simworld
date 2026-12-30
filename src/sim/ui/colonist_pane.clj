@@ -6,7 +6,6 @@
    [sim.detail    :as detail]
    [sim.doing     :as doing]
    [sim.entity    :as entity]
-   [sim.mental    :as mental]
    [sim.people    :as people]
    [sim.plug      :as plug]
    [sim.ui-state  :as ui]
@@ -71,11 +70,7 @@
 
 ;; --- who it is -----------------------------------------------------------------------
 
-(defn- levels
-  "[[id label] ...] of what is shown of somebody at any time: how strangers feel is not ours to
-   know."
-  [pawn]
-  (when (entity/ours? pawn) [[:mood "Mood"] [:food "Food"] [:rest "Rest"]]))
+(def ^:const ^:private bars-fit "How many bars there is room for under a name." 5)
 
 (defn- who [world pawn [x y w]]
   (let [x (long x) y (long y) w (long w)
@@ -84,18 +79,21 @@
     (concat [(kit/face [x y 48 48] pawn)
              (kit/text [(+ x 56) y (- w 56) 20] (people/first-name pawn) {:bold? true})]
             job-parts
-            (mapcat (fn [i [id label]]
+            (mapcat (fn [i {:keys [id label] at :mark}]
                       (kit/meter [x (+ y 60 (* 20 (long i))) w] label (people/level world pawn id) (or (people/tone world pawn id) :calm)
-                                 (when (= :mood id) {:mark (mental/break-line pawn)})))
-                    (range) (levels pawn)))))
+                                 (when at {:mark (at pawn)})))
+                    (range bars-fit) (people/bars pawn)))))
 
 (defn- in-short [world pawn [x y w h]]
   (let [x (long x) w (long w)
-        said (for [[id label] (levels pawn)]
+        said (for [{:keys [id label]} (people/bars pawn)]
                [label (str (Math/round (* 100.0 (people/level world pawn id)))) (people/tone world pawn id)])
         wide (fn [[label n]] (+ (kit/width-of label) 4 (kit/width-of n 16 true) 16))
-        x1   (- (+ x w) (long (reduce + 0 (map wide said))))
-        nm   (people/first-name pawn) nw (min 120 (kit/width-of nm 16 true))]
+        nm   (people/first-name pawn) nw (min 120 (kit/width-of nm 16 true))
+        room (- w nw 24 80)                                  ; what they do has 80 units at least
+        said (mapv second (take-while #(<= (long (first %)) room)
+                                      (map vector (reductions + (map wide said)) said)))
+        x1   (- (+ x w) (long (reduce + 0 (map wide said))))]
     (concat [(kit/text [x y nw h] nm {:bold? true})
              (kit/text [(+ x nw 12) y (- x1 x nw 24) h] (doing/says world pawn) {:color :dim})]
             (first (reduce (fn [[parts cx] [label n tone :as s]]

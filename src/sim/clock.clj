@@ -19,6 +19,7 @@
    The clock runs on a daemon thread spawned via `future`. `defonce` atoms
    hold both flags so REPL reloads don't lose track of a running clock."
   (:require
+   [sim.blame      :as blame]
    [sim.keeping    :as keeping]
    [sim.letters    :as letters]
    [sim.light      :as light]
@@ -45,7 +46,7 @@
 ;; and revive the old thread beside the new one.
 (defonce ^:private clock-thread (atom nil))
 
-;; What stopped the clock, when a tick threw: {:tick :error :file}; nil when all is well.
+;; What stopped the clock, when a tick threw, see `crash`; nil when all is well.
 (defonce ^:private last-crash (atom nil))
 
 ;; Boots PAUSED: the clock thread comes up alive but idle, so the first
@@ -65,6 +66,15 @@
    Generous enough to absorb a GC pause or one slow tick at 1x."
   50000000)
 
+(defn one-tick!
+  "One tick of the world in the atom, and what goes with it: the pause for a letter about a danger, and the save
+   of a new day. The clock is who calls it; a test that wants so many ticks and no more calls it by hand."
+  []
+  (let [[before after] (world/in-turn! (fn [w] (light/ready! (simulation/tick w))))]
+    (when (letters/halts? before after)
+      (reset! paused? true))
+    (keeping/new-tick! before after)))
+
 (defn- drain-ticks
   "Apply simulation ticks until the accumulator is below one effective tick
    interval. `interval` is tick-nanos divided by the speed multiplier, so a
@@ -82,11 +92,8 @@
       (if (and (>= acc interval)
                (go?)
                (neg? (- (System/nanoTime) deadline)))
-        (let [[before after] (world/in-turn! (fn [w] (light/ready! (simulation/tick w))))]
-          (when (letters/halts? before after)
-            (reset! paused? true))
-          (keeping/new-tick! before after)
-          (recur (- acc interval)))
+        (do (one-tick!)
+            (recur (- acc interval)))
         (rem acc interval)))))
 
 (defn- run-loop!
@@ -109,6 +116,7 @@
 (defn- tell! [^Throwable e]
   (binding [*out* *err*]
     (println "[sim.clock] crashed:" (.getMessage e))
+    (some->> (blame/who e) blame/in-words (println "[sim.clock] in"))
     (.printStackTrace e (java.io.PrintWriter. ^java.io.Writer *err* true))))
 
 (defn- black-box!
@@ -126,7 +134,7 @@
     (when file
       (binding [*out* *err*] (println "[sim.clock] the world before it is in" file)))
     (reset! paused? true)
-    (reset! last-crash {:tick tick :error (str e) :file file})))
+    (reset! last-crash {:tick tick :error (str e) :file file :who (blame/who e)})))
 
 (defn start!
   "Start the simulation clock on a background thread. Idempotent: does nothing
@@ -165,8 +173,8 @@
   (some? @clock-thread))
 
 (defn crash
-  "What stopped the clock, as {:tick :error :file}, or nil: :tick is the last good one, :file
-   where the world is as it was then (nil if it could not be saved)."
+  "What stopped the clock, as {:tick :error :file :who}, or nil: :tick is the last good one, :file
+   where the world is as it was then (nil if it could not be saved), and :who whose code threw (sim.blame)."
   []
   @last-crash)
 

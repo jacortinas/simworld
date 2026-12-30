@@ -11,7 +11,7 @@
    [sim.defs     :as defs]
    [sim.entity   :as entity]
    [sim.health   :as health]
-   [sim.job      :as job]
+   [sim.food     :as food]
    [sim.rest     :as rest]
    [sim.temperature :as temperature]
    [sim.text     :as text]
@@ -28,7 +28,7 @@
   {"beds"    #(text/many (count (filter rest/bed? (entity/buildings %))) "bed" "beds")
    "people"  #(text/many (count (entity/colonists %)) "person" "people")
    "meals"   (fn [world]
-               (text/many (long (/ (+ (alerts/stored-food world) 1e-6) (job/nutrition {:def :food}))) "meal" "meals"))
+               (text/many (long (/ (+ (alerts/stored-food world) 1e-6) (food/nutrition {:def :food}))) "meal" "meals"))
    "doctors" (fn [world]
                (text/many (count (filter #(and (not (health/downed? %)) (pos? (long (:doctor (think/pawn-priorities %) 0))))
                                     (entity/colonists world)))

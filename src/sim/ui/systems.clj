@@ -33,7 +33,9 @@
    [sim.ui.action-row]
    [sim.ui.crash-notice]
    [sim.ui.letter-pane]
+   [sim.ui.question-pane]
    [sim.ui.size-pane]
    [sim.ui.terms-pane]
    [sim.ui.saves-pane]
+   [sim.ui.mods-notice]
    ))

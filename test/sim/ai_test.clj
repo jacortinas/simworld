@@ -7,6 +7,7 @@
    [sim.world      :as world]
    [sim.entity     :as entity]
    [sim.job        :as job]
+   [sim.log        :as log]
    [sim.simulation :as simulation]
    [sim.ai         :as ai]))
 
@@ -26,6 +27,19 @@
         w' (ai/redeliberate w (entity/entity w (:id p)))]
     (is (= :go-to (:type (:job (entity/entity w' (:id p)))))
         "a pawn that already has a job is not re-deliberated")))
+
+(deftest a-job-that-nobody-knows-is-over-at-once
+  (let [w0    (world/initial-world {:width 12 :height 12})
+        [w p] (entity/spawn w0 (entity/make-pawn "p" [4 4]))
+        [w i] (entity/spawn w (entity/make-item :wood [4 4] 7))
+        w     (-> (entity/pick-up w (:id p) (:id i) 7)
+                  (entity/update-entity (:id p) assoc :job {:type :from-a-mod-that-is-gone :state :pending :phase :knit}))
+        w'    (simulation/tick w)
+        p'    (entity/entity w' (:id p))]
+    (is (= :go-to (:type (:job p'))) "they have thought again already")
+    (is (nil? (:carrying p')))
+    (is (= [[4 4] 7] ((juxt :pos :count) (entity/entity w' (:id i)))) "and what they held for it lies there")
+    (is (= [:from-a-mod-that-is-gone] (map :job (log/of-type w' :job/failed))))))
 
 (deftest two-hungry-pawns-one-food-only-one-eats
   (testing "sequential deliberation + the reservation gate: only one pawn claims

@@ -49,8 +49,9 @@
 (s/def ::about     ::texts)
 (s/def ::when      (s/map-of words/moment? ::texts))   ; only what sim.social.words knows
 (s/def ::label     string?)
+(s/def ::both      boolean?)
 (s/def ::talk      (s/keys :req-un [::label ::weight ::leaves ::picture ::lines ::about]
-                           :opt-un [::by-fit ::tone ::xp ::fight ::when]))
+                           :opt-un [::by-fit ::tone ::xp ::fight ::when ::both]))
 
 (s/def ::opinion   ::points)
 (s/def ::days      (s/and number? pos?))
@@ -62,8 +63,10 @@
 (s/def ::mood      (s/and number? #(<= -1.0 (double %) 1.0)))
 (s/def ::mood-days ::days)
 (s/def ::mood-label string?)
+(s/def ::by-itself boolean?)
+(s/def ::fact      keyword?)
 (s/def ::feeling   (s/and (s/keys :req-un [::label]
-                                  :opt-un [::adds-up ::opinion ::days ::most ::mood ::mood-days ::mood-label])
+                                  :opt-un [::adds-up ::opinion ::days ::most ::mood ::mood-days ::mood-label ::by-itself ::fact])
                           #(or (:adds-up %) (:most %))
                           #(= (contains? % :opinion) (contains? % :days))
                           #(= (contains? % :mood) (contains? % :mood-days) (contains? % :mood-label))))
@@ -76,7 +79,11 @@
 (defs/add-category! :feeling ::feeling)
 (defs/add-category! :regard ::regard)
 (defs/add-content! "defs/social.edn")
+(defs/add-keys! [:trait] {:manner (s/map-of #{:kind :unkind :fights} number?)})
+(defs/add-leads! {[:talk :leaves] :feeling, [:talk :picture] :graphic, [:feeling :fact] :fact
+                  [:regard :of] :trait, [:regard :by] :trait})
 
+(plug/add! :person {:id :social :what "What they remember of others, and what was last said"})
 (plug/add! :state {:id :social :fresh (constantly {:brawls []})})
 ;; They came together wherever they go.
 (plug/add! :state {:id :founders :of :game :fresh (constantly nil)})

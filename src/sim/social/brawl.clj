@@ -106,12 +106,9 @@
   [world a b why]
   (let [ids         [(:id b) (:id a)]
         [an bn]     (words/called a b)
-        drop-it-all (fn [w id]
-                      (-> (entity/drop-carried w id)
-                          (entity/update-entity id assoc :job nil :idle-until nil)))
         [world said]  (record/note world {:kind :words :who (:id a) :to (:id b) :says why})
         [world brawl] (record/note world {:kind :brawl :who (:id b) :to (:id a) :because [said]})]
-    (-> (reduce drop-it-all world ids)
+    (-> (reduce job/interrupt world ids)
         (update-in [:social :brawls] (fnil conj []) {:who ids :since (:clock world 0) :fact brawl})
         (words/note :brawl (:id b) (:id a) (str "That was one too many: " bn " went for " an "."))
         (letters/post {:def :brawl :subject (str bn " and " an) :targets ids
@@ -232,8 +229,8 @@
 
 (defn- learn
   "The world after the pawn with this id has learned from having a go at somebody."
-  [world {:keys [id skills]}]
-  (if-let [{:keys [skills leveled?]} (skill/gain-xp skills :melee xp-per-blow)]
+  [world {:keys [id] :as pawn}]
+  (if-let [{:keys [skills leveled?]} (skill/gain-xp pawn :melee xp-per-blow)]
     (cond-> (entity/update-entity world id assoc :skills skills)
       leveled? (log/append {:type :skill/level-up :pawn id :skill :melee :level (get-in skills [:melee :level])}))
     world))

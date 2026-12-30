@@ -6,12 +6,14 @@
    of them it is not told of, {n} how often it was, {day} when, {from} what it came from, and any
    other is a detail of the fact."
   (:require
+   [clojure.spec.alpha :as s]
    [clojure.string  :as str]
    [sim.calendar    :as calendar]
    [sim.defs        :as defs]
    [sim.derived     :as derived]
    [sim.letters     :as letters]
    [sim.record      :as record]
+   [sim.remembered  :as remembered]
    [sim.temperature :as temperature]
    [sim.text        :as text]))
 
@@ -235,6 +237,7 @@
      [(of-people world :death :liked liked {:who (name-of world who)})
       (of-people world :death :hated hated {:who (name-of world who)})
       (when left (if (zero? (long left)) (sentence :death :nobody-left) (sentence :death :left {:n left} left)))]
+     (take remembered/in-a-letter (remembered/lines world who))
      (when (first-of-its-kind? world fact) [(:advice (defs/letter (:def letter)))])]))
 
 (defmethod paragraphs :breakdown [world _letter {:keys [id who reasons] :as fact}]
@@ -261,3 +264,5 @@
     (when (= :death kind)
       (some->> (seq (remove #(= fact (:fact %)) (life world who)))
                (cons {:type :header :s "Their life"})))))
+
+(defs/add-keys! [:hediff] {:deadly string? :too string? :asks (s/coll-of keyword? :kind vector?)})

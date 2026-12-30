@@ -14,6 +14,7 @@
    [sim.command         :as command]
    [sim.defs            :as defs]
    [sim.detail          :as detail]
+   [sim.eating          :as eating]
    [sim.elements        :as elements]
    [sim.entity          :as entity]
    [sim.events          :as events]
@@ -29,14 +30,20 @@
    [sim.mood            :as mood]
    [sim.movement        :as movement]
    [sim.pathgrid        :as pathgrid]
+   [sim.people          :as people]
    [sim.plug            :as plug]
    [sim.record          :as record]
    [sim.record.words    :as words]
+   [sim.remembered      :as remembered]
+   [sim.research        :as research]
    [sim.save            :as save]
    [sim.simulation      :as simulation]
+   [sim.skill           :as skill]
    [sim.stats           :as stats]
+   [sim.stock           :as stock]
    [sim.think           :as think]
    [sim.tick-delta      :as td]
+   [sim.tile            :as tile]
    [sim.tools           :as tools]
    [sim.ui-state        :as ui]
    [sim.ui.build-pane   :as build-pane]
@@ -44,6 +51,7 @@
    [sim.ui.colony       :as colony-panes]
    [sim.ui.kit          :as kit]
    [sim.ui.scene        :as scene]
+   [sim.ui.side-list    :as side-list]
    [sim.ui.systems]
    [sim.weather         :as weather]
    [sim.wet             :as wet]
@@ -73,6 +81,7 @@
 (def ^:private raiders
   [[:state        {:id :pretend/raids :fresh (constantly {:ticks 0 :deaths []})}]
    [:tick/normal  {:id :pretend/count :run (fn [w _] (update-in w [:pretend/raids :ticks] inc))}]
+   [:once         {:id :pretend/scars :person (fn [_ pawn] (cond-> pawn (entity/ours? pawn) (update :scars (fnil inc 0))))}]
    [:catch-up     {:id :pretend/count :run (fn [w missed] (update-in w [:pretend/raids :missed] (fnil + 0) missed))}]
    [:step         {:id :pretend/spoor :run (fn [w walkers] (update-in w [:pretend/raids :steps] (fnil into []) (map :name walkers)))}]
    [:event        {:id :pretend/gloat :on :pawn-died :hear gloat}]
@@ -85,6 +94,22 @@
    [:work/giver   {:id :pretend/dance :work {:pretend/party 10}
                    :give (fn [_ _ ctx] (when (empty? @(:pretend/raiders ctx))
                                          {:type :pretend/dance :state :pending :phase :dance}))}]
+   [:pastime      {:id :pretend/dice :kind :games
+                   :odds (fn [w _] (get-in w [:pretend/raids :dice] 0.0))
+                   :give (fn [_ {:keys [name]} _] (when (= "Ana" name) {:type :pretend/dance :state :pending :phase :dance}))}]
+   [:table        {:id :pretend/camp-stools :seats (fn [w _] (get-in w [:pretend/raids :stools]))}]
+   [:need-bar     {:id :pretend/plunder :label "Loot" :order 15
+                   :level (fn [_ pawn] (get-in pawn [:needs :pretend/plunder] 0.0))
+                   :tone  (fn [_ pawn] (when-not (get-in pawn [:needs :pretend/plunder]) :bad))}]
+   [:stock-note   {:id :pretend/loot :note (fn [w] (when-let [n (get-in w [:pretend/raids :loot])] (str "They have " n " of our crates.")))}]
+   [:letter-answer {:id :pretend/ransom
+                    :answers (fn [w {:keys [about]}]
+                               (when-let [price (:pretend/ransom about)]
+                                 [{:label "Pay" :do (fn [w id] (-> (letters/dismiss w id) (assoc-in [:pretend/raids :paid] price)))}
+                                  {:label "Fight" :do letters/dismiss :cannot? (empty? (entity/colonists w)) :tip "Nobody is left."}]))}]
+   [:treat        {:id :pretend/shakes
+                   :wants (fn [pawn] (let [x (health/condition pawn :pretend/shakes)] (cond (<= 0.5 x) :now (<= 0.3 x) :soon :else :rest)))
+                   :treat (fn [_ _ patient _] (health/with-condition patient :pretend/shakes (- (health/condition patient :pretend/shakes) 0.25)))}]
    [:command      {:id :pretend/taunt
                    :obey (fn [w {:keys [id]} cell]
                            (when (some #(= cell (:pos %)) (remove entity/ours? (entity/pawns w)))
@@ -94,6 +119,13 @@
    [:mood         {:id :pretend/dread
                    :thoughts (fn [w p] (when (and (entity/ours? p) (some (complement entity/ours?) (entity/pawns w)))
                                          [{:id :pretend/dread :label "Raiders are here" :offset -0.1}]))}]
+   [:expects      {:id :pretend/greed
+                   :expects (fn [_ p] (when-not (entity/ours? p) {:label "Expects to be rich" :offset -0.2 :says "They came for it."}))}]
+   [:learns       {:id :pretend/practice :factor (fn [pawn skill] (if (and (= :melee skill) (not (entity/ours? pawn))) 2.0 1.0))}]
+   [:remembered   {:id :pretend/robbed :lines (fn [w id] (when (get-in w [:pretend/raids :robbed id])
+                                                           [{:says "Was robbed of a hat." :weight 0.2} {:says "Was robbed of everything." :weight 0.9}]))}]
+   [:remembered   {:id :pretend/feared :lines (fn [w id] (when (get-in w [:pretend/raids :robbed id]) [{:says "Feared nobody." :weight 0.5}]))}]
+   [:deed         {:id :pretend/was-robbed :needs #{:chest}}]
    [:alert        {:id :pretend/raid :severity :critical
                    :detect (fn [w _] (when (some (complement entity/ours?) (entity/pawns w))
                                        {:count 1 :pawn-id nil :label "A raid"}))}]
@@ -152,6 +184,34 @@
         (is (= {:ticks 0 :deaths []} (:pretend/raids (save/load! "old"))))
         (save/save! w "new")
         (is (= 3 (get-in (save/load! "new") [:pretend/raids :ticks])) "but not in place of its own")))))
+
+(deftest people-of-an-old-save-get-what-they-lack-and-only-once
+  (binding [save/*save-dir* (str (System/getProperty "java.io.tmpdir") "/sim-plug-test")]
+    (let [w     (entity/add-entity (colony) (raider "Grub" [1 1]))
+          again (fn [w] (save/save! w "once") (save/open "once"))
+          scars (fn [w] (map #(:scars (named w %)) ["Ana" "Bo" "Grub"]))
+          there (assoc (entity/make-pawn "Cy" [5 5]) :id 900)
+          old   (-> (maps/add w (entity/add-entity (world/another-map w {:width 12 :height 12}) there))
+                    (letters/post {:def :wanderer-joins :joiner (entity/make-pawn "Dee" [0 0])})
+                    (dissoc :once))
+          w'    (again old)]
+      (is (= [nil nil nil] (scars (again w))) "a game that began with it needs none")
+      (is (= [1 1 nil] (scars w')))
+      (is (= [1 1] [(get-in w' [:elsewhere 2 :entities 900 :scars]) (:scars (:joiner (first (letters/letters w'))))])
+          "on every map, and whoever waits for an answer")
+      (is (= [1 1 nil] (scars (again w')) (scars (again (again w')))))
+      (is (= [1 nil nil] (scars (again (update w' :entities (fn [es] (update-vals es #(cond-> % (= "Bo" (:name %)) (dissoc :scars))))))))
+          "whoever lost it since then does not get it back")
+      (testing "but if it was away in between, whoever joined meanwhile gets it"
+        (let [scarred (plug/entry :once :pretend/scars)
+              _       (plug/remove! :once :pretend/scars)
+              away    (try (again (entity/add-entity w' (entity/make-pawn "Eve" [2 2]))) (finally (plug/add! :once scarred)))]
+          (is (not (contains? (:once away) :pretend/scars)))
+          (is (= 1 (:scars (named (again away) "Eve"))))))
+      (testing "and a slip in it is not the fault of the file"
+        (plug/add! :once {:id :pretend/slip :person (fn [_ _] (throw (ex-info "a slip" {})))})
+        (try (is (= save/not-ready (:says (try (again w) (catch clojure.lang.ExceptionInfo e (ex-data e))))))
+             (finally (plug/remove! :once :pretend/slip)))))))
 
 (deftest it-makes-up-for-the-time-its-map-stood-still
   (let [w (assoc (colony) :clock 500 :still-since 101)]
@@ -217,6 +277,37 @@
         (is (empty? (letters/letters w)))
         (is (= ["Grub"] (get-in w [:pretend/raids :deaths])))))))
 
+(deftest its-people-expect-more-and-ours-do-not
+  (let [w      (entity/add-entity (colony) (raider "Grub" [1 1]))
+        wants  (fn [who] (some #(when (= :expectations (:id %)) ((juxt :label :offset :always?) %)) (mood/active-thoughts w (named w who))))]
+    (is (= ["Expects to be rich" -0.2 true] (wants "Grub")))
+    (is (= ["Extremely low expectations" 0.30 true] (wants "Ana")) "whom it has nothing to say of")))
+
+(deftest its-people-learn-faster
+  (let [skills {:skills {:melee {:level 1 :passion :minor :xp 0.0} :mining {:level 1 :passion :minor :xp 0.0}}}
+        learnt (fn [pawn skill] (get-in (skill/gain-xp (merge pawn skills) skill 10.0) [:skills skill :xp]))]
+    (is (= [20.0 10.0] (map #(learnt (raider "Grub" [1 1]) %) [:melee :mining])))
+    (is (= 10.0 (learnt (entity/make-pawn "Ana" [1 1]) :melee)))))
+
+(deftest it-has-something-to-say-of-somebody
+  (let [w    (colony)
+        bo   (:id (named w "Bo"))
+        w    (assoc-in w [:pretend/raids :robbed bo] true)
+        all  ["Was robbed of everything." "Feared nobody." "Was robbed of a hat."]
+        life (fn [w id] (map :label (detail/rows w (entity/entity w id) :life)))]
+    (is (= all (remembered/lines w bo)) "the weightiest first, whoever says it")
+    (is (= all (take 3 (life w bo))))
+    (is (not-any? (set all) (life w (:id (named w "Ana")))))
+    (testing "and of the dead, in their letter"
+      (let [w (ticks (health/kill w (named w "Bo")) 2)]
+        (is (str/includes? (words/said w (last (letters/letters w))) (str/join " " all)))))))
+
+(deftest its-deed-can-give-an-idea
+  (is (= #{:chest} (:needs ((research/deeds) :pretend/was-robbed))))
+  (let [w (colony)]
+    (is (= 1 (research/deed-count (research/count-deed w :pretend/was-robbed (:id (named w "Ana"))) :pretend/was-robbed))))
+  (is (thrown? AssertionError (research/deed-op :pretend/nobody-counts-this 1))))
+
 (deftest its-work-is-done-in-its-turn
   (let [w     (ticks (colony) 4)
         types (map :id (think/work-types))]
@@ -226,6 +317,105 @@
     (testing "what every giver may ask is worked out once for all"
       (let [w (entity/add-entity (colony) (raider "Grub" [1 1]))]
         (is (not= :pretend/dance (:type (think/deliberate w (named w "Ana")))))))))
+
+(deftest its-game-is-played-in-free-time
+  (let [colony (entity/add-entity (colony) (raider "Grub" [1 1]))        ; whom ours do not dance with
+        free   (fn [w who] (think/deliberate w (named w who)))
+        likely (fn [n] (assoc-in colony [:pretend/raids :dice] n))]
+    (is (= [:go-to :stroll] ((juxt :type :pastime) (free colony "Ana"))) "at odds of nothing they do what they always did")
+    (is (= [:pretend/dance :pretend/dice] ((juxt :type :pastime) (free (likely 1.0e9) "Ana"))))
+    (is (= :stroll (:pastime (free (likely 1.0e9) "Bo"))) "what has nothing for somebody is passed over")
+    (testing "three times as likely as a stroll is three times out of four"
+      (let [w (likely 3.0)
+            n (count (filter #(= :pretend/dice (:pastime (free (assoc w :clock %) "Ana"))) (range 1000)))]
+        (is (< 700 n 800) (str n))))
+    (testing "whoever asks for some can be bored of a kind"
+      (let [w (likely 3.0), ana (named w "Ana")
+            of (fn [factor] (set (map #(:pastime (think/pastime (assoc w :clock %) ana (think/context w) factor)) (range 40))))]
+        (is (= #{:stroll} (of #(if (= :games (:kind %)) 0.0 1.0))))
+        (is (= #{:pretend/dice} (of #(if (= :walk (:kind %)) 0.0 1.0))))
+        (is (= #{nil} (of (constantly 0.0))))))
+    (testing "and nobody goes from a stroll straight to a game"
+      (is (nil? (free (entity/update-entity (likely 1.0e9) (:id (named colony "Ana")) assoc :strolled? true) "Ana"))))))
+
+(deftest one-can-sit-down-to-eat-at-its-table
+  (let [meal  (fn [w pos] (entity/add-entity w (entity/make-item :food pos)))
+        eats  (fn [w who meal] (let [{:keys [id]} (named w who)]
+                                 (-> w (entity/update-entity id assoc :needs {:food 0.3 :rest 1.0} :thoughts [])
+                                     (job/assign id (eating/eat (:id (first (entity/items-at w meal))))))))
+        ate   (fn [w reconcile]       ; {name [where they ate, how they liked it]}
+                (loop [w w, n 0, at {}]
+                  (let [at (into at (for [{:keys [job pos name] :as p} (entity/pawns w) :when (= :consume (:phase job))] [name pos]))]
+                    (if (or (= n 2000) (every? (comp job/done? :job) (entity/pawns w)))
+                      (into {} (for [{:keys [name thoughts]} (entity/pawns w)] [name [(at name) (mapv :def thoughts)]]))
+                      (recur (reconcile w job/advance-delta) (inc n) at)))))
+        start (-> (colony) (meal [4 5]) (meal [8 7]) (eats "Ana" [4 5]) (eats "Bo" [8 7]))
+        with  (fn [stools] (assoc-in start [:pretend/raids :stools] stools))]
+    (is (= {"Ana" [[4 5] [:ate-without-table]] "Bo" [[8 7] [:ate-without-table]]} (ate start td/reconcile-sequential)) "with none it is as ever")
+    (doseq [reconcile [td/reconcile-sequential td/reconcile-parallel]]
+      (is (= {"Ana" [[6 5] []] "Bo" [[6 7] []]} (ate (with [[6 5] [6 7]]) reconcile)) "nobody takes the seat of another")
+      (is (= {"Ana" [] "Bo" [:ate-without-table]} (update-vals (ate (with [[6 6]]) reconcile) second)) "with one seat for two the other goes without"))
+    (testing "a seat nobody can get to is none"
+      (let [w (update (with [[11 11] [6 5]]) :grid (fn [g] (reduce (fn [g [x y]] (tile/set-tile g x y :stone)) g [[10 11] [10 10] [11 10]])))]
+        (is (= [[6 5] []] ((ate w td/reconcile-sequential) "Ana")) "so the next one is taken")))
+    (testing "and one that is walled in on the way there neither: they eat where they are"
+      (let [w (loop [w (with [[11 11]])]
+                (if (= :go-to-seat (:phase (:job (named w "Ana")))) w (recur (td/reconcile-sequential w job/advance-delta))))
+            w (update w :grid (fn [g] (reduce (fn [g [x y]] (tile/set-tile g x y :stone)) g [[10 11] [10 10] [11 10]])))]
+        (is (= [:ate-without-table] (second ((ate w td/reconcile-sequential) "Ana"))))))))
+
+(deftest its-need-is-shown-wherever-needs-are
+  (let [w     (entity/add-entity (colony) (raider "Grub" [1 1]))
+        w     (entity/update-entity w (:id (named w "Ana")) assoc-in [:needs :pretend/plunder] 0.4)
+        table (people/table w {:tab :everyone :sort :pretend/plunder})]
+    (is (= [:mood :pretend/plunder :food :rest] (map :id (people/bars (named w "Ana")))) "in its order")
+    (is (= [["Bo" {:n 0 :tone :bad}] ["Ana" {:n 40 :tone nil}]] (map (juxt :name #(get-in % [:needs :pretend/plunder])) table)) "one can sort by it")
+    (is (empty? (people/bars (named w "Grub"))) "how strangers feel is not ours to know")))
+
+(deftest it-has-a-line-under-the-stock
+  (is (= [] (:notes (stock/shown (colony)))))
+  (is (= ["They have 3 of our crates."] (:notes (stock/shown (assoc-in (colony) [:pretend/raids :loot] 3))))))
+
+(deftest its-letter-can-be-answered
+  (let [w       (letters/post (colony) {:def :pretend/raid :about {:pretend/ransom 50}})
+        letter  (first (letters/letters w))
+        [pay]   (letters/answers w letter)
+        paid    ((:do pay) w (:id letter))]
+    (is (= ["Pay" "Fight"] (map :label (letters/answers w letter))))
+    (is (letters/question? w letter))
+    (is (not (letters/question? w (dissoc letter :about))) "news of a raid are no question")
+    (is (= [50 []] [(get-in paid [:pretend/raids :paid]) (letters/letters paid)]))
+    (testing "it stands with what needs the player"
+      (is (= [[:letter (:id letter)]] (map :key (side-list/needs w))))
+      (is (= [:needs] (map :id (filter (fn [g] (some #(= [:letter (:id letter)] (:key %)) (:lines g))) (side-list/groups w))))))))
+
+(deftest a-doctor-sees-to-its-illness
+  (let [ill   (fn [w who x] (entity/update-entity w (:id (named w who)) health/with-condition :pretend/shakes x))
+        asks  (fn [x] ((juxt health/emergency? health/needs-tending? health/wounded?) (named (ill (colony) "Ana" x) "Ana")))
+        needs #(reduce (fn [w p] (entity/update-entity w (:id p) assoc :needs {:food 1.0 :rest 1.0} :work-priorities {:pretend/party 0})) % (entity/colonists %))]   ; or they would dance
+    (is (= [[true true true] [false true true] [false false true]] (map asks [0.6 0.4 0.1])) "at once, soon, or rest alone")
+    (is (not (health/wounded? (named (colony) "Ana"))))
+    (testing "what cannot wait comes first, but for blood"
+      (let [cut   (fn [severity] (fn [p] (assoc p :health [{:def :cut :part :torso :severity severity :age 1}])))
+            after (fn [x severity] (let [p (health/treated (colony) nil ((cut severity) (named (ill (colony) "Ana" x) "Ana")) 0.5)]
+                                     [(health/condition p :pretend/shakes) (boolean (:tended? (first (:health p))))]))]
+        (is (= [0.5 false] (after 0.75 2.0)))
+        (is (= [0.75 true] (after 0.75 28.0)) "they bleed to death")
+        (is (= [0.375 true] (after 0.375 2.0)) "one that can wait")))
+    (testing "they lie down for it, are treated until it is over, and get up"
+      (let [days  (iterate simulation/tick (ill (needs (colony)) "Ana" 0.8))
+            ana   #(named % "Ana")
+            first-of (fn [pred] (first (keep-indexed (fn [i w] (when (pred w) i)) (take 4000 days))))]
+        (is (= "Ana needs a doctor at once" (:label (alerts/emergency-alert (first days) (entity/colonists (first days))))))
+        (is (< (first-of #(:patient? (:job (ana %)))) 5))
+        (is (< (first-of #(= :tend (:type (:job (named % "Bo"))))) 300) "after a stroll, at most")
+        (is (some? (first-of #(< (health/condition (ana %) :pretend/shakes) 0.3))) "three treatments")
+        (is (not (health/needs-tending? (ana (nth days 4000)))))
+        (is (not= :sleep (:type (:job (ana (nth days 4000))))) "with no bed to rest in")))
+    (testing "in an emergency also when there is nobody to do it"
+      (let [alone (fn [x] (let [w (ill (needs (colony)) "Ana" x)]
+                            (:patient? (:job (named (nth (iterate simulation/tick (entity/remove-entity w (:id (named w "Bo")))) 5) "Ana")))))]
+        (is (= [true nil] [(alone 0.8) (alone 0.4)]))))))
 
 (deftest it-has-a-word-to-say-about-a-cell
   (is (some #{"  Smells of raiders"} (inspect/describe-tile (colony) [9 9])))

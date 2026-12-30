@@ -27,6 +27,7 @@
    [sim.letters    :as letters]
    [sim.log        :as log]
    [sim.mood       :as mood]
+   [sim.plug       :as plug]
    [sim.record     :as record]
    [sim.schedule   :as schedule]
    [sim.tick-delta :as td]))
@@ -37,13 +38,15 @@
   "A colony that has learned nothing yet."
   {:current nil :points {} :done #{} :ideas {} :deeds {} :by {}})
 
+;; The deeds of the core. A test plays each one out to prove that it is counted.
+(plug/add! :deed {:id :rock-mined})         ; sim.job :mine, one per cell dug out
+(plug/add! :deed {:id :slept-on-ground})    ; sim.job :sleep, waking up without a bed
+(plug/add! :deed {:id :bush-picked})        ; sim.job :chop, one per bush
+
 (def deeds
-  "Every deed an idea can wait for. Closed on purpose: a node can only name a deed
-   that some code counts, and a test plays each one out to prove that it is.
-     :needs  thing-defs the colony must already have for the deed to be possible"
-  {:rock-mined {:needs #{}}      ; sim.job :mine, one per cell dug out
-   :slept-on-ground {:needs #{}}    ; sim.job :sleep, waking up without a bed
-   :bush-picked {:needs #{}}})      ; sim.job :chop, one per bush
+  "() -> {deed {:needs #{thing}}}: every deed an idea can wait for (point :deed), and the things the
+   colony must already have for it to be possible. A node can only name one of these."
+  (plug/view :deed (fn [entries] (into {} (map (fn [{:keys [id needs]}] [id {:needs (set needs)}])) entries))))
 
 ;; --- reading ---------------------------------------------------------------
 
@@ -129,7 +132,7 @@
 (defn deed-op
   "The op that counts `deed` once for `pawn-id`."
   [deed pawn-id]
-  (assert (contains? deeds deed) (str "Not a registered deed: " deed))
+  (assert (contains? (deeds) deed) (str "Not a registered deed: " deed))
   (td/tally-world-op [:research :deeds deed pawn-id] 1))
 
 (defn count-deed

@@ -8,8 +8,13 @@
 
    On the building: :burns-until, the tick at which the wood is used up. So nothing has to be
    written while it burns. One without has all it holds, and is given its tick on its next rare
-   one. :out? is what others ask (sim.light, sim.heat)."
+   one. :out? is what others ask (sim.light, sim.heat).
+
+   What burns :in-use? only, as a stove, burns while somebody works at it (job/works-at). It is :out? the
+   rest of the time, and what is in it then waits as :burns-for, so many ticks. Whoever wants to work there
+   asks `ticks-left` whether it would burn."
   (:require
+   [clojure.string  :as str]
    [sim.calendar    :as calendar]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
@@ -40,7 +45,8 @@
   ^long [world b]
   (let [{:keys [holds] :as fuel} (fuel-of b)
         clock (long (:clock world 0))]
-    (cond (:out? b)          0
+    (cond (:burns-for b)     (long (:burns-for b))
+          (:out? b)          0
           (:burns-until b)   (max 0 (- (long (:burns-until b)) clock))
           :else              (long (* (double holds) (ticks-a-unit fuel))))))
 
@@ -54,24 +60,48 @@
   ^long [world b]
   (long (Math/floor (+ 1e-6 (- (double (:holds (fuel-of b))) (units-left world b))))))
 
-(defn fires
+(defn- in-use-only? [b] (:in-use? (fuel-of b)))
+
+(defn- all-of-them
   "All that burns something, or did, ascending by id."
   [world]
   (filterv fuel-of (entity/buildings world)))
 
+(defn fires
+  "Those of them that burn day and night, and give warmth all the time."
+  [world]
+  (filterv (complement in-use-only?) (all-of-them world)))
+
+(defn- burning
+  "What to change on `b` so that it burns for `ticks` from now."
+  [world b ticks]
+  (cond-> {:burns-until (+ (long (:clock world 0)) (long ticks))
+           :out?        false
+           :graphic     (:graphic (defs/thing (:def b)))}
+    (:burns-for b) (assoc :burns-for nil)))
+
+(defn- resting
+  "What to change on `b` so that what is in it, for `ticks`, waits until it is used."
+  [b ticks]
+  {:burns-until nil
+   :burns-for   (long ticks)
+   :out?        true
+   :graphic     (:graphic (fuel-of b) (:graphic b))})
+
 (defn- fed
   "What to change on `b` when `n` units are put in."
   [world b n]
-  {:burns-until (long (+ (long (:clock world 0)) (ticks-left world b)
-                         (* (double n) (ticks-a-unit (fuel-of b)))))
-   :out?        false
-   :graphic     (:graphic (defs/thing (:def b)))})
+  (let [ticks (long (+ (ticks-left world b) (* (double n) (ticks-a-unit (fuel-of b)))))]
+    (if (and (in-use-only? b) (not= false (:out? b)))
+      (resting b ticks)
+      (burning world b ticks))))
 
 (defn burn-system
-  "Rare band: a new fire is told how long its wood lasts, and one with none left goes out."
+  "Rare band: a new fire is told how long its wood lasts, and one with none left goes out. For what burns in use
+   only `use-system` does both."
   [world due]
   (reduce (fn [w {:keys [id burns-until out?] :as b}]
-            (if-let [fuel (when-not out? (fuel-of b))]
+            (if-let [fuel (when-not (or out? (in-use-only? b)) (fuel-of b))]
               (cond
                 (nil? burns-until)            (entity/update-entity w id merge (fed w b 0))
                 (zero? (ticks-left w b))      (entity/update-entity w id assoc :out? true
@@ -80,6 +110,42 @@
               w))
           world
           due))
+
+(def ^:const ^:private look-every "Ticks from one look at who works where to the next." 10)
+
+(def ^:private any-in-use?
+  "() -> does any def burn in use only?"
+  (let [kept (atom nil)]
+    (fn []
+      (let [content (defs/content) [of found?] @kept]
+        (if (identical? of content)
+          found?
+          (second (reset! kept [content (boolean (some #(:in-use? (:fuel %)) (vals (:thing content))))])))))))
+
+(defn use-system
+  "Normal band, every ten ticks: what burns in use only is lit when somebody begins to work there, for as
+   long as there is something in it, and goes out when they stop."
+  [world _due]
+  (if-not (and (zero? (rem (long (:clock world 0)) (long look-every))) (any-in-use?))
+    world
+    (let [used (into #{} (keep job/works-at) (entity/pawns world))]
+      (reduce (fn [w {:keys [id out?] :as b}]
+                (let [left   (ticks-left w b)
+                      burns? (and (pos? left) (contains? used id))]
+                  (if (= burns? (false? out?))
+                    (cond-> w (nil? out?) (entity/update-entity id merge (resting b left)))
+                    (entity/update-entity w id merge (if burns? (burning w b left) (resting b left))))))
+              world
+              (filter in-use-only? (all-of-them world))))))
+
+(defn- stood-still
+  "`world` in which what burns in use only has not burned during the `missed` ticks that nobody was there."
+  [world missed]
+  (let [then (- (long (:clock world 0)) (long missed))]
+    (reduce (fn [w {:keys [id burns-until] :as b}]
+              (entity/update-entity w id merge (resting b (max 0 (- (long burns-until) then)))))
+            world
+            (filter #(and (in-use-only? %) (:burns-until %)) (entity/buildings world)))))
 
 ;; ---------------------------------------------------------------------------
 ;; Keeping them fed
@@ -131,19 +197,18 @@
             (job/fail-carrying-delta world pawn)
             ;; What is left over is less than the fire burned while it was brought.
             (td/cat-delta
-             {:ops [(td/update-op building-id (fed world b n))
-                    (td/update-op pid {:carrying nil})
-                    (td/remove-op (:id item))
-                    (td/event-op (events/event :refuelled {:id building-id :pawn pid}))]
+             (td/delta [(td/update-op building-id (fed world b n))])
+             (job/used-up-delta pawn)
+             {:ops [(td/event-op (events/event :refuelled {:id building-id :pawn pid}))]
               :log [{:type :job/refuelled :pawn pid :building (:def b) :count n :at (:pos b)}]}
              (job/mark-state-delta pawn :complete))))))))
 
 (defn- hungry
-  "The fires to feed: those with little left, but none that is to be taken down."
+  "What to feed: what has little left, but nothing that is to be taken down."
   [world]
   (filterv #(and (not (:deconstruct? %))
                  (<= (units-left world %) (* (double (defs/rule :refuel-below)) (double (:holds (fuel-of %))))))
-           (fires world)))
+           (all-of-them world)))
 
 (defn- to-save-lives?
   "In a frost the fire comes before food, sleep and staying in, for everybody who hauls at all."
@@ -153,11 +218,12 @@
        (pos? (health/capacity pawn :manipulation))))
 
 (defn- give-refuel
-  "The nearest fire that is running low, and the nearest stack of what it burns."
-  [world {:keys [pos id] :as pawn} ctx]
+  "The nearest fire that is running low, of those that `which?` is true of, and the nearest stack of what it
+   burns."
+  [which? world {:keys [pos id] :as pawn} ctx]
   (let [free? #(reservation/reservable? (:claims ctx) (:id %) id)]
     (->> @(:hungry-fires ctx)
-         (filter free?)
+         (filter #(and (which? %) (free? %)))
          (sort-by (juxt #(think/manhattan pos (:pos %)) :id))
          (some (fn [b]
                  (when-let [item (think/cheapest (get @(:stacks ctx) (:material (fuel-of b)))
@@ -186,21 +252,23 @@
 (defn- note
   "How long the fire on this cell still burns."
   [world cell]
-  (when-let [b (first (filter #(= cell (:pos %)) (fires world)))]
-    (if (:out? b)
-      "Out: it needs wood"
-      (str "Burns for " (calendar/span (ticks-left world b))))))
+  (when-let [b (first (filter #(some #{cell} (entity/footprint %)) (all-of-them world)))]
+    (let [left (ticks-left world b)]
+      (cond (not (pos? left)) (str "Out: it needs " (str/lower-case (defs/thing-label (:material (fuel-of b)))))
+            (:burns-for b)    (str "Fuel for " (calendar/span left) " of use")
+            :else             (str "Burns for " (calendar/span left))))))
 
 ;; ---------------------------------------------------------------------------
 
 (defs/add-content! "defs/fuel.edn")
 
 (plug/add! :tick/rare {:id :fires :run burn-system})
-(plug/add! :catch-up {:id :fires :run (fn [world _missed] (burn-system world (fires world)))})
+(plug/add! :catch-up {:id :fires :run (fn [world missed] (stood-still (burn-system world (fires world)) missed))})
+(plug/add! :tick/normal {:id :stoves :order 125 :run use-system})
 (plug/add! :think/view {:id :hungry-fires :view hungry})
 ;; Before anything else is hauled: one trip keeps a fire for more than a day.
-(plug/add! :work/giver {:id :refuel :work {:haul 5} :give give-refuel})
-(plug/add! :think/reflex {:id :refuel :order 22 :when to-save-lives? :give give-refuel})
+(plug/add! :work/giver {:id :refuel :work {:haul 5} :give (partial give-refuel any?)})
+(plug/add! :think/reflex {:id :refuel :order 22 :when to-save-lives? :give (partial give-refuel (complement in-use-only?))})
 (plug/add! :doing {:id :refuel :says "Feeding the fire"})
 (plug/add! :tile-note {:id :fuel :order 10 :note note})
 (plug/add! :alert {:id :fire-low :severity :warn :sign :warmth :detect fire-alert

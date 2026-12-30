@@ -14,6 +14,7 @@
    [sim.systems]
    [sim.world       :as world]
    [sim.worldgen    :as worldgen]
+   [sim.zone        :as zone]
    [taoensso.nippy  :as nippy]))
 
 (defn- in-a-folder-of-its-own [f]
@@ -133,16 +134,75 @@
 
 ;; --- which version -----------------------------------------------------------------
 
-(def ^:private keys-of-version
-  "What a world consists of, by the version of the saves."
-  {1 #{:active-incidents :blaze :burnt :clock :colony-name :dirt :elsewhere :entities :events :field-glow :fires
-       :founders :game-id :gloom :grid :ground-seed :groundwork :heat :home-map :lightning :log :letters :made-with :map-id :mine-cells
-       :mine-progress :next-entity-id :next-letter-id :next-map-id :next-zone-id :no-roof-cells :record :research
-       :rng-seed :roof-cells :roof-grid :snow :social :sparked :still-since :stock :storyteller :terms :traffic
-       :trails :travelers :triggers :weather :wet :zones}})
+(defn- cells? [x] (and (set? x) (seq x) (every? (fn [[x y]] (and (int? x) (int? y))) x)))
+(defn- by-id? [x] (and (map? x) (seq x) (every? (fn [[id e]] (and (int? id) (= id (:id e)))) x)))
+(defn- all-with [& ks] (fn [x] (and (coll? x) (seq x) (every? #(every? (partial contains? %) ks) x))))
+(defn- with [& ks] (fn [x] (and (map? x) (every? (partial contains? x) ks))))
+(defn- grid-of [k] (fn [{:keys [width height] :as x}] (and (vector? (get x k)) (= (* (long width) (long height)) (count (get x k))))))
 
-(deftest the-version-goes-with-what-a-world-consists-of
-  (let [now (into (set/union (:game maps/of-core) (:map maps/of-core) (:others maps/of-core)) (map :id) (plug/entries :state))]
-    (is (= [#{} #{}] (let [was (keys-of-version save/version)] [(set/difference now was) (set/difference was now)]))
-        "the world has other keys than when this version was set. If a colony of before could not go on like this, raise
-         sim.save/version and start a new entry here; if it can (a new system does start fresh), put the key into this one")))
+(def ^:private core-of-version
+  "What the core has in a world, by the version of the saves: each key, and what is true of what is under it. A system
+   says itself what is its own (point :state), and is not in here."
+  {1 {:active-incidents (all-with :def :since :until)
+      :clock            nat-int?
+      :colony-name      string?
+      :elsewhere        (fn [x] (and (map? x) (seq x) (every? (fn [[id m]] (= id (:map-id m))) x)))
+      :entities         by-id?
+      :events           (all-with :type)
+      :game-id          string?
+      :grid             (grid-of :tiles)
+      :ground-seed      int?
+      :home-map         int?
+      :letters          (all-with :id :def :tick :map :targets)
+      :log              (all-with :tick :type)
+      :made-with        map?
+      :map-id           int?
+      :mine-cells       cells?
+      :mine-progress    (fn [x] (and (map? x) (cells? (set (keys x))) (every? number? (vals x))))
+      :next-entity-id   int?
+      :next-letter-id   int?
+      :next-map-id      int?
+      :next-zone-id     int?
+      :no-roof-cells    cells?
+      :research         (with :current :points :done :ideas :deeds :by)
+      :rng-seed         int?
+      :roof-cells       cells?
+      :roof-grid        (grid-of :cells)
+      :still-since      nat-int?
+      :storyteller      (with :def :since :last-joined :fired :recent)
+      :triggers         (all-with :script :area)
+      :zones            (all-with :id :kind :cells)}})
+
+(def ^:private lived-in
+  "A game in which there is something of everything."
+  (delay
+    (let [w (-> (assoc @two :game-id "a")
+                (update :mine-cells into [[1 1]])
+                (assoc :roof-cells #{[2 2]} :no-roof-cells #{[3 3]} :mine-progress {[1 1] 2.5} :triggers [{:script :cave-found :area [0 0 1 1]}])
+                (as-> w (first (zone/paint w :stockpile [22 22] [24 24])))
+                (events/enqueue (events/event :incident {:incident :cold-snap}))
+                (ticks 300)
+                (events/enqueue (events/event :nothing)))]
+      ;; and the other map has stood still
+      (assoc-in w [:elsewhere 2 :still-since] 5))))
+
+(deftest the-version-goes-with-what-the-core-has-in-a-world
+  (let [core (into #{} (mapcat maps/of-core) [:game :map :others])
+        sound (core-of-version save/version)
+        hint "If a colony of before could not go on like this, raise sim.save/version and start a new entry here; if it can, mend this one."]
+    (is (= [#{} #{}] [(set/difference core (set (keys sound))) (set/difference (set (keys sound)) core)])
+        (str "The core has other keys than when this version was set. " hint))
+    (doseq [[k sound?] sound
+            :let [x (if (= :still-since k) (get-in @lived-in [:elsewhere 2 k]) (get @lived-in k ::none))]]
+      (is (sound? x) (str k " is not what it was when this version was set. " hint)))
+    (testing "and all of it has been in a file"
+      (is (= @lived-in (there-and-back @lived-in))))))
+
+(deftest a-key-that-nobody-answers-for-is-found
+  (let [nobodys (fn [w] (set (remove (comp seq maps/owners) (mapcat keys (maps/all w)))))]
+    (is (= #{} (nobodys @lived-in)) "a key of the core stands in sim.maps/of-core, one of a system is plugged in at :state")
+    (is (= #{:stray} (nobodys (assoc @lived-in :stray 1))))
+    (testing "and a system that comes with one of its own needs no word here"
+      (plug/add! :state {:id :stray :fresh (constantly 1)})
+      (try (is (= #{} (nobodys (assoc @lived-in :stray 1))))
+           (finally (plug/remove! :state :stray))))))

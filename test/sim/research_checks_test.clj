@@ -7,6 +7,7 @@
    [sim.defs            :as defs]
    [sim.entity          :as entity]
    [sim.job             :as job]
+   [sim.plug :as plug]
    [sim.research        :as research]
    [sim.research-checks :as checks]
    [sim.simulation      :as simulation]
@@ -86,7 +87,7 @@
                                 (assoc :job (assoc (job/sleep nil) :state :in-progress))))))})
 
 (deftest every-deed-is-counted-when-it-happens
-  (is (= (set (keys research/deeds)) (set (keys playing)))
+  (is (= (set (keep #(when (= 'sim.research (:owner %)) (:id %)) (plug/entries :deed))) (set (keys playing)))
       "a new deed needs an example of somebody doing it")
   (doseq [[deed start] playing]
     (testing deed

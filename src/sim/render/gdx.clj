@@ -22,6 +22,7 @@
   (:refer-clojure :exclude [run!])      ; our run! shadows clojure.core/run! (unused here)
   (:require
    [sim.app]           ; loaded so we can use fully-qualified sim.app/* in render
+   [sim.blame         :as blame]
    [sim.clock         :as clock]
    [sim.keeping       :as keeping]
    [sim.screens]       ; loaded so we can use sim.screens/draw-screen fully-qualified
@@ -185,7 +186,12 @@
                        :app       @sim.app/app}]
               (.glClearColor Gdx/gl 0.12 0.13 0.16 1.0)
               (.glClear      Gdx/gl GL20/GL_COLOR_BUFFER_BIT)
-              (sim.screens/draw-screen (sim.app/current-screen) ctx))
+              ;; It ends the window and with it the program, which saves the colony on its way out.
+              (try (sim.screens/draw-screen (sim.app/current-screen) ctx)
+                   (catch Throwable t
+                     (keeping/undrawn!)
+                     (binding [*out* *err*] (println "[gdx] drawing threw, in" (blame/in-words (blame/who t))))
+                     (throw t))))
             (frames/end!))))
 
       (resize [w h]

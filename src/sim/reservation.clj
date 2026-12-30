@@ -35,7 +35,9 @@
 ;; The stack somebody goes to, until they have taken their share of it. :deliver does NOT
 ;; claim its sites: many deliver to one blueprint, so over-commitment is bounded by what is
 ;; already on its way (sim.think's :deliveries).
-(claims-of [:eat :deliver] :item-id)
+(claims-of [:deliver] :item-id)
+;; and the seat they will eat it at
+(claims-of [:eat] :item-id :seat)
 ;; and the cell it goes to as well, so that two loads never meet on one
 (claims-of [:haul] :item-id :destination)
 (claims-of [:construct] :blueprint-id)

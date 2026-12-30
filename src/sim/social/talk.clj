@@ -108,8 +108,8 @@
 
 (defn- learn
   "The world after the pawn with this id got `xp` better at talking."
-  [world {:keys [id skills]} xp]
-  (if-let [{:keys [skills leveled?]} (when xp (skill/gain-xp skills :social xp))]
+  [world {:keys [id] :as pawn} xp]
+  (if-let [{:keys [skills leveled?]} (when xp (skill/gain-xp pawn :social xp))]
     (cond-> (entity/update-entity world id assoc :skills skills)
       leveled? (log/append {:type :skill/level-up :pawn id :skill :social :level (get-in skills [:social :level])}))
     world))

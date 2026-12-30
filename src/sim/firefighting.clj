@@ -183,9 +183,7 @@
                  acc
                  (let [ctx (or ctx (think/context w))]
                    (if-let [job (give-fight w pawn ctx)]
-                     (let [w (-> (entity/drop-carried w id)
-                                 (entity/update-entity id assoc :idle-until nil)
-                                 (job/assign id job))]
+                     (let [w (-> (job/interrupt w id) (job/assign id job))]
                        [w (think/note-assigned ctx (entity/entity w id))])
                      [w ctx]))))
              [world nil]

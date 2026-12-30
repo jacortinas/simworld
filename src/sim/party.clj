@@ -74,9 +74,11 @@
 
 (defn way
   "The stops on the way to `spot` that `leader` would take, the last of them `spot` itself, or
-   nil when there is no way. All of a party go from stop to stop. Each on a way of their own,
-   they would lose each other: around a mountain one side is often as short as the other.
-   OURS: RimWorld's do."
+   nil when there is no way now. That can be so even where `regions/reachable?` says yes: it knows
+   the walls, and nothing of a fire that lies across the way.
+
+   All of a party go from stop to stop. Each on a way of their own, they would lose each other:
+   around a mountain one side is often as short as the other. OURS: RimWorld's do."
   [world leader spot]
   (when-let [route (movement/plan world leader spot)]
     (conj (into [] (comp (drop leg) (take-nth leg)) (butlast route)) spot)))
@@ -120,9 +122,7 @@
   "Everybody of `party` who is on their feet lets go of what they were doing, wakes up, and
    looks at the plan again."
   [world party]
-  (reduce (fn [w {:keys [id]}]
-            (entity/update-entity (entity/drop-carried w id) id
-                                  assoc :job nil :idle-until nil :strolled? false))
+  (reduce (fn [w {:keys [id]}] (job/interrupt w id {:strolled? false}))
           world
           (able world party)))
 
@@ -195,11 +195,7 @@
       (= :go-to-friend phase)
       (let [[result d] (movement/walk-toward world pawn (:pos friend))]
         (case result
-          :arrived (td/cat-delta d
-                                 {:ops [(td/update-op pid {:carrying friend-id})
-                                        (td/update-op friend-id {:carried-by pid})]
-                                  :log [{:type :job/lifted :pawn pid :patient friend-id}]}
-                                 (job/next-phase-delta pid :go-to-edge))
+          :arrived (td/cat-delta d (job/lift-delta pawn friend :go-to-edge))
           :failed  (td/cat-delta d (job/mark-state-delta pawn :failed))
           :walking (td/cat-delta d (job/mark-in-progress-delta pawn))))
 

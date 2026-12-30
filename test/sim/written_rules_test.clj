@@ -110,6 +110,28 @@
     (is (< 15 (count files)))
     (is (empty? (offenders files #(and (seq? %) (contains? '#{Color. com.badlogic.gdx.graphics.Color.} (first %))))))))
 
+(def ^:private takes-a-job-away
+  "Who may leave a person with no job: `job/interrupt` itself, whoever makes a new one, whoever puts
+   somebody on another map, and whoever clears away a job that is finished."
+  #"src/sim/(job|entity|maps|ai)\.clj")
+
+(defn- clears-a-job?
+  "Does `form` say that the :job of something is nil, or take it off?"
+  [form]
+  (and (sequential? form)
+       (or (some (fn [[k v]] (and (#{:job [:job]} k) (nil? v))) (partition 2 1 form))
+           (and (= 'dissoc (first form)) (some #{:job} form)))))
+
+(deftest nobody-is-made-to-drop-what-they-do-but-by-interrupt
+  (testing "by hand one forgets what they carry, and it is in nobody's hands for ever"
+    (let [files (remove #(or (re-find #"/(render|ui|art|screens)/" (str %)) (re-matches takes-a-job-away (str %)))
+                        (sources "src/sim"))]
+      (is (< 100 (count files)))
+      (is (empty? (offenders files clears-a-job?)))))
+  (testing "in every way that it has been written"
+    (is (every? clears-a-job? '[(assoc p :idle-until nil :job nil) [:job nil] (td/assoc-in-op id [:job] nil) (dissoc p :job)]))
+    (is (not-any? clears-a-job? '[(assoc p :job j) [:job {}] (:job nil-or-not) (dissoc p :move)]))))
+
 (deftest the-reader-finds-what-it-looks-for
   (let [f (java.io.File/createTempFile "rules" ".clj")]
     (spit f "(ns x) ; (rand)\n(defn f \"(rand-int 3)\" [] (inc (rand-int 3)) (java.util.Random. 4) (java.util.Random.))")

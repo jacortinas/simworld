@@ -50,11 +50,27 @@
 (s/def ::within  ::range)
 (s/def ::falls   (s/map-of keyword? pos?))
 (s/def ::then    (s/coll-of keyword? :kind set?))
-(s/def ::kind    (s/keys :req-un [::label ::lasts] :opt-un [::weight ::degrees ::within ::falls ::then]))
+(s/def ::amount  (s/and number? #(<= 0.0 (double %))))
+(s/def ::dims    ::amount)
+(s/def ::haze    ::amount)
+(s/def ::pace    ::amount)
+(s/def ::wind    ::amount)
+(s/def ::gale    ::amount)
+(s/def ::strikes ::amount)
+(s/def ::from    nat-int?)
+(s/def ::sets-in pos-int?)
+(s/def ::says    string?)
+(s/def ::usual?  boolean?)
+(s/def ::kind    (s/keys :req-un [::label ::lasts]
+                         :opt-un [::weight ::degrees ::within ::falls ::then ::dims ::haze ::pace ::wind ::gale ::strikes
+                                  ::from ::sets-in ::says ::usual?]))
 
 (defs/add-category! :weather ::kind)
 (defs/add-category! :falling map?)
 (defs/add-content! "defs/weather.edn")
+(defs/add-keys! [:incident] {:warmer number? :weather keyword? :brings (s/map-of keyword? ::amount)})
+(defs/add-leads! {[:weather :then] :weather, [:weather :falls :key] :falling
+                  [:incident :weather] :weather, [:incident :brings :key] :falling})
 
 (defn- clock ^long [world] (long (:clock world 0)))
 

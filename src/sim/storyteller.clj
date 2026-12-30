@@ -44,6 +44,7 @@
    The system is normal-band + self-throttled (the roof-collapse pattern), one cheap
    mod check per tick."
   (:require
+   [clojure.spec.alpha :as s]
    [clojure.string :as str]
    [sim.cargo   :as cargo]
    [sim.curve   :as curve]
@@ -54,6 +55,7 @@
    [sim.fog     :as fog]
    [sim.health  :as health]
    [sim.letters :as letters]
+   [sim.first-names :as first-names]
    [sim.log     :as log]
    [sim.maps    :as maps]
    [sim.mood    :as mood]
@@ -350,7 +352,7 @@
 (defn- fire-wanderer
   "Somebody who has come to the edge of the map asks to join."
   [world _size]
-  (ask-to-join world (first (pawngen/pawn (seed-for world fire-salt) nil)) {:def :wanderer-joins}))
+  (ask-to-join world (first (pawngen/pawn (seed-for world fire-salt) nil (first-names/taken world))) {:def :wanderer-joins}))
 
 (defn- where-they-lay
   "The cell nearest to `at` where somebody can be: `at` itself, unless there is a wall now, or
@@ -364,7 +366,7 @@
   [world {:keys [joiner at hurt?]}]
   (let [[cell] (when (and joiner at hurt?) (where-they-lay world at))]
     (if cell
-      (entity/place world (health/corpse joiner cell) cell)
+      (entity/place world (health/corpse joiner cell (long (:clock world 0))) cell)
       world)))
 
 (defn welcome
@@ -399,6 +401,12 @@
               (leave-to-die (letters/dismiss world letter-id) letter)
               (entity/colonists world))
       world)))
+
+(plug/add! :letter-answer
+  {:id :joiner :order 10
+   :answers (fn [_world letter]
+              (when (:joiner letter)
+                [{:label "Let them join" :do welcome} {:label "Turn them away" :do turn-away}]))})
 
 (def ^:const ^:private scatter 5)       ; cells from the spot within which pods come down
 (def ^:const ^:private max-scatter 16)  ; and how far they may go when it is crowded there
@@ -592,3 +600,8 @@
                               #(vec (take-last losses-kept (conj (vec %) (long (:clock world 0))))))))
 
 (plug/add! :event {:id :storyteller :on :pawn-died :hear remember-loss})
+
+;; What the clocks of sim.rhythm go by. One of somebody else says so for itself.
+(defs/add-keys! [:storyteller :clocks]
+  {:at nat-int? :from nat-int? :mtb pos-int? :drought pos-int? :on pos-int? :off nat-int? :apart nat-int?
+   :count (s/tuple pos-int? pos-int?)})
