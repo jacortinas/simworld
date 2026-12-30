@@ -339,13 +339,17 @@
 
 (defn can-place?
   "May the player put `def-id` at `origin`: does the colony know how to build it (see
-   sim.research/locked-by), which it never does for a :found-only? thing, and is every cell of its footprint free? `size` defaults to
-   the def's own :size. What the build cursor shows and every build command obeys."
+   sim.research/locked-by), which it never does for a :found-only? thing, is every cell of its footprint free,
+   and all of it ground that it can stand :on, where the def names some? `size` defaults to the def's own
+   :size. What the build cursor shows and every build command obeys."
   ([world def-id origin] (can-place? world def-id origin (:size (defs/thing def-id) [1 1])))
   ([world def-id origin size]
-   (and (not (:found-only? (defs/thing def-id)))
-        (nil? (research/locked-by world def-id))
-        (can-build? world origin size))))
+   (let [{:keys [found-only? on]} (defs/thing def-id)
+         ground (fn [[x y]] (tile/tile-at (:grid world) x y))]
+     (and (not found-only?)
+          (nil? (research/locked-by world def-id))
+          (can-build? world origin size)
+          (or (nil? on) (every? (comp on ground) (entity/footprint {:pos origin :size size})))))))
 
 (defn- add-blueprint
   "World with `blueprint` in it. No zone goes on under something that will block the way."
