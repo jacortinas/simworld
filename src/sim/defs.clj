@@ -168,8 +168,9 @@
 (s/def ::units     number?)
 (s/def ::wet       (s/keys :req-un [::units]))
 ;; --- fuel (sim.fuel): what it burns, how much of it it :holds, and goes through :per-day; the :graphic is
-;; what it looks like once it has gone out.
-(s/def ::fuel      (s/keys :req-un [::material ::holds ::per-day] :opt-un [::graphic]))
+;; what it looks like while it does not burn. It burns :in-use? only, while somebody works at it, or all the time.
+(s/def ::in-use?   boolean?)
+(s/def ::fuel      (s/keys :req-un [::material ::holds ::per-day] :opt-un [::graphic ::in-use?]))
 (s/def ::cave      (s/keys :req-un [::share ::group ::radius]))   ; a plant of caves (sim.caves)
 
 (s/def ::thing-entry (s/keys :req-un [::kind ::ticker-type]

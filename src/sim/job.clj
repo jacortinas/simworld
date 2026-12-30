@@ -1278,6 +1278,12 @@
                       (td/event-op (events/event :tended {:pawn pid :patient (:patient-id job)}))]
                 :log [{:type :job/tended :pawn pid :patient (:patient-id job)}]}))))))))
 
+(defn works-at
+  "The id of the bench where `pawn` is at work this very moment, not on their way there, or nil. So a job
+   that is done at a bench has a :bench-id and is in the phase :work while it is."
+  [{:keys [job]}]
+  (when (and (= :work (:phase job)) (not (done? job))) (:bench-id job)))
+
 (def ^:const research-session-ticks
   "How long one sitting at the bench lasts, about an hour and a half on the colony's clock."
   2000)
