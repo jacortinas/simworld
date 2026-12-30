@@ -68,7 +68,7 @@
 ;; Writing
 ;; ---------------------------------------------------------------------------
 
-(defn- bare
+(defn bare
   "`world` without what is derived, on any of its maps."
   [world]
   (cond-> (reduce dissoc world (:derived maps/of-core))
@@ -109,6 +109,16 @@
     (-> (reduce #(maps/on %1 %2 (comp gone/cleared systems/with-state)) world (maps/ids world))
         systems/caught-up
         mods/compared)))
+
+(defn again
+  "`world` as if it had been saved and opened, without a file: for when the mods are others than a moment ago."
+  [world]
+  (whole (bare world)))
+
+(defn through-a-file
+  "`world` as it comes out of a file."
+  [world]
+  (whole (nippy/thaw (nippy/freeze (bare world)))))
 
 (defn- a-world? [w]
   (and (map? w) (map? (:entities w)) (nat-int? (:clock w 0))

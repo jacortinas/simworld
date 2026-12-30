@@ -167,8 +167,15 @@
     (with-mouse {:on-letter #(do (swap! got conj %) (= "R" %))}
       (fn [^InputProcessor p]
         (is (= [true false] [(.keyDown p Input$Keys/R) (.keyDown p Input$Keys/Q)]))
-        (is (not (.keyDown p Input$Keys/F8)))
+        (is (not (.keyDown p Input$Keys/F9)))
         (is (= ["R" "Q"] @got))))))
+
+(deftest f8-loads-the-mods-again
+  (let [times (atom 0)]
+    (with-mouse {:on-reload #(swap! times inc)}
+      (fn [^InputProcessor p]
+        (is (.keyDown p Input$Keys/F8))
+        (is (= 1 @times))))))
 
 (deftest a-second-click-takes-all-alike
   (meadow!)

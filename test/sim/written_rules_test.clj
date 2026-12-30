@@ -66,7 +66,7 @@
 (def ^:private not-rules
   "What may ask the wall clock or be random: the screen, the clock itself, a new game's seed;
    and sim.rng, which defines a shuffle of its own."
-  #"src/sim/(app|clock|core|input|keeping|rng)\.clj")
+  #"src/sim/(app|clock|core|input|keeping|reload|rng)\.clj")
 
 (defn- by-chance?
   "Does `form` give another answer each time the same story is played?"

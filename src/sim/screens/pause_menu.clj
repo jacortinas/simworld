@@ -4,10 +4,12 @@
    [sim.app          :as app]
    [sim.clock        :as clock]
    [sim.keeping      :as keeping]
+   [sim.mods         :as mods]
    [sim.plug         :as plug]
    [sim.screens      :as screens]
    [sim.ui-state     :as ui]
    [sim.ui.menu-pane :as menu-pane]
+   [sim.ui.mods-pane  :as mods-pane]
    [sim.ui.saves-pane :as saves-pane]
    [sim.ui.terms-pane :as terms-pane]
    [sim.world        :as world]))
@@ -36,9 +38,10 @@
                               (saves-pane/option)
                               {:label "Storyteller and rules" :do #(terms-pane/open! world)}
                               {:label "Interface"         :do #(ui/open-menu-page! :interface)}
+                              (mods-pane/option)
                               {:label "Quit to main menu" :do #(app/quit-to-menu!)}
                               {:label "Quit"              :do #(app/quit-game!)}])))
-   :also (fn [_] [(select-keys (save-option) [:label :tip]) (count (keeping/all-saves))])})
+   :also (fn [_] [(select-keys (save-option) [:label :tip]) (count (keeping/all-saves)) (mods/disagreements)])})
 
 (defmethod screens/draw-screen :pause-menu [_ ctx]
   (screens/draw-screen :play (assoc ctx :still? true))

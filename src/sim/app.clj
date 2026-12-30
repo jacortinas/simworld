@@ -207,21 +207,20 @@
 
 (def ^:const ^:private founders-salt 0xF0DE)
 
-(defn seed-colony!
-  "Place 3 GENERATED starter colonists on free tiles from map center,
-   spiraling outward. Throws if fewer than 3 free tiles exist. A thin atom
-   wrapper over the PURE world/seed-colony: it picks the tiles, then swaps in a
-   colony generated from the game's seed. Each colonist is
-   fully generated (name/gender/age/backstory/traits/skills); the same seed makes
+(defn with-colony
+  "PURE: `world` with 3 GENERATED starter colonists on free tiles from map center,
+   spiraling outward. Throws if fewer than 3 free tiles exist. Each colonist is
+   fully generated (name/gender/age/backstory/traits/skills) from the game's seed; the same seed makes
    the same colony, not a global shuffle."
-  []
-  (let [grid  (:grid @world/world)
-        tiles (vec (take 3 (distinct (free-tiles-near-center @world/world))))]
+  [{:keys [grid] :as world}]
+  (let [tiles (vec (take 3 (distinct (free-tiles-near-center world))))]
     (when (< (count tiles) 3)
       (throw (ex-info "seed-colony!: not enough free tiles"
                       {:grid-size [(:width grid) (:height grid)]
                        :found     (count tiles)})))
-    (swap! world/world world/seed-colony (rng/for-game @world/world founders-salt) tiles)))
+    (world/seed-colony world (rng/for-game world founders-salt) tiles)))
+
+(defn seed-colony! "`with-colony`, for the world that is played." [] (swap! world/world with-colony))
 
 (defn- or-to-menu
   "(f), and true. If it fails: log to *err*, reset to a blank world, return to :main-menu, false."

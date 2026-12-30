@@ -90,15 +90,19 @@
 ;; Fair: whoever waits is next. Without that the clock, which comes back at once, would always be first.
 (defonce ^:private ^ReentrantLock turn (ReentrantLock. true))
 
+(defn alone!
+  "Call `f` while no tick and no other change that takes a while is under way, and none begins."
+  [f]
+  (.lock ^ReentrantLock turn)
+  (try (f) (finally (.unlock ^ReentrantLock turn))))
+
 (defn in-turn!
   "swap-vals! on the world for changes that take a while: every tick, and orders to many people. They wait
    for each other. With swap-vals! alone the shorter one always wins and the longer one is worked out again
    and again, for seconds at high speed. Small changes need no turn, and one of them in between only means
    that it is worked out once more."
   [f & args]
-  (.lock ^ReentrantLock turn)
-  (try (apply swap-vals! world f args)
-       (finally (.unlock ^ReentrantLock turn))))
+  (alone! #(apply swap-vals! world f args)))
 
 ;; ---------------------------------------------------------------------------
 ;; Convenience mutators. Most code should swap! the world via sim.simulation;

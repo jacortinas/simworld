@@ -30,6 +30,7 @@
    [sim.ui.saves-pane]
    [sim.ui.mods-notice]
    [sim.ui.mods-pane]
+   [sim.ui.reload-notice]
    ))
 
 (mod-folder/load-own-screens!)

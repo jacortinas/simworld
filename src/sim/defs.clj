@@ -570,6 +570,18 @@
   (load!)
   nil)
 
+(defn as-it-is "All content there is now, and where it is from. To have it again without a look at the files: `as-it-was!`." []
+  {:db @db :added @added :said @said :of-changes @of-changes})
+
+(defn as-it-was! [before]
+  (doseq [[k where] {:db db :added added :said said :of-changes of-changes}] (reset! where (k before))))
+
+(defn take-out-mods!
+  "Forget all that mods of the player's have brought. The sorts of content and what they can say are those of `before` (`brought`)."
+  [before]
+  (let [ours (partial into {} (remove (comp :mod? val)))]
+    (back-to! (merge (dissoc before :content :patches) (-> (select-keys (brought) [:content :patches]) (update :content ours) (update :patches ours))))))
+
 (defn- bring! [f & args]
   (let [before (brought)]
     (apply swap! added f args)

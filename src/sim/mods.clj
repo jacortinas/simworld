@@ -41,8 +41,9 @@
    defs/add-category!.
 
    ONE WITH A FAULT IS LEFT OUT WHOLE, and `left-out` says why. What it had plugged in, its content, its methods of the
-   multimethods of ours and its namespaces are taken away again. Not so what it did beyond that: a var of ours that it
-   changed (alter-var-root), a spec it wrote over, a file, a thread. No mod needs any of that.
+   multimethods of ours and its namespaces are taken away again. Not so what it did beyond that: a spec it wrote over, a
+   file, a thread. No mod needs any of that. To change a var of ours by force (alter-var-root) is a fault: two that did it
+   would hang on who came first, and plug/wrap! does the same in order.
    It is a fault to take what somebody has already: an id, a method, the name of a namespace. A slip in the content, such
    as a cost of :stoen, is none: the terminal tells of it (sim.content-check), and the mod is there. Of two mods with one
    name neither is loaded, as nobody can say which is meant.
@@ -58,7 +59,10 @@
       :with    {\"Fields\" {:patches [\"for-fields.edn\"] :code [\"fields.clj\"]}} ; only if that mod is there, and after it:
                                                ; :content, :patches, :changes, :code and :screen, as above
 
-   What a mod remembers in the world in another shape than before, it puts right at the point :once."
+   What a mod remembers in the world in another shape than before, it puts right at the point :once.
+
+   WHILE THE GAME RUNS all mods can be loaded again, F8 or `(reload-mods!)`, see sim.reload. So a mod is written with the game open
+   beside it. `again!` is this file's part of that."
   (:require
    [clojure.java.io :as io]
    [clojure.string  :as str]
@@ -74,7 +78,7 @@
    [sim.settings    :as settings]
    [sim.text        :as text])
   (:import
-   (clojure.lang MultiFn)
+   (clojure.lang MultiFn Namespace Var)
    (java.io File)))
 
 (set! *warn-on-reflection* true)
@@ -87,6 +91,7 @@
   ;; :left-out [{:name :why} ...], and :read? once the player has been told
   ;; :instead  what several want to do in the place of one thing, as `disagreements` has it
   ;; :later    #{path}, what the player does not want to be asked about in this run
+  ;; :base     what there was before any mod, and :dir, the folder that they were loaded from
   (atom {:loaded [] :left-out []}))
 
 (defn names "The names of the mods that are in the game, in order." [] (mapv :name (:loaded @state)))
@@ -94,6 +99,11 @@
 (defn left-out "[{:name :why} ...], the mods that are not, for a fault of theirs." [] (:left-out @state))
 (defn unread "Of `left-out`, those that the player has not been told of." [] (if (:read? @state) [] (left-out)))
 (defn read! "The player has been told who was left out." [] (swap! state assoc :read? true) nil)
+
+(defn dir "The folder that they are loaded from." [] (:dir @state folder))
+
+(defn code-files "[{:dir :files [path ...]} ...] of the mods in the game." []
+  (for [{:keys [folder files]} (:loaded @state)] {:dir (io/file (dir) folder) :files files}))
 
 (defn now-called "`x`, any data, with the names of now in place of old ones (sim.renames)." [x] (renames/now (:old-names @state renames/none) x))
 (defn- mod-now [mod-name] (renames/mod-now (:old-names @state renames/none) mod-name))
@@ -176,8 +186,18 @@
                  :when (and (bound? v) (instance? MultiFn @v))]
              [v @v])))
 
+(defn- root-of "What is in the var `v`, but for what is wrapped round it." [^Var v] (plug/original (.getRawRoot v)))
+
+(defn- our-vars
+  "{var what is in it} of all the game."
+  []
+  (into {} (for [n (all-ns), :when (mod-folder/of-the-game? (ns-name n))
+                 [_ ^Var v] (ns-interns n), :when (.isBound v)]
+             [v (root-of v)])))
+
 (defn- as-it-is []
-  {:defs       (defs/brought)
+  {:vars       (our-vars)
+   :defs       (defs/brought)
    :categories (set (defs/added-categories))
    :plugged    (plug/plugged-in)
    :methods    (update-vals (our-multimethods) methods)
@@ -190,16 +210,35 @@
         :when (not (identical? f (get (methods @v) id)))]
     (str (pr-str id) " of " (symbol v))))
 
-(defn- back-to! [before]
+(defn- by-force
+  "The names of those of our vars that have been changed since `before`, though nobody loaded their file again."
+  [before]
+  (sort (for [[^Var v was] (:vars before) :when (and (.isBound v) (not (identical? was (root-of v))))] (symbol v))))
+
+(defn- on-the-classpath?
+  "Is the namespace `n` from a library or the game, and so not from a file of a mod? Whoever asked for it first, it can stay."
+  [n]
+  (let [path (str/replace (munge (str n)) "." "/")]
+    (boolean (some #(io/resource (str path %)) ["__init.class" ".clj" ".cljc"]))))
+
+(defn- drop-namespace! [n]
+  (remove-ns n)
+  (dosync (commute @#'clojure.core/*loaded-libs* disj n)))
+
+(defn- put-back!
+  "What is in our vars, our multimethods and plugged in, as it was `before`."
+  [before]
+  (doseq [[^Var v was] (:vars before) :when (not (identical? was (root-of v)))] (alter-var-root v (constantly was)))
   (doseq [[v was] (:methods before)
           :let [^MultiFn multi @v]]
     (doseq [[id f] (methods multi) :when (not (identical? f (get was id)))] (.removeMethod multi id))
     (doseq [[id f] was :when (not (identical? f (get (methods multi) id)))] (.addMethod multi id f)))
-  (plug/back-to! (:plugged before))
+  (plug/back-to! (:plugged before)))
+
+(defn- back-to! [before]
+  (put-back! before)
   (defs/back-to! (:defs before))
-  (doseq [n (map ns-name (all-ns)) :when (not ((:namespaces before) n))]
-    (remove-ns n)
-    (dosync (commute @#'clojure.core/*loaded-libs* disj n))))
+  (doseq [n (map ns-name (all-ns)) :when (not (or ((:namespaces before) n) (on-the-classpath? n)))] (drop-namespace! n)))
 
 ;; ---------------------------------------------------------------------------
 ;; One mod
@@ -291,12 +330,14 @@
       (check-names! mod before)
       (when-let [taken (seq (taken-methods before))]
         (mod-folder/fault! "there is a method " (text/in-words taken) " already"))
+      (when-let [[sym] (seq (by-force before))]
+        (mod-folder/fault! "it changes " sym " by force, and that would hang on which mod comes first. Wrap it: (plug/wrap! :function '" sym " {...})"))
       (defs/load!)
-      (let [new (into #{} (comp (map ns-name) (remove (:namespaces before))) (all-ns))]
+      (let [new (into #{} (comp (map ns-name) (remove (:namespaces before)) (remove on-the-classpath?)) (all-ns))]
         (swap! state update :loaded
                (if part
-                 (partial mapv #(cond-> % (= (:name mod) (:name %)) (update :namespaces into new)))
-                 #(conj % (assoc (select-keys mod [:name :version :needs :renamed :was :with]) :folder (.getName ^File (:dir mod)) :namespaces new)))))
+                 (partial mapv #(cond-> % (= (:name mod) (:name %)) (-> (update :namespaces into new) (update :files into cat [(:code mod) (:screen mod)]))))
+                 #(conj % (assoc (select-keys mod [:name :version :needs :renamed :was :with]) :files (into [] cat [(:code mod) (:screen mod)]) :folder (.getName ^File (:dir mod)) :namespaces new)))))
       nil
       (catch Throwable t
         (let [guilty (to-blame t mods whole)]
@@ -451,7 +492,7 @@
          [mods bad] (in-the-folder dir)
          table      (renames/table (concat (mod-folder/own-mods) mods))
          mods       (as-called-now mods table)
-         was        (assoc was :old-names table)
+         was        (assoc was :old-names table, :dir dir, :base (or (:base was) (select-keys before [:defs :methods])))
          said       (when (seq mods) (set (slips)))]
      (swap! state assoc :old-names table)
      (settings-now!)
@@ -465,6 +506,58 @@
      (when (seq mods) (doseq [slip (remove said (slips))] (println "[sim.mods] look at" slip))))
    (when-let [there (seq (names))] (println "[sim.mods] loaded:" (str/join ", " there)))
    (doseq [{:keys [name why]} (sort-by :name (left-out))] (println "[sim.mods] left out:" (str name ",") why))))
+
+;; ---------------------------------------------------------------------------
+;; While the game runs
+;; ---------------------------------------------------------------------------
+
+(def ^:private ^java.util.Map spaces
+  "All namespaces there are, {name Namespace}, as Clojure keeps them: it has no way to put back one that was taken away."
+  (let [^java.lang.reflect.Field f (.getDeclaredField Namespace "namespaces")] (.setAccessible f true) (.get f nil)))
+
+(defn- taken-in "The namespaces of all mods in the game." [] (into #{} (mapcat :namespaces) (:loaded @state)))
+
+(defn- all-as-it-is []
+  {:state @state, :vars (our-vars), :defs (defs/as-it-is), :plugged (plug/plugged-in), :methods (update-vals (our-multimethods) methods)
+   :spaces (into {} (map (juxt identity find-ns)) (taken-in)), :chosen (into {} (map (juxt identity settings/chosen-of)) [:mods :trusted :terms])})
+
+(defn- take-out!
+  "Take all mods out of the game."
+  []
+  (let [theirs (taken-in), {:keys [base]} @state]
+    (plug/take-out! theirs)
+    (doseq [[v was] (:methods base), id (keys (methods @v)) :when (not (contains? was id))] (.removeMethod ^MultiFn @v id))
+    (run! drop-namespace! theirs)
+    (when base (defs/take-out-mods! (:defs base)))
+    (swap! state assoc :loaded [] :left-out [] :instead [] :old-names renames/none)))
+
+(defn- as-it-was!
+  "Let all be as it was at `before`, from all-as-it-is, without a look at any file: they may be in the middle of a change."
+  [before]
+  (run! drop-namespace! (taken-in))
+  (doseq [[n space] (:spaces before)]
+    (.put spaces n space)
+    (dosync (commute @#'clojure.core/*loaded-libs* conj n)))
+  (doseq [[k was] (:chosen before) :when (not= was (settings/chosen-of k))] (settings/choose! k was))
+  (put-back! before)
+  (defs/as-it-was! (:defs before))
+  (reset! state (:state before)))
+
+(defn again!
+  "Load all mods anew from their files, for whoever has the world in hand meanwhile (sim.reload): nobody may ask for anything of
+   theirs until this is done. {:names of all there are now, :out [{:name :why} ...] those that are not, :undo! a function that lets
+   all be as before}. If one that was in the game would be left out now, all is as before, and there are no :names."
+  []
+  (let [before (all-as-it-is), {:keys [loaded]} @state, from (dir)
+        undo!  #(as-it-was! before)]
+    (try
+      (take-out!)
+      (load-all! from)
+      (let [out (left-out), worse (filterv (comp (set (mapcat (juxt :folder :name) loaded)) :name) out)]
+        (if (seq worse)
+          (do (undo!) {:out worse})
+          {:names (names) :out out :undo! undo!}))
+      (catch Throwable t (undo!) (throw t)))))
 
 ;; ---------------------------------------------------------------------------
 ;; What a game remembers

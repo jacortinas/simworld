@@ -112,6 +112,8 @@
   (swap! state #(cond-> % (identical? sitting (:sitting %)) (assoc :crashed? true)))
   nil)
 
+(defn mended! "What threw does so no more: the game that is played can be saved again." [] (swap! state assoc :crashed? false) nil)
+
 (defn undrawn!
   "Drawing the game that is played has thrown. The window closes over that, and the colony is saved as ever, but marked:
    it is the newest save, and going on with it would only close the next window."
