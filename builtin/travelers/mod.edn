@@ -1,3 +1,4 @@
 {:name    "Travelers"
  :content ["travelers.edn"]
- :code    ["plans.clj" "travelers.clj"]}
+ :code    ["plans.clj" "travelers.clj"]
+ :with    {"Farming" {:changes {:faction {:saltwalkers {:goods {:rice 1.2}}}}}}}

@@ -47,19 +47,11 @@
  :tree      {:image "graphics/tree.png"      :grid [8 1] :pick :seed :draw-size [1.5 2.25] :draw-offset [-0.25 0]}
  :sunflower {:image "graphics/sunflower.png" :grid [4 1] :pick :seed :draw-size [0.8 1.6] :draw-offset [0.1 0]}
  :berry-bush {:image "graphics/berry-bush.png" :grid [4 3] :pick :stage :draw-size [1.25 1.125] :draw-offset [-0.125 0] :sprout-size 0.6}
- ;; Crops, one to a cell: narrow, so that the ground shows between the rows.
- :rice-plant       {:image "graphics/rice-plant.png"       :grid [4 3] :pick :stage :draw-size [1 1.125] :sprout-size 0.8}
- :potato-plant     {:image "graphics/potato-plant.png"     :grid [4 3] :pick :stage :draw-size [1 1.125] :sprout-size 0.8}
- :corn-plant       {:image "graphics/corn-plant.png"       :grid [4 3] :pick :stage :draw-size [1 1.625] :sprout-size 0.8}
- :strawberry-plant {:image "graphics/strawberry-plant.png" :grid [4 3] :pick :stage :sprout-size 0.8}
 
  :wood     {:image "graphics/wood.png"  :grid [3 1] :pick :stack :steps [2 75]}
  :rock     {:image "graphics/stone.png" :grid [3 1] :pick :stack :steps [2 75]}
  :meal     {:image "graphics/food.png"  :grid [3 1] :pick :stack :steps [2 10]}
  :berries  {:image "graphics/berries.png" :grid [3 1] :pick :stack :steps [11 75]}
- :rice     {:image "graphics/rice.png"     :grid [3 1] :pick :stack :steps [2 75]}
- :potatoes {:image "graphics/potatoes.png" :grid [3 1] :pick :stack :steps [2 75]}
- :corn     {:image "graphics/corn.png"     :grid [3 1] :pick :stack :steps [2 75]}
 
  ;; Ground decals, a quarter tile each, scattered by the terrain :clutter tables.
  ;; :nectar? marks the ones butterflies visit (sim.render.ground/flower?).

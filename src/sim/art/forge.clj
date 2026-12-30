@@ -55,17 +55,10 @@
     :tree       {:draw t/tree!      :grid [8 1] :cell [192 288]}
     :sunflower  {:draw t/sunflower! :grid [4 1] :cell [128 256]}
     :berry-bush {:draw t/berry-bush! :grid [4 3] :cell [160 144]}
-    :rice-plant       {:draw t/rice-plant!       :grid [4 3] :cell [128 144]}
-    :potato-plant     {:draw t/potato-plant!     :grid [4 3] :cell [128 144]}
-    :corn-plant       {:draw t/corn-plant!       :grid [4 3] :cell [128 208]}
-    :strawberry-plant {:draw t/strawberry-plant! :grid [4 3] :cell [128 128]}
     :wood       {:draw t/wood!          :grid [3 1]}
     :stone      {:draw t/stone-chunks!  :grid [3 1]}
     :food       {:draw t/meals!         :grid [3 1]}
     :berries    {:draw t/berries!       :grid [3 1]}
-    :rice       {:draw t/rice!          :grid [3 1]}
-    :potatoes   {:draw t/potatoes!      :grid [3 1]}
-    :corn       {:draw t/corn!          :grid [3 1]}
     :clutter-tuft         {:draw t/tuft!   :grid [4 1] :cell [32 32]}
     :clutter-bloom-white  {:draw (t/bloom! [238 234 222]) :grid [3 1] :cell [32 32]}
     :clutter-bloom-yellow {:draw (t/bloom! [236 200 92])  :grid [3 1] :cell [32 32]}

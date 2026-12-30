@@ -1,3 +1,66 @@
-;; Fields (farming.farming). What can be sown is any plant with :sow-work, see things.edn.
+;; Fields, and what grows on them (farming.farming).
+;;
+;; What makes a plant a CROP, to be sown in a growing zone (farming.farming):
+;;   :sow-work       ticks of work to sow one cell
+;;   :sow-min-skill  the Plants level it takes to sow it
+;;   :frost-kills    [lowest highest]: each plant dies below a temperature of its own
+;;                   somewhere between the two, in degrees Celsius. OURS: that of real crops;
+;;                   RimWorld's stand up to -10 at the least
+;; A crop gives its :yield once and is gone. Like a building it is either :from-start? or
+;; unlocked by a research node. :blocks-sowing? is for what lets nothing be sown beside it.
 {:rule
- {:farm-fertility {:value 0.7}}}   ; the poorest soil a growing zone can lie on
+ {:farm-fertility {:value 0.7}}   ; the poorest soil a growing zone can lie on
+
+ :thing
+ {:rice-plant   {:kind :tree :holds-out 85 :reacts {:catches 1.0} :ticker-type :rare :graphic :rice-plant :path-cost 7 :standable? true
+                 :grow-days 3 :fertility-min 0.7 :fertility-sensitivity 1.0
+                 :sow-work 85 :frost-kills [-4 -1]
+                 :yield {:rice 6} :harvest-from 0.65 :delicate? true :work-to-chop 100}
+  :potato-plant {:kind :tree :holds-out 85 :reacts {:catches 1.0} :ticker-type :rare :graphic :potato-plant :path-cost 7 :standable? true
+                 :grow-days 5.8 :fertility-min 0.7 :fertility-sensitivity 0.4
+                 :sow-work 85 :frost-kills [-4 -1]
+                 :yield {:potatoes 11} :harvest-from 0.65 :delicate? true :work-to-chop 100}
+  :corn-plant   {:kind :tree :holds-out 150 :reacts {:catches 1.0} :ticker-type :rare :graphic :corn-plant :path-cost 7 :standable? true
+                 :grow-days 11.3 :fertility-min 0.7 :fertility-sensitivity 1.0
+                 :sow-work 85 :frost-kills [-4 -1]
+                 :yield {:corn 22} :harvest-from 0.65 :delicate? true :work-to-chop 100}
+  :strawberry-plant {:kind :tree :holds-out 85 :reacts {:catches 1.0} :ticker-type :rare :graphic :strawberry-plant :path-cost 7 :standable? true
+                 :grow-days 4.6 :fertility-min 0.7 :fertility-sensitivity 1.0
+                 :sow-work 85 :sow-min-skill 5 :frost-kills [-4 -1]
+                 :yield {:berries 8} :harvest-from 0.65 :delicate? true :work-to-chop 100}
+
+  ;; Crops as they come from the field. :after-eating is the memory it leaves: raw rice is no
+  ;; pleasure, so people go a long way round for anything better.
+  :rice     {:kind :item :holds-out 60 :ticker-type :long :material :rice :graphic :rice :category :food
+             :nutrition 0.05 :raw? true :appeal -82 :after-eating :ate-raw-food
+             :keeps-days 40 :stack-limit 75 :path-cost 7}
+  :potatoes {:kind :item :holds-out 60 :ticker-type :long :material :potatoes :graphic :potatoes :category :food
+             :nutrition 0.05 :raw? true :appeal -82 :after-eating :ate-raw-food
+             :keeps-days 30 :stack-limit 75 :path-cost 7}
+  :corn     {:kind :item :holds-out 60 :ticker-type :long :material :corn :graphic :corn :category :food
+             :nutrition 0.05 :raw? true :appeal -82 :after-eating :ate-raw-food
+             :keeps-days 60 :stack-limit 75 :path-cost 7}}
+
+ :material
+ {:rice    {:char \r :weight 0.03 :reacts {:catches 1.0}}
+  :potatoes {:char \p :weight 0.03 :reacts {:catches 1.0}}
+  :corn    {:char \n :weight 0.03 :reacts {:catches 1.0}}}
+
+ :graphic
+ {;; Crops, one to a cell: narrow, so that the ground shows between the rows.
+  :rice-plant       {:image "graphics/rice-plant.png"       :grid [4 3] :pick :stage :draw-size [1 1.125] :sprout-size 0.8}
+  :potato-plant     {:image "graphics/potato-plant.png"     :grid [4 3] :pick :stage :draw-size [1 1.125] :sprout-size 0.8}
+  :corn-plant       {:image "graphics/corn-plant.png"       :grid [4 3] :pick :stage :draw-size [1 1.625] :sprout-size 0.8}
+  :strawberry-plant {:image "graphics/strawberry-plant.png" :grid [4 3] :pick :stage :sprout-size 0.8}
+
+  :rice     {:image "graphics/rice.png"     :grid [3 1] :pick :stack :steps [2 75]}
+  :potatoes {:image "graphics/potatoes.png" :grid [3 1] :pick :stack :steps [2 75]}
+  :corn     {:image "graphics/corn.png"     :grid [3 1] :pick :stack :steps [2 75]}}
+
+ :research
+ {:planting  {:label "Planting" :tier 1 :points 12000
+              :unlocks [:rice-plant :potato-plant :corn-plant :strawberry-plant]
+              :how "Lay out a growing zone (Build, Zones), then click it to choose what grows there."
+              :idea {:deed  :bush-picked :count 5
+                     :hint  "Pick {count} berry bushes"
+                     :story "{name} has picked enough berries to wonder why they should only grow where they please."}}}}
