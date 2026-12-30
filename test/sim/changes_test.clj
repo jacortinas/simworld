@@ -11,12 +11,13 @@
 
 (defn- laid
   "What comes of `says`, {name change as it is written}, checked to be the same in every order."
-  [says & {:keys [needs chosen wrong] :or {needs {} chosen {} wrong (constantly nil)}}]
+  [says & {:keys [needs chosen trusted wrong] :or {needs {} chosen {} trusted #{} wrong (constantly nil)}}]
   (let [needed (changes/all-needed needs)
         all    (for [[by change] says] {:by by :needs (needed by #{}) :says (edn/read-string {:readers changes/readers} change)})
-        one    (changes/laid content all chosen wrong)]
+        said   {:picks chosen :trusted trusted}
+        one    (changes/laid content all said wrong)]
     (doseq [i (range 12)]
-      (is (= one (changes/laid content (shuffle all) chosen wrong)) (str says i)))
+      (is (= one (changes/laid content (shuffle all) said wrong)) (str says i)))
     one))
 
 (defn- of-wall [says & more] (select-keys (get-in (:content (apply laid says more)) [:thing :wall]) [:holds-out]))
@@ -40,6 +41,9 @@
     (is (= #{:a :b} (get-in content [:research :planting :tags])) "a set stays one")
     (is (= [:x] (get-in content [:thing :wall :seen])) "and one can begin a list")
     (is (not (contains? (get-in content [:thing :wall]) :gone)))))
+
+(deftest there-is-nothing-to-add-to-a-word
+  (is (= {:holds-out :lots} (of-wall {"A" (wall ":lots") "B" (wall "#times 2") "C" (wall "#add 1")}))))
 
 (deftest what-does-not-touch-is-no-clash
   (let [{:keys [content clashes]} (laid {"A" "{:thing {:wall {:holds-out 1 :light {:radius 3}} :torch {:light {:radius 9}}}}"
@@ -95,6 +99,35 @@
     (is (= [{:by "B"} "too much"]
            (try (laid (assoc says "B" (wall 900)) :wrong wrong) (catch Exception e [(ex-data e) (ex-message e)])))
         "and one that is wrong by itself is at fault")))
+
+(defn- decided [says & more] (map (juxt :at :holds (comp boolean :trusted?) :was) (:decided (apply laid says more))))
+
+(deftest what-the-player-has-settled-is-still-told-of
+  (let [says {"A" (wall 1) "B" (wall 2) "C" (wall "#add 5")} at [:thing :wall :holds-out]]
+    (is (= [[at "A" false 305]] (decided says :chosen {at "A"})) "and what it would be without A and B, but with C")
+    (is (= [6 7] (map :gives (:wants (first (:clashes (laid says)))))))
+    (is (= "Torch" (:label (first (:clashes (laid {"A" "{:thing {:torch {:light 1}}}" "B" "{:thing {:torch {:light 2}}}" "C" "{:thing {:torch {:label \"Lamp\"}}}"}))))))
+    (is (= [[at :nobody false 305]] (decided says :chosen {at :nobody})))
+    (is (= [["A" :set 1] ["B" :set 2]] (map (juxt :by :does :with) (:wants (first (:decided (laid says :chosen {at "A"})))))) "as if it were open")
+    (is (= [] (decided says)))
+    (testing "but not where one builds on the other, and there an old pick does not count"
+      (is (= [] (decided says :needs {"B" ["A"]} :chosen {at "A"})))
+      (is (= {:holds-out 7} (of-wall says :needs {"B" ["A"]} :chosen {at "A"}))))))
+
+(deftest whom-the-player-trusts-has-their-way
+  (let [says {"A" (wall 1) "B" (wall 2) "C" (wall "#add 5")} at [:thing :wall :holds-out]]
+    (is (= {:holds-out 7} (of-wall says :trusted #{"B"})))
+    (is (= [[at "B" true 305]] (decided says :trusted #{"B" "C" "Z"})) "C is not one of those who disagree")
+    (is (= {:holds-out 6} (of-wall says :trusted #{"B"} :chosen {at "A"})) "what was picked for this place comes first")
+    (is (= [[at "A" false 305]] (decided says :trusted #{"B"} :chosen {at "A"})))
+    (is (= [{:holds-out 305} 1] [(of-wall says :trusted #{"A" "B"}) (count (:clashes (laid says :trusted #{"A" "B"})))]) "two of them, and it is open"))
+  (let [says {"A" "{:thing {:torch :remove}}" "B" "{:thing {:torch {:light {:radius 9}}}}"}]
+    (is (nil? (get-in (laid says :trusted #{"A"}) [:content :thing :torch])))
+    (is (= 9 (get-in (laid says :trusted #{"B"}) [:content :thing :torch :light :radius]))))
+  (let [wrong (fn [_ _ {:keys [holds-out]}] (when (and holds-out (< 500 holds-out)) "too much"))
+        says  {"A" (wall "#add 150") "B" (wall "#add 100")}]
+    (is (= {:holds-out 400} (of-wall says :wrong wrong :trusted #{"B"})))
+    (is (= [[[:thing :wall] "B" true (get-in content [:thing :wall])]] (decided says :wrong wrong :trusted #{"B"})))))
 
 (deftest what-cannot-be-done-is-the-fault-of-who-says-it
   (are [change words]

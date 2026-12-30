@@ -90,6 +90,7 @@
                    (scene/look (assoc frame :screen :pause-menu :ui {}))
                    (scene/look (assoc frame :screen :main-menu :ui {:menu-page :terms :terms (terms/usual)}))
                    (scene/look (assoc frame :screen :main-menu :ui {:menu-page :saves}))
+                   (scene/look (assoc frame :screen :main-menu :ui {:menu-page :mods}))
                    [(terms-pane/page room (terms/usual) nil)]
                    [(terms-pane/page room (assoc (terms/usual) :storyteller :grandmother :difficulty :cruel) (terms/usual))]
                    [(terms-pane/page room {:storyteller :grandmother :difficulty :hard :house {:skills :fade}} (terms/usual))]
@@ -98,9 +99,9 @@
                    [(size-pane/question room 12)]
                    [(mods-notice/notice room [{:name "Kitchen" :why "there is no file defs/kitchen.edn"}])]
                    [(mods-notice/notice room (repeat 12 {:name "Kitchen" :why (str/join " " (repeat 60 "too bad"))}))]
-                   [(mods-notice/question room [{:at [:thing :wall :holds-out] :wants [{:by "Kitchen" :does :set :with 400} {:by "Smithy" :does :set :with 500}]}] vector)]
-                   [(mods-notice/question room [{:at [:research :planting :unlocks] :wants (for [i (range 7)] {:by (str "A mod with a long name " i) :does :set :with [:rice-plant :torch]})}
-                                                {:at [:thing :torch] :wants [{:by "A" :does :remove} {:by "B" :does :change} {:by "C" :does :alone}]}] vector)]
+                   [(mods-notice/question room [{:at [:thing :wall :holds-out] :wants [{:by "Kitchen" :does :set :with 400 :gives 600} {:by "Smithy" :does :set :with 500 :gives 500}]}] vector vector)]
+                   [(mods-notice/question room [{:at [:research :planting :unlocks] :wants (for [i (range 7)] {:by (str "A mod with a long name " i) :does :set :with [:rice-plant :torch] :gives [:rice-plant :torch]})}
+                                                {:at [:thing :torch] :wants [{:by "A" :does :remove} {:by "B" :does :change} {:by "C" :does :alone}]}] vector vector)]
                    [(making/panes room {:status :running :phase :terrain} 4)]
                    [(making/panes room {:status :failed :error (ex-info (str/join " " (repeat 200 "too bad")) {})} 1)]
                    [(crash-notice/panes room {:tick 123456 :error (apply str (repeat 40 "trouble ")) :file "saves/crash-123456.npy"

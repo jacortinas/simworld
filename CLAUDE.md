@@ -1285,7 +1285,7 @@ old compiled loop body until `start!` respawns it.
   panes lie, PURE), `signs`, `says` and `go` (explanations and links). Then one file per pane:
   `bottom_bar`, `stock_pane`, `colonist_bar`, `minimap`, `overlay_row`, `side_list`, `cell_note`,
   `build_pane`, `people_pane`, `work_pane`, `research_pane`, `colonist_pane`, `chosen_pane`, `action_row`, `zone_pane`,
-  `letter_pane`, `crash_notice`, `size_pane`, `terms_pane`, `saves_pane`, `menu_pane`.
+  `letter_pane`, `crash_notice`, `size_pane`, `terms_pane`, `saves_pane`, `menu_pane`, `mods_notice` (the question where mods disagree) and `mods_pane` (all they disagree about, to change at any time).
 - `test/sim/ui/measure.clj`: `faults`: every pane in every room and size: nothing outside, nothing
   covered, no text cut or on other text, whole pixels. `test/sim/ui/panes_test.clj` asks it for all
   panes and proves with a planted fault that it would find one; `colony.clj` is a small colony
