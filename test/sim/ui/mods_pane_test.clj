@@ -10,6 +10,7 @@
 
 (def ^:private wall {:at [:thing :wall :holds-out] :was 645 :wants [{:by "Mason" :does :set :with 600 :gives 900} {:by "Straw" :does :set :with 90 :gives 90}]})
 (def ^:private torch {:at [:thing :torch] :was {:label "Torch"} :wants [{:by "Hedges" :does :change} {:by "Mason" :does :remove}]})
+(def ^:private eating {:at [:plug :think/reflex :eat] :label "eat" :wants [{:by "Feast" :does :instead :with "Everybody eats twice"} {:by "Monks" :does :instead :with "Nobody eats on a fast day"}]})
 (def ^:private there {:names ["Hedges" "Mason" "Straw"] :trusted #{} :out [] :clashes [torch wall]})
 
 (defn- parts [pane] (mapcat #(tree-seq (fn [x] (= :scroll (:part x))) :parts %) (:parts pane)))
@@ -37,6 +38,15 @@
     (is (= [wall :nobody] (press pane "The game: 645")))
     (is (= ["Mason" true] (press (page (assoc there :clashes [] :names ["Mason"])) "Always trust")))))
 
+(deftest what-something-does-can-be-chosen-too
+  (let [pane (page (assoc there :clashes [eating]))]
+    (doseq [s ["How this works: eat" "Monks: Nobody eats on a fast day" "Feast: Everybody eats twice" "The game: as usual"]]
+      (is (str/includes? (all-said pane) s)))
+    (is (= [eating "Monks"] (press pane "Monks: Nobody eats on a fast day"))))
+  (let [asked (all-said (notice/question [1280 800] [eating] vector vector))]
+    (is (str/includes? asked "Nobody eats on a fast day"))
+    (is (not (str/includes? asked "Now it is")))))
+
 (deftest whose-word-holds-is-marked-and-can-be-changed
   (let [pane (page (assoc there :trusted #{"Mason"} :clashes [(assoc torch :holds "Mason" :trusted? true) (assoc wall :holds "Straw")]))]
     (is (= ["Mason: gone" "Straw: 90"] (chosen pane)))
@@ -56,7 +66,7 @@
         many {:names   (for [i (range 40)] (str long-name i))
               :trusted #{(str long-name 3)}
               :out     (repeat 6 {:name "Kitchen" :why (str/join " " (repeat 60 "too bad"))})
-              :clashes (concat [torch wall (assoc wall :holds "Straw") (assoc torch :holds :nobody)
+              :clashes (concat [torch wall eating (assoc wall :holds "Straw") (assoc torch :holds :nobody)
                                 {:at [:thing :wall] :was {:label "Stone wall"} :holds "B" :trusted? true :wants [{:by "A" :does :alone} {:by "B" :does :alone}]}]
                                (for [i (range 12)] {:at [:research :planting :unlocks] :was [:rice-plant :torch :wall :door :bed]
                                                     :wants (for [j (range (+ 2 (mod i 6)))] {:by (str long-name j) :does :set :with [:rice-plant :torch] :gives [:rice-plant :torch :door :wall]})}))}]

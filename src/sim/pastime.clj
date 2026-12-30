@@ -25,9 +25,7 @@
    [sim.reservation :as reservation]
    [sim.text        :as text]
    [sim.think       :as think]
-   [sim.tick-delta  :as td])
-  (:import
-   (clojure.lang MultiFn)))
+   [sim.tick-delta  :as td]))
 
 (set! *warn-on-reflection* true)
 
@@ -105,8 +103,7 @@
   (check! id (look id))
   (let [named  (fn [end] (keyword (namespace id) (str (name id) end)))
         places (named "-places"), over (named "-over")]
-    (.addMethod ^MultiFn reservation/reserved-targets id (fn [job] [(:place job)]))
-    (.addMethod ^MultiFn job/advance-delta id (partial advance id over))
+    (plug/add! :job        {:id id :go-on (partial advance id over) :claims (reservation/under :place)})
     (plug/add! :think/view {:id places :view (fn [world] (let [at (:at (look id))] (filterv #(= at (:def %)) (entity/buildings world))))})
     (plug/add! :pastime    {:id id :kind (:kind (look id) id) :odds (partial odds id) :give (partial give id places)})
     (plug/add! :event      {:id over :on over :hear (partial ended id)})

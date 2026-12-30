@@ -28,6 +28,9 @@
        player is asked once (`clashes`, `decide!`), unless one of them :needs the other. They can change their mind at any
        time, or trust a mod to have its way in all such things (`disagreements`, `trust!`);
      - what is plugged in comes by the number it gives, then by name (sim.plug);
+     - any number of them can change what one thing of ours or of another mod does (plug/wrap!), a job, a reflex or any public
+       function, each round the others. Functions are changed once all mods are there, so nobody gets half of it. Only
+       those who do not go by what was there at all can disagree, and then it is settled as above;
      - ALL THAT A MOD BRINGS IS CALLED AFTER IT, so no two can bring the same: \"My Kitchen\" has :my-kitchen/oven for its
        defs, for what it plugs in, for its jobs, and its code is in namespaces that begin with my-kitchen. The only names
        it takes from others are those of jobs and conditions that it has something to say of (`about-others`);
@@ -48,6 +51,7 @@
   (:require
    [clojure.java.io :as io]
    [clojure.string  :as str]
+   [sim.changes     :as changes]
    [sim.content-check :as content-check]
    [sim.defs        :as defs]
    [sim.letters     :as letters]
@@ -66,8 +70,9 @@
 (def folder (or (System/getProperty "sim.mods") "mods"))
 
 (defonce ^:private state
-  ;; :loaded   [{:name :folder :namespaces #{symbol}} ...], in order
+  ;; :loaded   [{:name :folder :needs :namespaces #{symbol}} ...], in order
   ;; :left-out [{:name :why} ...], and :read? once the player has been told
+  ;; :instead  what several want to do in the place of one thing, as `disagreements` has it
   ;; :later    #{path}, what the player does not want to be asked about in this run
   (atom {:loaded [] :left-out []}))
 
@@ -76,17 +81,50 @@
 (defn unread "Of `left-out`, those that the player has not been told of." [] (if (:read? @state) [] (left-out)))
 (defn read! "The player has been told who was left out." [] (swap! state assoc :read? true) nil)
 
-(defn clashes
-  "What mods disagree about and the player has not been asked yet, see sim.changes."
-  []
-  (into [] (remove (comp (:later @state #{}) :at)) (defs/clashes)))
-
 (defn disagreements
-  "All that mods disagree about, by where it is, whether the player has settled it (:holds) or not, see sim.changes."
+  "All that mods disagree about, by where it is, whether the player has settled it (:holds) or not, see sim.changes. What
+   something does is at [:plug point id]."
   []
-  (vec (sort-by (comp str :at) (concat (defs/clashes) (defs/decided)))))
+  (vec (sort-by (comp str :at) (concat (defs/clashes) (defs/decided) (:instead @state)))))
+
+(defn clashes
+  "What mods disagree about and the player has not been asked yet."
+  []
+  (into [] (remove #(or (:holds %) (contains? (:later @state #{}) (:at %)))) (disagreements)))
 
 (defn trusted "The names of the mods that have their way wherever the player has picked nothing." [] (settings/chosen-of :trusted))
+
+(defn whose
+  "The name of the mod that the namespace `owner` is from, or nil if it is ours."
+  [owner]
+  (some (fn [{:keys [name namespaces]}] (when (contains? namespaces owner) name)) (:loaded @state)))
+
+(defn- called
+  "What the player reads for `target` at `point`: \"eat\"; of a function with where it is from, \"mood target\"."
+  [point target]
+  (let [label (:label (plug/entry point target))
+        plain (str/replace (name target) "-" " ")]
+    (cond (string? label)  label
+          (symbol? target) (str (last (str/split (namespace target) #"[.]")) " " plain)
+          :else            plain)))
+
+(defn- settle-instead!
+  "Where several would be in the place of one thing (:instead? of plug/wrap!), let that one hold who has the last word, by the
+   same rules as in content (sim.changes) and by what the player `said`. A mod comes before a part of the game itself."
+  [said]
+  (let [needs  (changes/all-needed (into {} (map (juxt :name :needs)) (:loaded @state)))
+        {ours nil :as by-mod} (group-by (comp whose :owner) (filter #(and (:instead? %) (not (:lacks %))) (plug/wraps)))
+        theirs (for [[mod wraps] (dissoc by-mod nil), {:keys [point target id label]} wraps]
+                 {:by mod :at [:plug point target] :does :set :with id :label label})
+        {:keys [stand clashes]} (changes/settled theirs (fn [a b] (contains? (set (needs a)) b)) said)]
+    (plug/hold! (into (into {} (map (juxt (juxt :point :target) :id)) ours)
+                      (map (fn [{[_ point target] :at id :with}] [[point target] id])) stand))
+    (swap! state assoc :instead
+           (mapv (fn [{[_ point target] :at :as clash}]
+                   (-> (assoc clash :label (called point target))
+                       (update :wants (partial mapv (fn [{:keys [by label]}] {:by by :does :instead :with label})))))
+                 clashes))
+    nil))
 
 (defn- settle!
   "Have it as the player says in `picks` and by whom they trust, `those`, from now on."
@@ -94,7 +132,7 @@
   (defs/choose! {:picks picks :trusted those})
   (settings/choose! :mods picks)
   (settings/choose! :trusted those)
-  nil)
+  (settle-instead! {:picks picks :trusted those}))
 
 (defn decide!
   "Let it be as the mod `who` wants it where `clash` is, from now on; :nobody if it is to stay as it was, nil to ask again
@@ -109,11 +147,6 @@
   "Let the mod `name` have its way from now on wherever the player has picked nothing, or no more, as `on?` says."
   [name on?]
   (settle! (settings/chosen-of :mods) ((if on? conj disj) (trusted) name)))
-
-(defn whose
-  "The name of the mod that the namespace `owner` is from, or nil if it is ours."
-  [owner]
-  (some (fn [{:keys [name namespaces]}] (when (contains? namespaces owner) name)) (:loaded @state)))
 
 ;; ---------------------------------------------------------------------------
 ;; Going back
@@ -205,6 +238,8 @@
     (doseq [[point {:keys [by-id]}] (plug/plugged-in) :when (not (about-others point))
             :let [id (strange (remove (set (keys (get-in before [:plugged point :by-id]))) (keys by-id)))] :when id]
       (need (str "what is plugged in at " point " as") id))
+    (doseq [{:keys [point target id]} (plug/wraps) :when (not (or (get-in before [:plugged point :wraps target id]) (named-after? prefix id)))]
+      (need (str "what is wrapped round " target " at " point " as") id))
     (doseq [[v was] (:methods before), :let [id (strange (remove was (keys (methods @v))))] :when id]
       (need (str "the method of " (symbol v) " for") id))))
 
@@ -237,7 +272,7 @@
         (mod-folder/fault! "there is a method " (text/in-words taken) " already"))
       (defs/load!)
       (swap! state update :loaded conj
-             {:name (:name mod) :folder (.getName ^File (:dir mod))
+             {:name (:name mod) :folder (.getName ^File (:dir mod)) :needs (:needs mod)
               :namespaces (into #{} (comp (map ns-name) (remove (:namespaces before))) (all-ns))})
       nil
       (catch Throwable t
@@ -253,6 +288,16 @@
          (catch Throwable _ true)
          (finally (defs/back-to! before)))))
 
+(defn- lost-wrap
+  "What is wrong with what `mod` wraps round others (plug/wrap!), in words, or nil."
+  [mod]
+  (let [its (filter #(= (:name mod) (whose (:owner %))) (plug/wraps))]
+    (or (when-let [{:keys [lacks why point target]} (first (filter :lacks its))]
+          (str "it changes " lacks ", " why (when-not (or (plug/entry point target) (not= "and there is none" why))
+                                              (str "." (text/did-you-mean target (plug/names-at point target))))))
+        (when-let [[_ [{:keys [point target]}]] (first (filter (comp next val) (group-by (juxt :point :target) (filter :instead? its))))]
+          (str "it puts two things in the place of " target " at " point)))))
+
 (defn- bring-together!
   "Once the content and the code of all `mods` are there: what they change, and what is plugged in for their content. nil, or
    [[the mod at fault, what is left out and why] ...]."
@@ -265,7 +310,10 @@
         (seq (keep (fn [mod]
                      (try (binding [*ns* (own-namespace mod)] (pastime/plug-in! #(= (:prefix mod) (namespace %)))) nil
                           (catch Throwable t [mod (faulty mod t)])))
-                   mods)))
+                   mods))
+        (plug/in-place!)
+        (seq (for [mod mods, :let [why (lost-wrap mod)] :when why] [mod {:name (.getName ^File (:dir mod)) :why why}]))
+        (settle-instead! {:picks (settings/chosen-of :mods) :trusted (trusted)}))
     (catch Throwable t
       ;; somebody has to go, or the game would not start
       (let [guilty (if-let [mod (to-blame t mods nil)] [mod] (or (seq (filter breaks? mods)) (filter #(or (seq (:patches %)) (:changes %)) mods)))]
@@ -280,7 +328,7 @@
     (let [names (into (set (mod-folder/own-names)) (map :name) there)
           out!  (fn [mod said] (swap! state update :left-out conj said) (assoc out (:name mod) said))]
       (if-let [mod (mod-folder/ready waiting names)]
-        (let [others (remove #{mod} waiting), [guilty said] (binding [defs/*code-to-come?* true] (load-one! mod mods))]
+        (let [others (remove #{mod} waiting), [guilty said] (binding [defs/*code-to-come?* true, plug/*wait?* true] (load-one! mod mods))]
           (cond (nil? guilty)  (recur others (conj there mod) out)
                 (= mod guilty) (recur others there (out! mod said))
                 :else          {(:name guilty) said}))
@@ -311,7 +359,7 @@
 (defn- slips
   "What there is to say of the content (sim.content-check). That it cannot be looked through is no reason not to play."
   []
-  (try (content-check/problems)
+  (try (into (vec (content-check/problems)) (map changes/told) (remove :holds (:instead @state)))
        (catch Exception e [(str "the content could not be looked through: " (or (ex-message e) e))])))
 
 (defn load-all!

@@ -177,10 +177,7 @@
            :path-index 0}
     (nil? friend-id) (assoc :urgency :walk)))
 
-(defmethod reservation/reserved-targets :depart [job]
-  (some-> (:friend-id job) list))
-
-(defmethod job/advance-delta :depart
+(defn- depart-delta
   [world pawn]
   (let [{:keys [target friend-id phase] :as job} (:job pawn)
         pid    (:id pawn)
@@ -221,4 +218,5 @@
                         (way-out world (:pos pawn)))]
       (depart target (when (hands? pawn) (:id (first (to-see-to world pawn ctx party))))))))
 
+(plug/add! :job {:id :depart :go-on depart-delta :claims (reservation/under :friend-id)})
 (plug/add! :doing {:id :depart :says "Leaving"})

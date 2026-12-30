@@ -45,10 +45,7 @@
    :path        nil
    :path-index  0})
 
-(defmethod reservation/reserved-targets :repair [job]
-  [(:building-id job)])
-
-(defmethod job/advance-delta :repair
+(defn- repair-delta
   [world pawn]
   (let [{:keys [building-id stand phase] :as job} (:job pawn)
         b (entity/entity world building-id)]
@@ -78,6 +75,7 @@
 (plug/add! :think/view {:id :to-mend :view #(filterv to-mend? (entity/buildings %))})
 (plug/add! :work/giver {:id :repair :work {:build 80} :give give-repair})
 (plug/add! :work/skilled {:id :repair :phase :mend :work :build})
+(plug/add! :job {:id :repair :go-on repair-delta :claims (reservation/under :building-id)})
 (plug/add! :doing {:id   :repair
                    :says (fn [world _ {:keys [building-id]}]
                            (str "Repairing " (some->> (entity/entity world building-id) :def

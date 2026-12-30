@@ -50,21 +50,27 @@
 
 (defn- cut [s] (let [s (str s) most 28] (if (< most (count s)) (str (subs s 0 (- most 3)) "...") s)))
 
-(defn what "What the mods disagree about in the clash `at`: \"Stone wall, holds out\"." [{label :label [category id & place] :at}]
-  (str/capitalize (str/join ", " (map in-words (cons (or label (:label (defs/entry category id)) id) place)))))
+(defn- done? "Is it about what something does, and not about content?" [{[category] :at}] (= :plug category))
+
+(defn what "What the mods disagree about in the clash `at`: \"Stone wall, holds out\"." [{label :label [category id & place] :at :as clash}]
+  (str/capitalize (if (done? clash)
+                    (str "how this works: " label)
+                    (str/join ", " (map in-words (cons (or label (:label (defs/entry category id)) id) place))))))
 
 (defn wants "What one of them wants, to be read after its name." [{:keys [does with gives]}]
   (case does
+    :instead (str "wants this: " (kit/shortened with))
     :set    (str "wants it to be " (kit/shortened (in-words with))
                  (when (not= with gives) (str ", which with what others add is " (kit/shortened (in-words gives)))))
     :remove "takes it away"
     :change "changes it and needs it to be there"
     :alone  "changes it in a way that does not go with the others"))
 
-(defn briefly "What comes of it, for a button." [{:keys [does gives]}]
-  (case does :set (cut (in-words gives)), :remove "gone", :change "there, and changed", :alone "its changes"))
+(defn briefly "What comes of it, for a button." [{:keys [does with gives]}]
+  (case does :instead (cut with), :set (cut (in-words gives)), :remove "gone", :change "there, and changed", :alone "its changes"))
 
-(defn as-it-was "`was`, what there is without them, for a button." [was] (if (map? was) "its own" (cut (in-words was))))
+(defn as-it-was "What there is without them in a clash, for a button." [{:keys [was] :as clash}]
+  (cond (done? clash) "as usual", (map? was) "its own", :else (cut (in-words was))))
 
 (defn who-could
   "The names of those whose word could hold in a clash, and :nobody. Not that where one mod takes away what another only
@@ -84,7 +90,7 @@
    there if there are more of them (`see-all!`)."
   [room [{:keys [at] all :wants :as clash} & more] decide! see-all!]
   (let [w 480 p (long kit/pad) inner (- w p p)
-        now    (get-in (defs/content) at)
+        now    (if (done? clash) {} (get-in (defs/content) at))
         said   (fn [x y w] (kit/flow [x y w] (concat [{:s (what clash) :bold? true} (str (when-not (map? now) (str ". Now it is " (kit/shortened (in-words now)))) ".\n")]
                                                      (mapcat (fn [want] [{:s (:by want) :bold? true} {:s (str " " (wants want) ".\n") :color :dim}]) all)
                                                      ["Whose word holds? You can change it later, under Mods."])))

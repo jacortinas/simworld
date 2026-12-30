@@ -1,7 +1,7 @@
 (ns sim.blame
   "Whose code threw. PURE.
 
-   Every system comes in through sim.plug, or as a method of one of a few multimethods, so its functions are known.
+   Every system comes in through sim.plug, or as a method of a multimethod, so its functions are known.
    An exception carries the way it took through the code, by the classes that Clojure made of the functions, and the
    first of those that somebody plugged in says who it was. Nothing is wrapped and nothing is noted down while the
    game runs, so it costs nothing until something throws.
@@ -10,11 +10,9 @@
    than whoever called it."
   (:require
    [clojure.string  :as str]
-   [sim.job         :as job]
    [sim.mod-folder  :as mod-folder]
    [sim.mods        :as mods]
    [sim.plug        :as plug]
-   [sim.reservation :as reservation]
    [sim.trigger     :as trigger]))
 
 (set! *warn-on-reflection* true)
@@ -29,11 +27,8 @@
   "{class name of a function -> {:what :id :owner}} of all that is plugged in. If several entries share one, as when one
    function made them all, there is only the :owner to tell."
   []
-  (let [entries (for [point (keys plug/points), {:keys [id owner] :as e} (plug/entries point), [_ f] e]
-                  [f {:what point :id id :owner owner}])
-        methods (for [[what multi] {:job job/advance-delta, :claim reservation/reserved-targets, :script trigger/act}
-                      [id f] (methods multi)]
-                  [f {:what what :id id :owner (owner-of (.getName (class f)))}])]
+  (let [entries (for [{:keys [f] :as part} (plug/parts)] [f (dissoc part :f)])
+        methods (for [[id f] (methods trigger/act)] [f {:what :script :id id :owner (owner-of (.getName (class f)))}])]
     (reduce (fn [m [f who]]
               (let [c (.getName (class f))]
                 (if (and (fn? f) (not (str/starts-with? c "clojure.")))

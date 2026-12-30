@@ -78,7 +78,7 @@
     (cond (or (= :nobody pick) (some #{pick} who)) {:holds pick}
           (= 1 (count ones))                       {:holds (first ones) :trusted? true})))
 
-(defn- settled
+(defn settled
   "{:stand claims :clashes [...]} of `claims`, where a clash the player has settled has a :holds. (needs? a b): does the mod
    a build on b?"
   [claims needs? said]

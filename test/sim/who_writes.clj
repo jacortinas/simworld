@@ -88,7 +88,7 @@
   (reduce (fn [world {:keys [id]}]
             (if-let [pawn (entity/entity world id)]
               (let [type (:type (:job pawn))]
-                ((framed [:job type] (home-of (get-method job/advance-delta type) 'sim.job) #(td/apply-delta % (advance % pawn)) id) world))
+                ((framed [:job type] (home-of (:go-on (plug/entry :job type) identity) 'sim.job) #(td/apply-delta % (advance % pawn)) id) world))
               world))
           world (entity/pawns world)))
 

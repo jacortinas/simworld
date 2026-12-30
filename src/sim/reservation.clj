@@ -10,52 +10,24 @@
    occur here.
 
    This namespace interprets jobs but does NOT depend on sim.job — that keeps
-   the graph acyclic (sim.job consults can-reserve? in assign). It depends only
-   on sim.entity."
+   the graph acyclic (sim.job consults can-reserve? in assign)."
   (:require
-   [sim.entity :as entity]))
+   [sim.entity :as entity]
+   [sim.plug   :as plug]))
 
 (set! *warn-on-reflection* true)
 
-(defmulti reserved-targets
+(defn reserved-targets
   "What a job claims (reserves), as a seq of entity ids and cells, or nil: whatever it will
-   write to. One method for each type of job; a type without one claims nothing, as :go-to does."
-  (fn [job] (:type job))
-  :default nil)
+   write to. Its kind says so, as :claims (point :job); one that does not claims nothing, as :go-to."
+  [job]
+  (when-let [claims (:claims (plug/entry :job (:type job)))]
+    (claims job)))
 
-(defmethod reserved-targets nil [_] nil)
-
-(defn- claims-of
-  "Have jobs of `types` claim what they have under `ks`."
-  [types & ks]
-  (doseq [type types]
-    (defmethod reserved-targets type [job]
-      (seq (keep #(get job %) ks)))))
-
-;; The stack somebody goes to, until they have taken their share of it. :deliver does NOT
-;; claim its sites: many deliver to one blueprint, so over-commitment is bounded by what is
-;; already on its way (sim.think's :deliveries).
-(claims-of [:deliver] :item-id)
-;; and the seat they will eat it at
-(claims-of [:eat] :item-id :seat)
-;; and the cell it goes to as well, so that two loads never meet on one
-(claims-of [:haul] :item-id :destination)
-(claims-of [:construct] :blueprint-id)
-(claims-of [:deconstruct] :building-id)
-(claims-of [:open] :container-id)
-(claims-of [:chop] :tree-id)
-;; One doctor to a patient: the writes to their :health stay disjoint.
-(claims-of [:tend] :patient-id)
-;; Both ends of the errand: who, and what for them. The food is claimed only until it is in
-;; hand (the job forgets the stack then), so others can eat from the rest of it.
-(claims-of [:feed] :patient-id :item-id)
-(claims-of [:rescue] :patient-id :bed-id)
-;; No bed for somebody on the ground.
-(claims-of [:downed :sleep] :bed-id)
-(claims-of [:research] :bench-id)
-;; These claim their CELL, not an entity: one miner to a rock, one roofer to a roof, one
-;; sower to a furrow. Claims are compared as values, so a cell works like an id.
-(claims-of [:sow :mine :build-roof :remove-roof] :cell)
+(defn under
+  "For the :claims of a kind of job: a function of a job that gives what it has under `ks`."
+  [& ks]
+  (fn [job] (seq (keep #(get job %) ks))))
 
 (defn- active?
   "A job that still needs its target — not done. (sim.job/done? is the public

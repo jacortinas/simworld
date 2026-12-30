@@ -33,7 +33,7 @@
   [world]
   {:type :stand :state :pending :priority :normal :source :auto-assigned :idle? true :since (:clock world 0)})
 
-(defmethod job/advance-delta :stand
+(defn- stand-delta
   [_world {:keys [job drafted] :as pawn}]
   (if (or drafted (job/done? job)) td/empty-delta (job/mark-state-delta pawn :complete)))
 
@@ -99,6 +99,7 @@
 ;; Before :jobs, so that who fell in this tick is not drafted any more.
 (plug/add! :person {:id :drafted :what "Since when they stand where they are put"})
 (plug/add! :tick/normal {:id :drafted :order 105 :run draft-system})
+(plug/add! :job {:id :stand :go-on stand-delta})
 (plug/add! :doing {:id :drafted :says "Drafted"})
 (plug/add! :action
            {:id :draft :order 10 :sign :guard :label "Draft" :key "R"

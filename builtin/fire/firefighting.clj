@@ -99,15 +99,13 @@
    :path       nil
    :path-index 0})
 
-(defmethod reservation/reserved-targets :fight-fire [{:keys [cell]}] [[:fire cell]])
-
 (defn- alight?
   "Is there a fire on `cell`, or somebody alight?"
   [world cell]
   (or (pos? (fire/size world cell))
       (some #(and (:burning %) (= cell (:pos %))) (entity/pawns world))))
 
-(defmethod job/advance-delta :fight-fire
+(defn- fight-fire-delta
   [world {:keys [id job] :as pawn}]
   (let [{:keys [cell stand phase ticks]} job
         ticks (inc (long ticks))]
@@ -193,6 +191,8 @@
 
 (plug/add! :work/type {:id :fire :order 5 :label "Fire" :sign :fire})
 ;; What makes Fire a work type. The reflex below is always there first.
+;; one to a fire
+(plug/add! :job {:id :fight-fire :go-on fight-fire-delta :claims (fn [{:keys [cell]}] [[:fire cell]])})
 (plug/add! :work/giver {:id :fight-fire :work {:fire 10} :give give-fight})
 (plug/add! :think/view {:id :to-fight :view to-fight})
 ;; After those who bleed to death and their doctors, before all else that people do for themselves.
