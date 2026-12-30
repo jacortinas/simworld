@@ -502,11 +502,15 @@
                                 (entry :missing hp))))))
 
 (defn corpse
-  "The body of `pawn` at `pos`, still recognizably them."
-  [pawn pos]
-  (assoc (entity/make-item :corpse pos 1)
-         :name (str "Corpse of " (:name pawn "colonist"))
-         :look (look/of pawn)))
+  "The body of `pawn` at `pos`, still recognizably them. It knows :who they were: {:id :name :age :side :died},
+   with no :id for somebody who never was in the world alive, no :side for one of ours, and the tick they
+   :died if anybody can tell."
+  ([pawn pos] (corpse pawn pos nil))
+  ([{:keys [id name age faction] :as pawn} pos tick]
+   (assoc (entity/make-item :corpse pos 1)
+          :name (str "Corpse of " (or name "colonist"))
+          :who  (into {} (filter (comp some? val)) {:id id :name name :age age :side faction :died tick})
+          :look (look/of pawn))))
 
 (defn worst-first
   "The wounds of `pawn`, the worst first."
@@ -547,7 +551,7 @@
                  (:faction pawn) (assoc :faction (:faction pawn))
                  cause           (assoc :cause cause))
         lay-there (vec (entity/items-at world pos))
-        body   (corpse pawn pos)]
+        body   (corpse pawn pos (long (:clock world 0)))]
     ;; One stack to a cell: the body lies where they died, what lay there or in their hands
     ;; goes beside it.
     (-> (reduce #(entity/place %1 %2 pos) (entity/add-entity (record/over-for world pid) body) lay-there)

@@ -365,7 +365,7 @@
   [world {:keys [joiner at hurt?]}]
   (let [[cell] (when (and joiner at hurt?) (where-they-lay world at))]
     (if cell
-      (entity/place world (health/corpse joiner cell) cell)
+      (entity/place world (health/corpse joiner cell (long (:clock world 0))) cell)
       world)))
 
 (defn welcome
