@@ -16,6 +16,7 @@
    [sim.defs        :as defs]
    [sim.entity      :as entity]
    [sim.finds       :as finds]
+   [sim.job         :as job]
    [sim.letters     :as letters]
    [sim.reservation :as reservation]
    [sim.text        :as text]))
@@ -30,10 +31,12 @@
   "`world` in which nobody holds one of `ids`, or is on their way to one."
   [world ids]
   (reduce (fn [w {:keys [id carrying job]}]
-            (cond-> w
-              (ids carrying)                                        (entity/update-entity id assoc :carrying nil :job nil)
-              (some ids (when job (reservation/reserved-targets job))) (-> (entity/drop-carried id)
-                                                                           (entity/update-entity id assoc :job nil))))
+            (cond
+              ;; not put down first: it would join a stack, or lie there under an id that nobody looks for
+              (ids carrying)                                           (-> (entity/update-entity w id assoc :carrying nil)
+                                                                           (job/interrupt id))
+              (some ids (when job (reservation/reserved-targets job))) (job/interrupt w id)
+              :else                                                    w))
           world (entity/pawns world)))
 
 (defn- in-its-place

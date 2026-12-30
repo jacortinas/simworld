@@ -241,5 +241,5 @@
 
 (deftest the-list-is-that-of-the-systems
   (let [listed (:list (defs/brought))]
-    (is (= '[sim.finds sim.travelers] (take 2 (remove '#{clojure.java.io sim.defs sim.entity sim.maps sim.plug} listed))))
+    (is (= '[sim.finds sim.travelers sim.heat sim.fire] (filter '#{sim.fire sim.heat sim.travelers sim.finds} listed)) "in the order in which they stand there")
     (is (every? find-ns listed))))
