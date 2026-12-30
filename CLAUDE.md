@@ -171,7 +171,7 @@ where we differ and why.
   off in the cold: slower under 10 degrees where it lies, not at all from 0 down. `:after-eating` is a
   memory a food leaves: raw crops cost 7 points of mood for a day, berries none. NOT built:
   cooking, hunting, food poisoning. Wild berries feed about three people on a 160x160 map.
-- **Farming (`sim.farming`, RimWorld's rules).** A growing zone is sown with its `:crop`,
+- **Farming (`farming.farming`, RimWorld's rules).** A growing zone is sown with its `:crop`,
   harvested when that is full grown, and sown again, without orders: work type `:grow`,
   harvest before sowing. A crop is any plant def with `:sow-work` (rice, potato, corn,
   strawberry; also `:sow-min-skill`, `:frost-kills`), so a new one is a def with a graphic,
@@ -206,7 +206,7 @@ where we differ and why.
   `drop-op`): it joins stacks and spills to the nearest cells with room. A pawn carries 75
   units times the use of their hands. `:haul` claims the item AND the destination cell.
 - **Zones + placement mode.** `:zones` is saved world state: `:kind :stockpile` (goods are
-  brought there) or `:growing`. Painted by left-DRAG with a tool of the build menu's Zones tab,
+  brought there), or what a system plugs in at `:zone`, as farming does `:growing`, with its settings at `:zone-pane`. Painted by left-DRAG with a tool of the build menu's Zones tab,
   erased with SHIFT, `Esc`/right-click puts the tool away. A stroke
   extends the selected zone if it touches that, and starts a new one if not. Every zone hangs
   together: one cut in two becomes two. A thing that `:blocks-path?` takes its cells out of
@@ -234,25 +234,25 @@ where we differ and why.
   (`gloom/diggable?`), since a hole in it would show the cave; marks on cells that turn out open
   show no more. The give-mine reachability gate digs the reachable rim first, revealing inward.
   The debug overlays leave fogged cells out for the same reason.
-- **What was here before (`sim.places`, content in `places.edn`).** A new map has 3 to 7
+- **What was here before (`places.places`, content in `places.edn`).** A new map has 3 to 7
   ruins in the open (storehouse, study, garden, grave, a house that has not fallen yet) and
   one vault shut up in the rock. OURS: RimWorld's ancient danger is on some maps only, ours on
   every big one; and there are no hostile sleepers, mechanoids or insects, for want of combat.
   A place never cuts anybody off, and what a vault holds is not on the map until it has been
   seen (it waits in the trigger), or counts and the minimap would give it away. Things that
   nobody can build say `:found-only? true`.
-- **Trigger areas (`sim.trigger`, content in `scripts.edn`).** `(:triggers world)`, plain saved
+- **Trigger areas (`triggers.triggers`; the scripts are content of whoever has the place, `:script`).** `(:triggers world)`, plain saved
   data: a rectangle, and the name of a script that fires ONCE when a colonist walks in
   (`:entered`, looked for once a second) or the middle of the place comes to light (`:seen`).
-  What a script does is a list of actions, each a method of `trigger/act`: a letter, a memory,
+  What a script does is a list of actions, each an entry at the point `:scripted`: a letter, a memory,
   a research idea, things brought on to the map, a cave-in. `F5` shows every area and its name.
-  So a new event at a place is EDN; a new KIND of event is one method. The house with
+  So a new event at a place is EDN; a new KIND of event is one entry. The house with
   `:under-roof?` falls on whoever walks in unaware, but never on somebody who is there under
-  the player's No Roof order (`trigger/careful?`), and it is over once the inside is open.
-  Nobody strolls into it of their own accord (`trigger/unsafe?`).
+  the player's No Roof order (`careful?`), and it is over once the inside is open.
+  Nobody strolls into it of their own accord (`think/unsafe?`, the point `:unsafe`).
 - **Opening things.** Crates and caskets carry `:holds` (`entity/sealed?`) and are opened only
   on order: the Open tool, a right-click with a colonist selected, or before they are taken
-  down. Work type `:basic`, job `:open`, no skill. It enqueues `:opened`, and `sim.finds` hands
+  down. Work type `:basic`, job `:open`, no skill. It enqueues `:opened`, and `places.finds` hands
   out goods and notes (an idea for something not known yet), or wakes a whole vault at once:
   the well ask to stay, the hurt die in 8 hours unless taken in, the dead are dead. Whoever
   asks is in the letter (`:joiner`, `:at`) and not of the colony: `letters/waiting` lets them
@@ -312,7 +312,7 @@ where we differ and why.
   are code detectors over current state; MEMORIES are stored (`:thoughts [{:def :age}]`),
   aged on the rare band, dropped at `:duration`, and add up to `:stack-limit` with a
   falloff. A new kind of skilled job needs an entry at `:work/skilled` (loved work cheers).
-  BREAKS (`sim.mental`): three lines at 1, 4/7 and 1/7 of `:mental-break-threshold` (0.35),
+  BREAKS (`breakdowns.breakdowns`): three lines at 1, 4/7 and 1/7 of `:mental-break-threshold` (0.35),
   each with a mean time to breaking; nobody breaks within 1000 ticks of going under a line,
   nor in bed, nor again within 7500 waking ticks. It lasts 16 to 24 hours, or until they
   fall asleep; no orders, no work, food only below 5% and bed only below 15% rest; and it
@@ -600,7 +600,7 @@ where we differ and why.
   is the title for a narrow line; `:params` are filled in first, then temperatures; dangling def -> neutral envelope, empty body). Producers ride
   existing seams (a letter with a `:fact` is told from the record, `sim.record.words/said`): the storyteller's incidents (a wanderer waits INSIDE the letter as `:joiner`,
   until `:expires`), the `:pawn-died` listener (the event carries `:name` because the pawn entity
-  is gone by then), and `mental/start-break`. One that asks something is under Needs you, the
+  is gone by then), and `breakdowns/start-break`. One that asks something is under Needs you, the
   others under News; a right click puts news away. The open letter (`sim.ui.letter-pane`) is
   `:modal?`: nothing beside it can be hit, and a click there shuts it.
 - **The little map.** The FBO terrain cache is already a mipmapped texture of the whole map, so
@@ -615,17 +615,18 @@ where we differ and why.
   kind. The change needs counts of a day ago: thirteen small ones, two hours apart, saved under
   `:stock`; it is the only thing the interface keeps in the world.
 
-- **Research and sleep (the first two nodes of the tree).** THE RULE: no filler.
+- **Research (`research.research`) and sleep.** THE RULE: no filler.
   Every node in `research.edn` unlocks something real, so a new system arrives as a
-  node; `sim.research-checks` proves the tree is sound (a building nobody can ever
+  node; `research.checks` proves the tree is sound (a building nobody can ever
   unlock, a loop, an idea that waits for a deed nothing counts) and the suite runs it.
   A building is buildable from the start (`:from-start?` in `things.edn`) or some
-  node's `:unlocks` names it. `command/can-place?` is the ONE enforcement point; the
+  node's `:unlocks` names it. The core only asks `lock/by`, what has to come first (the point
+  `:lock`), and `command/can-place?` is the ONE place that enforces it; the
   build menu only shows it (dimmed, "research Stonework first"). State is plain saved
   data in `(:research world)`. Work is done at a bench (`:bench-for :research`; the
   bench is the reservation target, so one seat) by the `:research` work type.
-  IDEAS: a deed the colony did or suffered (`research/deeds`, counted by
-  `research/deed-op`, never read from `sim.log`) or a backstory's `:ideas` takes 30%
+  IDEAS: a deed the colony did or suffered (the point `:deed`; whoever sees it done says so by
+  `moment/deed-ops`; never read from `sim.log`) or a backstory's `:ideas` takes 30%
   off one node, once. An idea belongs to a colonist: a letter and a `:had-idea` memory.
   SLEEP (`sim.rest`): tired under 30% rest, or merely not fresh at night (22:00 to 06:00;
   tick 0 is 06:00 of day 1), a colonist goes to their OWN bed (`:own-bed`, the one they last
@@ -675,17 +676,17 @@ where we differ and why.
   `:incident`, `:place`, `:think/state|reflex|idle|view`, `:unfit-bed`, `:job`, `:work/type|giver|skilled`, `:command`, `:action`,
   `:mood`, `:alert`, `:doing`, `:under-way`, `:detail-tab`, `:tile-note`, `:pane`, `:main-tab`, `:architect`, `:tool`,
   `:image`, `:minimap`, `:layer`, `:light`, `:heat`, `:weather-odds`, `:underfoot`, `:wet`, `:element`, `:reaction`, `:shun`,
-  `:stat`, `:worldgen`, `:catch-up`. The core's own parts come in by the same door. Order is a NUMBER (the core's
+  `:stat`, `:worldgen`, `:catch-up`, `:zone`, `:lock`, `:link`, `:deed`, `:one-of-us`, `:scripted`... The core's own parts come in by the same door. Order is a NUMBER (the core's
   are 10, 20, 30...), never the order of loading; an id belongs to the file that added it.
   To change what somebody else's entry DOES, wrap it (`plug/wrap!`): the function gets the one that was there as `before`, any
   number can do so to one entry, and none has to know of another. What is no entry, any PUBLIC FUNCTION of the game, is wrapped
   by its name at `:function` (`'sim.skill/success`): what is wrapped stands in the var until nobody wraps it any more. That does
   not reach a function that was handed over as a value, so what is handed over at a point is refused there, and a function
   that mods may want to change should be public and called by its name. Two mods with `:instead? true` on one entry disagree, and are settled on the page of mods.
-  Only `trigger/act` and `rhythm/beat` are multimethods instead. If a system needs
+  Only `rhythm/beat` is a multimethod instead. If a system needs
   something the core cannot do, add a point to the core, not the system. `sim.plug-test`
   plugs a pretend system into every point; keep it that way when you add one.
-  Still closed (one file for all): `research/deeds`, the bases in `sim.stats`, the ops of
+  Still closed (one file for all): the bases in `sim.stats`, the ops of
   `sim.tick-delta`, what the note of a cell and the colonist bar say of a plugged-in state.
   PROVEN by building Relationships and Travelers at the same time, by two builders who did not
   see each other's code: no line in conflict, and one collision, a core function
@@ -868,10 +869,10 @@ where we differ and why.
   the `:mood-offset` + `:duration`. ALL writes go through `sim.mood/add-thought`
   (append up to the def's `:stack-limit`, then the oldest starts over), called from BOTH
   execution models: a job emits a `:think` op, never the whole list, because whoever feeds
-  somebody writes to them too; world-threading `sim.mental` calls it directly.
+  somebody writes to them too; world-threading `breakdowns.breakdowns` calls it directly.
   Aging is a rare-band system (`age-thoughts`), same cadence as needs decay. State
   is plain, so it saves for free.
-- **Mental breaks are a true interrupt.** `sim.mental` owns WHEN (a rare-band roll while
+- **Mental breaks are a true interrupt.** `breakdowns.breakdowns` owns WHEN (a rare-band roll while
   mood is under a line: flips `:mental-state`, drops what is carried, clears the job); the
   state `:mental-break` of the think-tree owns WHAT (strolls and nothing else).
   The trigger runs BEFORE `advance-jobs`/`redeliberate`, so there is no idle gap. No new job
@@ -1135,8 +1136,8 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/zone.clj`: PURE zones + rectangle geometry: `cells-in-rect`, `paint` (the one way
   to make or extend one), `add-stockpile`, `remove-cells`, `change`, `remove-zone`, `zone-at`,
   `stockpile-cells`, `label`.
-- `src/sim/farming.clj`: PURE: `crops`, `known-crops`, `first-crop`, `to-harvest`, `to-sow`,
-  `in-the-way`, `wants?` (what a sower asks every tick), `summary` (for the pane).
+- `builtin/farming/farming.clj`: PURE: `crops`, `known-crops`, `first-crop`, `to-harvest`, `to-sow`,
+  `in-the-way`, `wants?` (what a sower asks every tick), `summary` (for the pane). `pane.clj`: the settings of a field.
 - `builtin/groundwork/groundwork.clj`: `becomes`, `maker` (what can be made of a cell as things are), `open-orders`, `mark`, `unmark`,
   the job, its giver, waking. `ui/groundwork_tools.clj`: a tool for each kind. `render/layers/groundwork.clj`: the marks.
 - `src/sim/weather.clj`: PURE: `degrees` (outside), `parts`, `blend`, `coming-down`, `wind`, `odds`, `put-on`, `shown` (the
@@ -1163,7 +1164,7 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/film.clj`: something thin over many cells, from one byte a cell and a few lines of
   GLSL: trails, burnt ground, glowing air. `render/flames.clj`: PURE: flames and sparks at a moment, no
   particle is kept. `render/layers/fire.clj` draws them.
-- `src/sim/ui/zone_pane.clj`: the pane of the selected zone (crop, sowing, cutting, delete).
+- `src/sim/ui/zone_pane.clj`: the pane of the selected zone; its settings are the point `:zone-pane`.
 - `src/sim/render/layers/zones.clj`: zone floor overlay + live drag preview (pure rect
   geometry + untested GL fill); composed just above terrain.
 - `src/sim/think.clj`: the pure walker (`deliberate`), the core's states, reflexes, work types
@@ -1193,8 +1194,8 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/mood.clj`: `target` (pure) and `mood` (the stored one, else the target),
   `drift` (one rare step between them), `active-thoughts` (all that weighs on them now),
   `memory-thoughts`/`add-thought`/`age-thoughts`. Above defs/health/roof/skill.
-- `src/sim/mental.clj`: `mental-break-system`, `depths`/`break-line`/`break-risk` (the
-  three lines, also read by the alerts), `should-break?`, `start-break`, `break-label`.
+- `builtin/breakdowns/breakdowns.clj`: `mental-break-system`, `depths`/`break-line`/`break-risk` (the
+  three lines, also read by the alerts), `should-break?`, `start-break`, `break-label`. `told.clj`: what the player hears of it.
 - `src/sim/health.clj`: Phase 2 health: derived capacities (`capacity`/`pain`/
   `bleed-rate`/`downed?`/`dead?`, all guarded by the `impaired?` fast path),
   `apply-damage` (seeded part pick + merge + vital-kill), `kill` (corpse +
@@ -1221,10 +1222,10 @@ old compiled loop body until `start!` respawns it.
   `call-off`, the `:depart` job. `builtin/travelers/plans.clj`: PURE: where they go in, stop, sit
   and leave. `builtin/travelers/travelers.clj`: the two incidents, `look-after` (one party's stages), what
   they do meanwhile (their `:think` entries), tale and present.
-- `src/sim/trigger.clj`: `trigger-system`, `act` (the actions), and the rectangle helpers
-  `cells`/`grow`/`inside?`/`middle` that places share.
-- `src/sim/places.clj`: PURE: `settle` (worldgen's pass), `put-ruin`, `put-vault`.
-- `src/sim/finds.clj`: what containers hold (`roll-goods`, `roll-sleepers`) and the
+- `builtin/triggers/triggers.clj`: `trigger-system`, `act` (one action of a script). `areas.clj`: their shapes under `F5`.
+  `src/sim/area.clj`: rectangles: `cells`, `grow`, `inside?`, `middle`.
+- `builtin/places/places.clj`: PURE: `settle` (worldgen's pass), `put-ruin`, `put-vault`.
+- `builtin/places/finds.clj`: what containers hold (`roll-goods`, `roll-sleepers`) and the
   listener of `:opened`. `src/sim/cargo.clj`: `roll`, goods for so much silver.
 - `builtin/trails/trails.clj`: `worn` (0 to 1 for a cell), `wear-down` (who begins a step wears the
   cell; what has healed is forgotten once a day). `render/layers/trails.clj` draws it: a film
@@ -1289,7 +1290,7 @@ old compiled loop body until `start!` respawns it.
   (which panes, the mouse, scrolling, explanations; pure but for its last part), `layout` (where
   panes lie, PURE), `signs`, `says` and `go` (explanations and links). Then one file per pane:
   `bottom_bar`, `stock_pane`, `colonist_bar`, `minimap`, `overlay_row`, `side_list`, `cell_note`,
-  `build_pane`, `people_pane`, `work_pane`, `research_pane`, `colonist_pane`, `chosen_pane`, `action_row`, `zone_pane`,
+  `build_pane`, `people_pane`, `work_pane`, `colonist_pane`, `chosen_pane`, `action_row`, `zone_pane`,
   `letter_pane`, `crash_notice`, `size_pane`, `terms_pane`, `saves_pane`, `menu_pane`, `mods_notice` (the question where mods disagree) and `mods_pane` (all they disagree about, to change at any time).
 - `test/sim/ui/measure.clj`: `faults`: every pane in every room and size: nothing outside, nothing
   covered, no text cut or on other text, whole pixels. `test/sim/ui/panes_test.clj` asks it for all
@@ -1413,10 +1414,11 @@ old compiled loop body until `start!` respawns it.
 - `src/sim/render/ground.clj`: PURE Phase A ground math: `jitter-color` (two-
   octave tint), `blend-edges` (grid-space compass; each renderer maps it to its
   own y-direction), `clutter-at` (seeded 0-2 decals/cell). Headless-tested.
-- `src/sim/research.clj` + `research_checks.clj`: what the colony knows, ideas, deeds,
-  `locked-by`, and the whole-tree rules. Content: `research.edn` (nodes), `tiers.edn`
-  (the question each tier asks), `rules.edn` (single tuning numbers, `defs/rule`).
-  `src/sim/ui/research_pane.clj` shows it.
+- `builtin/research/`: `research.clj` (what the colony knows, ideas, `locked-by`), `bench.clj` (the job, who takes it, the
+  advice), `checks.clj` (the rules of the whole tree), `pane.clj`, `research.edn` (nodes, and the question each tier asks).
+  Single tuning numbers are `:rule` in the content of whoever has them, the core's in `rules.edn` (`defs/rule`).
+- `src/sim/lock.clj`: `by`, `label`: what has to come first before a thing can be built or sown. `src/sim/moment.clj`:
+  `deed-ops`, `deed-done`, `one-of-us`: what others have to hear of in the very tick it happens.
 - `src/sim/rest.clj`: who is tired, asleep or about to collapse, what a bed gives, what
   counts as sleeping outside, whom footsteps disturb, how long the wounded stay down
   (`keeps-to-bed?`). Choosing a bed is `think/bed-for`; sleeping, and lying up wounded, is

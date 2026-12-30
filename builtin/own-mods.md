@@ -19,4 +19,6 @@ Three rules hold them apart, and `sim.layers-test` watches over them:
 2. A part requires another one only if its `mod.edn` says that it `:needs` it.
 3. To take a part out of the game, take its folder away, and those that need it.
 
-What stays in `src` is what others stand on: the map, people, work, items, building, health, heat and weather.
+What stays in `src` is what others stand on: the map, people, work, items, building, health, heat and weather. Of
+farming, research, ruins, breakdowns, fire and the rest it only knows the doors that they come in by. Where two parts
+have something for each other, one of them says it under `:with` in its `mod.edn`, and it counts only if both are there.
