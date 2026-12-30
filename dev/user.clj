@@ -34,6 +34,9 @@
    [sim.entity    :as entity]
    [sim.events    :as events]
    [sim.job       :as job]
+   [sim.mod-check :as mod-check]
+   [sim.mod-start :as mod-start]
+   [sim.reload    :as reload]
    [sim.log       :as slog]
    [sim.save      :as save]
    [sim.worldgen  :as worldgen]
@@ -392,6 +395,34 @@
    (let [[w id] (zone/paint @world/world :growing a b :props {:crop crop})]
      (reset! world/world w)
      id)))
+
+;; ---------------------------------------------------------------------------
+;; Writing a mod
+;; ---------------------------------------------------------------------------
+
+(defn new-mod!
+  "Begin a new mod called `mod-name`, and load it: (new-mod! \"Drum\"). Returns its folder."
+  [mod-name]
+  (let [dir (mod-start/make! mod-name)]
+    (reload/from-afar!)
+    (str dir)))
+
+(defn reload-mods!
+  "Load all mods again while the game runs, as F8 does. {:names of all there are}, or {:out [{:name :why} ...]} if one has a fault
+   and all is as it was."
+  []
+  (select-keys (reload/from-afar!) [:names :out :ms]))
+
+(defn check-mods!
+  "Play the colony that is open, or a new one, `days` on, three times and beside the game: does the same come of it each time, also if
+   it is saved and opened on the way? A few seconds a day for a small colony. Prints what it found."
+  ([] (check-mods! 1))
+  ([days]
+   (let [colony? (seq (entity/colonists @world/world))
+         found   (mod-check/differs (if colony? @world/world (mod-check/a-colony)) (long (* 30000 (double days))))]
+     (println (if found (:says found) (str "The same each time, over " days (if (= 1 days) " day." " days."))))
+     (doseq [line (mod-check/suspects)] (println "By chance or by the wall clock?" line))
+     (nil? found))))
 
 (defn clear-zones!
   "Remove all zones (dev convenience; the pair of `zone!`)."

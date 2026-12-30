@@ -11,6 +11,7 @@
    that has nothing else draws them with `draw-panes!` and listens with `make-processor`; what
    listens is built once there is a window and kept in sim.app/processors."
   (:require
+   [sim.reload   :as reload]
    [sim.ui.scene :as scene]
    [sim.ui.size  :as size])
   (:import
@@ -51,12 +52,13 @@
     (.glClear gl GL20/GL_COLOR_BUFFER_BIT)))
 
 (defn make-processor
-  "Gives the panes of a screen the mouse. (on-escape) is what the Esc key does."
+  "Gives the panes of a screen the mouse. (on-escape) is what the Esc key does; F8 loads the mods again."
   [on-escape]
   (proxy [InputAdapter] []
     (keyDown [keycode]
-      (if (= (int keycode) Input$Keys/ESCAPE)
-        (do (if @size/trial (size/back!) (on-escape)) true)
+      (condp = (int keycode)
+        Input$Keys/ESCAPE (do (if @size/trial (size/back!) (on-escape)) true)
+        Input$Keys/F8     (do (reload/now!) true)
         false))
     (touchDown [x y _pointer button]
       (condp = (int button)

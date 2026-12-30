@@ -36,6 +36,7 @@
    [sim.ui.action-row                   :as action-row]
    [sim.ui.pawn-labels                  :as pawn-labels]
    [sim.ui.order-labels                 :as order-labels]
+   [sim.reload                          :as reload]
    [sim.ui.scene                        :as scene]
    [sim.ui.side-list                    :as side-list]
    [sim.ui.systems]
@@ -259,6 +260,7 @@
     :on-pane-wheel      (fn [point amount] (scene/wheel! point amount))
     :on-next-need       (fn [] (side-list/next-need! tile-size))
     :on-toggle-pause    (fn [] (clock/toggle-pause!))
+    :on-reload          (fn [] (reload/now!))
     ;; Choosing a speed lets time go on; set-speed! by itself leaves a pause alone.
     :on-set-speed       (fn [n] (clock/set-speed! n) (clock/resume!))
     :on-letter          (fn [k] (when-not (scene/modal?) (when (action-row/press-key! k tile-size) (scene/stale!) true)))

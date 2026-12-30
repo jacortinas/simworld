@@ -95,6 +95,7 @@
      :on-pane-wheel        -> (fn [point amount] -> consumed?)
      :on-next-need         -> (fn []) invoked on the N key
      :on-toggle-pause      -> (fn []) invoked on the space key
+     :on-reload            -> (fn []) invoked on F8: load the mods again
      :on-set-speed         -> (fn [mult]) invoked on the 1/2/3 keys
      :on-letter            -> (fn [letter] -> consumed?), any other key that is a letter, \"R\"
      :on-open-pause-menu   -> (fn []) invoked on Escape when there is nothing to step back from
@@ -103,7 +104,7 @@
    They are injected (rather than required) so this namespace stays decoupled from the
    clock, the panes, and the game loop: easy to test with stub fns. Each may be left out."
   [{:keys [camera-fn tile-size world-fn on-pane? on-pane-click on-pane-drag on-release on-pane-wheel
-           on-next-need on-toggle-pause on-set-speed on-letter on-open-pause-menu now-ms]
+           on-next-need on-toggle-pause on-reload on-set-speed on-letter on-open-pause-menu now-ms]
     :or {now-ms #(System/currentTimeMillis)}}]
   (let [;; {:button b :x sx :y sy}; with the left button on the map and no tool in hand also :press, the
         ;; point where it went down, :from, the same in pixels, and :there, what lay under the mouse then.
@@ -172,6 +173,7 @@
               Input$Keys/F5     (do (ui/toggle-debug-hitboxes?) true)    ; toggle hitbox overlay
               Input$Keys/F6     (do (ui/next-traffic-view!) true)        ; traffic: people, ways, off
               Input$Keys/F7     (do (ui/toggle-heat-view!) true)         ; how warm it is
+              Input$Keys/F8     (do (when on-reload (on-reload)) true)
               ;; Escape goes back one step at a time: a new size on trial, a letter, then
               ;; sim.ui-state/back-out; only with nothing of that open the pause menu.
               Input$Keys/ESCAPE (do (cond

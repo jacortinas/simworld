@@ -41,6 +41,8 @@
       {:drawn drawn :coming coming :start nil}
       {:drawn drawn :coming {:world newest :since now-ns :done? (atom false)} :start newest})))
 
+(defn forget! "The next frame draws the newest world, whatever was being looked at." [] (reset! state nil))
+
 (defonce ^:private thread
   (delay (Executors/newSingleThreadExecutor
           (reify ThreadFactory

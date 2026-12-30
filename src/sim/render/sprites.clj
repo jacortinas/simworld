@@ -19,6 +19,7 @@
    [sim.render.graphic :as graphic])
   (:import
    (com.badlogic.gdx Gdx)
+   (com.badlogic.gdx.files FileHandle)
    (com.badlogic.gdx.graphics Color GL20 Pixmap Pixmap$Blending Pixmap$Format Texture Texture$TextureFilter)
    (com.badlogic.gdx.graphics.g2d PixmapPacker SpriteBatch TextureAtlas TextureRegion)
    (java.io File)))
@@ -119,21 +120,30 @@
       (.drawPixmap out src (int sx) (int sy) (int 1) (int 1) (int dx) (int dy) g g))
     out))
 
+(defn- file-of ^FileHandle [^String path]
+  (if (.isAbsolute (File. path)) (.absolute Gdx/files path) (.internal Gdx/files path)))    ; that of a mod is absolute
+
+(defn- sheets
+  "{path of an image [columns rows]} of all graphics."
+  []
+  (into {}
+        (for [id   (defs/ids :graphic)
+              :let [g (defs/graphic id) [cols rows] (:grid g [1 1])]
+              path (cons (:image g) (keep :image (vals (:facings g))))]
+          [path [cols rows]])))
+
+(defn- made-of "What the atlas would be packed from now: another one if an image is new, gone or drawn anew." []
+  (into {} (for [[path grid] (sheets), :let [file (file-of path)]] [path [grid (.lastModified file) (.length file)]])))
+
 (defn- load-images!
   "Pack every cell of every graphic's image. A missing file is skipped, so that
    graphic draws nothing instead of stopping the game."
   []
   (let [packer (PixmapPacker. (int page-px) (int page-px) Pixmap$Format/RGBA8888 (int 0) false)
-        sizes  (into {}
-                     (for [id   (defs/ids :graphic)
-                           :let [g (defs/graphic id) [cols rows] (:grid g [1 1])]
-                           path (cons (:image g) (keep :image (vals (:facings g))))]
-                       [path [cols rows]]))
+        from   (made-of)
         loaded (into {}
-                     (for [[path [cols rows]] sizes
-                           :let [file (if (.isAbsolute (File. ^String path))        ; of a mod
-                                       (.absolute Gdx/files ^String path)
-                                       (.internal Gdx/files ^String path))]
+                     (for [[path [cols rows]] (sheets)
+                           :let [file (file-of path)]
                            :when (.exists file)]
                        (let [src (Pixmap. file)
                              w   (quot (.getWidth src) (long cols))
@@ -160,6 +170,7 @@
       (.glTexParameteri Gdx/gl20 GL20/GL_TEXTURE_2D detail/GL_TEXTURE_MAX_LEVEL halvings))
     (reset! atlas
             {:atlas ta
+             :from  from
              :cells (into {} (map (fn [[path {n :cells}]]
                                     [path (mapv #(trim (.findRegion ta (str path "#" %))) (range n))]))
                           loaded)
@@ -177,6 +188,14 @@
   []
   (load-images!)
   (load-radials!))
+
+(defn again!
+  "Pack the images anew, if any is another one than when they were packed. GL thread; nothing without a window."
+  []
+  (when-let [{:keys [from] old :atlas} @atlas]
+    (when-not (= from (made-of))
+      (load-images!)
+      (.dispose ^TextureAtlas old))))
 
 (defn dispose!
   "Free the GPU textures. Call from gdx `dispose`."

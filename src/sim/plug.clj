@@ -212,7 +212,7 @@
   ;; stand-in -> what it stands in for
   (java.util.Collections/synchronizedMap (java.util.WeakHashMap.)))
 
-(defn- original [f] (if-let [was (.get stand-ins f)] (recur was) f))
+(defn original "What the function `f` was before anything was wrapped round it, or `f` itself." [f] (if-let [was (.get stand-ins f)] (recur was) f))
 
 (defn- no-function
   "Why the function `sym` cannot be wrapped, in words that come after \"it changes sim.x/y, \", or nil if it can."
@@ -395,6 +395,22 @@
   "Let what was plugged in `before` be all there is."
   [before]
   (reset! plugged before)
+  (in-place!))
+
+(defn take-out!
+  "Unplug all that the namespaces `owners` have plugged in, entries and wraps."
+  [owners]
+  (let [theirs? (comp owners :owner val)
+        others  (fn [m] (not-empty (into {} (remove theirs?) m)))
+        without (fn [{:keys [own wraps] :as at-point}]
+                  (if (some theirs? (concat own (mapcat val wraps)))
+                    (let [own   (others own)
+                          wraps (not-empty (into {} (keep (fn [[id all]] (when-let [all (others all)] [id all]))) wraps))
+                          later (not-empty (into #{} (filter #(contains? own %)) (:later at-point)))]
+                      (when (or own wraps)
+                        (worked-out (cond-> (dissoc at-point :own :wraps :later :holds) own (assoc :own own) wraps (assoc :wraps wraps) later (assoc :later later)))))
+                    at-point))]
+    (swap! plugged (fn [all] (into {} (keep (fn [[point at-point]] (when-let [left (without at-point)] [point left]))) all))))
   (in-place!))
 
 (defn remove!
