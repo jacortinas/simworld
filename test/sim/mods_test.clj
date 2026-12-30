@@ -319,6 +319,39 @@
           (is (= [222 []] [(:holds-out (defs/thing :wall)) (mods/clashes)]) "it was written down")))
       (finally (io/delete-file path true) (settings/load!) (defs/choose! {})))))
 
+(deftest the-player-can-change-their-mind-and-trust-a-mod
+  (let [path (str *folder* "-settings.edn")
+        now  (fn [] [(:holds-out (defs/thing :wall)) (map (juxt :holds (comp boolean :trusted?)) (mods/disagreements))])]
+    (io/make-parents (io/file path))
+    (try
+      (binding [settings/*path* path]
+        (settings/load!)
+        (doseq [[name n] {"Ash" 111 "Birch" 222}] (mod! name {"mod.edn" {:changes {:thing {:wall {:holds-out n}}}}}))
+        (mod! "Bad" {"mod.edn" {:code ["none.clj"]}})
+        (load!)
+        (let [was (:holds-out (defs/thing :wall)), [clash] (mods/disagreements)]
+          (is (= [was [[nil false]]] (now)))
+          (mods/decide! clash nil)
+          (is (= [[] 1] [(mods/clashes) (count (mods/disagreements))]) "who does not want to be asked can still look")
+          (mods/trust! "Birch" true)
+          (is (= [222 [["Birch" true]]] (now)))
+          (mods/decide! (first (mods/disagreements)) "Ash")
+          (is (= [111 [["Ash" false]]] (now)) "what is picked comes before trust")
+          (mods/decide! (first (mods/disagreements)) :nobody)
+          (is (= [was [[:nobody false]]] (now)))
+          (is (= [["Bad"] ["Bad"]] (map #(map :name %) [(mods/unread) (mods/left-out)])))
+          (mods/read!)
+          (is (= [[] ["Bad"]] (map #(map :name %) [(mods/unread) (mods/left-out)])) "it can be read again")
+          (@#'mods/back-to! *before*)
+          (reset! state {:loaded [] :left-out []})
+          (settings/choose! :mods {})
+          (settings/load!)
+          (load!)
+          (is (= [222 [["Birch" true]]] (now)) "trust was written down")
+          (mods/trust! "Birch" false)
+          (is (= [was [[nil false]]] (now)))))
+      (finally (io/delete-file path true) (settings/load!) (defs/choose! {})))))
+
 (deftest a-mod-that-throws-on-the-change-of-another-does-not-stop-the-game
   (mod! "Songs" {"mod.edn" {:code ["x.clj"] :content ["x.edn"]} "x.edn" {:songs/song {:songs/reel {:verses 2}}}
                  "x.clj" "(ns songs.x (:require [sim.defs :as defs])) (defs/add-category! :songs/song (fn [m] (if (= 7 (:verses m)) (throw (IllegalStateException. \"seven\")) true)))"})

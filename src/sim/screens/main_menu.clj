@@ -1,13 +1,15 @@
 (ns sim.screens.main-menu
   "The :main-menu screen: the colony one left last, a new one, whose terms one chooses first, any other that is
-   saved, how the interface looks, or the way out."
+   saved, how the interface looks, the mods, or the way out."
   (:require
    [sim.app          :as app]
    [sim.keeping      :as keeping]
    [sim.plug         :as plug]
    [sim.screens      :as screens]
    [sim.ui-state     :as ui]
+   [sim.mods         :as mods]
    [sim.ui.menu-pane :as menu-pane]
+   [sim.ui.mods-pane :as mods-pane]
    [sim.ui.saves-pane :as saves-pane]
    [sim.ui.terms-pane :as terms-pane]))
 
@@ -22,6 +24,7 @@
                              (cond->> [{:label "New colony" :do #(terms-pane/open!)}
                                        (saves-pane/option)
                                        {:label "Interface"  :do #(ui/open-menu-page! :interface)}
+                                       (mods-pane/option)
                                        {:label "Quit"       :do #(app/quit-game!)}]
                                (or save writing?)
                                (cons {:label "Continue" :on? true :do #(app/open-save! nil)
@@ -29,7 +32,7 @@
                                                 (when (some :undrawn? (keeping/all-saves))
                                                   "Not the last one, perhaps: what could not be drawn is left out. It is under Load."))
                                       :note (if writing? "Your colony is being saved" (saves-pane/in-short save))})))))
-   :also (fn [_] [(keeping/to-continue) (keeping/writing?) (count (keeping/all-saves))])})
+   :also (fn [_] [(keeping/to-continue) (keeping/writing?) (count (keeping/all-saves)) (mods/disagreements)])})
 
 (defmethod screens/draw-screen :main-menu [_ ctx]
   (screens/draw-panes! ctx :main-menu 0))

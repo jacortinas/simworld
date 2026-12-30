@@ -55,7 +55,7 @@
    :people          {:tab :everyone :sort :mood}
    :folded          #{}         ; groups of the list at the right that are shut
    :last-need       nil         ; where `N` led last
-   :menu-page       nil         ; the page of the menu that is open, :interface, :terms or :saves, or nil
+   :menu-page       nil         ; the page of the menu that is open, :interface, :terms, :saves or :mods, or nil
    :deleting        nil         ; the save that is to be deleted there, once the player has said so twice
    :terms           nil})       ; what is chosen on the page :terms, and holds only once it is confirmed
 

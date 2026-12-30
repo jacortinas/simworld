@@ -506,8 +506,8 @@
   ;; what systems brought along: {:content {path from} :patches {path from} :specs {category spec}}, for `from` see add-content!
   (atom {:content {} :patches {} :specs {}}))
 
-(defonce ^:private chosen (atom {}))         ; what the player said where mods disagree, see sim.changes
-(defonce ^:private of-changes (atom {}))     ; {:unmet :clashes} of the last load!
+(defonce ^:private said (atom {}))           ; {:picks :trusted}, what the player wants where mods disagree, see sim.changes
+(defonce ^:private of-changes (atom {}))     ; {:unmet :clashes :decided} of the last load!
 
 (defn- absolute? [path] (.isAbsolute (io/file path)))
 
@@ -599,8 +599,8 @@
     [content told]
     (let [changes (for [[path {:keys [name needs] :as from}] (by-whom brought)]
                     {:by name :needs (set needs) :says (read-resource path (assoc from :readers changes/readers))})
-          {:keys [content unmet clashes]} (changes/laid content changes @chosen wrong)]
-      [content (merge-with into told {:unmet unmet :clashes clashes})])))
+          {:keys [content] :as laid} (changes/laid content changes @said wrong)]
+      [content (merge-with into told (dissoc laid :content))])))
 
 (defn load!
   "Reset the registry from EDN resources. No-arg loads the bundled defs; the
@@ -611,7 +611,7 @@
             {ours false, of-mods true} (group-by (comp boolean :mod? val) patches)
             all            (update-vals (reduce with-content (read-all default-sources) (by-whom content)) (partial apply merge))
             ;; what the game itself changes is how it is, before any mod changes it
-            [content told] (reduce changed [all {:unmet [] :clashes []}] [ours of-mods])
+            [content told] (reduce changed [all {:unmet [] :clashes [] :decided []}] [ours of-mods])
             loaded         (load-sources! (update-vals content vector))]
         (reset! of-changes told)
         loaded))
@@ -666,12 +666,17 @@
   []
   (:clashes @of-changes []))
 
+(defn decided
+  "[{:at :wants :holds} ...]: what patches disagree about, and is settled by what the player said (`choose!`)."
+  []
+  (:decided @of-changes []))
+
 (defn choose!
-  "Let `choices`, {path name}, settle what mods disagree about, now and at every load!."
-  [choices]
-  (let [before @chosen]
-    (reset! chosen (or choices {}))
-    (try (load!) (catch Throwable e (reset! chosen before) (throw e))))
+  "Let `what`, {:picks {path name} :trusted #{name}}, settle what mods disagree about, now and at every load!."
+  [what]
+  (let [before @said]
+    (reset! said (or what {}))
+    (try (load!) (catch Throwable e (reset! said before) (throw e))))
   nil)
 
 (defn brought-by

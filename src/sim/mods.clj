@@ -25,7 +25,8 @@
    NOBODY EVER SORTS MODS. The same mods give the same game, whatever their folders are called:
      - what they bring comes in first, and only then all that they change, settled at once (sim.changes). Two that add to
        one list or turn one number both have their say. Where two really disagree it stays as it was, and the
-       player is asked once (`clashes`, `decide!`), unless one of them :needs the other;
+       player is asked once (`clashes`, `decide!`), unless one of them :needs the other. They can change their mind at any
+       time, or trust a mod to have its way in all such things (`disagreements`, `trust!`);
      - what is plugged in comes by the number it gives, then by name (sim.plug);
      - ALL THAT A MOD BRINGS IS CALLED AFTER IT, so no two can bring the same: \"My Kitchen\" has :my-kitchen/oven for its
        defs, for what it plugs in, for its jobs, and its code is in namespaces that begin with my-kitchen. The only names
@@ -66,26 +67,48 @@
 
 (defonce ^:private state
   ;; :loaded   [{:name :folder :namespaces #{symbol}} ...], in order
-  ;; :left-out [{:name :why} ...]
+  ;; :left-out [{:name :why} ...], and :read? once the player has been told
+  ;; :later    #{path}, what the player does not want to be asked about in this run
   (atom {:loaded [] :left-out []}))
 
 (defn names "The names of the mods that are in the game, in order." [] (mapv :name (:loaded @state)))
 (defn left-out "[{:name :why} ...], the mods that are not, for a fault of theirs." [] (:left-out @state))
-(defn forget-left-out! "The player has read it." [] (swap! state assoc :left-out []) nil)
+(defn unread "Of `left-out`, those that the player has not been told of." [] (if (:read? @state) [] (left-out)))
+(defn read! "The player has been told who was left out." [] (swap! state assoc :read? true) nil)
 
 (defn clashes
   "What mods disagree about and the player has not been asked yet, see sim.changes."
   []
-  (into [] (remove (:later @state #{})) (defs/clashes)))
+  (into [] (remove (comp (:later @state #{}) :at)) (defs/clashes)))
+
+(defn disagreements
+  "All that mods disagree about, by where it is, whether the player has settled it (:holds) or not, see sim.changes."
+  []
+  (vec (sort-by (comp str :at) (concat (defs/clashes) (defs/decided)))))
+
+(defn trusted "The names of the mods that have their way wherever the player has picked nothing." [] (settings/chosen-of :trusted))
+
+(defn- settle!
+  "Have it as the player says in `picks` and by whom they trust, `those`, from now on."
+  [picks those]
+  (defs/choose! {:picks picks :trusted those})
+  (settings/choose! :mods picks)
+  (settings/choose! :trusted those)
+  nil)
 
 (defn decide!
   "Let it be as the mod `who` wants it where `clash` is, from now on; :nobody if it is to stay as it was, nil to ask again
    when the game is started the next time."
-  [{:keys [at] :as clash} who]
+  [{:keys [at]} who]
   (if who
-    (defs/choose! (:mods (settings/choose! :mods (assoc (settings/chosen-of :mods) at who))))
-    (swap! state update :later (fnil conj #{}) clash))
+    (settle! (assoc (settings/chosen-of :mods) at who) (trusted))
+    (swap! state update :later (fnil conj #{}) at))
   nil)
+
+(defn trust!
+  "Let the mod `name` have its way from now on wherever the player has picked nothing, or no more, as `on?` says."
+  [name on?]
+  (settle! (settings/chosen-of :mods) ((if on? conj disj) (trusted) name)))
 
 (defn whose
   "The name of the mod that the namespace `owner` is from, or nil if it is ours."
@@ -300,9 +323,9 @@
          was        @state
          [mods bad] (in-the-folder dir)
          said       (when (seq mods) (set (slips)))]
-     (defs/choose! (settings/chosen-of :mods))
+     (defs/choose! {:picks (settings/chosen-of :mods) :trusted (trusted)})
      (loop [out {}]
-       (reset! state (-> was (update :left-out into bad) (update :left-out into (vals out))))
+       (reset! state (-> (dissoc was :read?) (update :left-out into bad) (update :left-out into (vals out))))
        (when-let [more (load-round! mods out)]
          ;; it goes as if that one had never been there, for whoever built on it as well
          (back-to! before)
