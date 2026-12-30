@@ -964,6 +964,9 @@ terminal. On macOS compose the `:mac` alias: `clj -M:mac:repl`.
 (pause!) (resume!)          ;; or click the in-window button / press space
 (debug!)                    ;; toggle path overlay (or press backtick in-window)
 (reload-defs!)              ;; reload content from resources/defs/*.edn (no ns reload)
+(new-mod! "Drum")           ;; a new mod in the folder `mods`, loaded at once
+(reload-mods!)              ;; load all mods again, as F8 does
+(check-mods!)               ;; does a day play the same each time, also with a save on the way?
 (tick! 100)                 ;; manual step, works even while paused
 (quit!)                     ;; close the window = exit the process
 ```
@@ -1065,6 +1068,10 @@ old compiled loop body until `start!` respawns it.
   are called (`sim.mods-test`), so nothing may hang on who was loaded first. All that a mod brings is called after it, `:drum/play`.
   `src/sim/changes.clj`: PURE: what mods change of content of others, settled at once: `#add`, `#times`, `#without`, who has the last word,
   and what they disagree about, which the player is asked once on the title screen (`sim.ui.mods-notice`).
+  `src/sim/reload.clj`: all mods loaded again while a colony is played, with F8, the Mods page or `(reload-mods!)`: taken out (`mods/again!`), loaded from
+  their files, and the world put through the door of a save (`save/again`). ALL OR NOTHING: with a fault in a mod that was there, or a throw in 125 ticks
+  of trial, everything is as before. After a crash it lets time go on. `src/sim/mod_check.clj`: plays a day three times, once with saves on the way, and
+  says what differs. `src/sim/mod_start.clj`: a new mod to begin with. A mod that changes a var of ours by force (`alter-var-root`) is left out.
   `src/sim/renames.clj`: PURE: what a mod says has another name now (`:renamed`, `:was` in its `mod.edn`), put into old saves and into what other mods
   say. No version is asked for: an old name is never given to anything new. What a system remembers in another SHAPE it puts right at the point `:once`. `src/sim/plain.clj`: a mod in one file, in plain words. `src/sim/pastime.clj`:
   ways to spend free time, as content.
@@ -1273,7 +1280,7 @@ old compiled loop body until `start!` respawns it.
   `build-line!`, `build-span!`
 - `src/sim/input.clj`: InputAdapter proxy (mouse/keys → commands + pause +
   backtick→debug + `F1`..`F7`→region/pathgrid/rooms/roof/hitbox/traffic/heat overlays (also a
-  row of signs at the right, `sim.ui.overlay-row`) + mouse-move→hover).
+  row of signs at the right, `sim.ui.overlay-row`) + mouse-move→hover, `F8` loads the mods again).
   Placement modes are NOT hand-branched here anymore: a `tool-keys` map enters a
   mode and the left-press/drag/commit/cancel all dispatch through the `sim.tools`
   registry; the proxy is untouched by a new one.
@@ -1291,7 +1298,7 @@ old compiled loop body until `start!` respawns it.
   panes lie, PURE), `signs`, `says` and `go` (explanations and links). Then one file per pane:
   `bottom_bar`, `stock_pane`, `colonist_bar`, `minimap`, `overlay_row`, `side_list`, `cell_note`,
   `build_pane`, `people_pane`, `work_pane`, `colonist_pane`, `chosen_pane`, `action_row`, `zone_pane`,
-  `letter_pane`, `crash_notice`, `size_pane`, `terms_pane`, `saves_pane`, `menu_pane`, `mods_notice` (the question where mods disagree) and `mods_pane` (all they disagree about, to change at any time).
+  `letter_pane`, `crash_notice`, `reload_notice`, `size_pane`, `terms_pane`, `saves_pane`, `menu_pane`, `mods_notice` (the question where mods disagree) and `mods_pane` (all they disagree about, to change at any time).
 - `test/sim/ui/measure.clj`: `faults`: every pane in every room and size: nothing outside, nothing
   covered, no text cut or on other text, whole pixels. `test/sim/ui/panes_test.clj` asks it for all
   panes and proves with a planted fault that it would find one; `colony.clj` is a small colony
