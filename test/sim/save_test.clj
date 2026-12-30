@@ -10,7 +10,7 @@
    [sim.plug        :as plug]
    [sim.save        :as save]
    [sim.simulation  :as simulation]
-   [sim.social.brawl :as brawl]
+   [social.brawl :as brawl]
    [sim.systems]
    [sim.world       :as world]
    [sim.worldgen    :as worldgen]

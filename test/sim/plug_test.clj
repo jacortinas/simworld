@@ -54,7 +54,7 @@
    [sim.ui.side-list    :as side-list]
    [sim.ui.systems]
    [sim.weather         :as weather]
-   [sim.wet             :as wet]
+   [fire.wet             :as wet]
    [sim.world           :as world]
    [sim.worldgen        :as worldgen]))
 

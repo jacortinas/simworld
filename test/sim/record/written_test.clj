@@ -5,11 +5,11 @@
    [clojure.string     :as str]
    [clojure.test       :refer [deftest is testing use-fixtures]]
    [sim.defs           :as defs]
-   [sim.blaze          :as blaze]
-   [sim.burning        :as burning]
+   [fire.blaze          :as blaze]
+   [fire.burning        :as burning]
    [sim.entity         :as entity]
-   [sim.exposure       :as exposure]
-   [sim.fire           :as fire]
+   [exposure.exposure       :as exposure]
+   [fire.fire           :as fire]
    [sim.health         :as health]
    [sim.letters        :as letters]
    [sim.mental         :as mental]
@@ -21,8 +21,8 @@
    [sim.research       :as research]
    [sim.schedule       :as schedule]
    [sim.simulation     :as simulation]
-   [sim.social.brawl   :as brawl]
-   [sim.social.opinion :as opinion]
+   [social.brawl   :as brawl]
+   [social.opinion :as opinion]
    [sim.storyteller    :as storyteller]
    [sim.trigger        :as trigger]
    [sim.zone           :as zone]))
@@ -271,8 +271,8 @@
 
 ;; --- how they stand to each other -----------------------------------------------------------
 
-(defn- plugged "`w` at `clock`, after the record has had its turn." [w clock]
-  ((:run (plug/entry :tick/normal :record)) (assoc w :clock clock) nil))
+(defn- plugged "`w` at `clock`, after those who note how people stand, and the record, have had their turn." [w clock]
+  (reduce (fn [w id] ((:run (plug/entry :tick/normal id)) w nil)) (assoc w :clock clock) [:social/stood :record]))
 
 (defn- think "What the one with the id `a` holds for or against `b` is `kind` and nothing else." [w a b kind worth]
   (-> (assoc-in w [:entities a :social :about b] nil)

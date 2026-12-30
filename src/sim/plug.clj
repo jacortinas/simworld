@@ -8,15 +8,14 @@
    the same door.
 
    TO ADD A SYSTEM
-     1. src/sim/<name>.clj: its docstring says what it does, and it plugs itself in at the
-        bottom. What it draws goes in a file of its own under sim.ui or sim.render.
-     2. resources/defs/<name>.edn: its content, as {category {id entry}}. The file above
-        loads it with (defs/add-content! \"defs/<name>.edn\"). A new building or crop is only
-        this, with a picture. What it changes of what others have, as when a campfire is to say
-        something new, is a patch: (defs/add-patch! \"defs/<name>-patch.edn\"), see sim.defs.
-     3. One line in sim.systems, in sim.ui.systems for what draws, in sim.art.systems for
-        pictures.
-     4. test/sim/<name>_test.clj.
+     1. A folder builtin/<name> with a mod.edn, which names its files (sim.mod-folder, sim.mods). It is
+        written as a mod of anybody's is, and no file outside of it has to hear of it.
+     2. <name>.clj: its docstring says what it does, and it plugs itself in at the bottom. What it draws
+        goes in a file of its own.
+     3. <name>.edn: its content, as {category {id entry}}. A new building or crop is only this, with a
+        picture. What it changes of what others have, as when a campfire is to say something new, is a
+        patch, see sim.defs.
+     4. <name>_test.clj, beside it.
    If that is not enough, the core lacks a point: add the point, not the system, to the core.
 
    RULES
@@ -53,7 +52,7 @@
    :place        [#{:for :cells} "Where on the map is a good place for what comes from outside and is meant as :for, a :present or a :danger: (cells world) -> cells, in tile order, none if it cannot say. Who asks has the last word on which will do"]
 
    :think/state  [#{:when :give} "What has somebody wholly in its grip: if (when world pawn), then (give world pawn ctx), a job or nil, and nothing else, and no orders are taken unless it says :takes-orders? true. Who was drafted is so no longer, unless it says :stays-drafted? true. :minds as for a reflex"]
-   :think/reflex [#{:when :give} "What comes before all work. :minds is the set of minds that have it, #{:colonist} if not given, or :all. :even-drafted? true if people have it while they are drafted (sim.draft)"]
+   :think/reflex [#{:when :give} "What comes before all work. :minds is the set of minds that have it, #{:colonist} if not given, or :all. :even-drafted? true if people have it while they are drafted (draft.draft)"]
    :think/idle   [#{:give} "What to do when there is nothing else to do. :minds as for a reflex"]
    :pastime      [#{:kind :odds :give} "One way to spend free time, of the :kind people get bored of: (give world pawn ctx) -> a job or nil, as a giver does; (odds world pawn), how likely it is beside the others, a stroll being 1.0, and 0 for not now. The job that comes of it says :pastime id. Whoever has another reason to want some asks think/pastime"]
    :table        [#{:seats} "Where one can sit down to eat: (seats world pawn) -> cells, the best first, and lazily, as the first that nobody has claimed and that they would go to is taken. How far is still worth it, only this knows. With none somebody eats where they stand, and minds it"]
@@ -69,7 +68,7 @@
    :worldgen     [#{:pass} "A pass over a new map, (pass state) -> state, see sim.worldgen for the state and the order of the core's own"]
    :light        [#{:lights} "Who has lights on the map: (lights world) -> [light ...], see sim.light. Asked many times a tick, so it must not go through all the entities (light/shining does not). They are drawn, throw shadows, and count as light"]
    :heat         [#{:gives} "What gives warmth: (gives world) -> [{:at cell :degrees :until} ...], so many degrees every 10 ticks, as long as the cells round it are colder than :until, see sim.heat; or takes it, with :degrees under 0, as long as they are warmer. A building needs only :heat in its def"]
-   :wet          [#{:gives} "What wets: (gives world) -> [{:at cell :units} ...], so many units every 75 ticks, 1000 being soaked; :at :sky is all that has no roof, see sim.wet. A building needs only :wet in its def"]
+   :wet          [#{:gives} "What wets: (gives world) -> [{:at cell :units} ...], so many units every 75 ticks, 1000 being soaked; :at :sky is all that has no roof, see fire.wet. A building needs only :wet in its def"]
    :element      [#{:pour} "What can come down on some cells at once, see sim.elements: (pour world cells amount) -> world"]
    :reaction     [#{:react} "What it does in that very moment: (react world cells amounts) -> world, once all of {element amount} is there"]
    :shun         [#{:ticks} "Where nobody goes of their own accord, or only to avoid a long way round: (ticks world) -> a double for every cell of the map, what stepping there counts for on top when a route is planned, infinite for never; or nil if there is nothing now. Who is sent there goes (pathgrid/shunned)"]

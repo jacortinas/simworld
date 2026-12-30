@@ -1,0 +1,5 @@
+{:name    "Groundwork"
+ :content ["groundwork.edn"]
+ :code    ["groundwork.clj"]
+ :screen  ["layer.clj" "tools.clj"]
+ :art     ["art.clj"]}

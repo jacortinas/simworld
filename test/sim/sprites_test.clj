@@ -6,20 +6,21 @@
    [sim.art.forge   :as forge]
    [sim.defs        :as defs]))
 
-(def ^:private built (into {} (map (fn [[k spec]] [(forge/path k) spec])) (forge/images)))
+(defn- full [path] (.getCanonicalPath (io/file path)))
+(def ^:private built (into {} (map (fn [[k spec]] [(full (forge/path k)) spec])) (forge/images)))
 
 (deftest every-graphic-names-an-image-the-forge-builds
   (doseq [id   (defs/ids :graphic)
           :let [g (defs/graphic id)]
-          path (cons (:image g) (map :image (vals (:facings g))))]
+          path (map full (cons (:image g) (map :image (vals (:facings g)))))]
     (is (contains? built path) (str id " -> " path))
     (is (.exists (io/file path)) (str path " missing: run (sim.art.forge/build!)"))
     (is (= (:grid g [1 1]) (:grid (built path) [1 1])) (str id " cuts its image as the forge drew it"))))
 
 (deftest no-stray-images
   (is (= (set (keys built))
-         (into #{} (comp (filter #(.isFile ^java.io.File %)) (map #(str "graphics/" (.getName ^java.io.File %))))
-               (file-seq (io/file "graphics"))))))
+         (into #{} (comp (filter #(.endsWith (str %) ".png")) (map full))
+               (mapcat #(file-seq (io/file %)) ["graphics" "builtin"])))))
 
 (deftest every-reference-in-content-resolves
   (doseq [k (defs/ids :terrain)

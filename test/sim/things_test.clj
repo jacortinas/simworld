@@ -9,7 +9,7 @@
    [sim.command     :as command]
    [sim.defs        :as defs]
    [sim.entity      :as entity]
-   [sim.fuel        :as fuel]
+   [fuel.fuel        :as fuel]
    [sim.heat        :as heat]
    [sim.inspect     :as inspect]
    [sim.job         :as job]

@@ -3,10 +3,10 @@
   (:require
    [clojure.string     :as str]
    [clojure.test       :refer [deftest is testing use-fixtures]]
-   [sim.burning        :as burning]
+   [fire.burning        :as burning]
    [sim.defs           :as defs]
    [sim.entity         :as entity]
-   [sim.exposure       :as exposure]
+   [exposure.exposure       :as exposure]
    [sim.health         :as health]
    [sim.job            :as job]
    [sim.letters        :as letters]
@@ -15,8 +15,8 @@
    [sim.record.words   :as words]
    [sim.roof           :as roof]
    [sim.simulation     :as simulation]
-   [sim.social.brawl   :as brawl]
-   [sim.social.opinion :as opinion]))
+   [social.brawl   :as brawl]
+   [social.opinion :as opinion]))
 
 (use-fixtures :each (fn [t] (defs/load!) (t)))
 

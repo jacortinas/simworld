@@ -16,7 +16,7 @@
    [sim.roof        :as roof]
    [sim.storyteller :as storyteller]
    [sim.tile        :as tile]
-   [sim.traffic     :as traffic]
+   [traffic.traffic     :as traffic]
    [sim.world       :as world]))
 
 (use-fixtures :each (fn [t] (defs/load!) (t)))

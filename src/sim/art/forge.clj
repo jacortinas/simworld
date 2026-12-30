@@ -18,6 +18,7 @@
    [sim.art.systems]
    [sim.art.things  :as t]
    [sim.look        :as look]
+   [sim.mod-folder  :as mod-folder]
    [sim.plug        :as plug])
   (:import
    (java.awt Color Font Graphics2D RenderingHints)
@@ -129,7 +130,11 @@
                 (.getData ^BufferedImage (cs i))))
     out))
 
-(defn path [k] (str "graphics/" (name k) ".png"))
+(defn path
+  "Where the picture `k` lies: with the part of the game that plugged it in, if that has a folder of its own."
+  [k]
+  (let [dir (some-> (plug/entry :image k) :owner mod-folder/own-dir)]
+    (str (when dir (str dir "/")) "graphics/" (name k) ".png")))
 
 (defn build!
   "Write every image. Run from the project root. Returns the paths."

@@ -1,0 +1,5 @@
+{:name    "Dirt"
+ :content ["dirt.edn"]
+ :code    ["dirt.clj"]
+ :screen  ["marks.clj" "layer.clj"]
+ :art     ["art.clj"]}

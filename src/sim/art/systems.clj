@@ -1,13 +1,7 @@
 (ns sim.art.systems
-  "The pictures of the systems: one line for every file that plugs in some. See sim.plug."
+  "The pictures of the parts of the game that lie in `builtin`. Those of the core are in sim.art.forge."
   (:require
-   [sim.plug]
-   ;; one to a line, with nothing else on it: git then merges two new ones by itself
-   [sim.art.social]
-   [sim.art.torches]
-   [sim.art.fire]
-   [sim.art.caves]
-   [sim.art.dirt]
-   [sim.art.groundwork]
-   [sim.art.fungus]
-   ))
+   [sim.mod-folder :as mod-folder]
+   [sim.systems]))
+
+(mod-folder/load-own-pictures!)

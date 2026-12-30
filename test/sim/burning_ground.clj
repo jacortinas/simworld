@@ -4,11 +4,11 @@
   (:require
    [sim.entity  :as entity]
    [sim.field   :as field]
-   [sim.fire    :as fire]
+   [fire.fire    :as fire]
    [sim.heat    :as heat]
    [sim.roof    :as roof]
    [sim.weather :as weather]
-   [sim.wet     :as wet]
+   [fire.wet     :as wet]
    [sim.world   :as world]))
 
 (def hour 1250)

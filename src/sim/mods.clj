@@ -70,7 +70,7 @@
 
 (defn- our-multimethods []
   (into {} (for [n (all-ns)
-                 :when (str/starts-with? (str (ns-name n)) "sim.")
+                 :when (mod-folder/of-the-game? (ns-name n))
                  [_ v] (ns-interns n)
                  :when (and (bound? v) (instance? MultiFn @v))]
              [v @v])))

@@ -1,0 +1,4 @@
+{:name    "Trails"
+ :content ["trails.edn"]
+ :code    ["trails.clj"]
+ :screen  ["layer.clj"]}

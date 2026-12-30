@@ -43,7 +43,7 @@
 ;; ---------------------------------------------------------------------------
 
 (defn- without-the-gone
-  "`world` without how those stood (sim.social notes it) who are no longer with us, on any map."
+  "`world` without how those stood (social.social notes it) who are no longer with us, on any map."
   [world]
   (let [ours (into #{} (map :id) (maps/colonists world))]
     (update world :record update :stood #(into {} (filter (fn [[pair _]] (every? ours pair))) %))))

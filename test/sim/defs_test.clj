@@ -227,19 +227,19 @@
         (is (= [[:spell :frost]] (map (juxt :category :id) (defs/unmet))))))))
 
 (deftest patches-come-in-the-order-of-the-list-whatever-was-loaded-first
-  (with-files {"heat" {:thing {:wall {:refund 0.1}}} "fire" {:thing {:wall {:refund 0.2}}} "mod" {:thing {:wall {:refund 0.3}}}}
+  (with-files {"heat" {:thing {:wall {:refund 0.1}}} "dying" {:thing {:wall {:refund 0.2}}} "mod" {:thing {:wall {:refund 0.3}}}}
     (fn []
       (let [refund #(:refund (defs/thing :wall))]
-        (doseq [order [["heat" "fire"] ["fire" "heat"]]]
+        (doseq [order [["heat" "dying"] ["dying" "heat"]]]
           (doseq [p order] (patch! (symbol (str "sim." p)) p))
-          (is (= 0.2 (refund)) "sim.fire stands below sim.heat")
+          (is (= 0.2 (refund)) "sim.dying stands below sim.heat")
           (defs/remove-content! "heat")
-          (defs/remove-content! "fire"))
+          (defs/remove-content! "dying"))
         (patch! 'sim.mods "mod")
-        (patch! 'sim.fire "fire")
+        (patch! 'sim.dying "dying")
         (is (= 0.3 (refund)) "who is not on the list comes after all who are")))))
 
 (deftest the-list-is-that-of-the-systems
   (let [listed (:list (defs/brought))]
-    (is (= '[sim.finds sim.travelers sim.heat sim.fire] (filter '#{sim.fire sim.heat sim.travelers sim.finds} listed)) "in the order in which they stand there")
+    (is (= '[sim.eating sim.finds sim.heat] (filter '#{sim.heat sim.finds sim.eating} listed)) "in the order in which they stand there")
     (is (every? find-ns listed))))

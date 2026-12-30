@@ -76,7 +76,7 @@
 (def ^:private ^:const moisture-salt  2)
 (def ^:private ^:const scatter-salt   1000)
 (def ^:private ^:const name-salt      2000)
-(def ^:private ^:const places-salt    3000)     ; sim.caves has 4000
+(def ^:private ^:const places-salt    3000)     ; caves.caves has 4000
 
 (defn- elevation
   "The map's elevation, a fn of x and y: 0 to 1."

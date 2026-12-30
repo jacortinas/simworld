@@ -10,6 +10,7 @@
    [sim.differs     :as differs]
    [sim.entity      :as entity]
    [sim.job         :as job]
+   [sim.mod-folder  :as mod-folder]
    [sim.person      :as person]
    [sim.plug        :as plug]
    [sim.tick-delta  :as td]))
@@ -71,7 +72,7 @@
   "The namespace in which the function `f` stands, or `else` if it is put together out of others."
   [f else]
   (let [n (first (str/split (Compiler/demunge (.getName (class f))) #"/"))]
-    (if (str/starts-with? n "sim.") (symbol n) else)))
+    (if (mod-folder/of-the-game? (symbol n)) (symbol n) else)))
 
 (defn- all-framed [plugged]
   (reduce-kv (fn [plugged point k]

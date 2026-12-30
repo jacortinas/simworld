@@ -14,7 +14,7 @@
 ;;   :falls     {what how-hard}, 1 being a good rain; what it can be is in :falling below
 ;;   :pace      how fast people walk under the open sky, 1 if omitted
 ;;   :wind      what the wind is multiplied by, 1 if omitted, and :gale what it is at least
-;;   :strikes   how often lightning strikes in a day (sim.lightning); :within [least most] cells
+;;   :strikes   how often lightning strikes in a day (lightning.lightning); :within [least most] cells
 ;;              of one spot, if not all over the map
 ;; HOW IT LOOKS (sim.render.sky)
 ;;   :dims      how much of the daylight it takes, 0 to 1

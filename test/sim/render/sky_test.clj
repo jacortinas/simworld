@@ -5,7 +5,7 @@
    [sim.defs             :as defs]
    [sim.field            :as field]
    [sim.render.daynight  :as daynight]
-   [sim.render.layers.snow :as snow-layer]
+   [snow.layer :as snow-layer]
    [sim.render.sky       :as sky]
    [sim.weather          :as weather]
    [sim.world            :as world]))

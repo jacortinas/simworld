@@ -21,7 +21,7 @@
 ;; Reading
 ;; ---------------------------------------------------------------------------
 
-(def ^:private files "The keys of mod.edn that are lists of files." [:content :patches :code :screen])
+(def ^:private files "The keys of mod.edn that are lists of files." [:content :patches :code :screen :art])
 (def ^:private known "All that a mod.edn can say." (into #{:name :needs} (concat files (keys plain/words))))
 
 (defn- inside
@@ -34,7 +34,7 @@
     (.getPath f)))
 
 (defn read-one
-  "What is in the mod.edn of `dir`: {:name :needs :content :patches :code :screen}, the files by their full paths,
+  "What is in the mod.edn of `dir`: {:name :needs :content :patches :code :screen :art}, the files by their full paths,
    and :plain, that of mod.edn itself if the mod is written in plain words (sim.plain)."
   [^File dir]
   (let [says  (try (edn/read-string (slurp (io/file dir "mod.edn")))
@@ -95,7 +95,10 @@
 ;; Those of the game itself
 ;; ---------------------------------------------------------------------------
 
-(def own-folder "Parts of the game that are written as mods are. It is on the classpath: a file is the namespace <folder>.<file>." "builtin")
+(def own-folder
+  "Parts of the game that are written as mods are. It is on the classpath, so a file in it is the namespace
+   <folder>.<file>. See the text that lies in it."
+  (delay (.getParentFile (io/file (or (io/resource "own-mods.md") (fault! "The parts of the game in `builtin` are not on the classpath"))))))
 
 (defonce ^:private own (atom []))
 (defn own-names "Their names, in the order in which they were loaded." [] (mapv :name @own))
@@ -105,7 +108,7 @@
     (if (empty? waiting)
       done
       (let [there (into #{} (map :name) done), mod (ready waiting there)]
-        (when-not mod (let [[{:keys [name]} why] (stuck waiting there #{})] (fault! name " in " own-folder ": " why)))
+        (when-not mod (let [[{:keys [name]} why] (stuck waiting there #{})] (fault! "The part " name " of the game: " why)))
         (recur (remove #{mod} waiting) (conj done mod))))))
 
 (defn- require-files! [paths] (run! (comp require namespace-of) paths))
@@ -113,18 +116,32 @@
 (defn load-own!
   "Load the rules and the content of every mod of the game itself. One with a fault is a fault of the game: it throws."
   []
-  (let [mods (in-order (mapv read-one (folders own-folder)))]
-    (when (empty? mods) (fault! "The folder " own-folder " is not here. The game has to be started where it lies."))
+  (let [mods (in-order (mapv #(assoc (read-one %) :dir %) (folders @own-folder)))]
     (doseq [{:keys [code] :as mod} mods]
       (binding [defs/*code-to-come?* true]
         (add-content! mod)
         (require-files! code))
       (defs/load!)
       (pastime/plug-in!))
-    (reset! own mods)
+    (reset! own (mapv (fn [{:keys [code screen art] :as mod}] (assoc mod :files (into #{} (map namespace-of) (concat code screen art)))) mods))
     nil))
 
 (defn load-own-screens!
   "And what of them draws, or is clicked on: for sim.ui.systems, as there need not be a window."
   []
   (run! (comp require-files! :screen) @own))
+
+(defn load-own-pictures!
+  "And what draws the pictures that lie in their folders: for sim.art.systems, as the game itself needs only the pictures."
+  []
+  (run! (comp require-files! :art) @own))
+
+(defn own-dir
+  "The folder of the mod of the game that has the namespace `ns`, or nil."
+  ^File [ns]
+  (some (fn [{:keys [dir files]}] (when (files ns) dir)) @own))
+
+(defn of-the-game?
+  "Is the namespace `ns` ours, and not that of a mod somebody has put there?"
+  [ns]
+  (or (str/starts-with? (str ns) "sim.") (some? (own-dir ns))))

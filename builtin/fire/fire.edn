@@ -1,0 +1,24 @@
+;; Fire, and what it does to people (fire.fire, fire.burning). RimWorld's numbers, unless it says
+;; otherwise. What burns and how well is in the :reacts of things, materials and the ground.
+;; Pure content: edit + (reload-defs!).
+{:rule
+ {:burnt-days     {:value 6}        ; OURS: until ground that burnt is green again
+  :air-burns-from {:value 176}}     ; degrees from which the air itself burns people
+
+ :hediff
+ {:burn {:label "Burn" :pain-per-sev 0.01875 :bleed-per-day 0
+         :death-letter :colonist-burnt :deadly "burnt to death"
+         :says "Burns do not bleed, but they hurt more than any other wound."}}
+
+ :letter
+ {:fire {:label "Fire" :envelope :threat :pauses? true
+         :body "{what} is on fire. {told}\n\nWhoever has Fire work goes there unasked and beats it out. Nobody goes into a room where the air itself burns, so a fire behind walls is won early or not at all.\n\nSparks fly two tiles and never three, mostly with the wind. Rain puts out what has no roof over it, in two or three hours. An open door, or a hole in the wall, lets the heat out of a burning room."}
+  :fire-over {:label "The fire is out" :envelope :neutral
+              :body "It burned for {span}. It took {lost}.\n\n{dead}"}
+  :colonist-burnt {:label "Burnt to death" :short "{subject} burnt to death" :envelope :threat
+                   :body "The fire has taken somebody."
+                   :advice "Nobody walks into a fire of their own accord. They get into one because they are asleep, or hurt, or sent."}}
+
+ ;; three sizes, six frames each; the layer picks the cell itself
+ :graphic
+ {:blaze {:image "graphics/blaze.png" :grid [6 3] :pick :time :draw-size [1 1.5]}}}

@@ -1,0 +1,3 @@
+{:name    "Draft"
+ :content ["draft.edn"]
+ :code    ["draft.clj"]}

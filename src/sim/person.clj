@@ -9,7 +9,8 @@
 
    sim.person-test plays a rough day and looks who really writes what."
   (:require
-   [sim.plug :as plug]))
+   [clojure.string :as str]
+   [sim.plug       :as plug]))
 
 (set! *warn-on-reflection* true)
 
@@ -77,7 +78,7 @@
 
 (def ^:private whose
   "() -> {key {:by #{namespace} :through [function]}}. A system owns its key with all that is of it:
-   sim.social.talk may write what sim.social owns."
+   social.talk may write what social.social owns."
   (plug/view :person (fn [entries] (into {} (map (fn [{:keys [id by owner through]}] [id {:by (or by #{owner}) :through (set through)}])) entries))))
 
 (defn functions
@@ -87,10 +88,18 @@
 
 (defn known? "Does `key` of a person belong to anybody?" [key] (contains? (whose) key))
 
+(defn- of?
+  "Is the namespace `ns` the system `owner`, or a part of it? sim.record.death is of sim.record, and in a folder of its own,
+   in `builtin` or of a mod, all belong together: social.talk and social.social."
+  [owner ns]
+  (let [[a b] (map #(str/split (str %) #"\.") [owner ns])]
+    (or (= owner ns)
+        (if (= "sim" (first a)) (= a (take (count a) b)) (and (next a) (= (first a) (first b)))))))
+
 (defn may-write?
   "May code of the namespace `ns`, which has just called the functions in the set `called`, have written
    `key` of a person?"
   [key ns called]
   (let [{:keys [by through]} (get (whose) key)]
-    (boolean (or (some #(or (= % ns) (.startsWith (str ns) (str % "."))) by)
+    (boolean (or (some #(of? % ns) by)
                  (some through called)))))

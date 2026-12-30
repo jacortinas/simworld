@@ -8,12 +8,12 @@
    [sim.entity         :as entity]
    [sim.events         :as events]
    [sim.field          :as field]
-   [sim.fire           :as fire]
+   [fire.fire           :as fire]
    [sim.health         :as health]
-   [sim.refuge         :as refuge]
+   [refuge.refuge         :as refuge]
    [sim.simulation     :as simulation]
    [sim.weather        :as weather]
-   [sim.wet            :as wet]))
+   [fire.wet            :as wet]))
 
 (use-fixtures :once with-steady-weather)
 

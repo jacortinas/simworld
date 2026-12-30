@@ -1,8 +1,0 @@
-;; Fires that need feeding (sim.fuel). What burns what is in the thing def, under :fuel.
-;; Pure content: edit + (reload-defs!).
-{:rule
- {:refuel-below   {:value 0.3}    ; fed again once this share of what it holds is left; RimWorld's
-  :fire-low-hours {:value 6}}     ; the player is told when the last fire has less than this left
-
- :graphic
- {:campfire-out {:image "graphics/campfire-out.png"}}}

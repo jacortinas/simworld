@@ -28,8 +28,8 @@
       :hard          how many times as often as usual lightning strikes in it, if not once
       :last-over :last-hard}    the same of the one before
 
-   What it does to people is sim.outdoors; lightning is sim.lightning, snow on the ground
-   sim.snow."
+   What it does to people is outdoors.outdoors; lightning is lightning.lightning, snow on the ground
+   snow.snow."
   (:require
    [clojure.spec.alpha :as s]
    [gridnoise.noise    :as noise]
