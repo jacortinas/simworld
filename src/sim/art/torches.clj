@@ -3,7 +3,7 @@
    [g i] like those in sim.art.things: 128 units to a tile, y down. The flame has four frames
    and is drawn small and bright: what makes it a fire is the light it throws, not its size."
   (:require
-   [sim.art.fire :refer [flame!]]
+   [sim.art.flame :refer [flame!]]
    [sim.art.ink  :as ink :refer [line! part! round]]
    [sim.plug     :as plug]))
 
