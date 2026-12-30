@@ -186,19 +186,16 @@
      :from    the save that `world` was played on from, as in `all`, nil for a new colony. If that is the latest of its line,
               this one is of the same line, and else the first of a new one
      :spare   a slot that has to stay whatever its age, as somebody is about to open it
-   Returns its slot, or nil if there was nothing to write: the player has looked at an old save, and no time has gone by
-   since. A save by hand is written all the same."
+   Returns its slot."
   [world {:keys [kind at camera picture spare undrawn? from]}]
   (let [id   (:game-id world)
-        on?  (or (nil? from) (end-of-line? id from))]
-    (when (or on? (= :by-hand kind) (not= (:clock world 0) (game-time from)))
-      (let [at   (after-all at)
-            line (if on? (:line from) at)
-            slot (str id "-" at (when (= :by-hand kind) "-by-hand"))]
-        (save/save! world slot)
-        (tell! slot (cond-> (assoc (about world) :kind kind :saved-at at :camera camera)
-                      line     (assoc :line line)
-                      undrawn? (assoc :undrawn? true)))
-        (when picture (save/put! (str (file slot ".png")) (png picture)))
-        (tidy! id line #{slot spare})
-        slot))))
+        at   (after-all at)
+        line (if (or (nil? from) (end-of-line? id from)) (:line from) at)
+        slot (str id "-" at (when (= :by-hand kind) "-by-hand"))]
+    (save/save! world slot)
+    (tell! slot (cond-> (assoc (about world) :kind kind :saved-at at :camera camera)
+                  line     (assoc :line line)
+                  undrawn? (assoc :undrawn? true)))
+    (when picture (save/put! (str (file slot ".png")) (png picture)))
+    (tidy! id line #{slot spare})
+    slot))

@@ -153,13 +153,9 @@
   (swap! state #(cond-> (update % :writing inc) (= :by-hand kind) (assoc :by-hand {:world world :done? false})))
   (send-off writer
             (fn [_]
-              (try (let [from (:slot @sitting)
-                         slot (or (when-let [slot (saves/add! world {:kind kind :at (System/currentTimeMillis) :camera camera :picture picture
-                                                                     :spare spare :undrawn? undrawn? :from @sitting})]
-                                    (reset! sitting (saves/entry slot))
-                                    slot)
-                                  ;; It is as good as in the one that was opened.
-                                  (do (when undrawn? (saves/undrawn! from)) from))]
+              (try (let [slot (saves/add! world {:kind kind :at (System/currentTimeMillis) :camera camera :picture picture
+                                                 :spare spare :undrawn? undrawn? :from @sitting})]
+                     (reset! sitting (saves/entry slot))
                      (swap! state #(cond-> (without % sitting)
                                      (identical? world (:kept %))             (assoc :slot slot)
                                      (identical? world (:world (:by-hand %))) (assoc-in [:by-hand :done?] true))))

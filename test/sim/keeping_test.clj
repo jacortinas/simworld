@@ -7,8 +7,10 @@
    [sim.app         :as app]
    [sim.calendar    :as calendar]
    [sim.clock       :as clock]
+   [sim.command     :as command]
    [sim.entity      :as entity]
    [sim.keeping     :as keeping]
+   [sim.letters     :as letters]
    [sim.save        :as save]
    [sim.saves       :as saves]
    [sim.screens     :as screens]
@@ -483,14 +485,18 @@
     (open! old)
     (leave!)
     (is (= before (there)))
-    (testing "though something was ordered while the time stood"
+    (is (= (:slot old) (:slot (keeping/to-continue))))
+    (testing "but what was ordered while the time stood is kept, in a new line"
       (open! old)
-      (swap! world/world assoc :colony-name "Elsewhere")
-      (leave!)
-      (is (= before (there)))
-      (is (not (keeping/writing?)))
-      (is (= (:slot old) (:slot (keeping/to-continue)))))
-    (testing "but what was ordered in the latest one is kept, and what is saved by hand"
+      (command/set-work-priority! (:id (first (entity/colonists @world/world))) :haul 1)
+      (let [left @world/world]
+        (leave!)
+        (let [new-one (keeping/to-continue)]
+          (is (= (conj before (:slot new-one)) (there)))
+          (is (some? (:line new-one)))
+          (is (= (:clock left) (:clock new-one)) "no time has gone by")
+          (is (= left (save/open (:slot new-one)))))))
+    (testing "so it is in the latest one, in its line, and what is saved by hand"
       (open! (first (filter #(= (:slot today) (:slot %)) (saved))))
       (swap! world/world assoc :colony-name "Here")
       (leave!)
@@ -544,17 +550,46 @@
             (is (contains? (there) (:slot by-hand)))
             (is (or first-line? (contains? (there) (:slot today))) "and the colony of the first line is there")))))))
 
+(deftest what-a-save-gets-as-it-is-opened-is-no-change-by-the-player
+  (begin-new! "a")
+  (swap! world/world assoc :mods ["Kitchen"])
+  (swap! world/world dissoc :once)
+  (swap! world/world entity/add-entity (assoc (entity/make-item :wood [1 1] 5) :def :gone-for-good))
+  (play-to! 1)
+  (keeping/by-hand! @world/world)
+  (let [old (first (saved)), _ (play-on! 1), before (there)]
+    (open! old)
+    (is (every? (set (map :def (letters/letters @world/world))) [:mods-missing :things-gone]))
+    (is (some? (:once @world/world)))
+    (leave!)
+    (is (= before (there)))
+    (testing "but a letter that the player puts away is one"
+      (open! old)
+      (command/dismiss-letter! (:id (first (letters/letters @world/world))))
+      (let [left (count (letters/letters @world/world))]
+        (leave!)
+        (is (= (inc (count before)) (count (there))))
+        (is (= left (count (letters/letters (save/open (:slot (keeping/to-continue)))))))))))
+
 (deftest looking-at-an-old-save-that-cannot-be-drawn-marks-that-one
   (begin-new! "a")
   (play-to! 5)
   (keeping/by-hand! @world/world)
   (let [old (first (saved)), _ (play-on! 1), before (there)]
     (open! old)
-    (swap! world/world assoc :colony-name "Elsewhere")
     (keeping/undrawn!)
     (leave!)
     (is (= before (there)))
-    (is (= [(:slot old)] (map :slot (filter :undrawn? (saves/all)))))))
+    (is (= [(:slot old)] (map :slot (filter :undrawn? (saves/all)))))
+    (testing "and one that the player had changed is written and marked itself"
+      (open! old)
+      (swap! world/world assoc :colony-name "Elsewhere")
+      (keeping/undrawn!)
+      (leave!)
+      (let [[new-one :as more] (remove #(before (:slot %)) (saves/all))]
+        (is (= 1 (count more)))
+        (is (= "Elsewhere" (:name new-one)))
+        (is (:undrawn? new-one))))))
 
 (deftest a-colony-of-an-old-save-that-could-not-be-written-has-its-line-all-the-same
   (begin-new! "a")
