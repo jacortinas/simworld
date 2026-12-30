@@ -7,6 +7,8 @@
    [clojure.java.io :as io]
    [clojure.string  :as str]
    [sim.defs        :as defs]
+   [sim.pastime     :as pastime]
+   [sim.plain       :as plain]
    [sim.text        :as text])
   (:import
    (java.io File PushbackReader)))
@@ -20,6 +22,7 @@
 ;; ---------------------------------------------------------------------------
 
 (def ^:private files "The keys of mod.edn that are lists of files." [:content :patches :code :screen])
+(def ^:private known "All that a mod.edn can say." (into #{:name :needs} (concat files (keys plain/words))))
 
 (defn- inside
   "The full path of the file `path` of the mod in `dir`. Nothing outside of that is a mod's to load."
@@ -31,19 +34,31 @@
     (.getPath f)))
 
 (defn read-one
-  "What is in the mod.edn of `dir`: {:name :needs :content :patches :code :screen}, the files by their full paths."
+  "What is in the mod.edn of `dir`: {:name :needs :content :patches :code :screen}, the files by their full paths,
+   and :plain, that of mod.edn itself if the mod is written in plain words (sim.plain)."
   [^File dir]
   (let [says  (try (edn/read-string (slurp (io/file dir "mod.edn")))
                    (catch Exception e (fault! "mod.edn cannot be read: " (ex-message e))))
         _     (when-not (map? says) (fault! "mod.edn has to be a map"))
         lists (select-keys says files)]
-    (when-let [strange (seq (remove (into #{:name :needs} files) (keys says)))]
-      (fault! "mod.edn says " (text/in-words (map pr-str strange)) ", and nobody knows what that is"))
+    (when-let [strange (seq (remove known (keys says)))]
+      (fault! "mod.edn says " (text/in-words (map pr-str strange)) ", and nobody knows what that is"
+              (when-let [meant (some #(when (keyword? %) (text/did-you-mean % known)) strange)] (str "." meant))))
     (when-not (string? (:name says "")) (fault! "the :name in mod.edn has to be in quotes"))
     (when-not (and (sequential? (:needs says [])) (every? string? (:needs says)))
       (fault! ":needs in mod.edn has to be a list of names of mods, as [\"Kitchen\"]"))
     (when-let [[k] (first (remove (comp sequential? val) lists))] (fault! k " in mod.edn has to be a list of files"))
-    (merge {:name (.getName dir)} (select-keys says [:name :needs]) (update-vals lists (partial mapv #(inside dir %))))))
+    (merge {:name (.getName dir)}
+           (select-keys says [:name :needs])
+           (update-vals lists (partial mapv #(inside dir %)))
+           (when (some says (keys plain/words)) {:plain (.getCanonicalPath (io/file dir "mod.edn"))}))))
+
+(defn add-content!
+  "Bring in all content of `mod`, as `read-one` gives it."
+  [{:keys [name plain content patches]}]
+  (when plain (defs/add-content! plain #(plain/content (assoc % :name name))))
+  (run! defs/add-content! content)
+  (run! defs/add-patch! patches))
 
 (defn folders
   "The folders of mods in `dir`, by name."
@@ -100,12 +115,12 @@
   []
   (let [mods (in-order (mapv read-one (folders own-folder)))]
     (when (empty? mods) (fault! "The folder " own-folder " is not here. The game has to be started where it lies."))
-    (doseq [{:keys [content patches code]} mods]
+    (doseq [{:keys [code] :as mod} mods]
       (binding [defs/*code-to-come?* true]
-        (run! defs/add-content! content)
-        (run! defs/add-patch! patches)
+        (add-content! mod)
         (require-files! code))
-      (defs/load!))
+      (defs/load!)
+      (pastime/plug-in!))
     (reset! own mods)
     nil))
 

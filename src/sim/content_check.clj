@@ -151,9 +151,8 @@
   "Every building in the build menu has a sign there."
   []
   (for [[id {:keys [architect]}] (sort-by key (defs/all :thing))
-        :let [icon (keyword "icon" (name id))]
-        :when (and architect (not (defs/graphic icon)))]
-    (str ":thing " id " is in the build menu without a sign: there is no :graphic " icon)))
+        :when (and architect (not (defs/entry :graphic (defs/sign id))))]
+    (str ":thing " id " is in the build menu without a sign: there is no :graphic :icon/" (name id) ", and it has no picture")))
 
 (defn- of-incidents []
   (for [id (sort (defs/ids :incident)) :when (not (plug/entry :incident id))]

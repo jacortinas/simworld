@@ -6,6 +6,9 @@
    reason nothing is ever fetched, and nothing is loaded but what lies in that one folder: `mods` where the program is
    started, or what -Dsim.mods=... names. If there is none, all is as without this file.
 
+   THE SHORT WAY is one file in plain words and a picture beside it, see sim.plain: a building, a memory, something to do in
+   one's free time. All else is written as the game itself is, and a mod can have both.
+
    One folder for each mod, with a mod.edn in it:
 
      {:name    \"Kitchen\"               ; what the player reads, and the saves remember. Else the name of the folder
@@ -36,6 +39,7 @@
    [sim.defs        :as defs]
    [sim.letters     :as letters]
    [sim.mod-folder  :as mod-folder]
+   [sim.pastime     :as pastime]
    [sim.plug        :as plug]
    [sim.text        :as text])
   (:import
@@ -124,15 +128,16 @@
   (swap! state update :left-out conj {:name (.getName dir) :why reason}))
 
 (defn- load-one!
-  "Load the mod in `dir` that says {:name :content :patches :code :screen}, or leave it out."
-  [^File dir {:keys [name content patches code screen]}]
-  (let [before (as-it-is)]
+  "Load `mod`, as sim.mod-folder/read-one gives it, with its :dir. Or leave it out."
+  [{:keys [^File dir name patches code screen] :as mod}]
+  (let [before (as-it-is)
+        own    (symbol (str "mod." (str/replace (.getName dir) #"[^A-Za-z0-9-]" "-")))]
     (try
       (binding [defs/*code-to-come?* true]
-        (run! defs/add-content! content)
-        (run! defs/add-patch! patches)
-        (doseq [path (concat code screen)] (load-code! path (symbol (str "mod." (str/replace (.getName dir) #"[^A-Za-z0-9-]" "-"))))))
+        (mod-folder/add-content! mod)
+        (doseq [path (concat code screen)] (load-code! path own)))
       (defs/load!)
+      (binding [*ns* (create-ns own)] (pastime/plug-in!))
       (when-let [{:keys [category id]} (first (filter (comp (set patches) :path) (defs/unmet)))]
         (mod-folder/fault! "it changes " category " " id ", and there is none"))
       (when-let [taken (seq (taken-methods before))]
@@ -167,7 +172,7 @@
        (when (seq waiting)
          (let [there (into (set (mod-folder/own-names)) (names))]
            (if-let [mod (mod-folder/ready waiting there)]
-             (do (load-one! (:dir mod) mod)
+             (do (load-one! mod)
                  (let [now (slips)]
                    (doseq [slip (remove said now)] (println "[sim.mods] in" (str (.getName ^File (:dir mod)) ",") slip))
                    (recur (remove #{mod} waiting) (set now))))

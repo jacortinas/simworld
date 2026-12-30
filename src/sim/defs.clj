@@ -527,6 +527,7 @@
                (io/resource resource-path))]
     (cond-> (try (edn/read-string (slurp r))
                  (catch Exception e (throw (ex-info (str resource-path " cannot be read: " (ex-message e)) {:resource resource-path} e))))
+      (get-in @added [:how resource-path]) ((get-in @added [:how resource-path]))
       (absolute? resource-path) (with-pictures r))
     (throw (ex-info (str "Def resource not found on classpath: " resource-path)
                     {:resource resource-path}))))
@@ -635,9 +636,10 @@
 
 (defn add-content!
   "Load the content of a system as well, now and at every load!: the resource at `path` is a
-   map {category {id entry}}. An id that somebody else has already is an error."
-  [path]
-  (bring! update :paths conj path))
+   map {category {id entry}}. An id that somebody else has already is an error. With `how`, (how map) makes such a map
+   of one that is written otherwise (sim.plain)."
+  ([path] (bring! update :paths conj path))
+  ([path how] (bring! #(-> % (update :paths conj path) (assoc-in [:how path] how)))))
 
 (defn add-patch!
   "Lay the patch at `path` over the content, now and at every load!, see the top of this file. It comes after all content, and
@@ -760,6 +762,12 @@
    sim.entity/make-thing's fail-fast)."
   [k]
   (get-in @db [:thing k]))
+
+(defn sign
+  "The graphic that stands for the building `k` on a button: :icon/<name> if there is one, else how it looks."
+  [k]
+  (let [icon (keyword "icon" (name k))]
+    (if (entry :graphic icon) icon (:graphic (thing k)))))
 
 (defn thing-label
   "What the player reads for thing `k`: the def's :label, else its id in words."

@@ -8,6 +8,7 @@
    [sim.entity     :as entity]
    [sim.plug       :as plug]
    [sim.research   :as research]
+   [sim.tools      :as tools]
    [sim.ui-state   :as ui]
    [sim.ui.go      :as go]
    [sim.ui.kit     :as kit]
@@ -84,7 +85,7 @@
         text  (kit/flow [x (+ y 28) w]
                         (concat ["Opens "]
                                 (interpose ", " (map (fn [id]
-                                                       (let [tool (keyword "build" (name id))]
+                                                       (let [tool (tools/tool-id id)]
                                                          (if (and (go/known? tool) (not= :locked st)) {:s (defs/thing-label id) :do #(go/to! tool)} (defs/thing-label id))))
                                                      unlocks))
                                 ["."]
