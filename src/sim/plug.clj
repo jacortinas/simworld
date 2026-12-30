@@ -41,7 +41,7 @@
 (def points
   "point -> [the keys an entry must have besides :id, what it is]."
   {:state        [#{:fresh} "What a system remembers in the world, under the key :id. (fresh world) is what it starts with, in a new world or an old save. It is its map's, unless the entry says :of :game (sim.maps); (going-on? world), if given, says whether a map has to go on for its sake when none of ours is there"]
-   :once         [#{:person} "What everybody needs who is in a save from before this was there: (person world pawn) -> pawn, once when that save is opened and never again in that game. Of everybody, so ask entity/ours? if it is for ours only. Whoever is made later has to be made with it"]
+   :once         [#{:person} "What everybody needs who is in a save from before this was there: (person world pawn) -> pawn, once when that save is opened and not again in that game, unless this was away in between, as a mod can be: so leave alone whoever has it already. Of everybody, so ask entity/ours? if it is for ours only. Whoever is made later has to be made with it"]
    :person       [#{:what} "A key of a person that a system keeps something under, and :what that is: the namespace that plugs it in owns it, and nobody else writes it but :through the functions that are named, if any. See sim.person, where those of the core stand"]
    :tick/normal  [#{:run} "(run world nil) -> world, on every tick. Throttle it with schedule/due?"]
    :tick/rare    [#{:run} "(run world due) -> world, over the things of :ticker-type :rare whose turn it is"]

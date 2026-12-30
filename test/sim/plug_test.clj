@@ -201,7 +201,17 @@
           "on every map, and whoever waits for an answer")
       (is (= [1 1 nil] (scars (again w')) (scars (again (again w')))))
       (is (= [1 nil nil] (scars (again (update w' :entities (fn [es] (update-vals es #(cond-> % (= "Bo" (:name %)) (dissoc :scars))))))))
-          "whoever lost it since then does not get it back"))))
+          "whoever lost it since then does not get it back")
+      (testing "but if it was away in between, whoever joined meanwhile gets it"
+        (let [scarred (plug/entry :once :pretend/scars)
+              _       (plug/remove! :once :pretend/scars)
+              away    (try (again (entity/add-entity w' (entity/make-pawn "Eve" [2 2]))) (finally (plug/add! :once scarred)))]
+          (is (not (contains? (:once away) :pretend/scars)))
+          (is (= 1 (:scars (named (again away) "Eve"))))))
+      (testing "and a slip in it is not the fault of the file"
+        (plug/add! :once {:id :pretend/slip :person (fn [_ _] (throw (ex-info "a slip" {})))})
+        (try (is (= save/not-ready (:says (try (again w) (catch clojure.lang.ExceptionInfo e (ex-data e))))))
+             (finally (plug/remove! :once :pretend/slip)))))))
 
 (deftest it-makes-up-for-the-time-its-map-stood-still
   (let [w (assoc (colony) :clock 500 :still-since 101)]

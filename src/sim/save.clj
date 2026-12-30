@@ -130,6 +130,11 @@
 
 (def damaged "What the player reads of a file that cannot be read." "The file of this colony is damaged and cannot be opened.")
 
+(def not-ready
+  "What the player reads when the file is in order and something else is not: a slip in a mod, or in the game. Nobody
+   is to throw a sound colony away for that."
+  "The file of this colony is sound, but the game could not make it ready. A mod may be at fault.")
+
 (defn- cannot [says cause] (ex-info says {:says says} cause))
 
 (defn open
@@ -142,7 +147,7 @@
     (cond
       (< (long v) (long version))   (throw (cannot "This colony is from an older version of the game and cannot be opened." nil))
       (> (long v) (long version))   (throw (cannot "This colony is from a newer version of the game and cannot be opened." nil))
-      :else (try (whole world) (catch Throwable t (throw (cannot damaged t)))))))
+      :else (try (whole world) (catch Throwable t (throw (cannot not-ready t)))))))
 
 (defn- before-research
   "Bring a colony from before research and sleep up to date: it already builds in stone,

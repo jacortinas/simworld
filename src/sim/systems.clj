@@ -79,10 +79,13 @@
 
 (defn caught-up
   "`world`, as it comes out of a save, once everybody in it has had what is plugged in at :once and was not there yet
-   when it was written. That is noted, so it happens once in the life of a game."
+   when it was written. That is noted, so it happens once in the life of a game. What is not there now is forgotten: when
+   a mod comes back, there are people who joined without it."
   [world]
-  (let [had (:once world #{})
-        new (remove (comp had :id) (plug/entries :once))]
+  (let [here  (into #{} (map :id) (plug/entries :once))
+        world (update world :once #(into #{} (filter here) %))
+        had   (:once world)
+        new   (remove (comp had :id) (plug/entries :once))]
     (if (empty? new)
       world
       (assoc (everybody world (fn [w pawn] (reduce (fn [pawn {:keys [person]}] (person w pawn)) pawn new)))
