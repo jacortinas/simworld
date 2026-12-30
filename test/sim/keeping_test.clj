@@ -412,15 +412,175 @@
           (app/quit-to-menu!)
           (is (there? (:slot today)) (str "left " (inc i) " times"))
           (is (= left (save/open (:slot (keeping/to-continue)))) "and Continue goes on with what was played last")
-          (is (= [61 60 59 58 57 3 3] (sort > (map :day (saved)))) "the five, the last, and the one by hand")
+          (is (= (concat [61 60 59 58 57] (repeat (+ 2 i) 3)) (sort > (map :day (saved)))) "the five, those of the new line, and the one by hand")
           (open! nil)))
       (app/quit-to-menu!)
       (testing "though the files are from before they told the tick"
         (doseq [f (file-seq (io/file save/*save-dir*)) :when (re-find #"\.edn$" (str f))]
-          (spit f (pr-str (dissoc (read-string (slurp f)) :clock))))
-        (open! (last (saved)))
-        (dotimes [_ 7] (play-to! (+ 3 (:clock @world/world))) (app/quit-to-menu!) (saved) (open! nil))
-        (is (there? (:slot today)))))))
+          (spit f (pr-str (dissoc (read-string (slurp f)) :clock :line))))
+        (let [before (map :slot (saved))]
+          (open! (last (saved)))
+          (dotimes [_ 7] (play-to! (+ 3 (:clock @world/world))) (app/quit-to-menu!) (saved) (open! nil))
+          (is (every? there? before) "nor the line, and then not one of them goes"))))))
+
+;; --- lines ----------------------------------------------------------------------------
+
+(defn- leave! [] (app/quit-to-menu!) (saved))
+(defn- play-on!
+  "Play for so many `days`, each of which is saved at dawn, and leave a little later. Returns the save that is left."
+  [days]
+  (dotimes [_ days]
+    (swap! world/world update :clock #(- (* calendar/ticks-per-day (inc (quot (long %) calendar/ticks-per-day))) 1))
+    (clock/one-tick!))
+  (play-to! (+ 2 (:clock @world/world)))
+  (leave!)
+  (keeping/to-continue))
+
+(defn- there [] (set (map :slot (saved))))
+(defn- lines [] (update-vals (group-by :line (saved)) #(sort > (map :day %))))
+
+(deftest a-long-play-from-an-old-save-is-as-safe-as-what-it-began-from
+  (begin-new! "a")
+  (play-to! 5)
+  (keeping/by-hand! @world/world)
+  (let [old (first (saved)), today (play-on! 8)]
+    (open! old)
+    (let [other (play-on! 6)]
+      (is (= [9 7] (map :day [today other])))
+      (is (= #{nil (:line other)} (set (keys (lines)))))
+      (is (= [9 9 8 7 6 1] ((lines) nil)))
+      (is (= [7 7 6 5 4] ((lines) (:line other))) "five of each, and the one by hand")
+      (dotimes [_ 2] (open! (first (filter #(= (:slot today) (:slot %)) (saved)))) (play-to! (+ 9 (:clock @world/world))) (leave!))
+      (is (contains? (there) (:slot other)))
+      (testing "and the other way round"
+        (open! (first (filter #(= (:slot other) (:slot %)) (saved))))
+        (let [on (play-on! 7)]
+          (is (= (:line other) (:line on)) "it goes on in its line")
+          (is (contains? (there) (:slot today))))))))
+
+(deftest an-old-save-opened-twice-gives-two-lines
+  (begin-new! "a")
+  (play-to! 5)
+  (keeping/by-hand! @world/world)
+  (let [old (first (saved)), today (play-on! 1)
+        again (fn [] (open! (first (filter #(= (:slot old) (:slot %)) (saved)))) (play-on! 1))
+        one (again), two (again)]
+    (is (= 3 (count (distinct (map :line [today one two])))))
+    (is (nil? (:line today)))
+    (is (= (:slot two) (:slot (keeping/to-continue)) (:slot (saves/latest (saves/all)))))
+    (testing "each goes on by itself"
+      (open! one)
+      (is (= (:line one) (:line (play-on! 1))))
+      (is (contains? (there) (:slot two))))
+    (testing "and none of it is in the world"
+      (is (= (dissoc (save/open (:slot one)) :log) (dissoc (save/open (:slot two)) :log))))))
+
+(deftest whoever-only-looks-at-an-old-save-leaves-nothing-behind
+  (begin-new! "a")
+  (play-to! 5)
+  (keeping/by-hand! @world/world)
+  (let [old (first (saved)), today (play-on! 1), before (there)]
+    (open! old)
+    (leave!)
+    (is (= before (there)))
+    (testing "though something was ordered while the time stood"
+      (open! old)
+      (swap! world/world assoc :colony-name "Elsewhere")
+      (leave!)
+      (is (= before (there)))
+      (is (not (keeping/writing?)))
+      (is (= (:slot old) (:slot (keeping/to-continue)))))
+    (testing "but what was ordered in the latest one is kept, and what is saved by hand"
+      (open! (first (filter #(= (:slot today) (:slot %)) (saved))))
+      (swap! world/world assoc :colony-name "Here")
+      (leave!)
+      (is (= [nil "Here"] ((juxt :line :name) (keeping/to-continue))))
+      (open! old)
+      (keeping/by-hand! @world/world)
+      (saved)
+      (is (= [:by-hand true] ((juxt :kind (comp some? :line)) (first (keeping/all-saves))))))))
+
+(deftest a-crash-a-drawing-fault-and-a-save-by-hand-in-each-line
+  (doseq [[what first-line?] {"the first line" true, "a line begun later" false}]
+    (testing what
+      (begin-new! what)
+      (play-to! 5)
+      (keeping/by-hand! @world/world)
+      (let [mine  (fn [] (filter #(= what (:game-id %)) (saved)))
+            old   (first (mine))
+            today (play-on! 1)
+            at    (if first-line? today (do (open! old) (play-on! 1)))
+            line  (:line at)
+            opened! (fn [slot] (open! (first (filter #(= slot (:slot %)) (mine)))))]
+        (is (= first-line? (nil? line)))
+        (testing "by hand: it stays however many come after it, and in the line"
+          (opened! (:slot at))
+          (play-to! (+ 3 (:clock @world/world)))
+          (keeping/by-hand! @world/world)
+          (let [by-hand (first (mine))
+                last-one (play-on! 7)]
+            (is (= [line line] (map :line [by-hand last-one])))
+            (is (contains? (there) (:slot by-hand)))
+            (testing "a crash: nothing is written, and one goes on in the line"
+              (opened! (:slot last-one))
+              (binding [*err* (java.io.StringWriter.)]
+                (with-redefs [simulation/tick (fn [_] (throw (ex-info "boom" {})))] (until-it-crashes!)))
+              (let [before (there)]
+                (leave!)
+                (is (= before (there))))
+              (opened! (:slot last-one))
+              (is (= line (:line (play-on! 0)))))
+            (testing "a drawing fault: that save stays, and what is played on from the one before is another line"
+              (opened! (:slot (keeping/to-continue)))
+              (play-to! (+ 3 (:clock @world/world)))
+              (keeping/undrawn!)
+              (leave!)
+              (let [undrawn (first (mine)), next-one (keeping/to-continue)]
+                (is (= [true line] ((juxt :undrawn? :line) undrawn)))
+                (is (= line (:line next-one)))
+                (opened! (:slot next-one))
+                (is (not= line (:line (play-on! 7))))
+                (is (contains? (there) (:slot undrawn)))))
+            (is (contains? (there) (:slot by-hand)))
+            (is (or first-line? (contains? (there) (:slot today))) "and the colony of the first line is there")))))))
+
+(deftest looking-at-an-old-save-that-cannot-be-drawn-marks-that-one
+  (begin-new! "a")
+  (play-to! 5)
+  (keeping/by-hand! @world/world)
+  (let [old (first (saved)), _ (play-on! 1), before (there)]
+    (open! old)
+    (swap! world/world assoc :colony-name "Elsewhere")
+    (keeping/undrawn!)
+    (leave!)
+    (is (= before (there)))
+    (is (= [(:slot old)] (map :slot (filter :undrawn? (saves/all)))))))
+
+(deftest a-colony-of-an-old-save-that-could-not-be-written-has-its-line-all-the-same
+  (begin-new! "a")
+  (play-to! 5)
+  (keeping/by-hand! @world/world)
+  (let [old (first (saved)), today (play-on! 1)]
+    (open! old)
+    (with-a-full-disk (play-to! 30) (leave!))
+    (keeping/try-again!)
+    (is (= 30 (:clock (first (saved)))))
+    (is (some? (:line (first (saved)))))
+    (testing "and one whose save was deleted meanwhile"
+      (open! old)
+      (keeping/delete! (:slot old))
+      (play-to! 40)
+      (leave!)
+      (is (= 3 (count (dissoc (group-by :line (saved)) :none)))))
+    (is (contains? (there) (:slot today)))))
+
+(deftest a-save-about-to-be-opened-stays-in-its-line
+  (let [from (fn [slot] (saves/entry slot))
+        a1   (add! "a" 1)
+        b    (reduce (fn [slots at] (conj slots (add! "a" at :from (when (seq slots) (from (peek slots)))))) [a1] (range 2 6))
+        six  (saves/add! (assoc (a-new-game "a") :clock 9) {:kind :own :at 6 :from (from (peek b)) :spare a1})]
+    (is (= (set (conj b six)) (set (map :slot (saves/all)))))
+    (is (= #{nil} (set (map :line (saves/all)))))))
 
 (deftest a-computer-whose-clock-was-ahead-loses-nothing
   (let [later (+ (System/currentTimeMillis) 900000000)]
@@ -486,3 +646,15 @@
     (is (= [w h] [(.getWidth img) (.getHeight img)]))
     (is (= [0xff0000ff 0xffff0000] (map #(bit-and 0xffffffff (.getRGB img 0 %)) [0 1])) "the right way up")
     (is (nil? (saves/picture-file (add! "a" 2))))))
+
+(deftest of-saves-from-before-there-were-lines-none-goes-whichever-is-played-on
+  (let [on-day (fn [day] (assoc (a-new-game "a") :clock (* (dec day) calendar/ticks-per-day)))]
+    (doseq [[at day] (map vector (range 1 7) [57 58 59 60 61 3])] (saves/add! (on-day day) {:kind :own :at at}))
+    (keeping/look!)
+    (let [before (there), [day-3 day-61] (saved)]
+      (is (= [3 61] (map :day [day-3 day-61])))
+      (doseq [[what save] {"the one written last" day-3, "the one that came furthest" day-61}]
+        (testing what
+          (open! save)
+          (is (some? (:line (play-on! 7))))
+          (is (every? (there) before)))))))

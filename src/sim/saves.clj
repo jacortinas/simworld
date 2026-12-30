@@ -5,9 +5,14 @@
    NAME.edn with what a list says of it, so that nobody has to open a world for that; and NAME.png, how it looked.
    Only the first one has to be there. Without the second it is listed by the name of the file.
 
-   A save is of :kind :own, made by the game itself, of which every colony keeps a few (`tidy!`), or
+   A save is of :kind :own, made by the game itself, of which a few are kept (`tidy!`), or
    :by-hand, which stay until the player deletes them. All of a colony have its :game-id, which
    nothing else is for: no rule of the game may read it.
+
+   A LINE is one way that a colony has gone. Whoever goes back to an old save and plays on from there has the
+   same colony twice, and wants to keep both, so each line has a few saves of its own. The :line of a save is a number,
+   and stands in the small file alone: a world does not know its line. The first line of a colony has none, and neither
+   have saves from before there were lines, which count as one.
 
    A save that could not be drawn says so too, :undrawn?. It is whole, and may be opened again with a
    later version of the game, but Continue leaves it out until somebody has.
@@ -27,7 +32,7 @@
 
 (set! *warn-on-reflection* true)
 
-(def ^:const own-kept "So many of its own the game keeps of every colony, as RimWorld does. See `tidy!`." 5)
+(def ^:const own-kept "So many of its own the game keeps of every line of a colony, as many as RimWorld of a colony. See `tidy!`." 5)
 
 (defn- file ^File [slot ending] (io/file save/*save-dir* (str slot ending)))
 
@@ -142,14 +147,27 @@
           (int? day)   (calendar/tick-of (dec (max 0 (min (long day) 1000000))) (if h (+ (double (parse-long h)) (/ (double (parse-long m)) 60.0)) 0))
           :else        0)))
 
+(defn entry "What is known of the save `slot`, as in `all`, or nil." [slot]
+  (some-> (told slot) (assoc :slot slot)))
+
+(defn- of-line [id line entries] (filter #(and (= id (:game-id %)) (= line (:line %))) entries))
+
+(defn- end-of-line?
+  "Is `from`, a save that may be deleted by now, the latest of its line: was none of it written later, and has none come
+   further? Both, as the saves from before there were lines may be of several."
+  [id {:keys [slot line saved-at] :as from}]
+  (not-any? #(and (not= slot (:slot %))
+                  (or (> (long (:saved-at %)) (long (or saved-at 0))) (> (game-time %) (game-time from))))
+            (of-line id line (all))))
+
 (defn- tidy!
-  "Of the game `id` only a few of its own stay, those in which the colony had come furthest, and nothing half written.
-   Never those in `spared`, and the one just written has to be of them: it is what the player was at last.
-   OURS: RimWorld keeps those written last. There whoever goes back to an old save to look at it, and leaves it
-   five times, has lost the colony they were at."
-  [id spared]
-  (doseq [{:keys [slot]} (->> (all)
-                              (filter #(and (= id (:game-id %)) (= :own (:kind %))))
+  "Of the `line` of the game `id` only a few of its own stay, those in which the colony had come furthest, and nothing half
+   written of the game. Never those in `spared`, and the one just written has to be of them: it is what the player was at last.
+   OURS: RimWorld keeps those written last, and knows no lines. There whoever goes back to an old save to look at it, and
+   leaves it five times, has lost the colony they were at."
+  [id line spared]
+  (doseq [{:keys [slot]} (->> (of-line id line (all))
+                              (filter #(= :own (:kind %)))
                               (sort-by game-time >)
                               (drop own-kept))
           :when (not (contains? spared slot))]
@@ -165,14 +183,22 @@
      :camera  where the player looks
      :picture {:w :h :rgba}, how it looks there, or nil
      :undrawn? true if it could not be drawn
+     :from    the save that `world` was played on from, as in `all`, nil for a new colony. If that is the latest of its line,
+              this one is of the same line, and else the first of a new one
      :spare   a slot that has to stay whatever its age, as somebody is about to open it
-   Returns its slot."
-  [world {:keys [kind at camera picture spare undrawn?]}]
+   Returns its slot, or nil if there was nothing to write: the player has looked at an old save, and no time has gone by
+   since. A save by hand is written all the same."
+  [world {:keys [kind at camera picture spare undrawn? from]}]
   (let [id   (:game-id world)
-        at   (after-all at)
-        slot (str id "-" at (when (= :by-hand kind) "-by-hand"))]
-    (save/save! world slot)
-    (tell! slot (cond-> (assoc (about world) :kind kind :saved-at at :camera camera) undrawn? (assoc :undrawn? true)))
-    (when picture (save/put! (str (file slot ".png")) (png picture)))
-    (tidy! id #{slot spare})
-    slot))
+        on?  (or (nil? from) (end-of-line? id from))]
+    (when (or on? (= :by-hand kind) (not= (:clock world 0) (game-time from)))
+      (let [at   (after-all at)
+            line (if on? (:line from) at)
+            slot (str id "-" at (when (= :by-hand kind) "-by-hand"))]
+        (save/save! world slot)
+        (tell! slot (cond-> (assoc (about world) :kind kind :saved-at at :camera camera)
+                      line     (assoc :line line)
+                      undrawn? (assoc :undrawn? true)))
+        (when picture (save/put! (str (file slot ".png")) (png picture)))
+        (tidy! id line #{slot spare})
+        slot))))

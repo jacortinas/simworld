@@ -14,7 +14,9 @@
      :game     the :game-id of the game that is played, nil if there is none
      :kept     the world that was given to the thread last
      :slot     the save that it is in, nil until it is written
-     :sitting  a new object each time that a game is begun or gone on with, nil while there is none
+     :sitting  a new atom each time that a game is begun or gone on with, nil while there is none. In it is the save that
+               the game was played on from, the one that was opened or the last one written since, nil for a new colony.
+               From that comes its line (sim.saves), and only the thread that saves changes it
      :writing  how many worlds the thread has still to write
      :by-hand  the last one that the player saved, {:world :done?}
      :crashed? a tick has thrown
@@ -93,9 +95,9 @@
 (defn begin!
   "The player plays `world` now. If it comes from `save` (sim.saves/all) it is saved already, and that is the one to
    go on with, though there may be newer ones."
-  [world {:keys [slot]}]
-  (swap! state assoc :game (:game-id world) :sitting (Object.) :kept (when slot world) :slot slot :by-hand nil
-         :crashed? false :undrawn? false :picture nil)
+  [world {:keys [slot] :as save}]
+  (swap! state assoc :game (:game-id world) :sitting (atom (when slot (assoc save :clock (:clock world 0))))
+         :kept (when slot world) :slot slot :by-hand nil :crashed? false :undrawn? false :picture nil)
   (when (and slot (on?))
     (send-off writer (fn [_] (try (saves/opened! slot (System/currentTimeMillis)) (finally (look!))) nil)))
   nil)
@@ -147,20 +149,25 @@
 
 (defn- write!
   "Have the thread save what `job` has, see :unsaved. `spare` as in sim.saves/add!."
-  [{:keys [world kind camera picture undrawn?] :as job} spare]
+  [{:keys [world kind camera picture undrawn? sitting] :as job} spare]
   (swap! state #(cond-> (update % :writing inc) (= :by-hand kind) (assoc :by-hand {:world world :done? false})))
   (send-off writer
             (fn [_]
-              (try (let [slot (saves/add! world {:kind kind :at (System/currentTimeMillis) :camera camera :picture picture
-                                                 :spare spare :undrawn? undrawn?})]
-                     (swap! state #(cond-> (without % (:sitting job))
+              (try (let [from (:slot @sitting)
+                         slot (or (when-let [slot (saves/add! world {:kind kind :at (System/currentTimeMillis) :camera camera :picture picture
+                                                                     :spare spare :undrawn? undrawn? :from @sitting})]
+                                    (reset! sitting (saves/entry slot))
+                                    slot)
+                                  ;; It is as good as in the one that was opened.
+                                  (do (when undrawn? (saves/undrawn! from)) from))]
+                     (swap! state #(cond-> (without % sitting)
                                      (identical? world (:kept %))             (assoc :slot slot)
                                      (identical? world (:world (:by-hand %))) (assoc-in [:by-hand :done?] true))))
                    (catch Throwable t
                      (binding [*out* *err*]
                        (println "[sim.keeping] the colony could not be saved:")
                        (.printStackTrace t))
-                     (swap! state #(cond-> (update (without % (:sitting job)) :unsaved conj (assoc job :why (or (.getMessage t) (str t))))
+                     (swap! state #(cond-> (update (without % sitting) :unsaved conj (assoc job :why (or (.getMessage t) (str t))))
                                      (identical? world (:kept %))             (assoc :kept nil)
                                      (identical? world (:world (:by-hand %))) (assoc :by-hand nil))))
                    (finally (try (look!) (finally (swap! state update :writing dec)))))
