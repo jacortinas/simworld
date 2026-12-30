@@ -12,7 +12,12 @@
    repopulates it from EDN on every load — so editing a def file and reloading
    picks the change up live. Defs being immutable-after-load is why reading them
    from this global inside the pure `tick` is morally a constant read, not
-   mutable global state (see CLAUDE.md)."
+   mutable global state (see CLAUDE.md).
+
+   A SYSTEM brings content of its own with `add-content!`, and changes that of others with
+   `add-patch!`: {category {id {key value}}} is laid over what is there, map into map, and
+   :remove in place of a value takes it away, or a whole def. So a campfire can come to say
+   that one can cook on it, and its file is not touched. A mod (sim.mods) does the same."
   (:require
    [clojure.edn        :as edn]
    [clojure.java.io    :as io]
@@ -131,7 +136,9 @@
 (s/def ::order     number?)                                            ; its place there
 (s/def ::by        #{:line :span})                                     ; dragging builds one on every cell, or one along all of them
 (s/def ::about string?)              ; what it is good for, for the build menu
-(s/def ::architect (s/keys :req-un [::in ::order] :opt-un [::by]))     ; the player can build it; the icon is :icon/<its id>
+(s/def ::one-of    string?)                                            ; several share a place in the menu, the name of that,
+(s/def ::choice    string?)                                            ; and what this one is called there
+(s/def ::architect (s/keys :req-un [::in ::order] :opt-un [::by ::one-of ::choice]))     ; the player can build it; the icon is :icon/<its id>
 (s/def ::from-start?   boolean?)                                       ; buildable with no research (sim.research)
 (s/def ::found-only?   boolean?)                                       ; nobody can build it: it was here before (sim.places)
 (s/def ::open-work     (s/and int? pos?))                              ; a container: ticks to open it
@@ -230,7 +237,8 @@
 (s/def ::duration (s/and int? pos?))                                   ; thought lifetime in ticks
 (s/def ::stack-limit pos-int?)                                          ; how many of it add up (absent: 1)
 (s/def ::stack-falloff (s/and number? #(<= 0.0 (double %) 1.0)))              ; what each weighs against the one before
-(s/def ::thought-entry (s/keys :req-un [::label ::mood-offset] :opt-un [::duration ::stack-limit ::stack-falloff]))
+(s/def ::says     string?)                                             ; what explains it to the player
+(s/def ::thought-entry (s/keys :req-un [::label ::mood-offset] :opt-un [::duration ::stack-limit ::stack-falloff ::says]))
 
 ;; --- bodies + hediffs (sim.health) ---
 (s/def ::coverage    (s/and number? pos?))
@@ -265,7 +273,7 @@
 (s/def ::death-letter  keyword?)
 (s/def ::hediff-entry  (s/keys :req-un [::label]
                                :opt-un [::pain-per-sev ::bleed-per-day ::on-skin ::overkill
-                                        ::per-day ::stages ::death-letter]))
+                                        ::per-day ::stages ::death-letter ::says]))
 
 ;; --- letters: stored event notifications (sim.letters) ---
 (s/def ::body     string?)
@@ -296,9 +304,10 @@
 (s/def ::settle-ticks pos-int?)
 (s/def ::wanted-by-colonists ::curve)
 (s/def ::newcomer-share      ::curve)
+(s/def ::usual?      boolean?)                                          ; the one a new game has, if the player says nothing
 (s/def ::storyteller-entry
   (s/keys :req-un [::label ::who ::rule ::clocks ::wanted-by-colonists ::newcomer-share ::settle-ticks]
-          :opt-un [::taste ::bends ::newcomer-least ::rest-after-loss ::patience ::arrives ::leaves]))
+          :opt-un [::taste ::bends ::newcomer-least ::rest-after-loss ::patience ::arrives ::leaves ::order ::usual?]))
 (s/def ::newcomer?     boolean?)
 (s/def ::min-refire    pos-int?)
 (s/def ::answer-within pos-int?)
@@ -355,7 +364,7 @@
 (s/def ::scripts   (s/coll-of (s/keys :req-un [::script ::around]) :kind vector? :min-count 1))
 (s/def ::place-entry
   (s/or :sealed (s/and #(:sealed? %)
-                       (s/keys :req-un [::sizes ::wall ::caskets ::sleepers ::crate ::scripts]))
+                       (s/keys :req-un [::sizes ::wall ::caskets ::sleepers ::crate ::scripts] :opt-un [::sealed?]))
         :ruin   (s/and #(not (:sealed? %))
                        (s/keys :req-un [::sides ::standing ::floor ::scripts]
                                :opt-un [::roofed? ::soil ::plants ::planted ::grave? ::crate]))))
@@ -372,9 +381,17 @@
 (s/def ::south  ::view)
 (s/def ::east   ::view)
 (s/def ::north  ::view)
+(s/def ::brim   number?)                                               ; a hat: how far down hair is under it
+(s/def ::grow   number?)                                               ; how much wider it is than the body,
+(s/def :sim.defs.look/from number?)                                    ; which it covers from here
+(s/def :sim.defs.look/to   number?)                                    ; to here,
+(s/def ::flare  number?)                                               ; how much wider still below the waist
+(s/def ::open   (s/map-of #{:south :east :north} string?))             ; what is cut away
+(s/def ::pattern keyword?)
 (s/def ::look-entry
   (s/keys :req-un [::layer]
-          :opt-un [::weight ::gender ::rgb ::widths ::marks ::south ::east ::north]))
+          :opt-un [::weight ::gender ::rgb ::widths ::marks ::south ::east ::north ::brim ::flare ::open ::pattern ::grow
+                   :sim.defs.look/from :sim.defs.look/to]))
 
 ;; --- research (sim.research). What one def says about ANOTHER (does the unlocked
 ;; thing exist, do prerequisites loop) is sim.research-checks' job, not a spec's.
@@ -388,8 +405,8 @@
 (s/def ::hint     string?)
 (s/def ::story    string?)
 (s/def ::how      string?)
-(s/def ::idea     (s/and (s/keys :req-un [::deed ::hint ::story])
-                         #(pos-int? (:count %))))
+(s/def ::count    pos-int?)
+(s/def ::idea     (s/keys :req-un [::deed ::hint ::story ::count]))
 (s/def ::research-entry
   (s/keys :req-un [::label ::tier ::points ::unlocks] :opt-un [::requires ::idea ::how]))
 
@@ -478,14 +495,33 @@
 ;; ---------------------------------------------------------------------------
 
 (defonce ^:private added
-  ;; what systems brought along: {:paths #{resource-path} :specs {category spec}}
+  ;; what systems brought along: {:paths #{path} :patches [{:path :by namespace}] :specs {category spec}},
+  ;; and :list, the systems in the order in which their patches are laid on
   (atom {:paths (sorted-set) :specs {}}))
 
+(defonce ^:private unmet-patches (atom []))
+
+(defn- absolute? [path] (.isAbsolute (io/file path)))
+
+(defn- with-pictures
+  "`content` from the `file` of a mod (sim.mods), with the pictures that lie in the mod named by their full path."
+  [content ^java.io.File file]
+  (let [root  (first (filter #(.isFile (io/file % "mod.edn")) (take-while some? (iterate #(.getParentFile ^java.io.File %) (.getParentFile file)))))
+        found (fn [image] (let [f (io/file root image)] (if (and root (.isFile f)) (.getPath f) image)))
+        full  (fn [x] (cond-> x (string? (:image x)) (update :image found)))]
+    (cond-> content
+      (map? (:graphic content))
+      (update :graphic update-vals (fn [g] (cond-> (full g) (map? (:facings g)) (update :facings update-vals full)))))))
+
 (defn- read-resource
-  "Read a single EDN map from a classpath resource. Throws if missing."
+  "Read a single EDN map from a resource on the classpath, or from a file if the path is absolute. Throws if missing."
   [resource-path]
-  (if-let [r (io/resource resource-path)]
-    (edn/read-string (slurp r))
+  (if-let [r (if (absolute? resource-path)
+               (let [f (io/file resource-path)] (when (.exists f) f))
+               (io/resource resource-path))]
+    (cond-> (try (edn/read-string (slurp r))
+                 (catch Exception e (throw (ex-info (str resource-path " cannot be read: " (ex-message e)) {:resource resource-path} e))))
+      (absolute? resource-path) (with-pictures r))
     (throw (ex-info (str "Def resource not found on classpath: " resource-path)
                     {:resource resource-path}))))
 
@@ -528,29 +564,119 @@
              sources
              (read-resource path)))
 
+(defn- laid-over
+  "The map `had` with `more` laid over it, see the top of this file."
+  [had more]
+  (reduce-kv (fn [m k v]
+               (cond (= :remove v)                       (dissoc m k)
+                     (and (map? v) (map? (get m k)))     (assoc m k (laid-over (get m k) v))
+                     :else                               (assoc m k v)))
+             had more))
+
+(defn- patched
+  "[sources' unmet'] with the patch at `path` laid over `sources`. What it would change and is not there is `unmet`: a
+   system may say a word about another one that is not in the game."
+  [[sources unmet] path]
+  (reduce-kv (fn [[sources unmet] category entries]
+               (let [had   (apply merge (sources category))
+                     there (select-keys entries (keys had))]
+                 [(cond-> sources (seq there) (assoc category [(laid-over had there)]))
+                  (into unmet (for [id (keys entries) :when (not (contains? had id))]
+                                {:path path :category category :id id}))]))
+             [sources unmet]
+             (read-resource path)))
+
+(defn- in-the-order-of-the-list [{:keys [patches list]}]
+  (let [place (into {} (map-indexed (fn [i by] [by i])) list)]
+    (map :path (sort-by #(place (:by %) Long/MAX_VALUE) patches))))
+
 (defn load!
   "Reset the registry from EDN resources. No-arg loads the bundled defs; the
    1-arg form takes a category -> resource-paths map (e.g. to add mod files).
-   With no argument also what systems brought (add-content!). Returns the new registry."
-  ([] (load-sources! (reduce with-content (read-all default-sources) (:paths @added))))
+   With no argument also what systems brought (add-content!), and then their patches
+   (add-patch!). Returns the new registry."
+  ([] (let [brought (reduce with-content (read-all default-sources) (sort-by (juxt absolute? identity) (:paths @added)))
+            [sources unmet] (reduce patched [brought []] (in-the-order-of-the-list @added))
+            loaded (load-sources! sources)]
+        (reset! unmet-patches unmet)
+        loaded))
   ([path-map] (load-sources! (read-all path-map))))
+
+(defn brought
+  "Everything that systems and mods have brought so far. To go back to it later, see `back-to!`."
+  []
+  @added)
+
+(defn back-to!
+  "Forget what was brought since `before` (`brought`)."
+  [before]
+  (reset! added before)
+  (load!)
+  nil)
+
+(defn- bring! [f & args]
+  (let [before (brought)]
+    (apply swap! added f args)
+    (try (load!)
+         (catch Throwable e (reset! added before) (throw e))))
+  nil)
 
 (defn add-content!
   "Load the content of a system as well, now and at every load!: the resource at `path` is a
    map {category {id entry}}. An id that somebody else has already is an error."
   [path]
-  (let [before @added]
-    (swap! added update :paths conj path)
-    (try (load!)
-         (catch Exception e (reset! added before) (throw e))))
-  nil)
+  (bring! update :paths conj path))
+
+(defn add-patch!
+  "Lay the patch at `path` over the content, now and at every load!, see the top of this file. It comes after all content, and
+   patches come in the order in which sim.systems lists who has them, whatever was loaded first; those of mods after
+   all of ours, as they were loaded. What it is about and is not there is in `unmet`."
+  [path]
+  (let [by (ns-name *ns*)]
+    (bring! update :patches (fn [ps] (conj (into [] (remove #(= path (:path %))) ps) {:path path :by by})))))
+
+(defn put-in-order!
+  "Let patches be laid on in the order of `systems`, the namespaces that have them."
+  [systems]
+  (bring! assoc :list (vec systems)))
+
+(defn unmet
+  "[{:path :category :id} ...]: what patches would change, and is not there."
+  []
+  @unmet-patches)
 
 (defn remove-content!
-  "Undo add-content!: for the REPL and for tests."
+  "Undo add-content! or add-patch!: for the REPL and for tests."
   [path]
-  (swap! added update :paths disj path)
+  (swap! added #(-> % (update :paths disj path) (update :patches (partial filterv (comp (complement #{path}) :path)))))
   (load!)
   nil)
+
+(defn spec-of
+  "The spec that each entry of `category` satisfies."
+  [category]
+  (or (entry-spec category) (get-in @added [:specs category])))
+
+(defn categories "All categories of defs there are." [] (keys @db))
+
+(defn add-keys!
+  "Let content that somebody else has the spec of have more keys: `specs`, {key spec}, in the maps at `path`, which begins
+   with the category: [:incident], [:script :does]. For whoever reads such keys. Nothing is refused for want of
+   this, but the check over all content (sim.content-check) reports a key that nobody has spoken for."
+  [path specs]
+  (swap! added update-in [:keys path] merge specs)
+  nil)
+
+(defn added-keys "{key spec} that others have added at `path`." [path] (get-in @added [:keys path]))
+
+(defn add-leads!
+  "Say what it is that `leads` lead to: {path what}, for the check over all content (sim.content-check), which reports an id
+   that leads nowhere. See there for how both are written."
+  [leads]
+  (swap! added update :leads merge leads)
+  nil)
+
+(defn added-leads [] (:leads @added))
 
 (defn add-category!
   "Let there be defs of `category`, each of which must satisfy `spec`. For a system with a

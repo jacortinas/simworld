@@ -36,4 +36,5 @@
    [sim.ui.size-pane]
    [sim.ui.terms-pane]
    [sim.ui.saves-pane]
+   [sim.ui.mods-notice]
    ))

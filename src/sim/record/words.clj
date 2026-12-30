@@ -6,6 +6,7 @@
    of them it is not told of, {n} how often it was, {day} when, {from} what it came from, and any
    other is a detail of the fact."
   (:require
+   [clojure.spec.alpha :as s]
    [clojure.string  :as str]
    [sim.calendar    :as calendar]
    [sim.defs        :as defs]
@@ -261,3 +262,5 @@
     (when (= :death kind)
       (some->> (seq (remove #(= fact (:fact %)) (life world who)))
                (cons {:type :header :s "Their life"})))))
+
+(defs/add-keys! [:hediff] {:deadly string? :too string? :asks (s/coll-of keyword? :kind vector?)})

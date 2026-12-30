@@ -178,3 +178,8 @@
         w
         (assoc w :triggers kept)))
     world))
+
+;; What the actions here read. An action of somebody else says so for itself.
+(defs/add-keys! [:script :does] {:letter keyword? :thought keyword? :node keyword? :story string?})
+(defs/add-keys! [:script :fact] {:what string?})
+(defs/add-leads! {[:script :does :letter] :letter, [:script :does :thought] :thought, [:script :does :node] :research})

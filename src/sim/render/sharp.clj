@@ -90,9 +90,9 @@
     (.setProjectionMatrix batch (.combined cam))
     (terrain-cache/keep-opaque! batch)
     (.begin batch)
-    (terrain-cache/paint! world batch tile-size pixel cells
-                          #(when pix (rock/paint! batch tile-size (:height grid) cells pix)))
-    (.end batch)
+    (try (terrain-cache/paint! world batch tile-size pixel cells
+                               #(when pix (rock/paint! batch tile-size (:height grid) cells pix)))
+         (finally (.end batch)))
     (.end fbo)
     (swap! state assoc-in [:places place] (pieces/done piece))))
 

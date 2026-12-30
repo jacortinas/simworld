@@ -44,6 +44,7 @@
    The system is normal-band + self-throttled (the roof-collapse pattern), one cheap
    mod check per tick."
   (:require
+   [clojure.spec.alpha :as s]
    [clojure.string :as str]
    [sim.cargo   :as cargo]
    [sim.curve   :as curve]
@@ -592,3 +593,8 @@
                               #(vec (take-last losses-kept (conj (vec %) (long (:clock world 0))))))))
 
 (plug/add! :event {:id :storyteller :on :pawn-died :hear remember-loss})
+
+;; What the clocks of sim.rhythm go by. One of somebody else says so for itself.
+(defs/add-keys! [:storyteller :clocks]
+  {:at nat-int? :from nat-int? :mtb pos-int? :drought pos-int? :on pos-int? :off nat-int? :apart nat-int?
+   :count (s/tuple pos-int? pos-int?)})

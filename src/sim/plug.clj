@@ -12,7 +12,8 @@
         bottom. What it draws goes in a file of its own under sim.ui or sim.render.
      2. resources/defs/<name>.edn: its content, as {category {id entry}}. The file above
         loads it with (defs/add-content! \"defs/<name>.edn\"). A new building or crop is only
-        this, with a picture.
+        this, with a picture. What it changes of what others have, as when a campfire is to say
+        something new, is a patch: (defs/add-patch! \"defs/<name>-patch.edn\"), see sim.defs.
      3. One line in sim.systems, in sim.ui.systems for what draws, in sim.art.systems for
         pictures.
      4. test/sim/<name>_test.clj.
@@ -26,7 +27,8 @@
      two systems would undo each other without a word. The same file loaded again replaces
      its own, so a reload works.
    - What a system remembers is under ONE key of the world (point :state) and ONE key on a
-     pawn, both named after it. Nobody else writes to them.
+     pawn, both named after it. Nobody else writes to them. By :state everybody knows whose
+     the key is, the saves and their test too, so no file of the core has to hear of it.
    - Systems do not call each other. One announces what happened (sim.events) and whoever
      cares listens, as many as like. What one pawn does to another goes that way too, for a
      job may only write to what it has reserved.
@@ -39,6 +41,7 @@
 (def points
   "point -> [the keys an entry must have besides :id, what it is]."
   {:state        [#{:fresh} "What a system remembers in the world, under the key :id. (fresh world) is what it starts with, in a new world or an old save. It is its map's, unless the entry says :of :game (sim.maps); (going-on? world), if given, says whether a map has to go on for its sake when none of ours is there"]
+   :once         [#{:person} "What everybody needs who is in a save from before this was there: (person world pawn) -> pawn, once when that save is opened and never again in that game. Of everybody, so ask entity/ours? if it is for ours only. Whoever is made later has to be made with it"]
    :tick/normal  [#{:run} "(run world nil) -> world, on every tick. Throttle it with schedule/due?"]
    :tick/rare    [#{:run} "(run world due) -> world, over the things of :ticker-type :rare whose turn it is"]
    :tick/long    [#{:run} "The same for :ticker-type :long"]
@@ -126,6 +129,17 @@
   [point more]
   (doseq [[i entry] (map-indexed vector more)]
     (add! point (merge {:order (* 10 (inc (long i)))} entry))))
+
+(defn plugged-in
+  "All that is plugged in now, to go back to it later (`back-to!`)."
+  []
+  @plugged)
+
+(defn back-to!
+  "Let what was plugged in `before` be all there is."
+  [before]
+  (reset! plugged before)
+  nil)
 
 (defn remove!
   "Unplug `id` from `point`: for the REPL and for tests."

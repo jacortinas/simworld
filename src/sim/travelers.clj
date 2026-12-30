@@ -28,6 +28,7 @@
 
    There is no goodwill, no trade and no wealth yet, so nothing of theirs hangs on it."
   (:require
+   [clojure.spec.alpha :as s]
    [clojure.string  :as str]
    [sim.calendar    :as calendar]
    [sim.cargo       :as cargo]
@@ -452,6 +453,8 @@
 
 ;; ---------------------------------------------------------------------------
 
+(defs/add-keys! [:incident] {:size (s/tuple pos-int? pos-int?) :tales (s/coll-of string? :kind vector? :min-count 1)})
+(defs/add-keys! [:faction] {:stories (s/coll-of string? :kind vector? :min-count 1)})
 (defs/add-content! "defs/travelers.edn")
 
 (plug/add! :state {:id :travelers :fresh (constantly {:next-id 1 :parties {}})

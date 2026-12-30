@@ -57,6 +57,8 @@
 
 (defs/add-category! :groundwork ::kind)
 (defs/add-content! "defs/groundwork.edn")
+(defs/add-leads! {[:groundwork :icon] :graphic, [:groundwork :makes :key] :terrain, [:groundwork :makes :val] :terrain
+                  [:groundwork :makes-any] :terrain, [:groundwork :waking] :thought})
 
 (defn kind "The content of a kind of groundwork, or nil." [id] (defs/entry :groundwork id))
 

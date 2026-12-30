@@ -142,6 +142,14 @@
                          :targets [(:id casket)]
                          :params  {:what (str/join "\n" told)}})))
 
+(defn let-out
+  "`world` once the sealed `container` is open without anybody's doing: whoever slept in it wakes, and goods lie where
+   it stood. Nobody is there to read notes."
+  [world {:keys [id holds] :as container}]
+  (if (:sleeper holds)
+    (open-caskets world container)
+    (spill (empty-out world id) container)))
+
 (defn- opened
   "What happens when somebody has opened a container."
   [world {:keys [id pawn]}]
