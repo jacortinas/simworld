@@ -49,7 +49,8 @@
      (for [p pawns :when (and (or (:carried-by p) (down? p)) (not (contains? #{nil :downed :sleep} (:type (:job p)))))] [:busy-though-down p])
      (for [p pawns :when (health/dead? p)] [:dead-and-about p])
      (for [p pawns, [need v] (:needs p) :when (not (<= 0.0 v 1.0))] [:no-such-need (:id p) need v])
-     (for [p pawns :when (and (:own-bed p) (not= :bed (:def (get entities (:own-bed p)))))] [:bed-is-gone p])
+     ;; it may have burned down while they were up; no id is given twice, so nothing else can be taken for it
+     (for [p pawns :let [bed (get entities (:own-bed p))] :when (and bed (not= :bed (:def bed)))] [:own-bed-is-none p])
      (for [p pawns :let [party (get-in p [:travel :party])] :when (and party (not (get-in world [:travelers :parties party])))] [:party-is-gone p])
      (for [b (get-in world [:social :brawls]), id (:who b) :when (not (get entities id))] [:brawls-with-nobody id])
      (for [[cell size] (:fires world) :when (not (<= 0.1 size 1.75))] [:no-such-fire cell size]))))
