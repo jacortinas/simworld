@@ -197,7 +197,10 @@
         j (think/deliberate w (entity/entity w pid))]
     (is (= [:haul [5 5] [6 5]]
            [(:type j) (:pos (entity/entity w (:item-id j))) (:destination j)])
-        "the smaller to the larger")))
+        "the smaller to the larger")
+    (is (= :go-to (:type (think/deliberate (entity/update-entity w (:id (first (entity/items-at w [5 5]))) assoc :mark {:bad? true})
+                                           (entity/entity w pid))))
+        "but not one with another mark")))
 
 (deftest haul-giver-needs-a-stockpile
   (testing "loose item but no stockpile -> nil giver -> wander"

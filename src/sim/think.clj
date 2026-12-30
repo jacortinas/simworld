@@ -645,7 +645,7 @@
                             (sort-by (juxt #(manhattan pos (:pos %)) :id)))]
               (some (fn [item]
                       (some #(when (and (not= (:id %) (:id item))
-                                        (= (:def %) (:def item))
+                                        (entity/alike? % item)
                                         (>= (size %) (size item)))
                                (job/haul (:id item) (:pos %)))
                             part))
