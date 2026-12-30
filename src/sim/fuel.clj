@@ -25,6 +25,7 @@
    [sim.plug        :as plug]
    [sim.regions     :as regions]
    [sim.reservation :as reservation]
+   [sim.roof        :as roof]
    [sim.think       :as think]
    [sim.tick-delta  :as td]
    [sim.weather     :as weather]))
@@ -262,6 +263,14 @@
 
 (defs/add-content! "defs/fuel.edn")
 
+(defn- of-a-death
+  "How many fires were burning, how far the nearest of them was, and whether that had a roof over it."
+  [world _ found]
+  (let [fires (filterv #(pos? (ticks-left world %)) (fires world))
+        [steps {[x y] :pos}] (found fires)]
+    {:fire (cond-> {:count (count fires)} steps (assoc :steps steps :roofed? (roof/roofed? world x y)))}))
+
+(plug/add! :death-scene {:id :fires :scene of-a-death})
 (plug/add! :tick/rare {:id :fires :run burn-system})
 (plug/add! :catch-up {:id :fires :run (fn [world missed] (stood-still (burn-system world (fires world)) missed))})
 (plug/add! :tick/normal {:id :stoves :order 125 :run use-system})

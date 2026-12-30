@@ -91,6 +91,7 @@
    :under-way    [#{:look} "(look world) -> [{:key :label :sign :value :progress :lines :go} ...], work that takes a while, for the list at the right, see sim.under-way"]
    :detail-tab   [#{:label :rows} "A tab of the pane of a colonist: (rows world pawn) -> rows, see sim.detail. (shown? world pawn), if given, says whether they have it at all: not everybody is ours"]
 
+   :death-scene  [#{:scene} "What a system knows of a death that nobody can ask for later: (scene world person found) -> a map, which goes into the fact of it (sim.record.death); (found things) is [steps thing] of the nearest of them on foot, or nil"]
    :tile-note    [#{:note} "(note world cell) -> a short line about a cell that people can see, for the note at the bottom left, or nil"]
    :main-tab     [#{:label :sign} "A button on the bottom bar. It opens the pane :id at the bottom left, or calls (:do)"]
    :architect    [#{:label} "A category of the build menu"]

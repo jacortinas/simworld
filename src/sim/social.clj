@@ -169,5 +169,55 @@
             world
             (get-in world [:kinds :pawn]))))
 
+;; ---------------------------------------------------------------------------
+;; Friends and rivals, for the record.
+;; ---------------------------------------------------------------------------
+
+(defn- standing
+  "How `a` stands to `b`, as far as it is news: :rivals if they cannot stand them, :friends if both like
+   each other, which is said of the pair and so only of the one with the lower id; else nil."
+  [world a b]
+  (let [thinks (fn [a b] (opinion/standing (opinion/opinion world a b)))]
+    (case (thinks a b)
+      :rival  :rivals
+      :friend (when (and (< (long (:id a)) (long (:id b))) (= :friend (thinks b a))) :friends)
+      nil)))
+
+(defn- look-at-two
+  "`world` with how `a` stands to `b` now, and a fact of it if that is news: not at the first look, for
+   nobody knows since when it has been so, nor soon after the same was news before."
+  [world {a-id :id :as a} {b-id :id :as b}]
+  (let [clock (long (:clock world 0))
+        now   (standing world a b)
+        {:keys [is told] :as was} (get-in (record/all world) [:stood [a-id b-id]])
+        news? (and was now (not= is now)
+                   (if-let [before (get told now)]
+                     (<= (long (defs/rule :news-again-after)) (- clock (long before)))
+                     true))]
+    (if (and was (= is now))
+      world
+      (-> (cond-> world news? (record/noted {:kind now :who a-id :to b-id}))
+          (assoc-in [:record :stood [a-id b-id]]
+                    (cond-> {:is now} told (assoc :told told) news? (assoc-in [:told now] clock)))))))
+
+(defn- look-at-friends
+  "Each of ours looks once a day at how they stand to all others, everybody at a time of their own."
+  [world]
+  (let [clock (long (:clock world 0))
+        ours  (entity/colonists world)]
+    (reduce (fn [w a] (reduce #(look-at-two %1 a %2) w (remove #(= (:id a) (:id %)) ours)))
+            world
+            (filter #(schedule/due? clock calendar/ticks-per-day (:id %)) ours))))
+
+(defn- of-a-death
+  "Who was fond of `person`, who could not stand them, and the last thing they said."
+  [world {:keys [id social] :as person} _]
+  (let [who  (fn [standing] (mapv :id (filter #(= standing (opinion/standing (opinion/opinion world % person))) (entity/colonists world))))
+        said (:says (last (filter #(= id (:by %)) (:log social))))]
+    (cond-> {:liked (who :friend) :hated (who :rival)} said (assoc :said said))))
+
+(plug/add! :death-scene {:id :social :scene of-a-death})
+;; Before the record is tidied, at 900.
+(plug/add! :tick/normal {:id :social/stood :order 899 :run (fn [world _due] (look-at-friends world))})
 (plug/add! :tick/normal {:id :found  :run found-system})
 (plug/add! :tick/normal {:id :forget :run forget-system})
