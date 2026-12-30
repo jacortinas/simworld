@@ -89,6 +89,8 @@
     (is (= {:holds-out 300} (of-wall says :wrong wrong)))
     (is (= [[at [["A" :alone] ["B" :alone] ["C" :alone]]]] (places (laid says :wrong wrong))))
     (is (= {:holds-out 450} (of-wall says :wrong wrong :chosen {at "A"})))
+    (let [{:keys [content clashes]} (laid says :wrong wrong :chosen {at :nobody})]
+      (is (= [300 []] [(get-in content [:thing :wall :holds-out]) clashes]) "and the player can leave it as it is"))
     (is (= {:holds-out 550} (of-wall says)))
     (is (= [{:by "B"} "too much"]
            (try (laid (assoc says "B" (wall 900)) :wrong wrong) (catch Exception e [(ex-data e) (ex-message e)])))

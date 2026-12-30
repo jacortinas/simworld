@@ -82,7 +82,7 @@
         judge  (fn [place]
                  (let [wholes (filter whole? (at place))
                        pairs  (for [w wholes, r (rivals w)] [w r])
-                       who    (into (sorted-set) (mapcat #(map :by %)) pairs)
+                       who    (into #{} (mapcat #(map :by %)) pairs)
                        choice (get chosen place)
                        choice (when (or (= :nobody choice) (contains? who choice)) choice)
                        stand  (filter (fn [w] (let [rs (rivals w)]
@@ -91,7 +91,7 @@
                    [stand
                     (when (and (empty? stand) (not choice)
                                (some (fn [[w r]] (not (or (needs? (:by w) (:by r)) (needs? (:by r) (:by w))))) pairs))
-                      {:at place :wants (vec (for [by who] (or (first (map #(dissoc % :at) (filter #(= by (:by %)) wholes)))
+                      {:at place :wants (vec (for [by (sort who)] (or (first (map #(dissoc % :at) (filter #(= by (:by %)) wholes)))
                                                                {:by by :does :change})))})]))
         judged (map judge (sort-by str (distinct (map :at (filter whole? claims)))))
         stand  (mapcat first judged)
@@ -158,16 +158,16 @@
         now     (done content stand)]
     (reduce (fn [result [[category id :as at] claims]]
               (if-let [reason (when (contains? (get now category) id) (wrong category id (get-in now at)))]
-                (let [by-mod (into (sorted-map) (group-by :by claims))
+                (let [by-mod (group-by :by claims)
                       alone  (fn [by] (done (select-keys content [category]) (by-mod by)))]
-                  (doseq [by (keys by-mod), :let [c (alone by)]
+                  (doseq [by (sort (keys by-mod)), :let [c (alone by)]
                           :when (contains? (get c category) id)]
                     (when-let [reason (if (= 1 (count by-mod)) reason (wrong category id (get-in c at)))] (fault! by reason)))
                   (let [choice (get chosen at)]
                     (cond-> (assoc-in result (into [:content] at) (get-in (if (by-mod choice) (alone choice) content) at))
                       (not (or (= :nobody choice) (by-mod choice)))
                       (update :clashes #(conj (into [] (remove (fn [c] (= at (take 2 (:at c))))) %)
-                                              {:at at :wants (vec (for [by (keys by-mod)] {:by by :does :alone}))})))))
+                                              {:at at :wants (vec (for [by (sort (keys by-mod))] {:by by :does :alone}))})))))
                 result))
             {:content now :unmet unmet :clashes clashes}
             (sort-by (comp str key) (group-by #(subvec (:at %) 0 2) all)))))

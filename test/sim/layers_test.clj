@@ -15,7 +15,7 @@
 
 (def ^:private layers
   "From the bottom up. What is not named is a feature, or the shell if it draws."
-  '[[:kernel      plug defs rng curve calendar log text differs derived field schedule store events keys temperature settings]
+  '[[:kernel      plug defs changes rng curve calendar log text differs derived field schedule store events keys temperature settings]
     [:world       tile roof entity zone maps world reservation tick-delta damage elements letters record record.hands holdings
                   terms danger rhythm cargo look person]
     [:space       pathgrid regions rooms fog gloom light roof-support roof-plan pathfinding distance movement door trigger]
